@@ -25,4 +25,4 @@ TargetSpec
   actions
 ```
 
-未決: `TargetSpec` に `TargetId` を持たせるか、`TargetId` を何から決めるか(label / configuration / 定義 hash)。
+未決: `TargetSpec` に `TargetId` を持たせるか、それとも label と configuration から導出するか。spec では `TargetId = label + configuration` で、結果の identity とは別とする。
