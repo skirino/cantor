@@ -21,8 +21,8 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 ## 不変条件
 
 1. **追加のみ**。拡張は、確定済みの部分(target定義、dependency edge、Provider、ActionSpec、宣言output)を変更・削除しない。実行を開始したActionの入力と宣言outputも変更しない。
-2. **決定性**。拡張結果は、入力Artifactの内容digestと拡張の定義・configurationから決まる。同じ入力からは同じ追加が得られ、digestを鍵にcacheできる。拡張の入力を生成するActionは決定的でなければならない。
-3. **確定結果の固定**。一度確定した拡張結果(入力Artifactのdigest)は固定され、覆さない。入力Artifactを生成したActionを再実行するのは、固定した結果が失われた場合(storageからの消失など)に限る。再実行で固定済みとは異なるdigestが得られた場合は、決定性の違反としてerrorにし、新しい出力を使わない。
+2. **決定性**。拡張結果は、入力Artifactの内容digestと拡張の定義・configurationから決まる。同じ入力からは同じ追加が得られ、digestを鍵にcacheできる。拡張の入力を生成するActionが決定的であること(同じ入力から同じ出力digestを得ること)は、rule作者の責務である。build systemはこれを実行時に検証しない。
+3. **確定結果の固定**。一度確定した拡張結果(入力Artifactのdigest)は固定され、覆さない。入力Artifactを生成したActionを再実行するのは、固定した結果が失われた場合(storageからの消失など)に限る。再実行で固定済みとは異なるdigestが得られても、build systemは検出せず、errorにもしない。得られた出力をそのまま使い、確定済みの拡張結果は変更しない。この場合の不整合は、決定性の違反としてrule作者の責任とする。決定性の確認は、reproducibility確認の実験(例: [Hermitによる検証](../determinism/hermit.md))に限る。
 4. **検証**。追加分にも通常のgraph検証(label重複、未定義dependency、cycle、出力衝突、adapterの属性検証)を適用する。追加分と確定済みの部分の間のcycleや出力衝突も検査する。追加分を検証できるまで、その追加分に依存するActionを開始しない。検証に失敗した場合は、拡張の起点target、入力Artifactを含むerrorとする。
 5. **連鎖の禁止**。拡張で追加されるtarget、Action、Providerは、さらなる拡張点を持てない。拡張点を持てるのは、拡張の評価前から存在するtargetだけである。したがって拡張は一段で終了する。
 6. **拡張待ちの区別**。拡張の結果に依存する部分と、拡張前に確定できる部分を区別できなければならない。拡張前に確定できるActionは、拡張を待たずに開始できる。
