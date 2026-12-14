@@ -29,7 +29,7 @@ Bazelはmacroとruleの双方をStarlarkで書けるが、loading / analysis / e
 - Bazelでは`py_library.srcs`がgenerated source filesを許容し、静的に指定できる生成fileを`genrule`から渡せる。
 - Pants 2.33では`shell_command -> experimental_wrap_as_python_sources -> python_tests`による生成Python sourceのimportが動作することを確認した。
 - したがって、課題は生成sourceの可否やfileの再生成ではなく、**任意のAction結果に言語別の意味を与え、必要な公開情報を直接構成・参照できるか**である。
-- phase分離やrule APIの責務分割には依存追跡、incremental evaluation、並列化上の利点がある。この構想は、それらを全て否定するのではなく、`Target<P>`と静的IR、query起点のlazy evaluationによって、別の形で両立させることを目指す。
+- phase分離やrule APIの責務分割には依存追跡、incremental evaluation、並列化上の利点がある。この構想は、それらを全て否定するのではなく、`Target<P>`と、確定した部分graph(動的拡張で追加される)、query起点のlazy evaluationによって、別の形で両立させることを目指す。
 
 参考:
 

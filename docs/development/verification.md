@@ -98,7 +98,7 @@ native、deterministic、chaosの結果を区別し、固定scheduleでの成功
 | 領域 | 主な測定対象 |
 | --- | --- |
 | Source / compile | 取込対象、parse / typecheck時間、独立compile cacheの効果 |
-| Evaluation | graph / IR生成、無関係な変更時の再処理、cache hit時間 |
+| Target instantiation | graph / IR生成、動的graph拡張、無関係な変更時の再処理、cache hit時間 |
 | Runtime | 短命CLI / daemon、interpreter / JIT、definition load時間 |
 | Execution | cache hit、worker cold start、並列度、Action分割の影響 |
 | Storage | object数、request数、bulk化、latency、cache locality |

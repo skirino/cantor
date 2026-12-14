@@ -56,7 +56,7 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 - package / module単位のindependent compile cache
 - source更新からparse / typecheckまでの時間
 - 型定義の補填と依存補填時間
-- graph評価とIR生成時間
+- target instantiation、動的graph拡張、IR生成の時間
 - 新規process / daemon、interpreter / JITの比較
 - discovery cache、instantiation cache、Action Cacheのhit時時間
 - 無関係定義変更時の再処理量と、無関係subtreeをloadしないこと
