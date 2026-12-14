@@ -1,0 +1,32 @@
+# Action入力と実行環境の隔離
+
+## 目的とscope
+
+Actionへ入るtoolchain、file、environment、network等を宣言・制御するための規約を定義する。
+
+## 要件・制約
+
+build system側の規約として、少なくとも次を維持する。
+
+- **toolchainのpin**: compiler、tool、外部環境をActionの明示的な入力にし、workerやhostにたまたま導入された版へ暗黙に依存しない。
+- **container imageのdigest固定**: containerを使う場合、imageをtagの可変状態だけで選ばずdigestで固定する。
+- **environment variableのallowlist**: host / broker / workerのenvironmentをそのままActionへ引き渡さず、渡す変数を明示する。
+- **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。
+- **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。
+- **worker固有path /状態の排除**: temporary path、host名、worker上のcache位置等を生成物へ混入させない。
+
+[Hermit等の選択的deterministic / chaos実行](../determinism/spec.md)も、この一覧の代替ではない。全Actionへの一律適用を前提にしない。
+
+## ActionSpecとworkerの責務
+
+[ActionSpec](../execution/action-semantics.md)が持つcommand argv、input root digest、宣言output、environment / cwd、platform / worker requirements、tool identity、execution policyを、workerが宣言どおり構成する必要がある。宣言だけで自動的に遮断されるとは扱わず、worker / container / OS sandboxの実装で検証する。
+
+- build tool / workerのcode配布と、Action内のcompiler / test processの入力制御を別に確認する。
+- 共有diskやlocal cacheの最適化が、未宣言のhost file / stateを入力にする経路にならないようにする。
+- local workerもbuild toolのmemoryやUCM codebaseへ暗黙にaccessしない。
+- network専用Actionが作ったArtifactTreeはmanifest等も含めて後続Actionの入力となるが、その内容を読んでgraphやProviderを変えない。
+- [Action identity / cache](../caching/action-cache-identity.md)には、実行政策やtoolchain等の必要な差を反映する。
+
+## 検証対象
+
+toolchain pin、入力tree、environment、cwd、container digestを違反なく構成できるか、network / filesystem / host stateを遮断できるか、worker path / cache stateがoutput digestやstdout / stderrへ混入しないかを確認する。

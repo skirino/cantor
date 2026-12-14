@@ -1,0 +1,83 @@
+# Target discovery
+
+## 目的とscope
+
+静的に書かれたtarget宣言だけに限定せず、sourceや設定から新しいtargetを発見するための共通契約を定義する。
+
+discoveryという言葉は、必要なtarget群をgraph確定前に得る処理を指す。通常のbuild Actionの結果を見てgraphへ戻す処理ではない。
+
+## 許可する入力
+
+discovery結果は、次のようなbuild Actionの出力以外の情報から決定できなければならない。
+
+- 現在のsource tree
+- lockfileと言語固有のpackage metadata
+- 明示的なbuild設定とrepo共通設定
+- 対象configuration
+
+どのdiscoveryを実行するかは、queryとpackage規則から決定できなければならない。「どこかのtargetを評価した後で初めて、必要になる未知の全repository探索」を通常経路にはしない。
+
+個々のtargetに依存関係を記述する代わりにsource / import解析を使う場合も、graph確定前の有限なdiscoveryとして構成できる。解析対象の範囲と終了条件を明確にしなければならない。
+
+## 実装方式
+
+言語依存のdiscovery処理は、次のどちらでも実現できる。
+
+```text
+Unison製rule
+  現在のsource / build definitionの評価からtargetを構成
+
+外部discovery process
+  source / configを読み、version付きJSON等のTargetSpecを返す
+```
+
+外部processが返すJSONの検証は[外部rule process](../language-rules/external-rule-process.md)で定義する。engine coreには言語固有のtarget kindの意味を持ち込まない。
+
+どちらの方式でも、coreへ到達した後のgraph確定手順と実行規則を共通にする。Unison製ruleを選んだ場合は外部JSON protocolを必須にしない。
+
+## 実行と通常Actionの区別
+
+外部discovery processも外部実行だが、compilerやgeneratorによる通常のbuild Actionとは別に扱う。
+
+```text
+初期実装での確認:
+
+queryに必要なdiscovery
+  ↓
+TargetSpec / 依存の取得
+  ↓
+不足packageの再帰的なdiscovery
+  ↓
+必要な依存closureを確定
+  ↓
+通常Actionの実行
+```
+
+将来の部分graph単位の実行を含む確定条件は[graph freezing](graph-freezing.md)に従う。
+
+discovery結果はcacheできる。cache入力にはsource / config snapshot、discovery tool digest、argument、対象環境、protocol version等を含める。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
+
+## 禁止するフィードバック
+
+次の処理を許可しない。
+
+```text
+generator / compilerのActionを実行
+  ↓
+生成されたfileやmanifestを読む
+  ↓
+新しいtarget / graph edge / Providerを追加
+```
+
+生成物に必要な言語別のProviderは、通常のライブラリ関数として静的に構成する。出力Artifactの内容digestが実行前には分からないことは問題ではない。
+
+## 失敗の扱い
+
+discoveryが入力を解釈できない、未定義targetを返す、labelを重複させる場合、その結果を確定済みgraphに含めてはならない。初期実装で必要な依存closureを決定できない場合には通常Actionを開始しない。複数のdiscoveryが同じlabelを返した場合、探索順で暗黙に一方を選ばない。graphの検証は[graph validation](graph-validation.md)にも従う。
+
+## 未決事項
+
+- import解析をどこまでdiscoveryの標準経路にするか
+- 新しいtargetがさらにdiscoveryを生む場合の反復の制限と終了検出
+- packageごとの複数discovery recipeの順序と重複扱い
+- discovery processを通常Actionのworkerと同じ基盤に載せるか、別のcontrol-plane executorにするか

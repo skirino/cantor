@@ -1,0 +1,51 @@
+# Action semanticsとREAPIとの境界
+
+## 目的とscope
+
+local / remoteの外部実行に共通して必要なAction表現と、REAPIを必須としない場合にも維持すべき実行上の意味論を定義する。
+
+## ActionSpec / ActionResult
+
+外部実行とAction Cacheのため、少なくとも次の情報を表現できる必要がある。
+
+```text
+ActionSpec
+  command argv
+  input root digest
+  declared output paths / ArtifactTree
+  environment / cwd
+  platform / worker requirements
+  timeout
+  executor / tool identity
+  execution / cache policy
+
+ActionResult
+  exit status
+  output digests
+  stdout / stderr reference
+  execution metadata
+```
+
+brokerへ渡すのはActionSpec全体のinline payloadではなく、object storage上のAction object referenceとrouting等の制御情報である。`ActionSpec` / `ActionResult`の表現と、brokerの[`BrokerEnvelope`](../distribution/broker-protocol.md)は別の層として扱う。
+
+[Action Cache key](../caching/action-cache-identity.md)には、長期保存を前提とした安定したcanonical表現を使う。code配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
+
+## REAPIを必須としない範囲
+
+REAPI互換は必須としない。Unisonのcode / value transportを利用した独自protocolを第一候補とし、必要になれば共通Action IRからREAPI adapterを後付けできる形を維持する。
+
+一方、REAPIを使わなくても、次のAction semanticsは必要である。
+
+- Action identityとcache判定
+- 入力CASの準備と出力回収
+- retry、lease、cancellation、timeout
+- worker資源とsandbox
+- 結果整合性と異常系の扱い
+
+これらを必要項目として挙げることと、個々のretry条件や結果公開時点を決めることは別である。未決の異常系は[scheduling](scheduling.md)に残す。
+
+## 未検証前提・未決事項
+
+- Action Cache、入力tree、出力回収をこのprotocolで一貫して運用できるかはPoCで確認する。
+- worker crash、missing object、deserialize失敗、retry、cancellationは検証対象であるが、細かな処理規約は現時点で確定しない。
+- `Remote`等の既存Unison libraryをそのまま使えるか、独自broker向けの薄い実装が必要かは未決である。

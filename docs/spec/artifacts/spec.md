@@ -1,0 +1,17 @@
+# Artifact と ArtifactTree
+
+## 目的と scope
+
+この領域は、source、生成file、directory、外部環境をbuild planとActionの入出力として表す規則を定義する。
+
+## 共通原則
+
+Artifact / ArtifactTree は、内容や個々の生成file名が実行前に不明でも、build plan上で参照できる入出力の単位である。宣言されたArtifactを後続Actionへ渡せる一方、Action結果を[target / graph edge / Providerの変更](../model/metadata.md)へ戻さない。
+
+言語別sourceとしての解釈と、Artifactの保存・digest計算は分ける。後者は[storage](../storage/spec.md)の責務である。
+
+## 子 spec
+
+- [ArtifactTreeによる入出力](artifact-tree.md): file名が未確定の生成物とdirectoryの宣言、言語別sourceとの境界。
+- [外部Python環境のArtifactTree](external-dependencies.md): lockfileと固定toolchainから環境を作る具体例。
+- [Actionの分割粒度](action-granularity.md): cache /再実行とremote overheadのtradeoff。

@@ -1,0 +1,50 @@
+# metadata の3段階
+
+## 目的と scope
+
+この spec は、build に関わる metadata を、いつ確定し、どこで利用できるかによって3段階に分類する。特に、plan 構築と graph query に使える情報と、Action の実行結果としてしか得られない情報を混同しない。
+
+## A. plan 構築時に確定する公開情報
+
+target の評価と依存解決の過程で確定し、`Target<P>` の公開情報として必要時に参照できる。
+
+概念例:
+
+- source を表す Artifact
+- public headers
+- import paths
+- 宣言された output paths
+- dependencies
+
+これらは Action の実行内容を読まなくても決まる宣言・参照である。公開情報の構成方法は[汎用 Action と Provider](provider-and-action.md)を参照する。
+
+## B. graph の検査や集計で得られる情報
+
+今回必要な graph IR が確定した後の **read-only query** として扱う。
+
+概念例:
+
+- graph-wide な依存関係
+- unused target
+- 出力の重複
+- cycle
+- 統計
+
+query は graph を変更せず、結果を target discovery や Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
+
+## C. Action を実行しなければ分からない情報
+
+Action を実行した結果としてだけ得られ、Artifact または実行結果として後続 Action へ渡す。
+
+概念例:
+
+- 生成された file 一覧
+- manifest の内容
+- 生成物自体の内容
+- テスト結果
+
+この段階の情報を、target の追加、graph edge の変更、Provider の再計算に使用しない。Action の出力を plan へ戻して新たな build 定義を評価することもしない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と graph は事前に宣言する。
+
+## 他の情報との境界
+
+metadata を plan 構築のためだけに参照することと、Artifact を command input に加えて実行依存にすることの違いは、[汎用 Action と Provider](provider-and-action.md)を正本とする。
