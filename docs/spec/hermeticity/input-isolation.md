@@ -2,16 +2,16 @@
 
 ## 目的とscope
 
-Actionへ入るtoolchain、file、environment、network等を宣言・制御するための規約を定義する。
+Actionおよび外部discovery processへ入るtoolchain、file、environment、network等を宣言・制御するための規約を定義する。
 
 ## 要件・制約
 
-build system側の規約として、少なくとも次を維持する。
+build system側の規約として、少なくとも次を維持する。これらは通常のbuild Actionと、[target discovery](../planning/target-discovery.md)の外部processの双方に適用する。discoveryだけを緩める規約は設けない。
 
 - **toolchainのpin**: compiler、tool、外部環境をActionの明示的な入力にし、workerやhostにたまたま導入された版へ暗黙に依存しない。
 - **container imageのdigest固定**: containerを使う場合、imageをtagの可変状態だけで選ばずdigestで固定する。
 - **environment variableのallowlist**: host / broker / workerのenvironmentをそのままActionへ引き渡さず、渡す変数を明示する。
-- **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。
+- **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。discoveryでは、読むsource / configのsnapshotが入力にあたる。
 - **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。
 - **worker固有path /状態の排除**: temporary path、host名、worker上のcache位置等を生成物へ混入させない。
 
@@ -26,6 +26,8 @@ build system側の規約として、少なくとも次を維持する。
 - local workerもbuild toolのmemoryやUCM codebaseへ暗黙にaccessしない。
 - network専用Actionが作ったArtifactTreeはmanifest等も含めて後続Actionの入力となるが、その内容をgraphやProviderに反映する場合は[動的graph拡張](../planning/dynamic-graph.md)に従う。
 - [Action identity / cache](../caching/action-cache-identity.md)には、実行政策やtoolchain等の必要な差を反映する。
+
+- discoveryはActionの出力を入力にしない一方、tool、source / config snapshot、environmentはActionと同じ規約で宣言し、discovery cacheのkeyに反映する。discoveryの実行基盤(workerと同じ基盤か、別のexecutorか)によらず、同じ規約を満たす。
 
 ## 検証対象
 

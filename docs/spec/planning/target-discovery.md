@@ -37,7 +37,7 @@ Unison製rule
 
 ## 実行と通常Actionの区別
 
-外部discovery processも外部実行だが、compilerやgeneratorによる通常のbuild Actionとは別に扱う。
+外部discovery processも外部実行だが、compilerやgeneratorによる通常のbuild Actionとは別に扱う。ただし、toolchainのpin、environmentのallowlist、入力の宣言、network取得の禁止などの[入力隔離の規約](../hermeticity/input-isolation.md)は、通常のbuild Actionと同様に適用する。
 
 ```text
 初期実装での確認:
@@ -70,4 +70,4 @@ discoveryが入力を解釈できない、未定義targetを返す、labelを重
 - import解析をどこまでdiscoveryの標準経路にするか
 - 新しいtargetがさらにdiscoveryを生む場合の反復の制限と終了検出
 - packageごとの複数discovery recipeの順序と重複扱い
-- discovery processを通常Actionのworkerと同じ基盤に載せるか、別のcontrol-plane executorにするか
+- discovery processを通常Actionのworkerと同じ基盤に載せるか、別のcontrol-plane executorにするか(いずれでも入力隔離の規約を満たす)

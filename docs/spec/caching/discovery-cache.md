@@ -12,7 +12,7 @@ discovery cache は、入力 source / config snapshot、tool digest、argument�
 
 ## 要件・制約
 
-discovery tool は外部 process として実行しても、通常の build Action とは分離する。discovery は source、lockfile、明示設定など、build Action の出力以外から決定できる入力だけに依存し(Action 出力を使う拡張は discovery ではなく動的 graph 拡張である)、どの discovery を実行するかは query と package 規則から決定できなければならない。
+discovery tool は外部 process として実行しても、通常の build Action とは分離する。ただし[入力隔離の規約](../hermeticity/input-isolation.md)は通常の build Action と同様に適用し、tool は pin する。discovery は source、lockfile、明示設定など、build Action の出力以外から決定できる入力だけに依存し(Action 出力を使う拡張は discovery ではなく動的 graph 拡張である)、どの discovery を実行するかは query と package 規則から決定できなければならない。
 
 discoveryで生成したtargetも含め、そのdiscoveryに依存するActionの開始前に、追加分を確定・検証する。label重複、未定義dependency、cycle、attribute検証を、確定前に行える範囲でdiscoveryを構成する。確定後のimport解析を確定済みgraphへ戻さない。Action出力を入力にする拡張は[動的graph拡張](../planning/dynamic-graph.md)として別に扱い、そのcacheは[evaluation cache](evaluation-cache.md)で扱う。確定条件は[graph freezing](../planning/graph-freezing.md)に従う。
 
