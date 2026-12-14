@@ -35,4 +35,4 @@ repo共通設定と外部labelを解決
 - labelの具体的な文法と、外部labelからUnison definitionへのmapping
 - packageごとのmultiple source / discovery recipeを許可する場合の探索順
 - 明示的なdiscoveryを含むqueryにおいて、全target列挙を遅延させるAPI
-- `select`、cross compilation、configurationをqueryとtarget instantiationのどこに表現するか。初期は単一の明示的configurationに限定できる
+- `select`、cross compilation、configurationをqueryとtarget instantiationのどこに表現するか。初期は単一の明示的configurationに限定する。configurationは対象platformを含み、クロスコンパイルは扱わない([対応platform](../execution/platform.md))。

@@ -31,7 +31,7 @@ build tool                         broker                         worker
 ## 要件・制約
 
 - job ID / attempt は同じ job の制御と観測に必要な概念として扱う。ここで retry 条件や完結条件を定めない。
-- worker pool / scheduling requirements は routing に必要な要件を表す。言語 rule や Provider の解釈には使わない。
+- worker pool / scheduling requirements は routing に必要な要件を表す。platform(configuration の対象 platform)もこれに含まれ、broker は適合する worker にだけ dispatch する。言語 rule や Provider の解釈には使わない。一つの broker は、configuration の異なる複数の client と worker からの接続を受け付ける([対応platform](../execution/platform.md))。
 - lease / deadline / cancel は必要な制御項目であり、期限切れ後の回復、重複実行、結果公開時点の semantics は未決とする。
 - payload の schema evolution は broker に持ち込まない。
 - broker protocol versioning、認証、権限、runtime / codec compatibility は別途管理する。Unison definition hash がこれら全ての運用 version を代替するとは扱わない。

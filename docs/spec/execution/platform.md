@@ -16,11 +16,27 @@ build tool、execution worker、Actionの実行が対象とするplatformと、p
 ## 要件・制約
 
 - build toolとexecution workerは、それぞれ上記のplatformで動作できなければならない。
-- 特定のplatform上のActionは、`ActionSpec`の`platform / worker requirements`により、適合するworkerへ割り当てる。build toolとworkerのplatformが異なる構成(例: macOS arm64のbuild toolからLinux x86_64のworkerへ依頼する)も許す。
+- build toolのplatformと、Actionを実行するworkerのplatformは異なってよい(例: macOS arm64のbuild toolからLinux x86_64のworkerへ依頼する)。
+
+## configurationとplatform
+
+configurationは、**どのplatform向けのbuildか**を含む。初期はクロスコンパイルを扱わないため、configurationの対象platformと、そのbuildのActionを実行するworkerのplatformは一致していなければならない。Actionの`platform / worker requirements`は、configurationから決まる。
+
+- 対象platformのbuildを実行できないworkerに、そのplatformのActionを割り当ててはならない(例: Linux向けのbuildができないmacOSのworkerに、Linux向けActionを渡さない)。
+- brokerは、Actionの`platform / worker requirements`と、workerが申告するplatform等の能力を照合し、適合するworkerにだけdispatchする。この照合には、言語ruleやProviderの解釈を必要としない。
+- 一つのbrokerは、configurationの異なる複数のclient(build tool)とworkerからの接続を同時に受け付ける。各clientのActionは、そのconfigurationに適合するworkerだけに割り当てられる。
+- 一つのbuildが対象とするconfigurationは、初期は一つに限る。クロスコンパイルや、一つのbuild内での複数configurationは初期の要件にしない([query解決](../planning/query-resolution.md)の未決事項)。
+
+## workerの実行形態
+
+workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。
 - platformはAction keyに反映する。異なるplatformの出力を同一視しない。
 - [Hermitによるdeterministic / chaos実行](../determinism/hermit.md)は、Hermitの制約によりLinux x86_64のworkerでのみ使える。macOS arm64では`Normal`のみとする。
 
 ## 未決事項
+
+- macOS arm64上のcontainerやVMで動かすworkerのplatform。Linux arm64はnativeに動くが、Linux x86_64はemulationになり、性能と、Hermitなどの動作可否に影響する。Linux arm64を対応platformに加えるか、emulationしたLinux x86_64を同じplatformとして扱うか。
+- workerがplatform等の能力をbrokerへ申告する方法([broker protocol](../distribution/broker-protocol.md))。
 
 - Unison runtime(`unisonrt`、bundle)が上記platformで利用できる範囲の確認。
 - [入力隔離](../hermeticity/input-isolation.md)の手段(container、OS sandbox)のplatformごとの違い。特にmacOS arm64上のworkerで、どの手段で隔離するか。求める水準は[脅威モデル](../hermeticity/spec.md)に示す、意図しない副作用の防止である。
