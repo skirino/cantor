@@ -13,7 +13,7 @@ repository全体を評価した仮想的なgraphを事前にmaterializeする必
 ```text
 query解決
   ↓
-必要な定義のload / target評価 / discovery
+必要な定義のload / target instantiation / discovery
   ↓
 部分graphの確定 / 検証
   ↓

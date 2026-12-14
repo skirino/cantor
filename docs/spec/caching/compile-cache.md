@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この spec は、BUILD 相当の module と rule library の compile 結果を、独立した module 単位で再利用するための要件を定める。target discovery、target 評価、Action Cache、worker の definition cache とは別の cache とする。
+この spec は、BUILD 相当の module と rule library の compile 結果を、独立した module 単位で再利用するための要件を定める。target discovery、target instantiation、Action Cache、worker の definition cache とは別の cache とする。
 
 ## モデル
 

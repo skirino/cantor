@@ -26,7 +26,7 @@ core は `Target<P>` の `P` や `python.library` 等の言語固有 attributes 
 
 ## target identity と依存解決
 
-`TargetId` は、評価・依存解決において「どの target か」を指す名前であり、label と configuration の組で識別される。初期は単一の明示的 configuration に限るため、実質的には label で識別される。build / test の対象は label から対象 target を解決し、宣言された dependencies をたどって `TargetId` を特定する。共有された dependency は同じ target として扱い、同一 build 内で評価を一度だけ行う(`TargetId` を単位に memoize できる)。
+`TargetId` は、instantiation・依存解決において「どの target か」を指す名前であり、label と configuration の組で識別される。初期は単一の明示的 configuration に限るため、実質的には label で識別される。build / test の対象は label から対象 target を解決し、宣言された dependencies をたどって `TargetId` を特定する。共有された dependency は同じ target として扱い、同一 build 内で評価を一度だけ行う(`TargetId` を単位に memoize できる)。
 
 `TargetId` は評価結果や Action の identity ではない。Action の identity(Action Cache key)は[Action Cache の identity](../caching/action-cache-identity.md)に従い、入力や command の内容から決まる。動的 graph 拡張で追加された target も label で識別され、入力 Artifact の digest には依存しない。
 

@@ -15,7 +15,7 @@ Cost(build target)
   = repo共通設定の必要な処理
   + 必要なpackage discovery
   + 依存closure内の未cache moduleのcompile
-  + 依存closure内の必要なtarget評価
+  + 依存closure内の必要なtarget instantiation
   + 必要なActionの実行
 ```
 
@@ -29,7 +29,7 @@ Cost(build target)
 
 cacheとprocess起動のcostがあるため、これは実時間の厳密な等式ではない。必要な処理の対象範囲を表す。
 
-## Targetの選択評価
+## Targetの選択的なinstantiation
 
 無関係なtargetを含む全target listをstrictに構築して、最後に選択するAPIを中心にしてはならない。全targetを生成・収集してから評価する構造では、この要件を満たせないため、中心APIをquery起点のtarget instantiationにする。
 
@@ -39,9 +39,9 @@ Unisonはstrict評価が基本であり、明示的なthunkで遅延する。し
 
 ## Memoization
 
-同一build / configuration内で同じtarget IDの評価を繰り返さない。同じtargetが複数の依存から参照された場合も、論理的な評価は一度にする。
+同一build / configuration内で同じtarget IDのinstantiationを繰り返さない。同じtargetが複数の依存から参照された場合も、論理的なinstantiationは一度にする。
 
-discoveryについても、対象packageとdiscovery key等を単位としてmemoizeする。複数のquery targetが同じdiscovery結果を必要とする場合、単純に同一processを繰り返さないようにする。ただし、target IDだけで永続cacheを共有する設計にはしない。長期cacheの入力は[evaluation cache](../caching/evaluation-cache.md)で定義する。
+discoveryについても、対象packageとdiscovery key等を単位としてmemoizeする。複数のquery targetが同じdiscovery結果を必要とする場合、単純に同一processを繰り返さないようにする。ただし、target IDだけで永続cacheを共有する設計にはしない。長期cacheの入力は[instantiation cache](../caching/instantiation-cache.md)で定義する。
 
 ## 制限
 

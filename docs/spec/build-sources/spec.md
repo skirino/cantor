@@ -6,11 +6,11 @@
 
 ## 共通原則
 
-Unison source の parse / typecheck / compile、source からの target discovery、target 評価は別の処理である。UCM は Unison 製 build 定義の load と開発・compile に必要な frontend であり、execution worker など compile 済み program の実行には不要である。詳細は[UCM と実行 runtime](ucm.md)を正本とする。
+Unison source の parse / typecheck / compile、source からの target discovery、target instantiationは別の処理である。UCM は Unison 製 build 定義の load と開発・compile に必要な frontend であり、execution worker など compile 済み program の実行には不要である。詳細は[UCM と実行 runtime](ucm.md)を正本とする。
 
 worker へ Action object(データ)とその型定義を配布する definition transport は、source を load して build 定義を評価する経路とは別である。前者は serialized definition の取得と cache、後者は source file、package 依存、frontend の呼び出しを問題にする。
 
-source の取り込みと target 評価の両方を、[query起点のlazy evaluation](../planning/lazy-evaluation.md)に従って必要な範囲へ限定する。definition の評価だけを選択できても、事前に全 build source を load / typecheck する方式ではこの要件を満たさない。
+source の取り込みと target instantiationの両方を、[query起点のlazy evaluation](../planning/lazy-evaluation.md)に従って必要な範囲へ限定する。definition の評価だけを選択できても、事前に全 build source を load / typecheck する方式ではこの要件を満たさない。
 
 ## 子 spec
 

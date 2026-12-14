@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-CAS、opaque な Unison definition / value / evaluation cache、Action Cache を安全に保持・削除するために必要な owner / root / reference の論点を整理する。GC policy は未決であるため、ここでは対象と制約を定義し、具体的な削除規則は今後の設計対象とする。
+CAS、opaque な Unison definition / value、Action Cache を安全に保持・削除するために必要な owner / root / reference の論点を整理する。GC policy は未決であるため、ここでは対象と制約を定義し、具体的な削除規則は今後の設計対象とする。
 
 ## モデル
 
@@ -31,7 +31,7 @@ root は単に bucket 内の prefix ではなく、どの有効な管理情報�
 
 - build tool が publish した root 値から、型定義と依存 closure をたどれるようにする。
 - worker の definition cache は高速化のための複製であり、shared object storage 側の publish / retention を代替しない。
-- serialized value、型定義、evaluation cache が同じ prefix でも、owner / retention が同じとは限らない。
+- serialized value と型定義が同じ prefix でも、owner / retention が同じとは限らない。
 - 未参照 definition の root 判定と GC、runtime / codec 更新時の残存 object の扱いは未決である。
 
 ### `action-cache/`
@@ -53,7 +53,7 @@ worker local の definition cache、container / host 上の disk cache、remote 
 ## 未決事項
 
 - 各 store の owner、root の具体表現、reference ownership の管理方法。
-- CAS、opaque definition / value、evaluation cache、Action Cache の到達可能性と GC。
+- CAS、opaque definition / value、Action Cache の到達可能性と GC。discovery cache、instantiation cache、動的拡張の結果の cache は、保存先が決まってから対象に加える。
 - cache entry と参照 object の削除順序、実行中の参照保護、異常終了後の整合性。
 - remote / local cache の retention、cache 単位、更新・ eviction policy。
 

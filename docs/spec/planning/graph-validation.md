@@ -38,4 +38,4 @@ graphが確定した後の検査・集計は、原則としてread-onlyにする
 
 必要なgraphの検証に失敗した状態で通常Actionを開始してはならない。errorには、該当targetと、可能であればその生成元となったpackage / definition / discovery recipeを含める。
 
-後続buildで無関係なtargetの定義が変化した場合に、このquery結果をどこまで再利用できるかは[evaluation cache](../caching/evaluation-cache.md)の課題とする。
+後続buildで無関係なtargetの定義が変化した場合に、このquery結果をどこまで再利用できるかは[instantiation cache](../caching/instantiation-cache.md)の課題とする。

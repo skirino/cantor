@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この領域は、build の各処理と、その結果を保持する cache の purpose を対応付ける。source frontend、target discovery、target 評価、Action 実行、worker への 型定義の配布を単一の cache identity で扱わない。
+この領域は、build の各処理と、その結果を保持する cache の purpose を対応付ける。source frontend、target discovery、target instantiation、Action 実行、worker への 型定義の配布を単一の cache identity で扱わない。
 
 ## 処理と cache
 
@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | 定義の compile | BUILD 相当の module や rule library を機械語、bytecode、中間表現などにする | [compile cache](compile-cache.md) |
 | target discovery | 必要な source / config から target 群と依存を発見する | [discovery cache](discovery-cache.md) |
-| target 評価 | 指定された target と依存を計算して `Target<P>` / `TargetSpec` を得る | [evaluation cache](evaluation-cache.md) |
+| target instantiation | 指定された target と依存を計算して `Target<P>` / `TargetSpec` を得る | [instantiation cache](instantiation-cache.md) |
+| 動的 graph 拡張 | 生成 Artifact の内容から target / Provider を追加する | [instantiation cache](instantiation-cache.md)(拡張結果の cache も同 spec で扱う) |
 | IR 生成 | 必要な node / edge を graph IR に出して確定する | ここでは独立した cache を定めない |
 | Action 実行 | Action IR を executor に渡して結果を得る | [Action Cache の identity](action-cache-identity.md) |
 | worker への定義配布 | serialized definition とその依存を worker へ提供する | [definition cache](../distribution/definition-loading.md) |
@@ -27,7 +28,7 @@ build 定義と rule library の incremental compile / cache は query 起点の
 
 - [compile cache](compile-cache.md): module単位の再利用、cache identity、実装形態と性能の検証。
 - [discovery cache](discovery-cache.md): graph確定前discoveryの入力と通常Actionとの境界。
-- [evaluation cache](evaluation-cache.md): target評価結果に対する依存追跡。
+- [instantiation cache](instantiation-cache.md): target instantiation と動的 graph 拡張の結果に対する依存追跡。保存先は未決。
 - [Action Cache identity](action-cache-identity.md): 長期Action keyの正規化とtransportからの分離。
 
 各cacheの具体的な入力、正規化、invalidationは子specを正本とする。

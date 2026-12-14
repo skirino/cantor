@@ -11,8 +11,10 @@
 | 論理store | 保存するもの | identity / 参照 |
 | --- | --- | --- |
 | `cas/` | 通常file、ArtifactTree manifest、Action output等の不変bytes | 内容digestと、ActionResult等からのreference |
-| `unison-objects/` | serialized value、データ型の定義、evaluation cacheのopaque bytes | definition hash、object reference、codec / runtime compatibility |
+| `unison-objects/` | serialized value、データ型の定義のopaque bytes | definition hash、object reference、codec / runtime compatibility |
 | `action-cache/` | Action keyからAction Resultへの対応 | 安定したcanonical ActionSpecに基づくAction identity |
+
+[discovery cache](../caching/discovery-cache.md)、[instantiation cache](../caching/instantiation-cache.md)、動的graph拡張の結果のcacheは、上の三つのstoreのいずれにも割り当てていない。保存先は未決であり、そのidentity(source / config snapshotやtarget IDなど)は各cacheのspecが定める。
 
 論理分離は、必ず別bucket /別accountにすることを意味しない。一方、同じbucketに置けることは、三つのidentityやretentionを一つにしてよい理由にはならない。
 

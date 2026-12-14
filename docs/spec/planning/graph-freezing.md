@@ -72,4 +72,4 @@ metadataの段階的な区別は[metadata](../model/metadata.md)で定義する�
 
 - configurationごとに個別graphを確定するか、configuration依存式をgraph内に残すか
 - 部分graphを確定・検証する具体的な粒度と、巨大graphで安全に早期実行開始する方法
-- 部分的に確定したgraphを永続evaluation cacheとして再利用する境界
+- 部分的に確定したgraphを永続instantiation cacheとして再利用する境界

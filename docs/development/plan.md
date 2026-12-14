@@ -58,7 +58,7 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 - 型定義の補填と依存補填時間
 - graph評価とIR生成時間
 - 新規process / daemon、interpreter / JITの比較
-- discovery cache、evaluation cache、Action Cacheのhit時時間
+- discovery cache、instantiation cache、Action Cacheのhit時時間
 - 無関係定義変更時の再処理量と、無関係subtreeをloadしないこと
 - 独立rule module間のProvider互換性とerror表示
 - 多数の小fileに対するR2 / local storeの操作回数、latency、throughput

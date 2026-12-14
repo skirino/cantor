@@ -43,7 +43,7 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 
 - Action出力をgraphに反映する唯一の経路は、この動的拡張である。拡張を経ない、暗黙のtarget追加やProvider再計算は行わない。
 - 確定の単位とActionの開始条件は[graph freezing](graph-freezing.md)、metadataの区分は[metadata](../model/metadata.md)、schedulingは[execution scheduling](../execution/scheduling.md)に従う。
-- 拡張結果のcacheは[evaluation cache](../caching/evaluation-cache.md)で扱う。
+- 拡張結果のcacheは[instantiation cache](../caching/instantiation-cache.md)で扱う。
 
 ## 未決事項
 
