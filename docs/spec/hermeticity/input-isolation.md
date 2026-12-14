@@ -6,6 +6,8 @@ Actionおよび外部discovery processへ入るtoolchain、file、environment、
 
 ## 要件・制約
 
+隔離の水準は、意図しない副作用と未宣言の入力を防ぐことである。悪意のあるActionの封じ込めは求めない([脅威モデル](spec.md))。
+
 build system側の規約として、少なくとも次を維持する。これらは通常のbuild Actionと、[target discovery](../planning/target-discovery.md)の外部processの双方に適用する。discoveryだけを緩める規約は設けない。
 
 - **toolchainのpin**: compiler、tool、外部環境をActionの明示的な入力にし、workerやhostにたまたま導入された版へ暗黙に依存しない。

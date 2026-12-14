@@ -23,5 +23,5 @@ build tool、execution worker、Actionの実行が対象とするplatformと、p
 ## 未決事項
 
 - Unison runtime(`unisonrt`、bundle)が上記platformで利用できる範囲の確認。
-- [入力隔離](../hermeticity/input-isolation.md)の手段(container、OS sandbox)のplatformごとの違い。特にmacOS arm64上のworkerで、どの手段で隔離するか。
+- [入力隔離](../hermeticity/input-isolation.md)の手段(container、OS sandbox)のplatformごとの違い。特にmacOS arm64上のworkerで、どの手段で隔離するか。求める水準は[脅威モデル](../hermeticity/spec.md)に示す、意図しない副作用の防止である。
 - local executionをmacOS arm64で行う場合の、Linux向けcontainer image(digest固定)の扱い。

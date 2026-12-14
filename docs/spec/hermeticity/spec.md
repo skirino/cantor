@@ -4,6 +4,14 @@
 
 この領域は、実行環境・入力をbuild system側で制御するための規約と、opaqueなUnison objectの信頼境界を定義する。
 
+## 脅威モデル
+
+防ぐ対象は、**意図しない副作用と未宣言の入力**である。たとえば、Actionが宣言していないhost fileや環境変数、networkを暗黙に使うこと、worker固有のpathや状態が生成物に混入することである。
+
+**悪意のあるActionの実行を防ぐことは、この領域のscopeに含めない。** 悪意のあるrule、tool、Actionがbuildに入り込むことを防ぐのは別のレイヤー(code review、dependencyやtoolchainの供給元の管理、アクセス制御など)の責務である。Bazel等の一般的なbuild systemと同じ位置づけをとる。
+
+このため、OS sandbox / containerに求める強度は、悪意のあるprocessの封じ込めではなく、宣言外の入力へのアクセスを遮断または検出できることである。具体的な機構はplatformごとに選んでよい([対応platform](../execution/platform.md))。
+
 ## 共通原則
 
 Actionをremoteで実行し、Unisonの型付きobject transportを使っても、それだけではhermeticにならない。次の責務を区別する。

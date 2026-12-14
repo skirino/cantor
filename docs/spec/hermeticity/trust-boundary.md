@@ -4,6 +4,10 @@
 
 Unison objectをdeserializeするworkerと、compiler / test等の外部processそれぞれに必要な信頼境界を区別する。workerはcodeを配布・実行せず、deserializeするのはデータ(Action object)とその型定義である。
 
+## 脅威モデル
+
+防ぐ対象は意図しない副作用であり、悪意のあるcodeやActionが入り込むことの防止は別のレイヤーの責務とする([hermeticity](spec.md))。この前提で、以下の信頼境界を区別する。
+
 ## モデル
 
 `Target<P>`やopaque Unison objectの型が復元できることは、Actionが読むfile、環境変数、network、host pathを制限したことにはならない。Unisonの`Build`相当abilityによるplan構築の構造化も言語内の制約であり、OS security sandboxではない。
@@ -14,10 +18,10 @@ typed transportやreferenceのdigest検証だけで、deserializeするデータ
 
 ## 未検証事項
 
-- どのserialized value / definitionをworkerが信頼し、取得・deserialize時に何を検証するか。
-- worker processと外部processの実行に、それぞれどのOS sandboxを適用するか。
+- workerが取得・deserialize時に、破損や取り違え(意図しない不整合)を検出するために何を検証するか。
+- 意図しない副作用を防ぐという水準で、worker processと外部processの実行に、それぞれどの隔離機構を適用するか。
 - broker / storageの認証・権限と、Actionが要求する資源制限をどう結び付けるか。
 - sandbox非対応のsyscall /実行形態をどう扱うか、性能とcoverageが実workloadに十分か。
 - deterministic / chaos executionの対応範囲と性能。
 
-具体的なsandboxの選択、deserialize時の検証手順、失敗時の挙動は未決である。
+具体的な隔離機構の選択、deserialize時の検証手順、失敗時の挙動は未決である。
