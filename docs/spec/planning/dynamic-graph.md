@@ -12,7 +12,9 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 
 - 入力: 生成が完了し内容digestが確定したArtifactの内容、およびsource / config。基本形は、Actionが出力したJSON file(target attributesを含む)である。
 - 出力: 追加するtarget、dependency edge、Provider、およびそれらに付随するActionSpec。
-- 拡張の評価は通常のbuild Actionではなく、plan構築側の評価である。評価自体は外部の未宣言の状態(時刻、network、host file)に依存しない。
+- 拡張の評価は通常のbuild Actionではなく、plan構築側の評価であり、[`Build`相当のability](../language-rules/typed-unison-rules.md)の範囲内で行う。つまり、確定済みのArtifactのJSONの内容を読み、targetを構築する操作を、`Build`の許可する操作に含める。評価自体は外部の未宣言の状態(時刻、network、host file)に依存しない。
+- 読めるのは、拡張点の入力として宣言したArtifactの内容に限る。任意のfileやstorageを読む操作は許さない。
+- 読もうとするArtifactが未確定の間、その読み取りに依存する評価は、Artifactが確定するまで待つ。待っている間も、依存しない他の部分の評価とActionの実行は進めてよい。
 - JSONの検証と共通表現への正規化は、[外部rule processのJSON](../language-rules/external-rule-process.md)と同様に、言語依存adapterが行う。
 - 生成されたsource treeのimport解析のように、JSON以外の内容から情報を得る必要がある場合は、解析をActionとして構成し、その結果をJSONのArtifactとして出力させる。
 
@@ -47,7 +49,7 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 
 ## 未決事項
 
-- 拡張の起点をどう宣言するか(拡張点を持つtargetの表現)。ただし拡張点は、拡張前から存在するtargetだけが持つ。
+- 拡張の起点の宣言と、Artifactの内容を読む操作の具体的な型signature。ただし拡張点は、拡張前から存在するtargetだけが持つ。型signatureはdesignで決める。
 - 将来、拡張の連鎖(拡張で追加されたtarget自身が拡張点を持つこと)が必要になった場合の扱い。許す場合は、上限と終了検出が必要になる。
 - 100MB以下のJSONを超える規模のArtifactTreeを扱う場合の方法。
 - 拡張を評価するprocessと、worker側との責務分担。

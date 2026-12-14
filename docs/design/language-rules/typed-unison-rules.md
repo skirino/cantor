@@ -21,3 +21,9 @@ generated <- codeGenerator GeneratorSpec
 ## Build ability
 
 Unison 実装では、plan 構築を `Build` 相当の ability に限定し、その handler で graph への追加と memoization だけを許可する構成を試す。この制限は言語内の構造化であり、OS security sandbox ではない。
+
+## 未決(design で決める)
+
+- `Build` ability に追加する、確定済み Artifact の JSON を読む操作の型 signature。
+- 拡張点(拡張の入力となる Artifact と、拡張で target を構築する関数)を宣言する型。
+- 未確定の Artifact を読もうとしたときの待機を、ability handler でどう実現するか(中断と再開)。
