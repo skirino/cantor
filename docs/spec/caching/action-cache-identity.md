@@ -8,7 +8,7 @@
 
 Action Cacheと外部実行のための[`ActionSpec`の構成](../execution/action-semantics.md)を正本とする。
 
-keyはcommand、入力(内容digestに解決したもの)、toolchain、platform、execution policy、Action protocol version等から作る。入力の内容digestは上流Actionの完了後に確定するため、keyは入力のすべてが確定した後に計算する。graph確定時には計算しない。長期保存には、Unisonの高級な値transportに使うopaque objectではなく、安定した`ActionSpec`のcanonical digestを使う。
+keyはcommand、入力(内容digestに解決したもの)、toolchain、platform、network access policy、execution policy、Action protocol version等から作る。入力の内容digestは上流Actionの完了後に確定するため、keyは入力のすべてが確定した後に計算する。graph確定時には計算しない。長期保存には、Unisonの高級な値transportに使うopaque objectではなく、安定した`ActionSpec`のcanonical digestを使う。
 
 ## 要件・制約
 

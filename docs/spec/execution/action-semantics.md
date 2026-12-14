@@ -6,7 +6,7 @@ local / remoteの外部実行に共通して必要なAction表現と、REAPIを�
 
 ## ActionSpec / ActionResult
 
-外部実行とAction Cacheのため、`ActionSpec`は少なくとも次の情報を表現できなければならない: command argv、入力(Artifactへの参照)、宣言された出力pathまたはArtifactTree、environment / cwd、platform / worker requirements、timeout、executor / tool identity、execution / cache policy。`ActionResult`は少なくとも、exit status、出力digest、stdout / stderrへの参照、実行metadataを表現できなければならない。
+外部実行とAction Cacheのため、`ActionSpec`は少なくとも次の情報を表現できなければならない: command argv、入力(Artifactへの参照)、宣言された出力pathまたはArtifactTree、environment / cwd、platform / worker requirements、network access policy、timeout、executor / tool identity、execution / cache policy。`ActionResult`は少なくとも、exit status、出力digest、stdout / stderrへの参照、実行metadataを表現できなければならない。
 
 ## plan時の宣言と実行時の解決
 

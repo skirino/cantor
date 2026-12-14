@@ -32,5 +32,6 @@ OS sandbox / container
 
 ## 子spec
 
+- [network取得とtoolchainの入手](network-fetch.md): networkなしが既定のsandboxと、checksum指定の取得Action、network許可のAction key反映。
 - [Action入力と実行環境の隔離](input-isolation.md): toolchain、container、environment、入力tree、network、worker固有状態の制御。
 - [opaqueなUnison objectとOS sandboxの信頼境界](trust-boundary.md): Unison objectのdeserializeと外部processの制御に関する未検証事項。

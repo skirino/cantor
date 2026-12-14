@@ -11,6 +11,7 @@ ActionSpec
   declared output paths / ArtifactTree
   environment / cwd
   platform / worker requirements
+  network access policy
   timeout
   executor / tool identity
   execution / cache policy

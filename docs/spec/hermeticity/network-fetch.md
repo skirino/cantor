@@ -1,0 +1,40 @@
+# network取得とtoolchainの入手
+
+## 目的とscope
+
+通常のActionがnetworkにアクセスできない前提で、外部依存(toolchain、package、環境など)を取得するActionの規約を定義する。
+
+## 原則
+
+- Actionの実行環境(sandbox)は、通常はnetworkにアクセスできない。
+- networkへのアクセスを許可するかどうかは、`ActionSpec`の**network access policy**として宣言する。許可するActionでは、network接続を許可した設定のsandboxで実行する。
+- network access policyは**Action keyに含める**。network許可の有無が異なるActionを同一視しない。
+- 外部依存の取得は、network取得を宣言した専用のActionで行う。任意のActionからの未宣言の取得は前提にしない。
+
+## 取得Actionの二つの形
+
+次の二つの形をどちらも認める。
+
+**(a) 組み込みの取得Action**
+- URLと、取得するarchiveのchecksumをデータとして指定する。workerが自身のcodeで取得し、checksumを検証する。不一致の場合はActionを失敗させる。
+- checksumの対象は、ダウンロードしたarchiveそのものである。利用者が取得設定を書くために、archiveを事前に展開する必要はない。
+- 取得結果は、archiveをArtifactとして出力する。archiveの展開は、networkを使わない通常のActionで行える。
+
+**(b) networkを許可した汎用command**
+- 外部tool(例: `uv sync`)がnetworkから取得する。完全性は、lockfileのhash等、toolまたはruleの仕組みが保証する。
+- build systemは、出力全体のchecksumを事前には要求せず、出力を検証しない。完全性と再現性は、rule作者の責務とする。外部Python環境([外部Python環境のArtifactTree](../artifacts/external-dependencies.md))がこの形にあたる。
+
+## toolchainの入手
+
+toolchainは、取得Actionの出力(Artifactまたは展開後のArtifactTree)として得て、それを後続Actionの明示的な入力に宣言する。これにより、toolchainのpinが入力のdigestとして表れる。
+
+## cache
+
+取得Actionの結果は、他のActionと同様にAction keyで[Action Cache](../caching/action-cache-identity.md)に保存する。**取得元が消えても、cacheにhitすればその結果を利用できる。**
+
+## 未決事項
+
+- archiveの展開を取得Actionの機能に含めるか、別の通常Actionとするか。
+- network許可の粒度(全面許可か、接続先の制限か)。
+- 取得に必要な認証情報(private registryなど)の渡し方。環境変数のallowlistとの関係。
+- proxy、mirror、取得の並列数や速度制限の扱い。

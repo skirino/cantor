@@ -14,7 +14,7 @@ build system側の規約として、少なくとも次を維持する。これ�
 - **container imageのdigest固定**: containerを使う場合、imageをtagの可変状態だけで選ばずdigestで固定する。
 - **environment variableのallowlist**: host / broker / workerのenvironmentをそのままActionへ引き渡さず、渡す変数を明示する。
 - **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。discoveryでは、読むsource / configのsnapshotが入力にあたる。
-- **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。
+- **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。通常のActionはnetworkにアクセスできない。詳細は[network取得とtoolchainの入手](network-fetch.md)に従う。
 - **worker固有path /状態の排除**: temporary path、host名、worker上のcache位置等を生成物へ混入させない。
 
 [Hermit等の選択的deterministic / chaos実行](../determinism/spec.md)も、この一覧の代替ではない。全Actionへの一律適用を前提にしない。
