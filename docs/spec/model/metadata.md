@@ -43,7 +43,7 @@ Action を実行した結果としてだけ得られ、Artifact または実行�
 - 生成物自体の内容
 - テスト結果
 
-この段階の情報のうち、Artifact の内容は[動的 graph 拡張](../planning/dynamic-graph.md)の入力にでき、拡張を経て target、graph edge、Provider の追加に使える。拡張を経ずに、これらを target の追加、graph edge の変更、Provider の再計算に使用しない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と、拡張点となる依存は事前に宣言する。exit status、stdout / stderr、test 結果を拡張の入力にするかは未決である。
+この段階の情報のうち、Artifact の内容は[動的 graph 拡張](../planning/dynamic-graph.md)の入力にでき、拡張を経て target、graph edge、Provider の追加に使える。拡張を経ずに、これらを target の追加、graph edge の変更、Provider の再計算に使用しない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と、拡張点となる依存は事前に宣言する。exit status、stdout / stderr、test 結果は拡張の入力にしない。
 
 ## 他の情報との境界
 

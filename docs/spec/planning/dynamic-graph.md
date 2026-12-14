@@ -10,24 +10,34 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 
 **動的拡張**とは、確定済みのArtifactの内容を入力に、graphへtarget、edge、Providerを**追加**する評価である。
 
-- 入力: 生成が完了し内容digestが確定したArtifact / ArtifactTreeの内容、およびsource / config。
+- 入力: 生成が完了し内容digestが確定したArtifactの内容、およびsource / config。基本形は、Actionが出力したJSON file(target attributesを含む)である。
 - 出力: 追加するtarget、dependency edge、Provider、およびそれらに付随するActionSpec。
 - 拡張の評価は通常のbuild Actionではなく、plan構築側の評価である。評価自体は外部の未宣言の状態(時刻、network、host file)に依存しない。
+- JSONの検証と共通表現への正規化は、[外部rule processのJSON](../language-rules/external-rule-process.md)と同様に、言語依存adapterが行う。
+- 生成されたsource treeのimport解析のように、JSON以外の内容から情報を得る必要がある場合は、解析をActionとして構成し、その結果をJSONのArtifactとして出力させる。
 
 拡張を使う場合、その入力となるArtifactを生成するActionと、拡張結果に依存するtargetとの間の依存は、拡張が評価される前にgraph上で宣言されていなければならない。
 
 ## 不変条件
 
 1. **追加のみ**。拡張は、確定済みの部分(target定義、dependency edge、Provider、ActionSpec、宣言output)を変更・削除しない。実行を開始したActionの入力と宣言outputも変更しない。
-2. **決定性**。拡張結果は、入力Artifactの内容digestと拡張の定義・configurationから決まる。同じ入力からは同じ追加が得られ、digestを鍵にcacheできる。
-3. **一貫性**。一回のbuild内で一度確定した拡張結果は、後からActionが再実行されても覆さない。
+2. **決定性**。拡張結果は、入力Artifactの内容digestと拡張の定義・configurationから決まる。同じ入力からは同じ追加が得られ、digestを鍵にcacheできる。拡張の入力を生成するActionは決定的でなければならない。
+3. **確定結果の固定**。一度確定した拡張結果(入力Artifactのdigest)は固定され、覆さない。入力Artifactを生成したActionを再実行するのは、固定した結果が失われた場合(storageからの消失など)に限る。再実行で固定済みとは異なるdigestが得られた場合は、決定性の違反としてerrorにし、新しい出力を使わない。
 4. **検証**。追加分にも通常のgraph検証(label重複、未定義dependency、cycle、出力衝突、adapterの属性検証)を適用する。追加分と確定済みの部分の間のcycleや出力衝突も検査する。追加分を検証できるまで、その追加分に依存するActionを開始しない。検証に失敗した場合は、拡張の起点target、入力Artifactを含むerrorとする。
-5. **有限性**。拡張がさらに拡張を生む連鎖には、有限の上限を設ける。上限の値と検出方法は未決である。
+5. **有限性**。拡張の連鎖を許す場合は、有限の上限を設ける(未決事項参照)。
 6. **拡張待ちの区別**。拡張の結果に依存する部分と、拡張前に確定できる部分を区別できなければならない。拡張前に確定できるActionは、拡張を待たずに開始できる。
+7. **入力サイズ**。拡張の入力として読むJSON一つのサイズは100MB以下とする。超える場合はerrorとする。
+
+## Providerの型と値
+
+拡張の結果に依存するProviderでも、その**型**(`Target<P>`の`P`)は拡張前に静的に決まる。**値**は拡張が評価された後に確定する。
+
+- 型だけで決まる処理(型検査、Providerの受け渡しの構成)は、拡張を待たずに行える。
+- Providerの値を参照する評価は、拡張の評価後に行う。その評価を含むtargetは、拡張に依存するtargetとして扱う。
 
 ## 入力にできる情報
 
-当面、拡張の入力にできるのはArtifact / ArtifactTreeの**内容**に限る。次は入力にしない(未決事項参照): Actionのexit status、stdout / stderr、実行metadata、test結果。これらを拡張に使う場合は、Artifactとして明示的に出力させる。
+拡張の入力にできるのはArtifactの**内容**に限る。Actionのexit status、stdout / stderr、実行metadata、test結果は入力にしない。これらを使いたい場合は、Artifactとして明示的に出力させる。
 
 ## 他のspecとの関係
 
@@ -37,9 +47,7 @@ Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifes
 
 ## 未決事項
 
-- 拡張の起点をどう宣言するか(拡張点を持つtargetの表現)と、拡張待ちのProviderを参照した場合の扱い。
-- exit status、stdout / stderr、test結果を入力にするか。
-- Artifact内容の読み取り範囲とsize上限。巨大なArtifactTreeの一部だけを読む方法。
-- 連鎖の上限値と終了検出。
-- 生成物の非決定性(同じActionが異なる出力を生成する)がcacheと一貫性に与える影響。
+- 拡張の起点をどう宣言するか(拡張点を持つtargetの表現)。
+- 拡張の連鎖(拡張で追加されたtarget自身が拡張点を持つこと)を許すか。許す場合の上限値と終了検出。
+- 100MB以下のJSONを超える規模のArtifactTreeを扱う場合の方法。
 - 拡張を評価するprocessと、worker側との責務分担。
