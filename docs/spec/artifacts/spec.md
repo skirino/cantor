@@ -6,7 +6,7 @@
 
 ## 共通原則
 
-Artifact / ArtifactTree は、内容や個々の生成file名が実行前に不明でも、build plan上で参照できる入出力の単位である。宣言されたArtifactを後続Actionへ渡せる一方、Action結果を[target / graph edge / Providerの変更](../model/metadata.md)へ戻さない。
+Artifact / ArtifactTree は、内容や個々の生成file名が実行前に不明でも、build plan上で参照できる入出力の単位である。宣言されたArtifactを後続Actionへ渡せる。また、生成されたArtifactの内容は、[動的graph拡張](../planning/dynamic-graph.md)を経てtarget / graph edge / Providerの追加に使える([metadataの区分](../model/metadata.md)も参照)。
 
 言語別sourceとしての解釈と、Artifactの保存・digest計算は分ける。後者は[storage](../storage/spec.md)の責務である。
 

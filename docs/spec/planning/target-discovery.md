@@ -4,11 +4,11 @@
 
 静的に書かれたtarget宣言だけに限定せず、sourceや設定から新しいtargetを発見するための共通契約を定義する。
 
-discoveryという言葉は、必要なtarget群をgraph確定前に得る処理を指す。通常のbuild Actionの結果を見てgraphへ戻す処理ではない。
+discoveryという言葉は、source / configから必要なtarget群をActionの実行前に得る処理を指す。Actionの生成物を入力にする拡張は、[動的graph拡張](dynamic-graph.md)として区別する。
 
 ## 許可する入力
 
-discovery結果は、次のようなbuild Actionの出力以外の情報から決定できなければならない。
+discovery結果は、次のようなbuild Actionの出力以外の情報から決定できなければならない(Actionの出力を使う場合は動的graph拡張に従う)。
 
 - 現在のsource tree
 - lockfileと言語固有のpackage metadata
@@ -57,19 +57,9 @@ TargetSpec / 依存の取得
 
 discovery結果はcacheできる。cache入力にはsource / config snapshot、discovery tool digest、argument、対象環境、protocol version等を含める。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
 
-## 禁止するフィードバック
+## Action出力の利用
 
-次の処理を許可しない。
-
-```text
-generator / compilerのActionを実行
-  ↓
-生成されたfileやmanifestを読む
-  ↓
-新しいtarget / graph edge / Providerを追加
-```
-
-生成物に必要な言語別のProviderは、通常のライブラリ関数として静的に構成する。出力Artifactの内容digestが実行前には分からないことは問題ではない。
+generator / compilerのActionを実行し、生成されたfileやmanifestを読んでtarget / graph edge / Providerを追加する処理は、[動的graph拡張](dynamic-graph.md)として許可する。discoveryとは別の経路であり、追加のみ・決定性・検証などの不変条件に従う。出力Artifactの内容digestが実行前には分からないことは問題ではない。
 
 ## 失敗の扱い
 

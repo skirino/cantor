@@ -12,9 +12,9 @@ discovery cache は、入力 source / config snapshot、tool digest、argument�
 
 ## 要件・制約
 
-discovery tool は外部 process として実行しても、通常の build Action とは分離する。discovery は source、lockfile、明示設定など、build Action の出力以外から決定できる入力だけに依存し、どの discovery を実行するかは query と package 規則から決定できなければならない。
+discovery tool は外部 process として実行しても、通常の build Action とは分離する。discovery は source、lockfile、明示設定など、build Action の出力以外から決定できる入力だけに依存し(Action 出力を使う拡張は discovery ではなく動的 graph 拡張である)、どの discovery を実行するかは query と package 規則から決定できなければならない。
 
-初期実装では、discoveryで生成したtargetも含め、必要な依存closureを通常Action開始前に確定する。label重複、未定義dependency、cycle、attribute検証を実行前に行える範囲でdiscoveryを構成し、確定後のimport解析やAction出力を確定済みgraphへ戻さない。将来の部分graph単位の実行を含む確定条件は[graph freezing](../planning/graph-freezing.md)に従う。
+discoveryで生成したtargetも含め、そのdiscoveryに依存するActionの開始前に、追加分を確定・検証する。label重複、未定義dependency、cycle、attribute検証を、確定前に行える範囲でdiscoveryを構成する。確定後のimport解析を確定済みgraphへ戻さない。Action出力を入力にする拡張は[動的graph拡張](../planning/dynamic-graph.md)として別に扱い、そのcacheは[evaluation cache](evaluation-cache.md)で扱う。確定条件は[graph freezing](../planning/graph-freezing.md)に従う。
 
 通常 Action Cache と discovery cache の key と invalidation を共有しない。Action の command / input root 等を基準とする cache と、source / config snapshot と discovery tool の identity を基準とする cache は、異なる purpose を持つ。
 
@@ -22,4 +22,4 @@ cache object の配置、参照関係、GC、retention policy はこの spec の
 
 ## 未決事項
 
-dynamic target discovery の反復範囲と、import 解析をどこまで認めるかは未決である。ただし、graph 確定前に必要 closure が有限に確定し、build Action 出力に依存しないことは維持する。cache key の具体的な snapshot 表現も、source layout とあわせて確定する必要がある。
+dynamic target discovery の反復範囲と、import 解析をどこまで認めるかは未決である。ただし、discovery 自体が有限に終了し、build Action 出力に依存しないことは維持する。cache key の具体的な snapshot 表現も、source layout とあわせて確定する必要がある。

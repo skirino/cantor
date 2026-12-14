@@ -17,7 +17,8 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 
 - 同じtargetをUnison製typed ruleと外部process + JSONの双方で生成する
 - coreが同一の正規化済みgraph / Action IRを得られることを確認する
-- graph確定前に動的targetを追加し、確定後には追加できないことを確認する
+- discoveryによるtarget追加がgraph確定前に完了し、確定済み部分を変更できないことを確認する
+- Actionの生成物の内容から動的graph拡張でtarget / Providerを追加でき、追加のみ・検証・有限性の不変条件を守ることを確認する
 - generator Actionが`PythonLibraryInfo`等を公開できるUnison製rule pathを確認する
 - `pythonLibrary` / `pythonTest`等が、手書きとgeneratorのtargetを同じ扱いで利用できることを確認する
 - discovery cacheと通常Action Cacheを分けたinvalidationを確認する
@@ -46,7 +47,7 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 - `pyproject.toml + uv.lock`から環境ArtifactTreeを作る
 - 検証とmanifest生成をActionとして構成する
 - 環境全体を後続build / testの入力として使う
-- 出力内容をtarget discoveryへ戻さないことを確認する
+- 環境ArtifactTreeやmanifestの内容を動的graph拡張に使う場合に、不変条件を守ることを確認する
 
 ## 大規模化と測定
 

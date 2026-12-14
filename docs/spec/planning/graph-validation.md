@@ -4,11 +4,11 @@
 
 確定したgraphに対する検証と、graph情報を活用するqueryの扱いを定義する。
 
-targetを新たに追加するdiscoveryは[graph freezing](graph-freezing.md)の前に終わっている。ここで扱う検査は、build graphを書き換える処理ではない。
+targetを新たに追加するdiscoveryと[動的graph拡張](dynamic-graph.md)は、それぞれの追加分が検証を通ってから確定する。ここで扱う検査は、確定済みのbuild graphを書き換える処理ではない。
 
 ## 検証対象
 
-通常のbuildでは、初期実装において今回materializeした依存closureを検証する。将来の部分graph単位の実行では、開始するActionに必要な確定済み部分を検証する。必要に応じて、次を検査する。
+開始するActionに必要な確定済み部分と、discovery / 動的拡張で追加された部分を検証する。依存closure全体を確定してから実行する実装では、そのclosure全体を検証する。必要に応じて、次を検査する。
 
 - 未定義の依存targetがないこと
 - 同じlabelを複数targetが衝突なく占有していること

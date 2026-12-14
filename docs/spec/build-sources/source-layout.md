@@ -22,7 +22,7 @@ cold 時に repository 内の全 build source を load / parse / typecheck す�
 
 正規の依存方向は、各 target 定義から必要な rule library や dependency への参照である。必要な definition を選択的に評価しても、事前の中央集約 load が全域に及ぶなら lazy load の要件を満たさない。一方、`build //...` や repository 全体の検査など、明示的に全域を対象とする query では全域の評価が必要になる。
 
-source / config に基づく外部 discovery の入力・実行規則と反復範囲は[target discovery](../planning/target-discovery.md)を正本とする。Action 出力を label 解決や package metadata の構築へ戻さない。
+source / config に基づく外部 discovery の入力・実行規則と反復範囲は[target discovery](../planning/target-discovery.md)を正本とする。Action 出力を label 解決や package metadata の構築に使う場合は、[動的 graph 拡張](../planning/dynamic-graph.md)の規則に従う。
 
 ## 未決事項
 

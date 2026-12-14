@@ -16,7 +16,7 @@ cache によって全 target の eager 登録や全 target list の生成を必�
 
 評価の key には、対象定義だけでなく、その評価が参照する configuration と discovery dependency を反映する。依存する discovery 結果が変わった場合に古い評価結果をそのまま使わないことが必要だが、その追跡方法は確定していない。
 
-target 評価の結果を IR 生成や Action Cache と同一の key で扱わない。また、Action 出力から Provider や target を再評価する経路を cache の更新方法として追加しない。
+target 評価の結果を IR 生成や Action Cache と同一の key で扱わない。[動的 graph 拡張](../planning/dynamic-graph.md)の結果は、入力 Artifact の内容 digest と拡張の定義・configuration を鍵に cache できる。ただし、拡張を経ずに Action 出力から Provider や target を再評価する経路を、cache の更新方法として追加しない。
 
 ## 未決事項
 

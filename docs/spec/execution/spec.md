@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-queryから確定した静的graph IRのActionを、local / remoteで共通の意味論とprocess境界を使って実行する構成を定義する。
+queryから確定したgraph IRのActionを、local / remoteで共通の意味論とprocess境界を使って実行する構成を定義する。
 
 ## 全体構成
 
@@ -11,7 +11,7 @@ build tool / engine、broker、execution workerは別processとする。build to
 ```text
 query起点のbuild definition / target discovery
   ↓ lazy load / 必要な評価
-Target / Provider / Artifact / 必要範囲の静的graph IR
+Target / Provider / Artifact / 必要範囲のgraph IR(動的拡張で追加される)
   ↓
 build tool process: Unison製engine / scheduler
   ↓ Action object referenceを含む依頼

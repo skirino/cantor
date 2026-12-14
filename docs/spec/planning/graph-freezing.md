@@ -2,9 +2,9 @@
 
 ## 目的とscope
 
-build / testに必要なgraphを、各Actionの実行前に確定するための要件を定義する。初期実装が採る全依存closure確定後の実行手順と、将来の部分graph単位の実行を区別する。
+各Actionの実行前に、そのActionに必要なgraphを確定するための要件を定義する。確定は一度に行うとは限らず、[動的graph拡張](dynamic-graph.md)により段階的に追加される。
 
-静的であるとは、repository全体を一括materializeすることでも、targetを静的な宣言fileだけで書くことでもない。**通常のbuild Actionの結果が分からなくても、そのActionに必要な依存関係を確定できること**を意味する。
+確定済みであるとは、repository全体を一括materializeすることでも、targetを静的な宣言fileだけで書くことでもない。**そのActionと推移的な依存関係が確定・検証済みであり、以後変更されないこと**を意味する。
 
 ## Repository graphとbuild graph
 
@@ -16,54 +16,55 @@ repository全体
   queryに応じて評価・発見し、確定した部分graphの集合
 ```
 
-確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryはその対象全域をmaterializeする。
+確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryはその対象全域をmaterializeする。動的拡張がある場合、closureは拡張の評価によって広がる。
 
 ## 確定の単位と実行順
 
-**初期実装**では、要求targetの必要な依存closure全体を評価・発見してgraphを確定し、検証を終えてから、いずれの通常Actionも開始する。
+通常Actionは、そのActionと推移的な依存関係が確定・検証された時点で開始できる。
 
 ```text
-queryに必要な全依存closureの評価 / discovery
+queryに必要な依存closureの評価 / discovery
   ↓
-graphの確定 / 検証
+部分graphの確定 / 検証
   ↓
 準備できたActionの実行
+  ↓
+(拡張点の入力Artifactが確定したとき)
+動的拡張の評価 → 追加分の検証 → 部分graphへ追加
+  ↓
+追加されたActionの実行 …
 ```
 
-**将来のpipeline**では、各Actionについて、そのActionと依存関係を含む必要部分graphを確定・検証した時点で実行を開始できる。確定済み部分graphのActionを、まだ評価していない他のtargetの評価 / discoveryと並行できる。
-
-この場合も、評価 / discoveryの入力はsource、config、package規則等であり、実行済みActionの出力には依存しない。確定済み部分を変更せず、Action結果と無関係な残りのtargetを別の部分として追加・確定する限りでpipelineを許可する。初期実装の順序と将来のschedulingは[execution scheduling](../execution/scheduling.md)にも従う。
+動的拡張を使わないbuildでは、依存closure全体を確定・検証してからいずれのActionも開始する実装でもよい。これは最適化の選択であり、確定済み部分以外の評価 / discoveryとAction実行を重ねる場合も、次の不変条件に従う。実装順序と並行化は[execution scheduling](../execution/scheduling.md)にも従う。
 
 ## 確定する情報
 
-少なくとも、開始するActionとその依存関係に必要な次の情報が得られていなければならない。初期実装では、これを要求targetの依存closure全体について満たす。
+開始するActionとその依存関係に必要な次の情報が得られていなければならない。
 
 - 必要なtargetの集合とlabel
 - target間の依存edge
-- 静的に構成するProvider
+- Provider(拡張待ちの部分があれば、その旨)
 - 必要なActionの入力Artifact / input root
 - 宣言された出力pathまたはArtifactTree
 - command、環境、platform、execution / cache policyを含むActionSpec
 - 対象configurationとtoolchainなどAction identityに必要な情報
 
-生成Artifactの内容digest、生成file一覧、manifestの内容、test結果はこの時点では不明でよい。これらはActionの結果として後続Actionへ渡す情報であり、graphを再構成する情報ではない。
+生成Artifactの内容digest、生成file一覧、manifestの内容、test結果は、生成するActionの完了までは不明でよい。これらは後続Actionへ渡す情報であり、拡張の入力にもなる。
 
 ## Freeze後の不変条件
 
-確定済みの部分graphについて、通常Actionの正常終了・異常終了・出力内容のいずれによっても、次を変更してはならない。
+確定済みの部分について、Actionの正常終了・異常終了・出力内容、および動的拡張のいずれによっても、次を変更・削除してはならない。
 
-- targetの定義や対応付けられた静的Provider
+- targetの定義や対応付けられたProvider
 - 確定済みのdependency edge
 - Actionの入力や宣言された出力
 - 確定済みのAction間の依存関係
 
-初期実装では依存closure全体を先に確定するため、Action開始後にtargetやedgeを追加しない。将来のpipelineで確定済み部分以外のtargetを追加・評価する場合も、その入力をActionResultとせず、確定済み部分の定義、Provider、edgeを変更しない。
+許されるのは、[動的graph拡張](dynamic-graph.md)の規則に従う**追加**だけである。source / config由来のdiscoveryで、確定済み部分と無関係なtargetを追加・確定することも許される。
 
-常に維持する制約は、**ActionResultをplanへ戻してtarget、graph edge、Provider、Action間の依存を追加・変更しないこと**である。これは、確定済み部分と無関係なtargetのsource / config由来の評価まで一律に禁止する意味ではない。
+## Providerとの関係
 
-## 静的Providerとの関係
-
-Providerの生成は、宣言済みのtarget、入力・出力、静的な値から構成する。Action後のfile contentsを読んでProviderやtarget依存を再計算してはならない。
+Providerは、宣言済みのtarget、入力・出力、静的な値、および動的拡張で得た情報から構成する。拡張を経ずに、Action後のfile contentsを読んでProviderやtarget依存を再計算してはならない。
 
 metadataの段階的な区別は[metadata](../model/metadata.md)で定義する。
 

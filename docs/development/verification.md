@@ -13,10 +13,11 @@
 - [lazy evaluation](../spec/planning/lazy-evaluation.md)
 - [target discovery](../spec/planning/target-discovery.md)
 - [graph freezing](../spec/planning/graph-freezing.md)
+- [動的graph拡張](../spec/planning/dynamic-graph.md)
 
 無関係なsubtreeやtargetを追加し、single target buildでそれらをload / evaluateしないことを確認する。共有dependencyの評価回数、source / config変更時の再評価範囲、discoveryと通常Actionの開始順を記録する。
 
-Actionが新しいtargetやProviderを返そうとする場合に、graphを変更せず規約違反として扱えることも確認する。一方、sourceや明示設定からのgraph確定前discoveryが動くことは別に確認する。
+Actionが新しいtargetやProviderを動的graph拡張を経ずに返そうとする場合は、graphを変更せず規約違反として扱えることを確認する。拡張を経る場合は、追加のみ・検証・有限性の不変条件が守られることを確認する。sourceや明示設定からのdiscoveryは別に確認する。
 
 ### 2. 二つのrule実装方式
 
@@ -78,7 +79,7 @@ CASではclient側の内容digest、小fileのtree / archive、action-cacheと�
 
 - [外部依存](../spec/artifacts/external-dependencies.md)
 
-`pyproject.toml + uv.lock + 固定toolchain`から環境ArtifactTreeを作り、検証 / manifest Actionと後続build / testへ渡す。環境に含まれるfile名やmanifest内容の違いがtarget / graph edgeへ戻らないことを確認する。
+`pyproject.toml + uv.lock + 固定toolchain`から環境ArtifactTreeを作り、検証 / manifest Actionと後続build / testへ渡す。環境に含まれるfile名やmanifest内容をtarget / graph edgeへ反映する場合に、動的graph拡張の不変条件が守られることを確認する。
 
 ### 7. deterministic / chaos実行
 

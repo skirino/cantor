@@ -2,11 +2,11 @@
 
 ## 目的と scope
 
-この spec は、外部 process による target discovery と versioned JSON を使い、言語依存 adapter を介して共通表現へ接続する方式を定義する。言語非依存 core に個別 kind の schema を持ち込まず、外部 process による discovery と build Action 出力による動的 graph 変更を区別する。
+この spec は、外部 process による target discovery と versioned JSON を使い、言語依存 adapter を介して共通表現へ接続する方式を定義する。言語非依存 core に個別 kind の schema を持ち込まず、外部 process による discovery と、build Action 出力を入力にする[動的 graph 拡張](../planning/dynamic-graph.md)を区別する。
 
 ## 外部 discovery の位置付け
 
-外部 discovery は、version 付き JSON を返す[target discovery](../planning/target-discovery.md)の実装方式の一つである。入力と実行の制約、依存 closure の確定、Action 出力を graph へ戻さないという規則は同 spec を正本とする。
+外部 discovery は、version 付き JSON を返す[target discovery](../planning/target-discovery.md)の実装方式の一つである。入力と実行の制約、依存 closure の確定に関する規則は同 spec を正本とする。Action 出力を使う拡張は動的 graph 拡張の規則に従う。
 
 ここでは、外部 discovery から受け取った値をどう検証して共通表現へ接続するかを定義する。
 

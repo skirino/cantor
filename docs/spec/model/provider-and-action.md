@@ -6,7 +6,7 @@
 
 ## 通常の関数による構成
 
-汎用 Action が file list だけを返せるという制約は設けない。汎用 Action には、宣言済みの入力・出力・静的な値から構成した型付きの公開情報(Provider)を付けられ、その結果が `Target<P>` の公開情報となる。
+汎用 Action が file list だけを返せるという制約は設けない。汎用 Action には、宣言済みの入力・出力・静的な値(および動的拡張で得た情報)から構成した型付きの公開情報(Provider)を付けられ、その結果が `Target<P>` の公開情報となる。
 
 言語 rule も同じく通常の関数として表し、利用側は返された値の公開情報を直接組み合わせる。言語専用の wrapper が必要になった場合も、それは engine の特別な機能ではなく、通常の library 関数として定義する。
 
@@ -14,7 +14,7 @@ API の形の例は [design: 汎用 Action と Provider の API 形](../../desig
 
 ## Provider を構成できる情報
 
-Provider は plan 構築時に確定する情報から作る。宣言済みの Artifact や静的な値を含められる一方、Action の実行後に得られる file contents や生成 file 一覧を読んで Provider を決めることはできない。
+Provider は、plan 構築時に確定する情報(宣言済みの Artifact や静的な値)と、[動的 graph 拡張](../planning/dynamic-graph.md)で得た Artifact の内容から作る。拡張を経ずに、Action の実行後に得られる file contents や生成 file 一覧を読んで Provider を決めることはできない。拡張の結果が必要な Provider の値は、拡張が評価されるまで確定しない。
 
 これにより、異なる生成経路の target が同じ `PythonLibraryInfo` 等を公開できる。consumer は、生成経路ではなく公開された interface に依存する。plan 構築時の情報と Action 実行時の情報の区別は、[metadata の3段階](metadata.md)に従う。
 

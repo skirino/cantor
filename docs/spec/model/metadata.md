@@ -30,7 +30,7 @@ target の評価と依存解決の過程で確定し、`Target<P>` の公開情�
 - cycle
 - 統計
 
-query は graph を変更せず、結果を target discovery や Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
+query は graph を変更せず、結果を target discovery、動的拡張、Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
 
 ## C. Action を実行しなければ分からない情報
 
@@ -43,7 +43,7 @@ Action を実行した結果としてだけ得られ、Artifact または実行�
 - 生成物自体の内容
 - テスト結果
 
-この段階の情報を、target の追加、graph edge の変更、Provider の再計算に使用しない。Action の出力を plan へ戻して新たな build 定義を評価することもしない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と graph は事前に宣言する。
+この段階の情報のうち、Artifact の内容は[動的 graph 拡張](../planning/dynamic-graph.md)の入力にでき、拡張を経て target、graph edge、Provider の追加に使える。拡張を経ずに、これらを target の追加、graph edge の変更、Provider の再計算に使用しない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と、拡張点となる依存は事前に宣言する。exit status、stdout / stderr、test 結果を拡張の入力にするかは未決である。
 
 ## 他の情報との境界
 

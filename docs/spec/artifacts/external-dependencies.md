@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この spec は、外部 Python 環境を一つの ArtifactTree として構築し、後続 Action から利用する基本形を示す。環境に含まれる個々の file や、検証後に生成された manifest から build graph を変更しないことを要件とする。
+この spec は、外部 Python 環境を一つの ArtifactTree として構築し、後続 Action から利用する基本形を示す。環境全体を一つの ArtifactTree として扱う基本形を保ち、環境内の file や manifest から build graph を拡張する場合は動的 graph 拡張の規則に従うことを要件とする。
 
 ## モデル
 
@@ -22,8 +22,8 @@ PythonEnvironment ArtifactTree
 
 ## 要件・制約
 
-取得後の個々の file に応じて target や graph edge を追加しない。検証や manifest 生成を Action として構成しても、それらの結果を環境生成 Action より前の target discovery や graph 構築へ戻さない。
+環境全体を必要とする build / test では、その ArtifactTree を通常の Action input として扱う。実行時に得た manifest は、後続 Action の入力として使用できる。
 
-実行時に得た manifest は、後続 Action の入力として使用できる。一方、manifest の内容から Provider を再計算したり、package target や dependency を追加したりする経路は作らない。環境全体を必要とする build / test では、その ArtifactTree を通常の Action input として扱う。
+取得後の個々の file や manifest の内容から package target や dependency を追加する場合は、[動的 graph 拡張](../planning/dynamic-graph.md)として行う。拡張を経ずに、環境生成 Action の結果から Provider を再計算したり、target や dependency を追加したりしない。
 
-この構成は、出力 file 名が未知でも ArtifactTree と graph edge を事前に宣言できるという Artifact model の適用例であり、Action 出力による dynamic graph の例外ではない。
+この構成は、出力 file 名が未知でも ArtifactTree と graph edge を事前に宣言できるという Artifact model の適用例である。拡張を使う場合も、拡張点は事前に宣言する。
