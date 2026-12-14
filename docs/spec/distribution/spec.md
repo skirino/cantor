@@ -16,11 +16,11 @@ object storage
     ▲                         │
     │ referenceを解釈せず中継   │ 実体を取得・保存
     │                         ▼
-broker（TypeScript等） ──→ execution worker（Unison）
+broker（実装は任意） ──→ execution worker（Unison）
   job / lease / routing        依存補填 / deserialize / process実行
 ```
 
-build tool / engineとexecution workerはUnisonで実装し、brokerはTypeScript等で実装できる。serialized Unison payloadはbrokerにとってopaqueであり、`Target<P>`、Provider、Build DSL、言語metadataを解釈しない。Action object、Artifact、stdout / stderr等の実体はobject storageに置き、巨大payloadをbroker messageへbase64等でinline埋め込みしない。
+build tool / engineとexecution workerはUnisonで実装する。brokerの実装言語や実行基盤は要件ではなく、payloadに依存しなければ何で実装してもよい。serialized Unison payloadはbrokerにとってopaqueであり、`Target<P>`、Provider、Build DSL、言語metadataを解釈しない。Action object、Artifact、stdout / stderr等の実体はobject storageに置き、巨大payloadをbroker messageへbase64等でinline埋め込みしない。
 
 Action objectは関数やcodeを含まないデータであり、workerは自身のcodeでそれを解釈・実行する。workerへ配布・補填するのはdeserializeに必要なデータ型の定義だけで、言語ruleやtermは配布しない。言語ruleの評価はbuild tool側で行う。型定義のpublishと補填は[definition loading](definition-loading.md)で定義する。
 

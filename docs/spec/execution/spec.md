@@ -6,7 +6,7 @@ queryから確定したgraph IRのActionを、local / remoteで共通の意味�
 
 ## 全体構成
 
-build tool / engine、broker、execution workerは別processとする。build toolとexecution workerはUnisonで実装し、brokerはpayloadの型や言語に依存しない。Action objectやArtifactの実体はobject storageに置き、brokerへ渡すのは実体への参照と制御情報である。
+build tool / engine、broker、execution workerは別processとする。build toolとexecution workerはUnisonで実装する。brokerはpayloadの型や言語に依存せず、実装言語や実行基盤は要件としない。Action objectやArtifactの実体はobject storageに置き、brokerへ渡すのは実体への参照と制御情報である。
 
 ```text
 query起点のbuild definition / target discovery
@@ -15,7 +15,7 @@ Target / Provider / Artifact / 必要範囲のgraph IR(動的拡張で追加さ�
   ↓
 build tool process: Unison製engine / scheduler
   ↓ Action object referenceを含む依頼
-broker process（TypeScript等、payloadはopaque）
+broker process（実装は任意、payloadはopaque）
   job状態 / lease / cancellation / routing
   ↓
 execution worker process（Unison製）
@@ -58,6 +58,7 @@ brokerはpayloadをdeserializeしない。巨大な値をbase64等でbroker mess
 ## 子spec
 
 - [Action semantics](action-semantics.md): ActionSpec / ActionResultと、REAPIを必須としない場合にも必要な実行上の意味論。
+- [対応platform](platform.md): 初期にtargetとするplatformと、platformごとの制約。
 - [local execution](local-execution.md): localでも使用する別process群と、local disk storeの最適化範囲。
 - [scheduling](scheduling.md): graph確定前後のAction開始、将来のpipeline化、未決の異常系。
 - [distribution](../distribution/spec.md): opaque payload、broker protocol、定義補填、runtime互換性。

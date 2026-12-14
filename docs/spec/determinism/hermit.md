@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この spec は、Linux x86_64 で選択した `Deterministic` / `Chaos` Action に Hermit を適用する際の制御対象、Action key、適用限界を定める。全 Action への一律適用や、build system の必須 backend としての採用は含まない。
+この spec は、Hermit の制約により Linux x86_64 に限って、選択した `Deterministic` / `Chaos` Action に Hermit を適用する際の制御対象、Action key、適用限界を定める。全 Action への一律適用や、build system の必須 backend としての採用は含まない。
 
 ## モデル
 
