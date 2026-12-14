@@ -19,7 +19,7 @@ build system側の規約として、少なくとも次を維持する。これ�
 
 ## ActionSpecとworkerの責務
 
-[ActionSpec](../execution/action-semantics.md)が持つcommand argv、input root digest、宣言output、environment / cwd、platform / worker requirements、tool identity、execution policyを、workerが宣言どおり構成する必要がある。宣言だけで自動的に遮断されるとは扱わず、worker / container / OS sandboxの実装で検証する。
+[ActionSpec](../execution/action-semantics.md)(実行時に入力を内容digestへ解決したもの)が持つcommand argv、input root digest、宣言output、environment / cwd、platform / worker requirements、tool identity、execution policyを、workerが宣言どおり構成する必要がある。宣言だけで自動的に遮断されるとは扱わず、worker / container / OS sandboxの実装で検証する。
 
 - build tool / workerの型定義の配布と、Action内のcompiler / test processの入力制御を別に確認する。
 - 共有diskやlocal cacheの最適化が、未宣言のhost file / stateを入力にする経路にならないようにする。

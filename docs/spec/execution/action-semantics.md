@@ -6,15 +6,24 @@ local / remoteの外部実行に共通して必要なAction表現と、REAPIを�
 
 ## ActionSpec / ActionResult
 
-外部実行とAction Cacheのため、`ActionSpec`は少なくとも次の情報を表現できなければならない: command argv、入力、宣言された出力pathまたはArtifactTree、environment / cwd、platform / worker requirements、timeout、executor / tool identity、execution / cache policy。`ActionResult`は少なくとも、exit status、出力digest、stdout / stderrへの参照、実行metadataを表現できなければならない。
+外部実行とAction Cacheのため、`ActionSpec`は少なくとも次の情報を表現できなければならない: command argv、入力(Artifactへの参照)、宣言された出力pathまたはArtifactTree、environment / cwd、platform / worker requirements、timeout、executor / tool identity、execution / cache policy。`ActionResult`は少なくとも、exit status、出力digest、stdout / stderrへの参照、実行metadataを表現できなければならない。
 
-field構成や、plan時の`ActionSpec`と実行直前に入力digestを解決した値の区別は[design: ActionSpec / ActionResultの構成](../../design/execution/action-spec.md)を参照する。
+## plan時の宣言と実行時の解決
+
+`ActionSpec`は、graph確定時に得られる**宣言**である。入力はArtifactへの参照で表し、入力の内容digestは持たない。
+
+Actionを実行する直前に、すべての入力Artifactが確定している(上流のActionが完了、またはcache hitしている)必要がある。このとき入力を内容digestに解決し、input root digestを得る。
+
+- **Action key**は、入力を内容digestに解決した`ActionSpec`のcanonical表現のdigestである。上流Actionの完了後に初めて計算でき、graph確定時には計算しない。
+- **Action object**(workerへ渡すデータ)は、解決後の`ActionSpec`を表す。workerが入力を取得できる情報(input root digestなど)を含む。
+
+field構成や型の分け方は[design: ActionSpec / ActionResultの構成](../../design/execution/action-spec.md)を参照する。
 
 Action objectは`ActionSpec`を表すデータであり、関数やcodeを含まない。実行の意味はworker側の実装が与え、その差はAction protocol versionとexecutor / tool identityで表す。
 
 brokerへ渡すのはActionSpec全体のinline payloadではなく、object storage上のAction object referenceとrouting等の制御情報である。`ActionSpec` / `ActionResult`の表現と、brokerの[`BrokerEnvelope`](../distribution/broker-protocol.md)は別の層として扱う。
 
-[Action Cache key](../caching/action-cache-identity.md)には、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
+[Action Cache key](../caching/action-cache-identity.md)は、上記のAction keyであり、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
 
 ## REAPIを必須としない範囲
 
