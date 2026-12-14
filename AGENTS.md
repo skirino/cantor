@@ -11,6 +11,11 @@
   command fails on the next operand). Use `sed -i 's/.../.../'` or `sed -i.bak ...` instead.
   GNU-only options of `find` / `tar` / `grep` etc. are safe to use.
 
+## Docs layout (spec / design)
+
+- `docs/spec/` は what(意図された振る舞い・要件)の正本。`docs/design/` は how(API 形、型・field 構成、実行形式、backend 候補)で、`spec/` と同じ領域構成を取る。運用ルールは `docs/design/README.md`。
+- spec に実現手段を書かない。design は spec の確定後に精査する。
+
 ## Code comments
 
 - Do NOT write *what* comments that merely restate what the code does — they add maintenance

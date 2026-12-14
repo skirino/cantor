@@ -6,14 +6,7 @@
 
 ## typed rule の `Target<P>`
 
-Unison製の typed rule 層では、target を label と宣言時 attribute の集合だけでなく、型付きの公開情報を持つ値として扱う。以下は型の形を説明する**概念的な Haskell 表記**であり、確定した Unison API ではない。
-
-```haskell
-data Target p = Target
-  { targetId   :: TargetId
-  , publicInfo :: p
-  }
-```
+Unison製の typed rule 層では、target を label と宣言時 attribute の集合だけでなく、`TargetId` と型付きの公開情報 `P` を持つ値 `Target<P>` として扱う。型の形の例は [design: Target の表現](../../design/model/target.md) を参照する。
 
 `P` は、consumer が必要とする意味ある interface を表す。例えば source を表す Artifact、import paths、dependencies、compile / package artifacts、entry points が含まれうる。これらは生成方法ではなく利用方法に対応する情報なので、手書き source、generator、外部 package のいずれから生成された target でも、同じ型の公開情報を提供できる。
 
@@ -21,17 +14,7 @@ data Target p = Target
 
 ## core の `TargetSpec`
 
-engine core が依存解決と実行計画の構築に使う共通表現は、次の要素を持つ。
-
-```text
-TargetSpec
-  label
-  kind / kind version
-  attributes
-  dependencies
-  declared artifacts
-  actions
-```
+engine core が依存解決と実行計画の構築に使う共通表現は、label、kind / kind version、attributes、dependencies、declared artifacts、actions を持つ。各要素の責務は次のとおり。
 
 - `label` は target を指定し、依存を解決するための名前である。
 - `kind` と `kind version` は、言語依存 adapter が attributes を解釈・検証する際の種別と version を示す。

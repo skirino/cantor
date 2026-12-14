@@ -19,7 +19,7 @@ R2 上でも `cas/`、`unison-objects/`、`action-cache/` の論理分離を維�
 
 ## R2 と conditional write
 
-R2 は S3 API の conditional write をサポートし、CAS の create-only put 等への利用を検討できる。ただし、これは R2 が提供する backend capability であり、内容 digest や ETag の代替ではない。CAS 原則は [CAS](cas.md) を正本とする。
+R2 は S3 API の conditional write をサポートし、CAS の create-only put 等への利用を検討できる。ただし、これは R2 が提供する backend capability であり、内容 digest や ETag の代替ではない。CAS 原則は [CAS](../../spec/storage/cas.md) を正本とする。
 
 client 側の digest 検証、object storage 上の実体への参照、broker の opaque payload 原則は維持する。`Value.load` 等の Unison 機能だけで R2 へ自動接続されるわけではなく、定義同期 protocol と storage adapter が必要である。
 
@@ -70,4 +70,4 @@ local 開発では Miniflare / workerd と local resource を使えるが、clou
 - Cloudflare Containers 上で Unison worker と動的 definition loading が成立するか。
 - Durable Object の shard、dedup / lease と結果整合性の詳細。
 - R2 の実効 latency、bulk 化効果、bucket placement / jurisdiction の運用。
-- 障害・retry の semantics は [scheduling](../execution/scheduling.md)、[broker protocol](../distribution/broker-protocol.md) の未決事項とする。
+- 障害・retry の semantics は [scheduling](../../spec/execution/scheduling.md)、[broker protocol](../../spec/distribution/broker-protocol.md) の未決事項とする。

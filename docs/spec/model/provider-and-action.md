@@ -6,36 +6,11 @@
 
 ## 通常の関数による構成
 
-汎用 Action が file list だけを返せるという制約は設けない。以下は API の形を示す**概念的な Haskell 例**であり、確定した Unison の型や構文ではない。
+汎用 Action が file list だけを返せるという制約は設けない。汎用 Action には、宣言済みの入力・出力・静的な値から構成した型付きの公開情報(Provider)を付けられ、その結果が `Target<P>` の公開情報となる。
 
-```haskell
-runAction
-  :: ActionSpec
-  -> ProviderSpec p
-  -> Plan (Target p)
-```
+言語 rule も同じく通常の関数として表し、利用側は返された値の公開情報を直接組み合わせる。言語専用の wrapper が必要になった場合も、それは engine の特別な機能ではなく、通常の library 関数として定義する。
 
-`ActionSpec` は、command、入力 Artifact、宣言された出力、environment、cwd、platform、cache 方針を持つ。`ProviderSpec p` は、宣言済みの入力・出力・静的な値から `p` を構成し、その結果を `Target<P>` の公開情報とする。
-
-言語 rule も同じく通常の関数として表す。
-
-```haskell
-pythonLibrary
-  :: PythonLibrarySpec
-  -> Plan (Target PythonLibraryInfo)
-```
-
-利用側は返された値を直接組み合わせる。
-
-```haskell
-lib <- pythonLibrary spec
-
-generated <- codeGenerator GeneratorSpec
-  { inputSources = pythonSources (publicInfo lib)
-  }
-```
-
-この例での `pythonSources (publicInfo lib)` は公開情報の参照である。言語専用の wrapper が必要になった場合も、それは engine の特別な機能ではなく、通常の library 関数として定義する。
+API の形の例は [design: 汎用 Action と Provider の API 形](../../design/model/provider-and-action.md) を参照する。
 
 ## Provider を構成できる情報
 

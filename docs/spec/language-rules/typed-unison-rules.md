@@ -6,23 +6,7 @@
 
 ## `Target<P>` を返す通常の library
 
-typed rule は、言語固有の入力から `Target<P>` を構成する通常の関数である。以下は API の形を示す**概念的な Haskell 例**であり、確定した Unison の型や構文ではない。
-
-```haskell
-pythonLibrary
-  :: PythonLibrarySpec
-  -> Plan (Target PythonLibraryInfo)
-```
-
-consumer は label から repository 内の target を検索するのではなく、関数が返した `Target<P>` の値を直接使う。
-
-```haskell
-lib <- pythonLibrary spec
-
-generated <- codeGenerator GeneratorSpec
-  { inputSources = pythonSources (publicInfo lib)
-  }
-```
+typed rule は、言語固有の入力から `Target<P>` を構成する通常の関数である。consumer は label から repository 内の target を検索するのではなく、関数が返した `Target<P>` の値を直接使う。API の形の例は [design: typed rule の API 形](../../design/language-rules/typed-unison-rules.md) を参照する。
 
 `PythonLibraryInfo` 等の `P` は言語依存 rule の内部表現であり、core にはそのまま持ち込まない。rule は core 向けに `TargetSpec` / `ActionSpec` を構成する。`Target<P>` と `TargetSpec` の責務は[Target とその共通表現](../model/target.md)を参照する。
 
@@ -30,7 +14,7 @@ generated <- codeGenerator GeneratorSpec
 
 ## plan 構築を限定する `Build` 相当 ability
 
-Unison実装では、plan 構築を `Build` 相当の ability に限定し、その handler で graph への追加と memoization だけを許可する構成を試す。上の Haskell 例の `Plan` は、この plan 構築の文脈を概念的に表す。
+plan 構築は `Build` 相当の ability に限定する。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
 
 build 定義と typed rule には次を求める。
 

@@ -17,6 +17,5 @@ Unison object transportのidentityと長期保存のAction identityは別であ�
 - [論理storeと保存責務](logical-stores.md): `cas/` / `unison-objects/` / `action-cache/`の用途と保存経路。
 - [CAS](cas.md): 内容digest、immutable content、create-only / conditional write、小fileのbulk化。
 - [retention and GC](retention-and-gc.md): storeごとのowner / root、定義・CAS・cacheのGC。
-- [Cloudflare](cloudflare.md): R2 / Workers / Durable Objects / Containersの候補構成。
 
 object referenceとAction keyの詳細は、それぞれ[object references](../distribution/object-references.md)と[Action Cache identity](../caching/action-cache-identity.md)を正本とする。

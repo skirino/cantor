@@ -18,12 +18,6 @@ Unison definition hash による同一性と、言語 rule の Provider 型の�
 
 小さな build CLI と長寿命の evaluator / compiler を分離してもよい。ただし、短命 CLI と長寿命 daemon のどちらが適するかは設計上の確定事項ではなく、Unison の interpreter / JIT 性能を含めて実 workload で比較する。
 
-## JIT に関する未検証の注記
-
-調査時点の Unison 2.0.2 では、LLVM JIT は experimental・default off であり、通常 mode では 100 回呼出後に compile する。disk cache もないため、短命 query では恩恵が小さい可能性がある。典型的な code について interpreter 比 5〜10 倍という説明は、build workload での実測値ではない。
-
-affine ability handler は JIT 対象だが、非 affine continuation、`IO`、`Code` / `Value` 等では interpreter へ戻る。このため Build / graph handler は単純な設計を先に試し、JIT の効果を前提とせず測定する。
-
 ## 未決事項
 
 独立した rule module 間の `Target<P>` と Provider の型互換性、必要な変換、error 表示は実験で確認する。あわせて、source 更新から parse / typecheck までの時間、無関係定義変更時の再処理量、新規 process / daemon、interpreter / JIT の差を測定する。現時点では、長寿命 daemon や JIT が十分な性能を出すことを要求として確定しない。

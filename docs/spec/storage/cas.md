@@ -30,7 +30,7 @@ CAS object は immutable content として扱う。同じ内容を別の digest 
 
 CAS では create-only put を利用できると、同じ内容 object の競合や不必要な上書きを抑える実装を検討できる。ただし create-only / conditional write は backend capability であり、全 backend が同じ API・整合性を持つ前提にはしない。
 
-Cloudflare R2 では S3 API の conditional write を利用できる。RustFS 等の S3-compatible store を使う場合には、実際に使う API を contract test で確認する。conditional write が無い、または意味が異なる backend への実装詳細はここで一律には定めない。
+採用する backend ごとに、実際に使う API の conditional write 対応を contract test で確認する。conditional write が無い、または意味が異なる backend への実装詳細はここで一律には定めない。
 
 immutable content という設計原則と、conditional write という実装手段を区別する。CAS の成立を特定の conditional write API へ依存させる記述にはしない。
 
@@ -52,4 +52,4 @@ bulk 化は実体配置と操作回数の最適化であり、file の内容検�
 - manifest / archive / bulk 処理の適用単位と、実際の I/O 改善幅。
 - CAS object の owner / root と GC は [retention and GC](retention-and-gc.md) の未決事項とする。
 
-関連: [Cloudflare / R2](cloudflare.md)、[local execution](../execution/local-execution.md)。
+関連: [local execution](../execution/local-execution.md)。

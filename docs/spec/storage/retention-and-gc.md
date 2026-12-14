@@ -59,4 +59,4 @@ worker local の definition cache、container / host 上の disk cache、remote 
 
 現時点では TTL、世代数、mark-and-sweep の詳細、cache hit の有無による存続条件などを決めない。保持政策と実測対象を先に決めず、いずれかの object 群を自動で無期限保存する前提も置かない。
 
-関連: [storage 論理分離](spec.md)、[CAS](cas.md)、[definition loading](../distribution/definition-loading.md)、[Cloudflare の ephemeral disk](cloudflare.md)。
+関連: [storage 論理分離](spec.md)、[CAS](cas.md)、[definition loading](../distribution/definition-loading.md)。

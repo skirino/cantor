@@ -12,31 +12,12 @@
 
 ## versioned JSON と kind schema の境界
 
-以下は、protocol version 1 で一つの `python.library` target を返す JSON の正確な例である。
-
-```json
-{
-  "protocol_version": 1,
-  "targets": [
-    {
-      "label": "//app:lib",
-      "kind": "python.library",
-      "kind_version": 1,
-      "attributes": {
-        "sources": ["app/main.py", "app/util.py"],
-        "dependencies": ["//core:lib"]
-      }
-    }
-  ]
-}
-```
-
-この境界では、二種類の version と schema を区別する。
+外部 JSON では、二種類の version と schema を区別する。
 
 - `protocol_version` は、envelope と target の共通 field を decode する protocol の version である。
 - `kind` と `kind_version` は、`attributes` を解釈する言語別 schema を特定する。
 
-上の例では、`python.library` version 1 の `attributes` に、string 配列の `sources` と、依存 label の string 配列の `dependencies` を含める。これは概念例としての schema であり、全ての kind が同じ属性を持つことを意味しない。core 側の `TargetSpec` では dependencies を依存解決用の共通表現として扱うため、adapter が kind 別 attributes 内の依存 label を検証・解決して正規化する。
+core 側の `TargetSpec` では dependencies を依存解決用の共通表現として扱うため、adapter が kind 別 attributes 内の依存 label を検証・解決して正規化する。JSON の具体例は [design: 外部 rule の JSON 例](../../design/language-rules/external-rule-process.md) を参照する。
 
 ## adapter の検証と core への正規化
 
