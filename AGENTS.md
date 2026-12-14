@@ -50,6 +50,19 @@ anti-patterns.
 - If a required sync or push is blocked, stop and report the exact command and error.
 - Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
 
+### Spec linkage and verification
+
+- Do not write implementation status such as `unimplemented`, `partial`, or `implemented` in
+  normative specs. Keep the spec authoritative for intended behavior, and track execution in bd.
+- For implementation (`feature` / `task`), `spike`, and `bug` issues related to a spec, set the
+  primary spec with `--spec-id "<path>"`. Put any additional spec references in the description.
+  Closing an issue means that its own scope is complete, not that the entire linked spec is
+  implemented or verified.
+- Set `--acceptance` criteria and, when closing the issue, record the verification performed and
+  the covered scope in the close reason or notes. If only part of the intended scope is complete,
+  create and link a follow-up issue for the remainder instead of treating the partial result as
+  full spec compliance.
+
 ### Core Workflow
 
 This protocol applies when handling a beads-managed task. It is subordinate to explicit instructions
