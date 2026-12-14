@@ -7,14 +7,14 @@
 UCM で `.uc` へ compile して `unisonrt` で実行する方法と、bundle によって self-contained executable を作る方法がある。bundle は現状 experimental とされているため、利用前に動作確認が必要である。
 
 ```text
-開発 / compile 環境
+開発 / compile 環境、および build tool(Unison 製 build 定義の load)
   UCM 相当の frontend
     ↓ compile / bundle
-build tool / execution worker
+execution worker
   Unison runtime（UCM なし）
 ```
 
-言語依存 target の多くを外部 discovery で作る構成なら、query ごとに全 BUILD 相当 file を UCM へ投入する必要はない。UCM は主に engine、worker、Unison 製 rule の開発・compile に使う。
+言語依存 target の多くを外部 discovery で作る構成なら、query ごとに全 BUILD 相当 file を UCM へ投入する必要はない。Unison 製 build 定義を query 時に load する場合、build tool は UCM を実行時に使う。
 
 ## 未決
 
