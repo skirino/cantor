@@ -2,7 +2,7 @@
 
 ## 目的とscope
 
-この領域は、実行環境・入力をbuild system側で制御するための規約と、opaque codeの信頼境界を定義する。
+この領域は、実行環境・入力をbuild system側で制御するための規約と、opaqueなUnison objectの信頼境界を定義する。
 
 ## 共通原則
 
@@ -10,7 +10,7 @@ Actionをremoteで実行し、Unisonの型付きobject transportを使っても�
 
 ```text
 reference protocol / remote worker
-  = 値・code・Artifactの受け渡しと実行場所の仕組み
+  = 値・Artifactの受け渡しと実行場所の仕組み
 
 hermeticity
   = 宣言したtoolchain / inputs / environment等から
@@ -25,4 +25,4 @@ OS sandbox / container
 ## 子spec
 
 - [Action入力と実行環境の隔離](input-isolation.md): toolchain、container、environment、入力tree、network、worker固有状態の制御。
-- [opaque codeとOS sandboxの信頼境界](trust-boundary.md): Unison objectのdeserialize /実行と外部processの制御に関する未検証事項。
+- [opaqueなUnison objectとOS sandboxの信頼境界](trust-boundary.md): Unison objectのdeserializeと外部processの制御に関する未検証事項。

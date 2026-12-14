@@ -12,7 +12,7 @@ keyはcommand、入力、toolchain、platform、execution policy、Action protoc
 
 ## 要件・制約
 
-Action の意味を表す canonical 表現と、serialized Unison object の byte 列を区別する。worker への code 配布 cache、worker local の definition cache、runtime / codec の互換性情報を Action Cache key と混同しない。Unison の serialize format や runtime が変化したとき、無関係な Action Cache invalidation が起こらないようにするためである。
+Action の意味を表す canonical 表現と、serialized Unison object の byte 列を区別する。worker への 型定義の配布 cache、worker local の definition cache、runtime / codec の互換性情報を Action Cache key と混同しない。Unison の serialize format や runtime が変化したとき、無関係な Action Cache invalidation が起こらないようにするためである。
 
 逆に、command、入力、toolchain、platform、execution policy 等の Action の意味に関わる差を、transport 上の同一性によって見逃してはならない。Unison definition hash は有用だが、broker protocol、runtime / codec 互換性などの運用上の version 管理を全て代替するものではない。
 

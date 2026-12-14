@@ -37,7 +37,7 @@ Actionが新しいtargetやProviderを動的graph拡張を経ずに返そうと�
 - [定義のload / cache](../spec/distribution/definition-loading.md)
 - [runtime互換性](../spec/distribution/runtime-compatibility.md)
 
-共通bootstrapだけを持ち、UCM / codebaseを持たないworkerを使う。build tool側でのみ定義した新しいtarget / Action typeを送り、未知hashの検出、依存の再帰取得、保存、deserialize、実行までを確認する。
+共通bootstrapだけを持ち、UCM / codebaseを持たないworkerを使う。build tool側で新しく定義したデータ型を含むAction objectを送り、未知の型hashの検出、依存の再帰取得、保存、deserialize、workerの自前codeによる実行までを確認する。
 
 少なくとも次を別々に記録する。
 

@@ -2,7 +2,7 @@
 
 ## 目的とscope
 
-Unison製build toolとexecution workerの間へ、言語非依存のbrokerを挟んでcode / valueを配布するmodelを定義する。
+Unison製build toolとexecution workerの間へ、言語非依存のbrokerを挟んでvalueを配布するmodelを定義する。
 
 ## モデル
 
@@ -22,7 +22,7 @@ broker（TypeScript等） ──→ execution worker（Unison）
 
 build tool / engineとexecution workerはUnisonで実装し、brokerはTypeScript等で実装できる。serialized Unison payloadはbrokerにとってopaqueであり、`Target<P>`、Provider、Build DSL、言語metadataを解釈しない。Action object、Artifact、stdout / stderr等の実体はobject storageに置き、巨大payloadをbroker messageへbase64等でinline埋め込みしない。
 
-workerには、共通protocol、storage client、deserialize、依存補填等のbootstrap定義と、build tool側から配布する言語rule / target type / Action type等の動的定義を区別する。全ruleと全target typeをworkerへ事前bundleしない。それぞれのpublish、補填、実行可能性は子specで定義する。
+Action objectは関数やcodeを含まないデータであり、workerは自身のcodeでそれを解釈・実行する。workerへ配布・補填するのはdeserializeに必要なデータ型の定義だけで、言語ruleやtermは配布しない。言語ruleの評価はbuild tool側で行う。型定義のpublishと補填は[definition loading](definition-loading.md)で定義する。
 
 ## 共通原則
 
@@ -37,7 +37,7 @@ workerには、共通protocol、storage client、deserialize、依存補填等�
 
 - [broker protocol](broker-protocol.md): BrokerEnvelopeと制御情報の責務、未設計のwire format。
 - [object references](object-references.md): digest / size / codec / runtime compatibilityとinline転送の制約。
-- [definition loading](definition-loading.md): root値と依存closureのpublish、fresh workerでの再帰補填。
+- [definition loading](definition-loading.md): Action objectのデータ型定義のpublish、fresh workerでの再帰補填。
 - [runtime compatibility](runtime-compatibility.md): `.uc` / unisonrt / bundle、runtime / codec、Provider型と性能検証。
 
-個々の制御field、reference、動的code配布、runtimeの未検証前提は子specを正本とする。workerと外部processの信頼境界は[hermeticity](../hermeticity/spec.md)、実体の保存は[storage](../storage/spec.md)に委ねる。
+個々の制御field、reference、型定義の補填、runtimeの未検証前提は子specを正本とする。workerと外部processの信頼境界は[hermeticity](../hermeticity/spec.md)、実体の保存は[storage](../storage/spec.md)に委ねる。

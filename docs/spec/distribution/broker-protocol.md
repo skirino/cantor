@@ -16,7 +16,7 @@ BrokerEnvelope
   lease / deadline / cancellation
 ```
 
-`Action object reference` は object storage に保存された serialized Action object を指す。worker はその実体を取得し、必要な定義を補填して deserialize する。command、入力 tree、宣言 output 等は ActionSpec 側の概念であり、broker が編集・検査する field として複製しない。
+`Action object reference` は object storage に保存された serialized Action object を指す。Action object は関数や code を含まないデータであり、worker はその実体を取得し、必要な型定義を補填して deserialize し、自身の code で実行する。command、入力 tree、宣言 output 等は ActionSpec 側の概念であり、broker が編集・検査する field として複製しない。
 
 ```text
 build tool                         broker                         worker

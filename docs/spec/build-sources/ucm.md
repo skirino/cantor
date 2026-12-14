@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この spec は、Unison source の parse / typecheck / compile に必要な frontend(UCM)と、compile 済み program の実行に必要な runtime の責務を分け、どの実行主体が UCM を必要とするかを定める。dynamic な Unison source load と、worker への既存の code transport を同一の仕組みとみなさないことも要件とする。
+この spec は、Unison source の parse / typecheck / compile に必要な frontend(UCM)と、compile 済み program の実行に必要な runtime の責務を分け、どの実行主体が UCM を必要とするかを定める。dynamic な Unison source load と、worker への既存の definition transport を同一の仕組みとみなさないことも要件とする。
 
 ## モデル
 
@@ -23,9 +23,9 @@ UCM は build tool の明示的な component であり、build tool は frontend
 
 - worker は UCM や UCM codebase へ暗黙に access してはならず、UCM なしで動作できなければならない。この制約は worker に対するものであり、build tool が frontend として UCM を使うことを禁じない。
 - build tool が使う UCM の起動、project / codebase の準備、source の取り込みは build tool が管理し、利用者に UCM の操作や存在を意識させないことが望ましい。ただし利用者が UCM を直接使えること(rule library の開発、debug)は妨げない。この望ましさを理由に、frontend との明示的な境界を曖昧にしない。
-- query 時に必要な `BUILD.u` 等の source を選び、parse / typecheck / compile する処理は source frontend の責務である。これに対し、serialized root 値と参照される term / type の依存 closure を storage から取得し、worker が deserialize する処理は code transport の責務である。後者を利用しても、未処理の Unison source の package 解決や typecheck が自動的に行われるとは仮定しない。code transport の詳細は [definition loading](../distribution/definition-loading.md) に委ねる。
+- query 時に必要な `BUILD.u` 等の source を選び、parse / typecheck / compile する処理は source frontend の責務である。これに対し、serialized root 値と参照される型定義の依存 closure を storage から取得し、worker が deserialize する処理は definition transport の責務である。後者を利用しても、未処理の Unison source の package 解決や typecheck が自動的に行われるとは仮定しない。definition transport の詳細は [definition loading](../distribution/definition-loading.md) に委ねる。
 - 実行形式の選択肢は検証対象であり、確定した実行基盤とは扱わない。
 
 ## 未決事項
 
-source layout に応じて必要な package 依存だけを frontend へ渡す方式を、lazy load 要件とあわせて確認する必要がある。UCM なしで unknown definition の補填と deserialize をどこまで通常の Unison library で構成できるかは、code transport 側の重要な未検証前提であり、source frontend の結論から代用しない。
+source layout に応じて必要な package 依存だけを frontend へ渡す方式を、lazy load 要件とあわせて確認する必要がある。UCM なしで unknown definition の補填と deserialize をどこまで通常の Unison library で構成できるかは、definition transport 側の重要な未検証前提であり、source frontend の結論から代用しない。

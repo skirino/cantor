@@ -32,14 +32,14 @@ workerが実体を取得
 
 - digest は内容を特定・検証するために使い、size は実体の大きさを扱うために保持する。
 - codec には serialized bytes を decode するために必要な識別情報を持たせる。未設計の具体 schema は確定しない。
-- Unison code / value では、必要に応じて runtime / serialize format の compatibility 情報を参照に関連付ける。
+- Unison value では、必要に応じて runtime / serialize format の compatibility 情報を参照に関連付ける。
 - 巨大 payload を base64 等で JSON / broker message へ埋め込まない。object storage からの直接 download、stream、bulk 処理を使う。
 - reference を受け渡すことは、参照先や依存 closure が既に存在することの証明ではない。publish と補填は別の責務として実装する。
 - CAS の content digest と ETag を同一視しない。CAS 固有の検証は [CAS](../storage/cas.md) を正本とする。
 
 ## transport identity と Action identity の分離
 
-object reference と definition hash は、今回の code / value transport や definition cache に有用である。一方、stable Action identity は、実行内容を長期的に比較・cache するための別の規約である。
+object reference と definition hash は、今回の value / 定義の transport や definition cache に有用である。一方、stable Action identity は、実行内容を長期的に比較・cache するための別の規約である。
 
 Unison の serialize format、codec、runtime、配布方法が変わっても、それだけで無関係な Action Cache invalidation が起こらないようにする。反対に、同じ stable ActionSpec だからといって、異なる codec / runtime の serialized bytes が常に decode できることにもならない。
 

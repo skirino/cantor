@@ -19,7 +19,7 @@ broker process（TypeScript等、payloadはopaque）
   job状態 / lease / cancellation / routing
   ↓
 execution worker process（Unison製）
-  不足した型・codeの依存をobject storageから補填
+  不足した型定義をobject storageから補填
   deserialize
   ↓
 command / compiler / test等の実行process

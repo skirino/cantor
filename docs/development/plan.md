@@ -2,7 +2,7 @@
 
 この文書は、specの理解と実証のための順序を記録する。仕様の正本は[モデルspec](../spec/model/spec.md)と、そこから辿る各領域のspecとし、この計画を実現不可能な要件の根拠にはしない。
 
-PoCではrepositoryや言語機能の規模を小さくしてよい。一方、全targetのeager登録を前提とする中心APIを採用すると後の設計変更が大きいため、query起点の評価は初期から意識する。また、全workerに全ruleを事前bundleしてしまうとUnisonの主要利点を検証できないため、未知definitionの補填は早い段階で試す。
+PoCではrepositoryや言語機能の規模を小さくしてよい。一方、全targetのeager登録を前提とする中心APIを採用すると後の設計変更が大きいため、query起点の評価は初期から意識する。また、Action objectはデータのみとし、workerは自前のcodeで実行する。deserializeに必要なデータ型定義の補填は早い段階で試す。
 
 ## 第1段階: core IRとquery起点の評価
 
@@ -23,13 +23,13 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 - `pythonLibrary` / `pythonTest`等が、手書きとgeneratorのtargetを同じ扱いで利用できることを確認する
 - discovery cacheと通常Action Cacheを分けたinvalidationを確認する
 
-## 第3段階: local broker / workerと動的code補填
+## 第3段階: local broker / workerと型定義の補填
 
 - build tool、別processのbroker / worker、local disk object storeでActionを実行する
 - opaque object referenceをbrokerで中継する
-- 言語ruleを持たないfresh workerを、UCM / codebaseなしで起動する
-- build tool側だけに定義した新しいtarget type / Action typeをworkerへ送る
-- workerが未知のterm / typeの依存closureをstorageから補い、deserializeして実行できることを確認する
+- fresh workerを、UCM / codebaseなしで起動する
+- build tool側で新しく定義したデータ型を含むAction objectをworkerへ送る
+- workerが未知の型の依存closureをstorageから補い、deserializeでき、自前のcodeで実行できることを確認する
 - 二回目にdefinition transferがcacheで減ることを測る
 - definition cacheを含まないAction Cacheのkeyがruntimeを跨いで安定することを確認する
 
@@ -55,14 +55,14 @@ PoCではrepositoryや言語機能の規模を小さくしてよい。一方、�
 
 - package / module単位のindependent compile cache
 - source更新からparse / typecheckまでの時間
-- definitionのcode loadと依存補填時間
+- 型定義の補填と依存補填時間
 - graph評価とIR生成時間
 - 新規process / daemon、interpreter / JITの比較
 - discovery cache、evaluation cache、Action Cacheのhit時時間
 - 無関係定義変更時の再処理量と、無関係subtreeをloadしないこと
 - 独立rule module間のProvider互換性とerror表示
 - 多数の小fileに対するR2 / local storeの操作回数、latency、throughput
-- object / code / cacheのGCとretention
+- object / 型定義 / cacheのGCとretention
 - 評価と実行のpipeline化
 
 ## Hermit実験

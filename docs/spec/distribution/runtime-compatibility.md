@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-Unison source の compile 環境と、UCM なしで動作する worker の実行環境を区別し、code / value transport に必要な互換性情報を整理する。独立した rule library 間の Provider 型互換性と、runtime 性能の検証項目もここにまとめる。
+Unison source の compile 環境と、UCM なしで動作する worker の実行環境を区別し、value / 定義の transport に必要な互換性情報を整理する。独立した rule library 間の Provider 型互換性と、runtime 性能の検証項目もここにまとめる。
 
 `BUILD.u` 相当の lazy load、UCM frontend、compile cache の詳細は [build sources / UCM](../build-sources/ucm.md) を正本とする。
 

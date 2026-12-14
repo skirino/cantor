@@ -29,9 +29,9 @@ root は単に bucket 内の prefix ではなく、どの有効な管理情報�
 
 ### `unison-objects/`
 
-- build tool が publish した root 値から、term / type と依存 closure をたどれるようにする。
+- build tool が publish した root 値から、型定義と依存 closure をたどれるようにする。
 - worker の definition cache は高速化のための複製であり、shared object storage 側の publish / retention を代替しない。
-- serialized value、code、依存定義、evaluation cache が同じ prefix でも、owner / retention が同じとは限らない。
+- serialized value、型定義、evaluation cache が同じ prefix でも、owner / retention が同じとは限らない。
 - 未参照 definition の root 判定と GC、runtime / codec 更新時の残存 object の扱いは未決である。
 
 ### `action-cache/`
@@ -48,7 +48,7 @@ worker local の definition cache、container / host 上の disk cache、remote 
 - ephemeral disk の消失を shared object の消失と混同しない。
 - worker が cache を失っても、必要 object が publish 済みなら再度取得する構成を検証する。
 - 逆に local cache にだけある未定義 / object が実行を成功させる偶然に依存しない。
-- remote worker と worker local code cache をどの単位で GC するかは、それぞれ別に設計する。
+- remote worker と worker local definition cache をどの単位で GC するかは、それぞれ別に設計する。
 
 ## 未決事項
 

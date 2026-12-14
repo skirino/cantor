@@ -2,7 +2,7 @@
 
 ## 目的と scope
 
-この領域は、build の各処理と、その結果を保持する cache の purpose を対応付ける。source frontend、target discovery、target 評価、Action 実行、worker への code 配布を単一の cache identity で扱わない。
+この領域は、build の各処理と、その結果を保持する cache の purpose を対応付ける。source frontend、target discovery、target 評価、Action 実行、worker への 型定義の配布を単一の cache identity で扱わない。
 
 ## 処理と cache
 
@@ -17,7 +17,7 @@
 
 ## 共通原則
 
-それぞれの cache key は、その処理が依存する入力から作り、他の cache の保存形式や worker local の状態に安易に従属させない。特に worker への code 配布 cache と長期保存する Action Cache の identity を混同しない。
+それぞれの cache key は、その処理が依存する入力から作り、他の cache の保存形式や worker local の状態に安易に従属させない。特に worker への 型定義の配布 cache と長期保存する Action Cache の identity を混同しない。
 
 build 定義と rule library の incremental compile / cache は query 起点の lazy 評価と組み合わせる。repository 全体を単一 executable に compile / link することを実行の前提にせず、無関係な subtree の load や再 compile を要求しない。
 

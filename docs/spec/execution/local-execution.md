@@ -22,7 +22,7 @@ local broker は opaque payload の中身を解釈しない。Action object、Ar
 
 local broker / worker が同じ host にあっても、remote と同じ境界で次を検証できるようにする。
 
-- definition の不足と object storage からの補填
+- 型定義の不足と object storage からの補填
 - deserialize とその失敗
 - worker crash
 - retry、cancellation、cache 判定
@@ -33,9 +33,9 @@ local broker / worker が同じ host にあっても、remote と同じ境界で
 
 - build tool、local broker、local workerの三つを別processで起動し、local workerだけをbuild tool内に組み込まない。local disk object storeは別processを必須とせず、各processがstorage adapter経由で共有する。
 - local worker が build tool の memory、process 内 cache、UCM project / codebase へ暗黙に access してはいけない。
-- worker へ必要な code / value は、remote と同じく serialize、object reference、依存補填によって渡す。
+- worker へ必要な value は、remote と同じく serialize、object reference、型定義の補填によって渡す。
 - local store と broker は endpoint / adapter 差替の対象であり、ActionSpec や Action の意味論を local 用に変えない。
-- fresh worker を UCM や codebase なしで起動し、build tool 側の新しい定義を補填できるかを確認する。
+- fresh worker を UCM や codebase なしで起動し、build tool 側で新しく定義したデータ型を補填して deserialize できるかを確認する。
 
 ## 共有 disk による最適化
 

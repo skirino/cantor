@@ -10,13 +10,15 @@ local / remoteの外部実行に共通して必要なAction表現と、REAPIを�
 
 field構成や、plan時の`ActionSpec`と実行直前に入力digestを解決した値の区別は[design: ActionSpec / ActionResultの構成](../../design/execution/action-spec.md)を参照する。
 
+Action objectは`ActionSpec`を表すデータであり、関数やcodeを含まない。実行の意味はworker側の実装が与え、その差はAction protocol versionとexecutor / tool identityで表す。
+
 brokerへ渡すのはActionSpec全体のinline payloadではなく、object storage上のAction object referenceとrouting等の制御情報である。`ActionSpec` / `ActionResult`の表現と、brokerの[`BrokerEnvelope`](../distribution/broker-protocol.md)は別の層として扱う。
 
-[Action Cache key](../caching/action-cache-identity.md)には、長期保存を前提とした安定したcanonical表現を使う。code配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
+[Action Cache key](../caching/action-cache-identity.md)には、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
 
 ## REAPIを必須としない範囲
 
-REAPI互換は必須としない。Unisonのcode / value transportを利用した独自protocolを第一候補とし、必要になれば共通Action IRからREAPI adapterを後付けできる形を維持する。
+REAPI互換は必須としない。Unisonのvalue / 定義の transportを利用した独自protocolを第一候補とし、必要になれば共通Action IRからREAPI adapterを後付けできる形を維持する。
 
 一方、REAPIを使わなくても、次のAction semanticsは必要である。
 

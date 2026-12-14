@@ -6,7 +6,7 @@
 
 ## モデル
 
-compile cache は、source module、rule library の interface、Unison definition hash 等から作る。Unison の content-addressed code を利用すると、名前ではなく definition hash に基づいて同一性を扱えるため、compile cache と code 配布を簡潔にできる可能性がある。
+compile cache は、source module、rule library の interface、Unison definition hash 等から作る。Unison の content-addressed code を利用すると、名前ではなく definition hash に基づいて同一性を扱えるため、compile cache と 型定義の配布を簡潔にできる可能性がある。
 
 package / module 単位の independent compile cache と query 起点の評価を組み合わせ、変更・cache の状態と要求 target の依存 closure に応じて再処理する。repository 全体を単一 executable に compile / link することを実行の前提にはしない。
 

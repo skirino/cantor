@@ -11,7 +11,7 @@
 | 論理store | 保存するもの | identity / 参照 |
 | --- | --- | --- |
 | `cas/` | 通常file、ArtifactTree manifest、Action output等の不変bytes | 内容digestと、ActionResult等からのreference |
-| `unison-objects/` | serialized value、code、依存定義、evaluation cacheのopaque bytes | definition hash、object reference、codec / runtime compatibility |
+| `unison-objects/` | serialized value、データ型の定義、evaluation cacheのopaque bytes | definition hash、object reference、codec / runtime compatibility |
 | `action-cache/` | Action keyからAction Resultへの対応 | 安定したcanonical ActionSpecに基づくAction identity |
 
 論理分離は、必ず別bucket /別accountにすることを意味しない。一方、同じbucketに置けることは、三つのidentityやretentionを一つにしてよい理由にはならない。
@@ -23,7 +23,7 @@
 ```text
 build tool / worker
   ├─ Artifact / output bytes ───────────→ cas/
-  ├─ root値・code・依存定義・cache値 ───→ unison-objects/
+  ├─ root値・型定義・cache値 ───→ unison-objects/
   └─ Action key / Resultの対応 ─────────→ action-cache/
          │
          └─ referenceをprotocolで受け渡す ─→ broker / 他process
