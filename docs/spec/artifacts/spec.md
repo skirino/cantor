@@ -14,4 +14,5 @@ Artifact / ArtifactTree は、内容や個々の生成file名が実行前に不�
 
 - [ArtifactTreeによる入出力](artifact-tree.md): file名が未確定の生成物とdirectoryの宣言、言語別sourceとの境界。
 - [外部Python環境のArtifactTree](external-dependencies.md): lockfileと固定toolchainから環境を作る具体例。
+- [sourceのArtifact化とsource snapshot](source-artifacts.md): どのsource fileがArtifactになるか、build中の一貫性。
 - [Actionの分割粒度](action-granularity.md): cache /再実行とremote overheadのtradeoff。

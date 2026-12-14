@@ -55,7 +55,7 @@ TargetSpec / 依存の取得
 
 将来の部分graph単位の実行を含む確定条件は[graph freezing](graph-freezing.md)に従う。
 
-discovery結果はcacheできる。cache入力にはsource / config snapshot、discovery tool digest、argument、対象環境、protocol version等を含める。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
+discovery結果はcacheできる。cache入力には[source / config snapshot](../artifacts/source-artifacts.md)、discovery tool digest、argument、対象環境、protocol version等を含める。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
 
 ## Action出力の利用
 
