@@ -34,6 +34,16 @@ graphが確定した後の検査・集計は、原則としてread-onlyにする
 
 これらのqueryは新しいActionをgraphへ追加せず、Providerを再計算しない。対象範囲を広げる場合は、その範囲のsource / definition / discoveryを明示的に評価して別のgraphを得る。
 
+### 動的拡張とquery
+
+read-only queryはActionを実行しない。したがって、[動的graph拡張](dynamic-graph.md)のgenerator Actionも実行せず、拡張の評価もしない。
+
+- 拡張点を含むtargetは、拡張前の状態で扱う。拡張で追加されるtarget / edge / Providerは、queryの結果に含まれない。
+- 拡張が未評価のため結果が部分的になりうる場合、queryの出力でそれを明示する。たとえば、どのtargetが未展開の拡張点を持つかを示す。cycleやunused targetなどの「無い」ことを示す結果は、拡張前のgraphについてのものである。
+- 拡張が既に確定済み(結果が利用可能)の場合にそれをqueryへ反映するかは、設計で決める。反映する場合も、queryのためにgenerator Actionを新たに実行しない。
+
+拡張後のgraphを対象に検査したい場合は、通常のbuildで拡張を確定させる。
+
 ## Failure semantics
 
 必要なgraphの検証に失敗した状態で通常Actionを開始してはならない。errorには、該当targetと、可能であればその生成元となったpackage / definition / discovery recipeを含める。

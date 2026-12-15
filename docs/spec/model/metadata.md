@@ -30,7 +30,7 @@ target の instantiation と依存解決の過程で確定し、`Target<P>` の�
 - cycle
 - 統計
 
-query は graph を変更せず、結果を target discovery、動的拡張、Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
+query は graph を変更せず、Action も実行しない。動的拡張の generator Action も実行しないため、拡張点は未展開のまま扱い、結果が部分的になる場合はそれを明示する([Graph検証とread-only query](../planning/graph-validation.md))。結果を target discovery、動的拡張、Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
 
 ## C. Action を実行しなければ分からない情報
 

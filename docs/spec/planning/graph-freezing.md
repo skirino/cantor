@@ -16,7 +16,7 @@ repository全体
   queryに応じて評価・発見し、確定した部分graphの集合
 ```
 
-確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryはその対象全域をmaterializeする。動的拡張がある場合、closureは拡張の評価によって広がる。
+確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryは、source / definition / discoveryの対象全域を評価する。ただしqueryはActionを実行しないため、動的拡張は評価しない([read-only query](graph-validation.md))。buildでは、動的拡張がある場合、closureは拡張の評価によって広がる。
 
 ## 確定の単位と実行順
 
