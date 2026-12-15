@@ -37,6 +37,13 @@ local broker / worker が同じ host にあっても、remote と同じ境界で
 - local store と broker は endpoint / adapter 差替の対象であり、ActionSpec や Action の意味論を local 用に変えない。
 - fresh worker を UCM や codebase なしで起動し、build tool 側で新しく定義したデータ型を補填して deserialize できるかを確認する。
 
+## 起動・終了と同時のbuild
+
+- 利用者が、local broker / local workerを個別に起動する必要はない。`build` / `test`の実行で、必要なprocessはbuild toolが自動で起動する。
+- local broker / workerは、build間で再利用してよい。build ごとに起動して終了する形でも、常駐させる形でもよい。どちらにするかは、設計と測定で決める([lazy evaluation](../planning/lazy-evaluation.md)の未決事項)。
+- 同じmachineで同時に走る複数のbuildは、同じlocal disk object storeを共有できる。互いの結果を壊さないことは、CASの不変性([CAS](../storage/cas.md))と、Action Cacheの先勝ち([entryの意味](../caching/action-cache-identity.md))で保証する。
+- 同時のbuildが読むsource / configの一貫性は、buildごとに保たれる([source snapshot](../artifacts/source-artifacts.md))。他のbuildの編集や実行は、その保証を変えない。
+
 ## 共有 disk による最適化
 
 同じ host 上の object store や worker 間で、共有 disk による copy 削減を選択してよい。これは実体配置と data path の最適化であり、次を意味しない。

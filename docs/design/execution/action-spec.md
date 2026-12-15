@@ -32,3 +32,7 @@ ActionResult
 ## 出力の属性とdigest(未決)
 
 実行権限、symlink、mtimeなど、出力fileの属性のうちdigestへ含めるものと、その正規化の方法は未決である。specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
+
+## ArtifactTreeの部分pathの表現(未決)
+
+[ArtifactTreeの部分path](../../spec/artifacts/artifact-tree.md#artifacttreeの部分path)の型の形と、digestへの解決方法(tree manifestからの部分path抽出など)は未決である。

@@ -24,6 +24,12 @@ engine core が依存解決と実行計画の構築に使う共通表現は、la
 
 core は `Target<P>` の `P` や `python.library` 等の言語固有 attributes の意味を解釈しない。typed rule と外部 rule adapter は、この `TargetSpec` / `ActionSpec` に正規化する。
 
+## 依存の制限(visibility)
+
+初期は、依存の制限(Bazelの`visibility`のような、どのpackageのtargetが、そのtargetに依存してよいかを制限する仕組み)を持たない。どのtargetも、他の任意のtargetに依存できる。
+
+後から追加できるよう、未決事項とする。追加する場合は、targetの宣言と依存解決の検証として加え、Actionの実行やcacheの規則は変えない。
+
 ## target identity と依存解決
 
 `TargetId` は、instantiation・依存解決において「どの target か」を指す名前であり、label と configuration の組で識別される。初期は一つの build が単一の configuration(利用者の指定、無ければ既定)に限るため、実質的には label で識別される。build / test の対象は label から対象 target を解決し、宣言された dependencies をたどって `TargetId` を特定する。共有された dependency は同じ target として扱い、同一 build 内で評価を一度だけ行う(`TargetId` を単位に memoize できる)。
