@@ -19,6 +19,17 @@ ExecutionPolicy
 
 Action 内の大規模並列 build を一つの deterministic Action にするより、独立した Action を外側の engine で並列実行する構成を優先する。Hermitに適用する詳細な設定とAction keyは[Hermitによるselective execution](hermit.md)を正本とする。
 
+## ExecutionPolicyとplatform
+
+`Deterministic` / `Chaos`は、Actionのplatform(configurationに対応する)がLinux x86_64の場合だけ使える。対応していないplatformのActionに指定された場合は、**errorとする**。
+
+- `Normal`へのfallbackや、別platformのworkerへの黙った切替はしない。policyはAction keyに入る意味の違いであり、configuration / platformの対応も変えないためである。
+- errorは、graphの検証時に、要求されたActionのplatformとpolicyの組から検出する。実行を始めてから失敗する形にはしない。
+- errorには、該当のtarget / Action、指定されたpolicy、そのplatform、対応しているplatformを含める。
+- 対応platformが増えた場合は、この規則の対象platformを更新する。
+
+policyを誰が選ぶか(rule作者がActionに固定するか、利用者がbuild / testの指定で選ぶか)は未決である。どちらの場合も、上のerror規則は変わらない。
+
 ## testの区別
 
 | test 実行 | 確認する対象 |

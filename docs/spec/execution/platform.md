@@ -31,7 +31,7 @@ configurationは、**どのplatform向けのbuildか**を含む。初期はク�
 
 workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。
 - platformはAction keyに反映する。異なるplatformの出力を同一視しない。
-- [Hermitによるdeterministic / chaos実行](../determinism/hermit.md)は、Hermitの制約によりLinux x86_64のworkerでのみ使える。macOS arm64では`Normal`のみとする。
+- [Hermitによるdeterministic / chaos実行](../determinism/hermit.md)は、Hermitの制約によりLinux x86_64のworkerでのみ使える。macOS arm64では`Normal`のみとする。ActionのplatformがLinux x86_64以外であるのに`Deterministic` / `Chaos`が指定された場合は、errorとする([ExecutionPolicyとplatform](../determinism/execution-policy.md#executionpolicyとplatform))。
 
 ## 未決事項
 
