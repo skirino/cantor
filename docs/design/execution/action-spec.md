@@ -28,3 +28,7 @@ ActionResult
 - spec では、plan 時の `ActionSpec`(入力は Artifact 参照)と、実行時に入力を digest へ解決した値(Action key と Action object の元)を区別する。これらを別の型・名前にするか、同じ型の状態違いにするか決める。
 - [汎用 Action と Provider の API 形](../model/provider-and-action.md)の `ActionSpec` の field 列挙との統合。
 - 「Action IR」「Action object」との関係の整理。
+
+## 出力の属性とdigest(未決)
+
+実行権限、symlink、mtimeなど、出力fileの属性のうちdigestへ含めるものと、その正規化の方法は未決である。specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
