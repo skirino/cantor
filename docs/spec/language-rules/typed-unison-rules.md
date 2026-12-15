@@ -14,7 +14,7 @@ typed rule は、言語固有の入力から `Target<P>` を構成する通常�
 
 ## plan 構築を限定する `Build` 相当 ability
 
-plan 構築は `Build` 相当の ability に限定する。その handler は、graph への追加と memoization に加えて、動的拡張のための Artifact 内容の読み取りを扱う。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
+plan 構築は `Build` 相当の ability に限定する。その handler は、graph への追加と memoization に加えて、source / config の読み取りと、動的拡張のための Artifact 内容の読み取りを扱う。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
 
 build 定義と typed rule には次を求める。
 
@@ -23,6 +23,10 @@ build 定義と typed rule には次を求める。
 - build 定義や言語 rule から通常の build Action を直接起動しない。
 - 外部実行が必要な処理は Action として宣言し、実行は engine へ委ねる。
 - 確定済みの Artifact の JSON の内容を読み、target を構築する操作は、`Build` の許可する操作に含める([動的 graph 拡張](../planning/dynamic-graph.md))。読めるのは拡張点の入力として宣言された Artifact に限り、任意の file や storage を読む操作は公開しない。
+- [source snapshot](../artifacts/source-artifacts.md)の範囲の source / config(lockfile、package metadata など)を読む操作は、`Build` の許可する操作に含める。Unison 製 rule による[target discovery](../planning/target-discovery.md)は、この操作で source を読む。
+  - handler は、読んだ file とその内容 digest、列挙した directory とその結果、存在しなかった path を、[読み取り集合](../planning/target-discovery.md)として自動で記録する。plan 作者の申告に頼らない。
+  - snapshot の外の file や、任意の file system への access は公開しない。
+  - 読んだ source は plan 構築の入力であり、Action の入力(Artifact)にはならない。
 - target discovery のための外部 process は通常の build Action とは別に扱う。
 
 外部 discovery の反復や Action 出力の扱いを変更するものではなく、純粋な plan 構築と engine による外部実行を分けるための制約である。
