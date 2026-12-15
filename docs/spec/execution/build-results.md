@@ -39,7 +39,7 @@ remote実行では、出力はCASにある。
 - testごとに、成功 / 失敗 / 実行できなかった(buildの失敗)などの状態と、log(stdout / stderr)への参照を報告する。
 - 要求された範囲のtestがすべて成功した場合だけ、全体を成功とする。
 - 失敗したtestのlogは利用者が参照できる状態にする。どこに取り出すかは設計で決める。
-- 失敗したAction / testの結果をcacheするか、再実行や毎回実行をどう表すかは、Actionの実行政策の課題とする。
+- 失敗したAction / testの結果はcacheされず、次のbuildで再実行される([cacheする結果](../caching/action-cache-identity.md))。
 
 ## 終了状態
 
@@ -56,4 +56,4 @@ remote実行では、出力はCASにある。
 
 - output groupなど、既定以外の出力を選ぶ仕組み。
 - 取り出しの省略(digestのみ)の既定にするかどうか。
-- 失敗した結果のcacheと、flaky test・毎回実行の扱い([Action semantics](action-semantics.md)の実行政策)。
+- 「cacheしない」「常に再実行」のpolicy、flaky testの検出・再試行(現時点では持たない)。

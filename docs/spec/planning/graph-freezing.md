@@ -46,7 +46,7 @@ queryに必要な依存closureの評価 / discovery
 - Provider(拡張待ちの部分があれば、その旨)
 - 必要なActionの入力Artifact / input root
 - 宣言された出力pathまたはArtifactTree
-- command、環境、platform、execution / cache policyを含むActionSpec(入力はArtifact参照で、内容digestは持たない)
+- command、環境、platform、execution policyを含むActionSpec(入力はArtifact参照で、内容digestは持たない)
 - 対象configurationとtoolchainなど、Action keyの材料のうちplan時に決まるもの
 
 生成Artifactの内容digest(したがってAction key)、生成file一覧、manifestの内容、test結果は、生成するActionの完了までは不明でよい。これらは後続Actionへ渡す情報であり、拡張の入力にもなる。
