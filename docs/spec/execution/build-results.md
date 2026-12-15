@@ -10,7 +10,7 @@
 
 targetは、利用者が`build`で要求したときに得たい**既定の出力**(Artifact / ArtifactTree)を宣言できる。
 
-- 既定の出力は[Provider](../model/provider-and-action.md)の一部として公開する。何を既定にするかはrule / adapterが決める。
+- 既定の出力は、engine coreが解釈する[標準の公開情報](../model/target.md#標準の公開情報)の一つである。何を既定にするかはrule / adapterが決める。
 - `build <target>`は、そのtargetの既定の出力を作る。target配下のすべての出力やtransitiveな依存の出力を、利用者へ返す対象にはしない。
 - 既定の出力以外の出力を選んで要求する仕組み(Bazelのoutput group相当)は、必要になった時点で追加する。現時点では既定の出力のみを扱う。
 
@@ -37,20 +37,20 @@ remote実行では、出力はCASにある。
 
 ### testの宣言
 
-targetがtestであることは、[Provider](../model/provider-and-action.md)の一つである**Test Provider**を持つことで宣言する。Bazelの`test = True`のruleに相当する。engine coreは言語固有のruleの種類を解釈せず、Test Providerの有無だけでtestを判断する。
+targetがtestであることは、[標準の公開情報](../model/target.md#標準の公開情報)の一つである**test情報**を持つことで宣言する。Bazelの`test = True`のruleに相当する。engine coreは言語固有のruleの種類を解釈せず、test情報の有無だけでtestを判断する。
 
-- Test Providerは、最低限、次の情報を持つ。
+- test情報は、最低限、次の情報を持つ。
   - testとして実行するcommandと引数
   - 実行に必要な入力(data、実行時の依存)。通常のActionと同じくArtifactの参照で表す。
   - 環境変数
   - timeout
-- `test <target>`は、Test Providerを持つtargetを選び、その情報からtestのActionを作る。Actionは通常のActionと同じ規則(入力隔離、Action key、cache)に従う。
-- `test //...`のようにtargetの集合を指定した場合は、その範囲でTest Providerを持つtargetだけをtestとして実行する。それ以外のtargetは、buildだけを行う。
-- Test Providerを持たないtargetを`test`で明示的に指定した場合は、errorとする。
-- Providerの型は静的に決まるため、どのtargetがtestかは、[動的拡張](../planning/dynamic-graph.md)の評価前でも判断できる。動的拡張で追加されたtargetのTest Providerは、拡張の後で確定する。
+- `test <target>`は、test情報を持つtargetを選び、その情報からtestのActionを作る。Actionは通常のActionと同じ規則(入力隔離、Action key、cache)に従う。
+- `test //...`のようにtargetの集合を指定した場合は、その範囲でtest情報を持つtargetだけをtestとして実行する。それ以外のtargetは、buildだけを行う。
+- test情報を持たないtargetを`test`で明示的に指定した場合は、errorとする。
+- 標準の公開情報の有無は静的に決まるため、どのtargetがtestかは、[動的拡張](../planning/dynamic-graph.md)の評価前でも判断できる。動的拡張で追加されたtargetのtest情報は、拡張の後で確定する。
 - testの成否はBazelと同じく、exit statusが0なら成功、0以外なら失敗とする。
 
-Test Providerの型の形、環境変数の名前、結果fileの扱いは[design](../../design/model/provider-and-action.md)で決める。
+test情報の型の形、環境変数の名前、結果fileの扱いは[design](../../design/model/provider-and-action.md)で決める。
 
 - testの実行はActionであり、cacheの対象とする。その結果は、実行したときと、cacheから得たときで同じ形で報告する。cache hitだったことは結果に示す。
 - testごとに、成功 / 失敗 / 実行できなかった(buildの失敗)などの状態と、log(stdout / stderr)への参照を報告する。

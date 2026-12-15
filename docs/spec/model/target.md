@@ -20,9 +20,19 @@ engine core が依存解決と実行計画の構築に使う共通表現は、la
 - `kind` と `kind version` は、言語依存 adapter が attributes を解釈・検証する際の種別と version を示す。
 - `attributes` は target の宣言内容を保持する。個別 kind の必須属性や型は core ではなく言語依存 adapter が検証する。
 - `dependencies` は他 target への明示的な依存を表し、必要な依存 closure を解決する入力になる。
+- 標準の公開情報(既定の出力、test情報)は、coreが解釈する公開情報である([標準の公開情報](#標準の公開情報))。
 - `declared artifacts` と `actions` は、target に関連付けられた生成物の宣言と処理の記述を保持する。
 
 core は `Target<P>` の `P` や `python.library` 等の言語固有 attributes の意味を解釈しない。typed rule と外部 rule adapter は、この `TargetSpec` / `ActionSpec` に正規化する。
+
+## 標準の公開情報
+
+engine coreは`P`を解釈しない。一方、`build` / `test`など、言語に依存しない操作のために、coreが解釈する**標準の公開情報**を、`P`とは別に持つ。標準の公開情報は`TargetSpec`の一部である。
+
+- **既定の出力**: `build <target>`が作る出力([既定の出力](../execution/build-results.md))。
+- **test情報**: そのtargetがtestであることと、testの実行に必要な情報([testの宣言](../execution/build-results.md#testの宣言))。
+
+ruleは、言語固有の`P`と、標準の公開情報の両方を返す。標準の公開情報を持たないtargetも作れる。標準の公開情報の種類を増やす場合は、engine coreの変更を伴うため、必要性を確認した上で加える。
 
 ## 依存の制限(visibility)
 

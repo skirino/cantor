@@ -27,6 +27,19 @@ configurationは、**どのplatform向けのbuildか**を含む。初期はク�
 - 一つのbrokerは、configurationの異なる複数のclient(build tool)とworkerからの接続を同時に受け付ける。各clientのActionは、そのconfigurationに適合するworkerだけに割り当てられる。
 - 一つのbuildが対象とするconfigurationは、初期は一つに限る。クロスコンパイルや、一つのbuild内での複数configurationは初期の要件にしない([query解決](../planning/query-resolution.md)の未決事項)。
 
+## configurationの構成
+
+configurationは、次で構成する。
+
+- 対象platform(必須)
+- 利用者が渡す設定値(Actionへ渡す環境変数の明示的な指定など)
+
+ruleは、configurationを読んで、Actionの内容(command、環境)を変えられる。変わった内容は、通常の規則で[Action key](../caching/action-cache-identity.md)に反映される。configurationそのものは、Action keyに直接は入らない。
+
+- 環境変数は、configurationの設定値として明示的に指定されたものだけを、Actionへ渡す。host / brokerの環境変数をそのまま渡さない([入力隔離](../hermeticity/input-isolation.md))。
+- buildの種類(debug / release、最適化)や、target固有のオプション(Bazelの`--define`相当)は、初期は必須としない。必要になった時点で、configurationの設定値として加える。
+- testの引数やフィルタ(特定のtestだけを実行する、など)は、configurationではなく、testのActionを作るときの**実行時の指定**とする。指定された引数は、そのtestのActionの内容(command、環境)に反映され、Action keyに入る。
+
 ## configurationの選択
 
 - 利用者は、`build` / `test`の指定で、対象platformを明示してconfigurationを選べる。たとえばmacOS arm64のbuild toolから、Linux x86_64向けにbuildできる。
