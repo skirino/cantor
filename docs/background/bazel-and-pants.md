@@ -1,6 +1,6 @@
 # Bazel / Pantsに感じたpain points
 
-この文書は、unibuildの設計動機を記録する背景資料であり、Bazel / Pantsとの完全な機能比較ではない。規約の正本は各[spec](../spec/planning/spec.md)とする。
+この文書は、cantor-buildの設計動機を記録する背景資料であり、Bazel / Pantsとの完全な機能比較ではない。規約の正本は各[spec](../spec/planning/spec.md)とする。
 
 中心となる不満は、「生成されたsource fileを一切利用できない」ことではない。**汎用Actionの生成物に必要なProviderを直接付けて、その公開情報を通常の値として後続のbuild定義へ渡しにくい**ことである。
 
