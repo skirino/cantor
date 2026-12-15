@@ -29,7 +29,7 @@ build system側の規約として、少なくとも次を維持する。これ�
 - network専用Actionが作ったArtifactTreeはmanifest等も含めて後続Actionの入力となるが、その内容をgraphやProviderに反映する場合は[動的graph拡張](../planning/dynamic-graph.md)に従う。
 - [Action identity / cache](../caching/action-cache-identity.md)には、実行政策やtoolchain等の必要な差を反映する。
 
-- discoveryはActionの出力を入力にしない一方、tool、source / config snapshot、environmentはActionと同じ規約で宣言し、discovery cacheのkeyに反映する。discoveryの実行基盤(workerと同じ基盤か、別のexecutorか)によらず、同じ規約を満たす。
+- discoveryはActionの出力を入力にしない一方、tool、environmentはActionと同じ規約で宣言し、discovery cacheのkeyに反映する。読むsource / configは、[読み取り集合](../planning/target-discovery.md)として記録し、cacheの再利用判定に使う。discoveryの実行基盤(workerと同じ基盤か、別のexecutorか)によらず、同じ規約を満たす。
 
 ## 検証対象
 

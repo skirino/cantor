@@ -19,6 +19,18 @@ discovery結果は、次のようなbuild Actionの出力以外の情報から�
 
 個々のtargetに依存関係を記述する代わりにsource / import解析を使う場合も、graph確定前の有限なdiscoveryとして構成できる。解析対象の範囲と終了条件を明確にしなければならない。
 
+## discoveryが読むfileと読み取り集合
+
+discoveryは、[source snapshot](../artifacts/source-artifacts.md)の範囲のfileを読む。import解析などのために、BUILD.uで宣言されていないfileを読んでよい。これらはplan構築の入力であり、Actionの入力(Artifact)にはならない。
+
+discoveryは、実際に読んだものを**読み取り集合**として記録する。
+
+- 読んだfileと、その内容digest
+- 列挙したdirectoryと、その列挙結果
+- 存在を確認して、存在しなかったpath
+
+読み取り集合は、discoveryの結果と対にして保持する。snapshotの外(host全体のfileなど)は読まない。これは[入力隔離](../hermeticity/input-isolation.md)の規約による。記録の実現方法(engineが読み取りを仲介するか、discovery processが申告するか)は[design](../../design/README.md)で決める。
+
 ## 実装方式
 
 言語依存のdiscovery処理は、次のどちらでも実現できる。
@@ -55,7 +67,7 @@ TargetSpec / 依存の取得
 
 将来の部分graph単位の実行を含む確定条件は[graph freezing](graph-freezing.md)に従う。
 
-discovery結果はcacheできる。cache入力には[source / config snapshot](../artifacts/source-artifacts.md)、discovery tool digest、argument、対象環境、protocol version等を含める。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
+discovery結果はcacheできる。cache入力には、discovery tool digest、argument、対象環境、protocol version等を含める。読んだsource / configは、上の読み取り集合で照合する。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
 
 ## Action出力の利用
 

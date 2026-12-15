@@ -6,9 +6,18 @@
 
 ## モデル
 
-discovery cache は、入力 source / config snapshot、tool digest、argument、対象環境、protocol version 等から作る。外部 discovery tool の実行結果として、target 群と依存を取得し、graph 確定前の configuration / discovery 処理として利用する。
+discovery cache は、tool digest、argument、対象環境、protocol version 等から作る。source / config は、repository 全体の snapshot ではなく、[discovery の読み取り集合](../planning/target-discovery.md)で扱う。外部 discovery tool の実行結果として、target 群と依存を取得し、graph 確定前の configuration / discovery 処理として利用する。
 
 同じ対象が複数の dependency から参照された場合に、package discovery を target ID / discovery key 等で memoize することも、この処理の重複を避ける境界の一部である。
+
+## 再利用の判定
+
+cache entry は、discovery の結果と、そのときの読み取り集合を持つ。
+
+- 同じ tool digest、argument、対象環境、protocol version の entry を探し、読み取り集合を現在の snapshot と照合する。読んだ file の内容 digest、列挙した directory の結果、存在しなかった path のすべてが一致する場合に限り、結果を再利用する。一つでも異なれば、discovery を再実行する。
+- 読み取り集合に含まれない file の変更は、再利用を妨げない。無関係な file や package の変更で、discovery cache は無効にならない。
+- 再実行した結果は、新しい読み取り集合とともに保存する。
+- 読み取り集合の照合は、要求 target の discovery に必要な file だけを対象にし、repository 全域の走査を必要としない。
 
 ## 要件・制約
 
@@ -22,4 +31,4 @@ cache object の保存先は未決であり([logical stores](../storage/logical-
 
 ## 未決事項
 
-dynamic target discovery の反復範囲と、import 解析をどこまで認めるかは未決である。ただし、discovery 自体が有限に終了し、build Action 出力に依存しないことは維持する。cache key の具体的な snapshot 表現も、source layout とあわせて確定する必要がある。
+dynamic target discovery の反復範囲と、import 解析をどこまで認めるかは未決である。ただし、discovery 自体が有限に終了し、build Action 出力に依存しないことは維持する。読み取り集合の具体的な表現と、照合の実現方法は、source layout とあわせて確定する必要がある。
