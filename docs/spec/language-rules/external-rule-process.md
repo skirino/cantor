@@ -32,6 +32,16 @@ JSON decoder / validator を含む言語依存 adapter が、次を検証する�
 
 外部 JSON によって作った target と Unison製 typed rule の target は、core 上では同じ共通表現に接続する。ただし、実行時に得た `kind` 名だけから任意の型 `P` を持つ `Target<P>` を自動復元できるとは限らない。外部 JSON の検証済み attribute と、Unison の型付き公開情報の保証を同一視しない。
 
+## 外部JSONのtargetのProviderと依存
+
+外部discoveryや外部JSONが返したtargetも、[Provider](../model/provider-and-action.md)を持てる。Unison製のtyped ruleが、外部由来のtargetに依存して、その公開情報を型付きで読めるようにするためである。
+
+- JSONは、そのtargetが公開するProviderの**型**を宣言する。宣言できるのは、typed ruleが理解する既知の型(例: `PythonLibraryInfo`)に限る。型の名前の表し方は[design](../../design/language-rules/external-rule-process.md)で決める。
+- 言語依存adapterが、宣言された型に対してJSONの内容を検証し、型付きのProviderの値に変換する。変換できない、または未知の型を宣言した場合は、errorとする。
+- Providerの型は静的に決まる。[動的graph拡張](../planning/dynamic-graph.md)の規則と同じである。
+- 変換できたtargetは、typed ruleのtargetと同じ`Target<P>`として、他のtyped ruleから使える。
+- Providerを宣言しないtargetは、engine coreの`TargetSpec`としてだけ使える。typed ruleは、そのProviderを読めない。依存関係を張るだけの利用は妨げない。
+
 ## 未決事項
 
 - Unison製 typed rule と外部 JSON adapter に、それぞれどの機能を持たせるかは未決である。core / rule の論理境界は維持するが、process 化は必須にしない。

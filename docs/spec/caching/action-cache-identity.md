@@ -37,6 +37,23 @@ Action Cacheには、成功したActionの結果だけを保存する。失敗�
 - 「cacheしない」「常に再実行する」といった、Actionごとのcache policyは現時点では持たない。必要になった時点で、Action keyへの反映も含めて追加する。
 - flaky testで一度成功した結果は、同じAction keyである限りcacheから返される。flakyの検出や再試行は、この仕様の範囲外とする。
 
+## entryの意味
+
+### hitの定義
+
+Action Cacheのentryが見つかっても、そのentryが指す出力(CASのobjectなど)が**すべて取得できる**場合に限り、cache hitとする。出力が1つでも取得できない場合(GCやevictionによる消失など)は、missとして扱い、Actionを再実行する。Bazelのremote cacheと同じ扱いである。
+
+- 取得できない出力を持つentryを、hitとして後続Actionへ渡さない。
+- 取得できないentryは、再実行の結果で置き換えてよい。次項の先勝ちの例外とする。
+- [動的graph拡張](../planning/dynamic-graph.md)の「固定した結果が失われた場合」も、この判定に従う。
+
+### 同じkeyの結果
+
+同じAction keyのentryは、一度書いたら変更しない(**先勝ち**)。同じkeyに対して別々の結果が公開されようとした場合(非決定的なActionや、並行して実行された重複)は、先に公開されたentryを残す。後から来た結果は、entryとして採用しない。
+
+- build systemは、同じkeyの結果が異なることを検出しない。出力が決定的であることはActionの作者の責務である([hermeticity](../hermeticity/spec.md))。
+- 並行して実行された重複を、そもそも避けるか(dedup)は[scheduling](../execution/scheduling.md)の未決事項とする。先勝ちは、dedupの有無によらず結果を一意に保つための規則である。
+
 ## 要件・制約
 
 Action の意味を表す canonical 表現と、serialized Unison object の byte 列を区別する。worker への 型定義の配布 cache、worker local の definition cache、runtime / codec の互換性情報を Action Cache key と混同しない。Unison の serialize format や runtime が変化したとき、無関係な Action Cache invalidation が起こらないようにするためである。
