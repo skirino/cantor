@@ -4,7 +4,7 @@
 
 静的に書かれたtarget宣言だけに限定せず、sourceや設定から新しいtargetを発見するための共通契約を定義する。
 
-discoveryという言葉は、source / configから必要なtarget群をActionの実行前に得る処理を指す。Actionの生成物を入力にする拡張は、[動的graph拡張](dynamic-graph.md)として区別する。
+discoveryという言葉は、source / configから必要なtarget群をActionの実行前に得る処理を指す。Actionの生成物を入力にする拡張は、[動的graph拡張](dynamic-graph.md)として区別する。両者の分担は[planning](spec.md#discoveryと動的graph拡張の分担)に従う。discoveryの結果は、read-only queryにも反映される。
 
 ## 許可する入力
 

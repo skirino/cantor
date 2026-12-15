@@ -4,6 +4,8 @@
 
 Actionが生成したArtifact / ArtifactTreeの内容(生成file一覧、manifest、生成source等)を読み、そこから新しいtarget、dependency edge、Providerを得ることを可能にする。[target discovery](target-discovery.md)がsource / configだけを入力にするのに対し、この拡張はActionの生成物を入力にする。
 
+discoveryとの分担は[planning](spec.md#discoveryと動的graph拡張の分担)に従う。拡張の結果は、read-only queryには反映されない([graph検証とread-only query](graph-validation.md))。
+
 拡張の評価方法や型の形は扱わない。ここでは、拡張を許す際に維持する不変条件を定める。
 
 ## 動的拡張
