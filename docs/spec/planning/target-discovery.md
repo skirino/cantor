@@ -47,6 +47,14 @@ Unison製rule
 
 どちらの方式でも、coreへ到達した後のgraph確定手順と実行規則を共通にする。Unison製ruleを選んだ場合は外部JSON protocolを必須にしない。
 
+## discoveryのtoolの入手と実行環境
+
+外部discoveryのtoolは、[toolchainの入手](../hermeticity/network-fetch.md#toolchainの入手)の規則(版の固定、checksumの検証)で入手する。入手は、discoveryの前に行う必要がある。
+
+- toolの入手は、graphを変えず、cacheへtoolを置くだけである。そのため、[read-only query](graph-validation.md)でも行ってよい。read-only queryが行わないのは、buildのActionの実行である。
+- discoveryのprocessは、通常のActionと同じ隔離の規約の下で、[configuration](../execution/platform.md)の対象platformに対応する実行環境で動かす。たとえば、macOS arm64のbuild toolからLinux x86_64向けのconfigurationを使う場合、discoveryはLinux x86_64の実行環境で動かす。
+- discoveryのprocessを、Actionの実行と同じ機構(worker)で動かすかどうかは、[design](../../design/language-rules/external-rule-process.md)で決める。どちらでも、graphに入るActionとしては扱わない。
+
 ## 実行と通常Actionの区別
 
 外部discovery processも外部実行だが、compilerやgeneratorによる通常のbuild Actionとは別に扱う。ただし、toolchainのpin、environmentのallowlist、入力の宣言、network取得の禁止などの[入力隔離の規約](../hermeticity/input-isolation.md)は、通常のbuild Actionと同様に適用する。
@@ -82,4 +90,4 @@ discoveryが入力を解釈できない、未定義targetを返す、labelを重
 - import解析をどこまでdiscoveryの標準経路にするか
 - 新しいtargetがさらにdiscoveryを生む場合の反復の制限と終了検出
 - packageごとの複数discovery recipeの順序と重複扱い
-- discovery processを通常Actionのworkerと同じ基盤に載せるか、別のcontrol-plane executorにするか(いずれでも入力隔離の規約を満たす)
+- discovery processの実行を、Actionのworkerと同じ基盤に載せるか、別のexecutorにするか(designで決める。いずれでも入力隔離の規約と、対象platformの規則を満たす)

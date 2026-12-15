@@ -52,6 +52,7 @@ local broker / worker が同じ host にあっても、remote と同じ境界で
 - UCM codebase への暗黙の依存
 - reference protocol の省略
 - 入力宣言や content digest 検証の省略
+- [入力の保護](action-semantics.md#入力の保護と書き込み可能な場所)(Actionが入力を書き換えても、共有 disk 上の object に影響しないこと)の省略
 
 共有 disk によって copy を減らす場合でも、remote で必要な object の所在と整合性を別の特別ルールで曖昧にしない。
 

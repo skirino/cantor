@@ -32,7 +32,7 @@ graphが確定した後の検査・集計は、原則としてread-onlyにする
 - cycleの検出
 - unused targetの検査
 
-これらのqueryは新しいActionをgraphへ追加せず、Providerを再計算しない。対象範囲を広げる場合は、その範囲のsource / definition / discoveryを明示的に評価して別のgraphを得る。
+これらのqueryは新しいActionをgraphへ追加せず、Providerを再計算しない。buildのActionも実行しない。ただし、discoveryに必要なtoolの[入手](target-discovery.md#discoveryのtoolの入手と実行環境)は、graphを変えないため、行ってよい。対象範囲を広げる場合は、その範囲のsource / definition / discoveryを明示的に評価して別のgraphを得る。
 
 ### 動的拡張とquery
 

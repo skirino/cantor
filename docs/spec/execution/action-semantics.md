@@ -43,6 +43,17 @@ Actionの入力は、sandboxの中の決まったpathに置かれる。pathはco
 
 pathの具体的な書き方(名前空間の接頭辞、output名の規則)は[design](../../design/execution/action-spec.md)で決める。
 
+## 入力の保護と書き込み可能な場所
+
+Actionの入力は、**読み取り専用**として扱う。Actionが入力を書き換えても、CAS、他のActionの入力、Action Cacheに影響してはならない。
+
+- Actionが書き込めるのは、そのActionの一時領域と、宣言した出力のpathに限る。
+- 入力のsourceの隣に、中間fileを書こうとするtool(例: `.pyc`の生成)は、一時領域か宣言した出力へ書き込めるように、ruleが構成する。入力の場所への書き込みは、失敗するか、他に影響しない形で隔離される。
+- 同じhostで共有diskを使ってcopyを減らす場合([local execution](local-execution.md))も、この保護を損なわない。
+- 一時領域は、Actionごとに独立であり、Actionの終了後に破棄される。一時領域の内容は、出力にならない。
+
+実現の方法(read-onlyのmount、copy-on-writeなど)は[design](../../design/execution/action-spec.md)で決める。
+
 ## 出力の検証
 
 Actionの実行後、workerは宣言された出力を回収し、ActionResultへ反映する。Bazelと同じ扱いとする。

@@ -28,3 +28,7 @@ protocol version 1 で一つの `python.library` target を返す例。
 ## Providerの型の宣言(未決)
 
 外部JSONがProviderの型を宣言するfieldの名前と、型の名前の表し方は未決である。[外部JSONのtargetのProviderと依存](../../spec/language-rules/external-rule-process.md#外部jsonのtargetのproviderと依存)を参照する。
+
+## discovery processの実行(未決)
+
+[discoveryのtoolの入手と実行環境](../../spec/planning/target-discovery.md#discoveryのtoolの入手と実行環境)に対応する実現方式は未決である。discoveryのprocessを、Actionのworkerと同じ機構で動かすか、別のexecutorで動かすかを決める。macOS arm64のbuild toolからLinux x86_64向けにbuildする場合は、Linuxの実行環境が要る。

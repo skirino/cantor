@@ -40,3 +40,7 @@ ActionResult
 ## sandbox内のpathの表現(未決)
 
 [sandbox内の入力と出力のpath](../../spec/execution/action-semantics.md#sandbox内の入力と出力のpath)の具体形は未決である。生成された出力の名前空間の接頭辞、targetとoutput名からのpathの組み立て、入力を(path, Artifact)の組で宣言する型の形を決める。Bazelでは、生成された出力が`bazel-out/<configuration>/bin/<package>/<name>`に置かれる。toolchainがsandbox内の任意のpathで動くか(relocatable)は[toolchainの入手](../hermeticity/toolchain.md)で確認する。
+
+## 入力の保護の実現(未決)
+
+[入力の保護](../../spec/execution/action-semantics.md#入力の保護と書き込み可能な場所)の実現方法は未決である。read-onlyのmount、copy-on-write、書き込み時のcopyなどを、platform(Linux、macOS)ごとに比較する。

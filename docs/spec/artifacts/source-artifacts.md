@@ -10,6 +10,13 @@ repositoryのsource file(手書きのsource、設定file、lockfileなど)が、
 - 宣言されていないfileは、Actionの入力に含まれない。host working tree全体を暗黙の入力にはしない([入力隔離](../hermeticity/input-isolation.md))。
 - build定義やconfig、lockfileなど、plan構築(target instantiation、discovery)が読むfileも、同じsource snapshotから読む。これらは、宣言によってActionの入力になるArtifactとは別に、plan構築の入力として扱う。
 
+## 宣言できるpath
+
+- 宣言できるのは、**repositoryの中のfile**に限る。絶対pathや、repositoryの外へ出るpath(`../`で外へ出るものなど)は、errorとする。
+- 他のpackageのdirectoryにあるfileも、repositoryの中なら宣言できる。package境界によるfileの参照の制限は、初期は設けない([依存の制限](../model/target.md#依存の制限visibility)と同じ方針とする)。
+- 同じfileを、複数のtargetが宣言してよい。Actionの入力は読み取り専用であり([入力の保護](../execution/action-semantics.md#入力の保護と書き込み可能な場所))、衝突しない。
+- symlinkの扱いは未決事項とする。
+
 ## source snapshot
 
 **一回のbuildが観測するsource / configの内容は、一貫していなければならない。** すなわち、一回のbuildが読むすべてのfile(build定義、config、lockfile、Artifactになるsource)の内容は、単一の時点のsource treeのものと等価でなければならない。build中にsourceが編集されても、同じbuildの中で、編集前後の内容が混在してはならない。
