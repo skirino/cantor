@@ -27,6 +27,14 @@ configurationは、**どのplatform向けのbuildか**を含む。初期はク�
 - 一つのbrokerは、configurationの異なる複数のclient(build tool)とworkerからの接続を同時に受け付ける。各clientのActionは、そのconfigurationに適合するworkerだけに割り当てられる。
 - 一つのbuildが対象とするconfigurationは、初期は一つに限る。クロスコンパイルや、一つのbuild内での複数configurationは初期の要件にしない([query解決](../planning/query-resolution.md)の未決事項)。
 
+## configurationの選択
+
+- 利用者は、`build` / `test`の指定で、対象platformを明示してconfigurationを選べる。たとえばmacOS arm64のbuild toolから、Linux x86_64向けにbuildできる。
+- 指定がなければ、build tool自身のplatformを対象とするconfigurationを既定とする。したがって、一つのbuildのconfigurationは、指定の有無によらず、暗黙ではなく一つに定まる。
+- 指定されたplatformが対応platformでない場合や、そのplatformのActionを実行できるworkerが無い場合は、errorとする。
+- 初期は、platformごとにtargetの定義を変える仕組み(`select`など)を設けない。同じtargetの定義が、どのconfigurationでも使われる。ruleが、configurationの対象platformに応じて、Actionの内容を変えることはできる。
+- 指定の具体的な綴りは[design](../../design/README.md)で決める。
+
 ## workerの実行形態
 
 workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。
