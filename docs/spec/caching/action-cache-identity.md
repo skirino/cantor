@@ -8,7 +8,26 @@
 
 Action Cacheと外部実行のための[`ActionSpec`の構成](../execution/action-semantics.md)を正本とする。
 
-keyはcommand、入力(内容digestに解決したもの)、toolchain、platform、network access policy、execution policy、Action protocol version等から作る。入力の内容digestは上流Actionの完了後に確定するため、keyは入力のすべてが確定した後に計算する。graph確定時には計算しない。長期保存には、Unisonの高級な値transportに使うopaque objectではなく、安定した`ActionSpec`のcanonical digestを使う。
+keyはcommand、入力(内容digestに解決したもの)、toolchain、platform、network access policy、execution policy、Action protocol version等から作る。どの項目をkeyに入れるかは次の規則で決める。入力の内容digestは上流Actionの完了後に確定するため、keyは入力のすべてが確定した後に計算する。graph確定時には計算しない。長期保存には、Unisonの高級な値transportに使うopaque objectではなく、安定した`ActionSpec`のcanonical digestを使う。
+
+## keyに入れる項目
+
+**結果の内容を変えうるものはkeyに入れる。実行の仕方だけを変えるものは入れない。**
+
+| keyに入れる | keyに入れない |
+| --- | --- |
+| command argv | timeout |
+| 入力(内容digestに解決したもの) | CPU・メモリなどの資源量の要求 |
+| 宣言された出力path / ArtifactTree | worker・brokerの選択、routing |
+| environment(Actionへ渡す変数)、cwd | |
+| platform(configurationに対応する) | |
+| network access policy | |
+| executor / tool identity、Action protocol version | |
+| execution policy(Normal / Deterministic / Chaosと各設定) | |
+
+- timeoutを変えてもkeyは変わらない。timeoutで失敗した結果は[cacheされない](#cacheする結果)ので、timeoutを延ばした再実行が古い失敗結果を返すことはない。
+- 資源量や配置先のworkerを変えても、結果が変わらないことをAction側が保証する。資源量によって結果が変わるActionは、その差をcommandや環境として宣言し、keyに反映する。
+- platformはworker requirementsの一部としても扱うが、結果を変えるためkeyに入れる。それ以外のworker requirementsは、上の規則に従ってkeyに入れるかを決める。
 
 ## cacheする結果
 
