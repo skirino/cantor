@@ -12,6 +12,16 @@ instantiation cache は、target ID、定義の version、configuration、依存
 
 同じ target が複数の dependency から参照されるなら、target ID 等で memoize して一度だけ instantiate する。Unison は strict 評価が基本であり、明示的な thunk によって遅延するため、必要時の instantiation と memoization を cache hit の有無にかかわらず明示する。
 
+## 読み取り集合による再利用の判定
+
+target instantiationは、`Build` abilityを通じてsource / configを読める([typed rule](../language-rules/typed-unison-rules.md))。読んだものは、[discoveryと同じ](../planning/target-discovery.md)読み取り集合として記録される。
+
+- instantiationの結果は、読み取り集合と対にして保持する。
+- 再利用するのは、読み取り集合(読んだfileの内容digest、列挙したdirectoryの結果、存在しなかったpath)が、現在のsnapshotと完全に一致する場合に限る。一つでも異なれば、再度instantiationする。
+- 読み取り集合に含まれないfileの変更は、再利用を妨げない。
+- rule libraryや定義の違いは、Unisonの定義のhashとして、keyに入る。
+- 照合は、要求targetのinstantiationに必要なfileだけを対象にし、repository全域の走査を必要としない。
+
 ## 要件・制約
 
 cache によって全 target の eager 登録や全 target list の生成を必要としてはならない。query 起点の target instantiation を維持し、要求 target の依存 closure に必要な target だけを instantiate する。

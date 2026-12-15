@@ -31,6 +31,16 @@ remote実行では、出力はCASにある。
 - 既定では、失敗を検出した時点で新しいActionの開始を止める。実行中のActionの扱い(完了を待つか、取り消すか)は[scheduling](scheduling.md)の異常系の課題とする。
 - 依存関係のない部分をできるだけ続行し、失敗をすべて集める**keep-going**モードを持てる。keep-goingでは、失敗したActionに依存するtargetは作れず、その旨を報告する。
 
+## stdout / stderr
+
+Actionのstdout / stderrは、ActionResultが参照として保持する。
+
+- 失敗したActionのstdout / stderrは、常に報告する。
+- 成功したActionのstdout / stderrは、既定では表示しない。保存された内容は、logへの参照として、利用者が参照できる。
+- cache hitの場合も、保存された内容を同じように参照できる。実行したときと、cacheから得たときで、報告の形は変わらない。
+- stdout / stderrは、[Action key](../caching/action-cache-identity.md)にも、出力のdigestにも入らない。内容が実行ごとに変わっても(時刻の表示など)、cacheの再利用を妨げない。
+- 成功したActionのstdout / stderr(compilerの警告など)を表示するかは、利用者が指定できる。具体的な指定は[design](../../design/README.md)で決める。
+
 ## testの結果
 
 `test <target>`は、testを表すtargetの出力を作った上で、そのtestを実行する。

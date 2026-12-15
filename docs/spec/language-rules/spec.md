@@ -13,6 +13,8 @@
 - label / DAG / dependency 解決
 - Artifact / Action の共通表現
 - graph 評価 / cache / scheduling
+- Action 出力を入力にする[動的 graph 拡張](../planning/dynamic-graph.md)の評価(拡張の入力と結果の検証は core が行い、拡張で target を作る関数は rule が与える)
+- 標準の公開情報(既定の出力、test 情報)の解釈([標準の公開情報](../model/target.md#標準の公開情報))
 - object storage / broker protocol
 - local / remote execution
 
@@ -23,6 +25,7 @@
 - source / import / package metadata の解析
 - target discovery の規則
 - 言語固有の Action への変換
+- 標準の公開情報(既定の出力、test 情報)の構成
 - compiler 出力や生成物の解釈
 
 core が `python.library` 等の固有 attributes を直接解釈することは避ける。Target と共通表現の語彙は[build model](../model/spec.md)を参照する。

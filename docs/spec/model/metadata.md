@@ -16,7 +16,7 @@ target の instantiation と依存解決の過程で確定し、`Target<P>` の�
 - 宣言された output paths
 - dependencies
 
-これらは Action の実行内容を読まなくても決まる宣言・参照である。公開情報の構成方法は[汎用 Action と Provider](provider-and-action.md)を参照する。
+これらは Action の実行内容を読まなくても決まる宣言・参照である。engine core が解釈する[標準の公開情報](target.md#標準の公開情報)(既定の出力、test 情報)も、この段階で確定する。公開情報の構成方法は[汎用 Action と Provider](provider-and-action.md)を参照する。
 
 ## B. graph の検査や集計で得られる情報
 
