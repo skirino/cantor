@@ -60,6 +60,7 @@ brokerはpayloadをdeserializeしない。巨大な値をbase64等でbroker mess
 
 - [Action semantics](action-semantics.md): ActionSpec / ActionResultと、REAPIを必須としない場合にも必要な実行上の意味論。
 - [対応platform](platform.md): 初期にtargetとするplatformと、platformごとの制約。
+- [利用者向けのコマンド](commands.md): 初期のコマンド(`build` / `test` / `query`)と範囲外。
 - [buildの成果物と結果の報告](build-results.md): 既定の出力、localへの取り出し、build / testの結果と終了状態。
 - [local execution](local-execution.md): localでも使用する別process群と、local disk storeの最適化範囲。
 - [scheduling](scheduling.md): graph確定前後のAction開始、将来のpipeline化、未決の異常系。

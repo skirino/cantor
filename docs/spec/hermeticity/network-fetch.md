@@ -8,6 +8,8 @@
 
 - Actionの実行環境(sandbox)は、通常はnetworkにアクセスできない。
 - networkへのアクセスを許可するかどうかは、`ActionSpec`の**network access policy**として宣言する。許可するActionでは、network接続を許可した設定のsandboxで実行する。
+- 「networkにアクセスできない」は、外部への接続の遮断を指す。**loopback(同じmachineの中の通信)は、network access policyによらず使える**。testが、同じmachine内でserverとclientを立ち上げられるようにするためである。
+- Actionごとにnetwork空間を隔離できるplatformでは、隔離する。隔離できないplatform(macOS)では、同時に動く複数のActionが同じportを使おうとして衝突しうる。これは既知の制限である([対応platform](../execution/platform.md))。portの衝突を避けること(空きportを選ぶなど)は、rule作者の責務とする。
 - network access policyは**Action keyに含める**。network許可の有無が異なるActionを同一視しない。
 - 外部依存の取得は、network取得を宣言した専用のActionで行う。任意のActionからの未宣言の取得は前提にしない。
 

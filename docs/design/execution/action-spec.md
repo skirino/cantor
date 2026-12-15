@@ -44,3 +44,7 @@ ActionResult
 ## 入力の保護の実現(未決)
 
 [入力の保護](../../spec/execution/action-semantics.md#入力の保護と書き込み可能な場所)の実現方法は未決である。read-onlyのmount、copy-on-write、書き込み時のcopyなどを、platform(Linux、macOS)ごとに比較する。
+
+## 固定する環境変数の一覧(未決)
+
+[Actionが見る環境](../../spec/hermeticity/input-isolation.md#actionが見る環境)で固定する変数の一覧(`TMPDIR`、`HOME`など)と、その値を決める。

@@ -58,6 +58,10 @@ ruleは、configurationを読んで、Actionの内容(command、環境)を変え
 - 初期は、platformごとにtargetの定義を変える仕組み(`select`など)を設けない。同じtargetの定義が、どのconfigurationでも使われる。ruleが、configurationの対象platformに応じて、Actionの内容を変えることはできる。
 - 指定の具体的な綴りは[design](../../design/README.md)で決める。
 
+## platformごとの隔離の制限
+
+- macOS arm64では、Actionごとにnetwork空間を隔離できない。loopbackのportが、同時に動くActionの間で共有され、衝突しうる。この制限は[network取得](../hermeticity/network-fetch.md)の規則(loopbackは使える)の下で受け入れる。Linuxでは、Actionごとに隔離する。
+
 ## workerの実行形態
 
 workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。

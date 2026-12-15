@@ -19,6 +19,15 @@ build system側の規約として、少なくとも次を維持する。これ�
 
 [Hermit等の選択的deterministic / chaos実行](../determinism/spec.md)も、この一覧の代替ではない。全Actionへの一律適用を前提にしない。
 
+## Actionが見る環境
+
+Actionに渡す環境変数と、sandboxの標準の状態は、次のとおりとする。
+
+- 環境変数は、[configurationの設定値](../execution/platform.md#configurationの構成)で明示的に指定したものと、最小限の固定の変数に限る。固定の変数は、`TMPDIR`(Actionの一時領域を指す、workerによらず同じ値)と、`HOME`(一時領域の中のdirectory)などである。固定する変数の一覧は[design](../../design/execution/action-spec.md)で決める。
+- `PATH`は、既定では設定しない。toolは、宣言した入力のpathで指定する。
+- 時刻、timezone、locale、user、hostnameをbuild systemが固定することは、初期は求めない。出力がこれらに依存しないことは、rule作者の責務とする。決定性を厳密に確認したいActionには、[Hermit](../determinism/spec.md)を使う。
+- 上の固定の変数のうち、出力に影響するものは、[Action key](../caching/action-cache-identity.md)に入る環境の一部として扱う。
+
 ## ActionSpecとworkerの責務
 
 [ActionSpec](../execution/action-semantics.md)(実行時に入力を内容digestへ解決したもの)が持つcommand argv、input root digest、宣言output、environment / cwd、platform / worker requirements、tool identity、execution policyを、workerが宣言どおり構成する必要がある。宣言だけで自動的に遮断されるとは扱わず、worker / container / OS sandboxの実装で検証する。
