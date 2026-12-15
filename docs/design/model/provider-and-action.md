@@ -32,3 +32,7 @@ generated <- codeGenerator GeneratorSpec
 ```
 
 `pythonSources (publicInfo lib)` は公開情報の参照であり、Action input への追加ではない。
+
+## Test Provider(未決)
+
+[testの宣言](../../spec/execution/build-results.md#testの宣言)に対応するProviderの型の形は未決である。command / 引数、入力(data、実行時の依存)、環境変数、timeoutを持つ。Bazelが渡す`TEST_TMPDIR`、`XML_OUTPUT_FILE`に相当する環境変数と結果fileの扱いも、ここで決める。
