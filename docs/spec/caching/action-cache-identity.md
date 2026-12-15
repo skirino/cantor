@@ -20,7 +20,7 @@ keyはcommand、入力(内容digestに解決したもの)、toolchain、platform
 | 入力(内容digestに解決したもの) | CPU・メモリなどの資源量の要求 |
 | 宣言された出力path / ArtifactTree | worker・brokerの選択、routing |
 | environment(Actionへ渡す変数)、cwd | |
-| platform(configurationに対応する) | |
+| platform(configurationに対応する)と、[基盤の環境](../execution/platform.md#基盤の環境)の識別子 | |
 | network access policy | |
 | executor / tool identity、Action protocol version | |
 | execution policy(Normal / Deterministic / Chaosと各設定) | |

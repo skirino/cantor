@@ -11,7 +11,7 @@ Actionおよび外部discovery processへ入るtoolchain、file、environment、
 build system側の規約として、少なくとも次を維持する。これらは通常のbuild Actionと、[target discovery](../planning/target-discovery.md)の外部processの双方に適用する。discoveryだけを緩める規約は設けない。
 
 - **toolchainのpin**: compiler、tool、外部環境をActionの明示的な入力にし、workerやhostにたまたま導入された版へ暗黙に依存しない。
-- **container imageのdigest固定**: containerを使う場合、imageをtagの可変状態だけで選ばずdigestで固定する。
+- **container imageのdigest固定**: containerを使う場合、imageをtagの可変状態だけで選ばずdigestで固定する。imageは、[基盤の環境](../execution/platform.md#基盤の環境)にあたり、その識別子がAction keyに入る。
 - **environment variableのallowlist**: host / broker / workerのenvironmentをそのままActionへ引き渡さず、渡す変数を明示する。
 - **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。discoveryでは、読むsource / configのsnapshotが入力にあたる。sourceがArtifactになる条件と一貫性は[sourceのArtifact化とsource snapshot](../artifacts/source-artifacts.md)に従う。
 - **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。通常のActionはnetworkにアクセスできない。詳細は[network取得とtoolchainの入手](network-fetch.md)に従う。

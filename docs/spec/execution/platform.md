@@ -27,6 +27,16 @@ configurationは、**どのplatform向けのbuildか**を含む。初期はク�
 - 一つのbrokerは、configurationの異なる複数のclient(build tool)とworkerからの接続を同時に受け付ける。各clientのActionは、そのconfigurationに適合するworkerだけに割り当てられる。
 - 一つのbuildが対象とするconfigurationは、初期は一つに限る。クロスコンパイルや、一つのbuild内での複数configurationは初期の要件にしない([query解決](../planning/query-resolution.md)の未決事項)。
 
+## 基盤の環境
+
+Actionのsandboxには、宣言した入力のほかに、workerが提供する**基盤の環境**が暗黙に含まれる。基盤の環境は最小限とし、OSが提供するもの(libc、動的loader、OSのsystem library)を中心とする。それ以外のtool(compiler、interpreter、build tool、展開toolなど)は、基盤に含めず、[toolchain](../hermeticity/network-fetch.md#toolchainの入手)として宣言した入力で渡す。
+
+- 基盤の環境には識別子を持たせる。識別子は、platformの一部として扱い、[Action key](../caching/action-cache-identity.md)に入る。基盤の違いは結果を変えうるためである。
+  - Linux: containerのimageをdigestで固定して識別する。
+  - macOS: OSの版を識別子の一部とする。macOS上で、どの隔離の手段を使うかは未決事項に従う。
+- 同じplatformで動く複数のworkerは、同じ基盤の環境の識別子を持たなければならない。brokerは、識別子が一致するworkerにだけdispatchする。
+- 基盤の環境を更新すると識別子が変わり、cacheは共有されなくなる。基盤の環境の更新は、意図して行う操作とする。
+
 ## configurationの構成
 
 configurationは、次で構成する。

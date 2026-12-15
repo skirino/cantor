@@ -28,6 +28,16 @@
 
 toolchainは、取得Actionの出力(Artifactまたは展開後のArtifactTree)として得て、それを後続Actionの明示的な入力に宣言する。これにより、toolchainのpinが入力のdigestとして表れる。
 
+toolchainの入手の仕組み(toolの版の管理、取得、展開を担うtool)を使ってよい。その場合、次を満たす。
+
+- **版の固定**: toolの版を固定できる。固定は、repositoryの再現可能な入力として扱う。
+- **複数platformでの同一性**: 対応platform(macOS arm64、Linux x86_64)の両方で、同じtoolを同じ版で得られる。
+- **完全性の検証**: 取得する各fileのchecksumが固定されており、取得時に検証される。checksumを固定・検証できない入手(版だけを固定する、ソースからのbuildや任意のscriptの実行を伴う、など)は、toolchainの入手には使わない。
+- **cache**: 入手の結果は、ArtifactTreeとして出力し、Action Cacheに保存する。後続のActionには、宣言した入力として渡す。workerに事前にinstallされた状態に依存しない。
+- **入手の仕組み自体の入手**: 入手の仕組みを実行する最初のtoolは、展開を必要としない形式(単一のbinaryなど)、または基盤の環境([対応platform](../execution/platform.md#基盤の環境))が提供するもので得られる。循環してはならない。
+
+この入手は、上の(b)の形(networkを許可した汎用command)で行ってよい。上の完全性の検証は、この場合も満たさなければならない。具体的な仕組みの候補は[design](../../design/hermeticity/toolchain.md)を参照する。
+
 ## cache
 
 取得Actionの結果は、他のActionと同様にAction keyで[Action Cache](../caching/action-cache-identity.md)に保存する。**取得元が消えても、cacheにhitすればその結果を利用できる。**
