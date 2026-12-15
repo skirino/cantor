@@ -27,6 +27,22 @@ brokerへ渡すのはActionSpec全体のinline payloadではなく、object stor
 
 [Action Cache key](../caching/action-cache-identity.md)は、上記のAction keyであり、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
 
+## sandbox内の入力と出力のpath
+
+Actionの入力は、sandboxの中の決まったpathに置かれる。pathはcommandの引数やtoolの探索に影響し、入力rootのdigestを通じて[Action key](../caching/action-cache-identity.md)にも入る。
+
+- **repositoryのsource file**: repository内の相対pathに置く。
+- **他のActionが生成した出力**: そのtargetとoutput名から決まるpathに置く。pathは、targetのlabel由来の名前空間と、ruleが宣言したoutput名で構成する。生成された出力のpathは、sourceのpathとは別の名前空間に置き、sourceと衝突しない。
+- **ArtifactTree**: treeのpathに置き、その配下にtreeの内容を置く。
+- sandboxのpathに、configurationは含めない。一つのbuildは単一のconfigurationを使うためである。利用者の手元へ取り出す(materializeする)出力の配置先は、[buildの結果](build-results.md)の設計で決める。
+
+同じpathに、異なるArtifactを置こうとした場合は**error**とする。同じpathに同じArtifact(内容が同じもの)を重ねて置くことは、衝突としない。ArtifactTreeとfileが重なる場合(treeの配下のpathに、別のArtifactを置く場合)も、衝突とする。
+
+- pathとArtifactの対応がgraph確定時に分かる場合は、graphの検証([graph検証](../planning/graph-validation.md))でerrorとする。
+- ArtifactTreeの内容が確定するまで分からない衝突は、入力を解決するとき(Actionの開始前)にerrorとし、Actionを実行しない。
+
+pathの具体的な書き方(名前空間の接頭辞、output名の規則)は[design](../../design/execution/action-spec.md)で決める。
+
 ## 出力の検証
 
 Actionの実行後、workerは宣言された出力を回収し、ActionResultへ反映する。Bazelと同じ扱いとする。

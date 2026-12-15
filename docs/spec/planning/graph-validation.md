@@ -13,7 +13,7 @@ targetを新たに追加するdiscoveryと[動的graph拡張](dynamic-graph.md)�
 - 未定義の依存targetがないこと
 - 同じlabelを複数targetが衝突なく占有していること
 - 依存関係にcycleがないこと
-- 複数Actionが矛盾する出力を宣言していないこと
+- 複数Actionが矛盾する出力を宣言していないこと(同じpathに異なるArtifactを置く場合を含む。[sandbox内のpath](../execution/action-semantics.md#sandbox内の入力と出力のpath))
 - 言語依存adapterの検証を通過した共通表現になっていること
 
 repository全体のunused targetやcycle、graph-wide集計は、明示的な全域queryとして扱う。通常のsingle target buildのために全域を暗黙に評価しない。

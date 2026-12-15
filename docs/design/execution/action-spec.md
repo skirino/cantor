@@ -36,3 +36,7 @@ ActionResult
 ## ArtifactTreeの部分pathの表現(未決)
 
 [ArtifactTreeの部分path](../../spec/artifacts/artifact-tree.md#artifacttreeの部分path)の型の形と、digestへの解決方法(tree manifestからの部分path抽出など)は未決である。
+
+## sandbox内のpathの表現(未決)
+
+[sandbox内の入力と出力のpath](../../spec/execution/action-semantics.md#sandbox内の入力と出力のpath)の具体形は未決である。生成された出力の名前空間の接頭辞、targetとoutput名からのpathの組み立て、入力を(path, Artifact)の組で宣言する型の形を決める。Bazelでは、生成された出力が`bazel-out/<configuration>/bin/<package>/<name>`に置かれる。toolchainがsandbox内の任意のpathで動くか(relocatable)は[toolchainの入手](../hermeticity/toolchain.md)で確認する。
