@@ -8,7 +8,7 @@ queryまたはtarget patternを、評価すべきtargetと必要なpackageへ解
 
 ## 要求
 
-通常のquery解決を、repository全域のtarget registryを先に作る処理へ依存させてはならない。repo共通設定は必要な範囲で読めるが、rootの設定ファイルが全packageをimportする構造は通常のbuildの必須経路にしない。
+通常のquery解決を、repository全域のtarget registryを先に作る処理へ依存させてはならない。repo共通設定([設定file](../build-sources/settings.md))は必要な範囲で読めるが、rootの設定ファイルが全packageをimportする構造は通常のbuildの必須経路にしない。
 
 queryで指定されたtargetを特定した後、その評価やdiscoveryから得た明示的な依存を再帰的にたどる。依存先が別のsubtreeにある場合にはそのpackageも必要であり、lazy evaluationとは一つの物理directoryだけを読むことを意味しない。
 

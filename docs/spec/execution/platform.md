@@ -42,7 +42,7 @@ Actionのsandboxには、宣言した入力のほかに、workerが提供する*
 configurationは、次で構成する。
 
 - 対象platform(必須)
-- 利用者が渡す設定値(Actionへ渡す環境変数の明示的な指定など)
+- 利用者が渡す設定値(Actionへ渡す環境変数の明示的な指定など)。[設定file](../build-sources/settings.md)と、実行ごとの指定から決まる
 
 ruleは、configurationを読んで、Actionの内容(command、環境)を変えられる。変わった内容は、通常の規則で[Action key](../caching/action-cache-identity.md)に反映される。configurationそのものは、Action keyに直接は入らない。
 

@@ -15,6 +15,7 @@ source の取り込みと target instantiationの両方を、[query起点のlazy
 ## 子 spec
 
 - [UCM と実行 runtime](ucm.md): UCM が必須となる範囲、UCM なし実行、definition transport との境界、frontend adapter の未決事項。
+- [設定file](settings.md): repo設定と、利用者・machine設定の二種類のfile、優先順位、読み込み。
 - [rule libraryの入手](rule-libraries.md): Unison Shareから入手し、版の固定と取得をUnisonの仕組みに任せる方針。
 - [source layout と discovery の解決](source-layout.md): package ごとの `BUILD.u`、中央集約方式、label から source / discovery recipe への解決。
 
