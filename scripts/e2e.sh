@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
-# End-to-end check of the minimal vertical slice with the real executables:
-#   build, rebuild (cache hit), edit the input (rerun), unrelated edit (no rerun).
+# End-to-end tests: run the real executables against file trees stored under e2e/.
+#
+#   scripts/e2e.sh              run every case
+#   scripts/e2e.sh hello-basic  run the named case(s)
+#   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
+#
+# Layout (see e2e/README.md):
+#   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
+#   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
+#   e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
+#   e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
+#   e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
+#   e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 "$ROOT/scripts/dev.sh" build >/dev/null
@@ -8,39 +19,63 @@ DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 CANTOR="$DEV/bin/cantor"
 
-repo="$(mktemp -d)"
-trap 'rm -rf "$repo"' EXIT
-mkdir -p "$repo/hello"
-printf 'hello\n' > "$repo/hello/input.txt"
-printf 'other\n' > "$repo/hello/other_input.txt"
-cd "$repo"
+if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
 
-fail() { echo "E2E FAILED: $1" >&2; echo "--- output ---" >&2; echo "$out" >&2; exit 1; }
-expect() { echo "$out" | grep -qF "$1" || fail "expected '$1'"; }
-expect_not() { echo "$out" | grep -qF "$1" && fail "unexpected '$1'" || true; }
+failures=0
+fail() { echo "  FAIL: $1" >&2; failures=$((failures + 1)); }
 
-echo "1. first build runs both actions"
-out="$("$CANTOR" build //hello:shout)"; echo "$out"
-expect "[ran]    //hello:greeting"; expect "[ran]    //hello:shout"
-[ "$(cat cantor-out/hello/shout/shout.txt)" = "HELLO" ] || fail "shout.txt content"
+run_step() {
+  local case_dir="$1" step="$2" work="$3"
+  local sdir="$case_dir/$step"
+  if [ -d "$sdir/tree" ]; then cp -R "$sdir/tree/." "$work/"; fi
+  local out="$work/.e2e.out" err="$work/.e2e.err" code=0
+  # shellcheck disable=SC2046
+  (cd "$work" && "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  local actual
+  actual="$(sed "s|$work|\$WORK|g" "$out")"
 
-echo "2. second build is entirely cached"
-out="$("$CANTOR" build //hello:shout)"; echo "$out"
-expect "[cached] //hello:greeting"; expect "[cached] //hello:shout"; expect_not "[ran]"
+  local want_code=0
+  if [ -f "$sdir/expect.exit" ]; then want_code="$(tr -d '[:space:]' < "$sdir/expect.exit")"; fi
+  if [ "$code" -ne "$want_code" ]; then fail "$step: exit status $code, expected $want_code"; fi
 
-echo "3. editing the input reruns both actions"
-printf 'changed\n' > hello/input.txt
-out="$("$CANTOR" build //hello:shout)"; echo "$out"
-expect "[ran]    //hello:greeting"; expect "[ran]    //hello:shout"
-[ "$(cat cantor-out/hello/shout/shout.txt)" = "CHANGED" ] || fail "shout.txt content after edit"
+  if [ -n "${UPDATE:-}" ]; then
+    if [ -n "$actual" ]; then printf '%s\n' "$actual" > "$sdir/expect.out"; fi
+  elif [ -f "$sdir/expect.out" ]; then
+    if [ "$actual" != "$(cat "$sdir/expect.out")" ]; then
+      fail "$step: stdout differs from expect.out"
+      diff <(cat "$sdir/expect.out") <(echo "$actual") | sed 's/^/    /' >&2 || true
+    fi
+  elif [ -n "$actual" ]; then
+    fail "$step: unexpected stdout (no expect.out)"
+  fi
 
-echo "4. editing an unrelated source reruns nothing"
-printf 'other2\n' > hello/other_input.txt
-out="$("$CANTOR" build //hello:shout)"; echo "$out"
-expect "[cached] //hello:greeting"; expect "[cached] //hello:shout"; expect_not "[ran]"
+  if [ -f "$sdir/expect.err" ]; then
+    while IFS= read -r line; do
+      if [ -n "$line" ] && ! grep -qF -- "$line" "$err"; then fail "$step: stderr lacks: $line"; fi
+    done < "$sdir/expect.err"
+  fi
 
-echo "5. an undefined target fails"
-if out="$("$CANTOR" build //hello:nope 2>&1)"; then fail "expected failure"; fi
-echo "$out" | grep -q "undefined target" || fail "expected 'undefined target'"
+  if [ -d "$sdir/expect.files" ]; then
+    local f
+    while IFS= read -r f; do
+      if [ ! -f "$work/$f" ]; then fail "$step: missing file $f"
+      elif ! cmp -s "$sdir/expect.files/$f" "$work/$f"; then fail "$step: content of $f differs"
+      fi
+    done < <(cd "$sdir/expect.files" && find . -type f | sed 's|^\./||')
+  fi
+}
 
+for c in "${cases[@]}"; do
+  case_dir="$ROOT/e2e/$c"
+  if [ ! -d "$case_dir" ]; then echo "no such case: $c" >&2; exit 2; fi
+  echo "case $c"
+  work="$(cd "$(mktemp -d)" && pwd -P)"
+  for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do
+    echo "  $step"
+    run_step "$case_dir" "$step" "$work"
+  done
+  rm -rf "$work"
+done
+
+if [ "$failures" -ne 0 ]; then echo "E2E FAILED ($failures)" >&2; exit 1; fi
 echo "E2E OK"

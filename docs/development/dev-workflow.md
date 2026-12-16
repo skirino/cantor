@@ -18,7 +18,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 | `scripts/dev.sh build` | `sync`した後、`ucm bundle`で、実行形式(`.cantor-dev/bin/cantor`、worker)を作る。 |
 | `scripts/dev.sh reset` | codebaseを削除して、作り直す。 |
 | `scripts/ci.sh` | **commitの前に実行する**。untrackedなfileが`src/`と`scripts/`に無いことを確認し、codebaseを`src/*.u`だけから作り直して、testと、e2eを実行する。 |
-| `scripts/e2e.sh` | 実行形式(`cantor`、`cantor-worker`)で、最初の縦の一本を、通しで確認する(build、cache hit、入力の編集、無関係な編集、未定義のtarget)。 |
+| `scripts/e2e.sh` | 実行形式(`cantor`、`cantor-worker`)で、`e2e/`の下のcaseを、実際にbuildして照合する。caseは、通常のfileとして置く([e2e/README.md](../../e2e/README.md))。 |
 
 - UCMは、`mise.toml`で版を固定している。`ucm`が`PATH`に無ければ、`mise exec -- ucm`を使う。
 - 環境変数`CANTOR_DEV`で、`.cantor-dev/`の場所を変えられる。

@@ -1,0 +1,38 @@
+# e2e: 実際にbuildさせるtest
+
+実際の実行形式(`cantor`、`cantor-worker`)を、通常のfileとして置いたfileの木に対して実行し、結果を照合する。`scripts/e2e.sh`で実行する。
+
+```text
+scripts/e2e.sh              すべてのcaseを実行する
+scripts/e2e.sh hello-basic  指定したcaseだけを実行する
+UPDATE=1 scripts/e2e.sh     expect.outを、実際の出力で書き直す(差分を必ず確認する)
+```
+
+## 構成
+
+```text
+e2e/<case>/                      1つのcase。実行ごとに、空のwork directoryを作る
+  <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
+    tree/...                     stepの前に、work directoryへ重ねてcopyするfile(追加と上書き)
+    command                      `cantor`に渡す引数(1行)
+    expect.out                   期待するstdout(完全一致)
+    expect.err                   任意。stderrに含まれなければならない行(部分一致)
+    expect.exit                  任意。期待する終了状態(既定は0)
+    expect.files/...             任意。work directoryに、同じpathで、同じ内容で存在しなければならないfile
+```
+
+- `expect.out`の`$WORK`は、work directoryを表す(実行ごとに変わる値を、固定するため)。
+- stepで、`tree/`に置いたfileは、前のstepのfileを上書きする。これで、「入力を編集して、もう一度buildする」を表す。fileの削除は、まだ表せない。
+- gitは空のdirectoryを管理しない。空のfileが必要なら、内容のあるfileにする。
+
+## caseの追加
+
+1. `e2e/<新しいcase>/01-<名前>/`を作り、`tree/`と`command`を置く。
+2. `UPDATE=1 scripts/e2e.sh <新しいcase>`で、`expect.out`を作る。
+3. 作られた`expect.out`が、意図した結果であることを、目で確認してから、commitする。
+
+## caseの一覧
+
+| case | 内容 |
+| --- | --- |
+| `hello-basic` | 最初のbuild、cache hit、入力の編集で再実行、無関係なsourceの編集で再実行なし、未定義のtarget |

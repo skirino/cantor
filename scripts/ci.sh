@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run before committing: everything from a clean slate.
-#   1. no untracked files in src/ or scripts/ (a file that is not committed is invisible to others)
+#   1. no untracked files in src/, scripts/ or e2e/ (a file that is not committed is invisible to others)
 #   2. recreate the dev codebase from src/*.u only (no stale definitions)
 #   3. unit and link tests
 #   4. end-to-end check with the real executables
@@ -8,21 +8,21 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-untracked="$(git ls-files --others --exclude-standard src scripts)"
+untracked="$(git ls-files --others --exclude-standard src scripts e2e)"
 if [ -n "$untracked" ]; then
   echo "CI FAILED: untracked files (git add them or remove them):" >&2
   echo "$untracked" >&2
   exit 1
 fi
 
-before="$(git status --porcelain src scripts)"
+before="$(git status --porcelain src scripts e2e)"
 "$ROOT/scripts/dev.sh" reset
 "$ROOT/scripts/dev.sh" test
 "$ROOT/scripts/e2e.sh"
 
-after="$(git status --porcelain src scripts)"
+after="$(git status --porcelain src scripts e2e)"
 if [ "$before" != "$after" ]; then
-  echo "CI FAILED: src/ or scripts/ changed while running (UCM must not rewrite sources):" >&2
+  echo "CI FAILED: src/, scripts/ or e2e/ changed while running (UCM must not rewrite sources):" >&2
   diff <(echo "$before") <(echo "$after") >&2 || true
   exit 1
 fi
