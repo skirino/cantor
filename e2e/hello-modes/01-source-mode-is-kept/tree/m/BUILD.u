@@ -1,0 +1,69 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+copy : cantor.TargetSpec
+copy =
+  TargetSpec
+    (Label "//m:copy")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "tool.sh"]
+      [("in", SourceRef "m/tool.sh")]
+      ["tool.sh"]
+      []
+      cantor.platform
+      false
+      60)
+    ["tool.sh"]
+    None
+
+run : cantor.TargetSpec
+run =
+  TargetSpec
+    (Label "//m:run")
+    [Label "//m:copy"]
+    (ActionSpec
+      ["/bin/sh", "-c", "./tool.sh > out.txt"]
+      [("tool.sh", OutputRef (Label "//m:copy") "tool.sh")]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
+
+make : cantor.TargetSpec
+make =
+  TargetSpec
+    (Label "//m:make")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "printf '#!/bin/sh\\necho generated\\n' > gen.sh; chmod +x gen.sh"]
+      []
+      ["gen.sh"]
+      []
+      cantor.platform
+      false
+      60)
+    ["gen.sh"]
+    None
+
+usegen : cantor.TargetSpec
+usegen =
+  TargetSpec
+    (Label "//m:usegen")
+    [Label "//m:make"]
+    (ActionSpec
+      ["/bin/sh", "-c", "./gen.sh > out.txt"]
+      [("gen.sh", OutputRef (Label "//m:make") "gen.sh")]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [copy, run, make, usegen]

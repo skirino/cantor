@@ -13,13 +13,13 @@
 | Action key / cache | 正規の符号化、成功だけをcache、先勝ち、出力が欠けたentryはmiss | `src/30_actionkey.u`、`src/50_store.u` |
 | 実行 | broker(TCP)、worker(platformで登録)、local pool、sandbox(macOS) | `src/60_worker.u`、`src/62_broker.u` |
 | test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
+| file mode | 実行bitを、入力、出力、Action keyで保つ | `src/20_digest.u`、`src/60_worker.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
 
 ## 未実装(specにあるが、まだ無い)
 
 優先度の高い順。bdのissueに対応する。
 
-- **file mode(実行bit)**: 出力のfileの実行bitを保持できない。toolchainの取得や、生成した実行形式の実行に必要。
 - **ArtifactTree**: directoryの出力と、部分pathの入力(cantor-8mr)。
 - **network取得とtoolchain**: 取得のAction、checksum、mise(cantor-opk)。上のfile modeが前提。
 - **動的graph拡張**、**discoveryと読み取り集合**(cantor-845、cantor-3rx)。

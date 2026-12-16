@@ -33,7 +33,7 @@ cantor.fs.writeAtomic path bytes =
 
 cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
 cantor.Store.objectPath kind store d =
-  hex = cantor.Digest.toHex d
+  hex = cantor.Digest.toHex (if kind == "cas" then cantor.Digest.content d else d)
   cantor.Store.root store ++ "/" ++ kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
 
 cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
@@ -53,8 +53,8 @@ cantor.cas.get store d =
   if not (FilePath.exists path) then None
   else
     b = FilePath.readFile path
-    if cantor.Digest.toHex (cantor.Digest.ofBytes b) == cantor.Digest.toHex d then Some b
-    else cantor.fail ("cas: content does not match digest " ++ cantor.Digest.toHex d)
+    if cantor.Digest.toHex (cantor.Digest.ofBytes b) == cantor.Digest.toHex (cantor.Digest.content d) then Some b
+    else cantor.fail ("cas: content does not match digest " ++ cantor.Digest.toHex (cantor.Digest.content d))
 
 cantor.actionResult.referenced : cantor.ActionResult -> [cantor.Digest]
 cantor.actionResult.referenced = cases

@@ -1,0 +1,5 @@
+[frontend] cached   m/BUILD.u
+[ran]     //m:make
+[ran]     //m:usegen
+built //m:usegen
+  $WORK/cantor-out/m/usegen/out.txt

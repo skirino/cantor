@@ -63,3 +63,12 @@ ActionResult
 - `ResolvedAction`(Action object)は、入力が内容のdigestに解決されたものである。Action protocol versionを持つ。
 - Action keyは、`ResolvedAction`から、timeoutを除いた材料を、正規の形で並べ、SHA-256を取ったものである。正規の形は、固定の順序で並べた、長さ付きの欄である。入力はsandbox内のpath、出力はpath、環境変数は名前で、sortする。natは8 byteのbig-endianとする。
 - `TargetSpec`は、label、依存のlabel、Action、既定の出力のpath(標準の公開情報)を持つ。1つのtargetは、1つのActionを持つ。
+
+## fileの実行bit(実装形)
+
+仮置きであり、確定ではない。digestに入れるfileの属性のうち、**実行bit(ownerのx)だけ**を扱う。symlink、時刻、その他のmodeは、未決である。
+
+- **fileのdigest**は、内容のdigest(32 byte)に、実行bitがあるときだけ、1 byteの印を足したものである。CASは、内容だけをkeyにする(同じ内容は、modeによらず、1つのblob)。modeは、digestとともに運ばれる(入力、出力、Action key)。そのため、modeを変えると、そのfileを入力にするActionのkeyが変わる。
+- workerは、入力を配置するとき、実行bitのあるdigestなら、実行権限を付ける。出力を回収するとき、実際のfileの実行bitを見て、印を付ける。
+- sourceのfileも、実際の実行bitを見る。利用者の手元へ取り出す出力(`cantor-out/`)にも、実行bitを復元する。
+- `cantor.Digest.executable`、`isExecutable`、`content`が、操作である(`src/20_digest.u`)。

@@ -6,6 +6,22 @@ cantor.Digest.ofBytes b = cantor.Digest.Digest (crypto.hashBytes HashAlgorithm.S
 cantor.Digest.toHex : cantor.Digest -> Text
 cantor.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
 
+-- A file digest is the content digest, plus one marker byte when the file is executable. The CAS is
+-- keyed by content only, so the same content with a different mode is stored once; the mode travels
+-- with the digest (inputs, outputs, Action keys), so a mode change changes every key that uses it.
+cantor.Digest.contentSize : Nat
+cantor.Digest.contentSize = 32
+
+cantor.Digest.isExecutable : cantor.Digest -> Boolean
+cantor.Digest.isExecutable = cases cantor.Digest.Digest b -> Bytes.size b > cantor.Digest.contentSize
+
+cantor.Digest.content : cantor.Digest -> cantor.Digest
+cantor.Digest.content = cases cantor.Digest.Digest b -> cantor.Digest.Digest (Bytes.take cantor.Digest.contentSize b)
+
+cantor.Digest.executable : cantor.Digest -> cantor.Digest
+cantor.Digest.executable d = match cantor.Digest.content d with
+  cantor.Digest.Digest b -> cantor.Digest.Digest (b Bytes.++ Bytes.fromList [1])
+
 cantor.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
 cantor.Digest.ofFile path = cantor.Digest.ofBytes (FilePath.readFile path)
 
@@ -13,7 +29,15 @@ cantor.tests.digest : '{IO, Exception} [Result]
 cantor.tests.digest = do
   abc = cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 "abc"))
   empty = cantor.Digest.toHex (cantor.Digest.ofBytes Bytes.empty)
-  [ cantor.test.check
+  exe = cantor.Digest.executable (cantor.Digest.ofBytes (Text.toUtf8 "abc"))
+  plain = cantor.Digest.ofBytes (Text.toUtf8 "abc")
+  [ cantor.test.check "an executable digest is marked and keeps the content digest"
+      (cantor.Digest.isExecutable exe && not (cantor.Digest.isExecutable plain)
+        && cantor.Digest.toHex (cantor.Digest.content exe) == cantor.Digest.toHex plain
+        && cantor.Digest.toHex exe != cantor.Digest.toHex plain)
+  , cantor.test.check "marking twice is the same as marking once"
+      (cantor.Digest.toHex (cantor.Digest.executable exe) == cantor.Digest.toHex exe)
+  , cantor.test.check
       "sha256 abc"
       (abc == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
   , cantor.test.check

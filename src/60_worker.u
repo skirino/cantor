@@ -110,6 +110,15 @@ cantor.worker.rmrf path =
   _ = IO.Process.wait p
   ()
 
+cantor.fs.setExecutable : Text ->{IO, Exception} ()
+cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
+
+-- The digest of a file in the sandbox: its content, marked when the file is executable.
+cantor.worker.fileDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.worker.fileDigest store path =
+  d = cantor.cas.put store (FilePath.readFile (FilePath path))
+  if Permissions.executable (FilePath.getPermissions (FilePath path)) then cantor.Digest.executable d else d
+
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =
   List.foreach (cases (path, d) ->
@@ -119,7 +128,8 @@ cantor.worker.materialize store sandbox inputs =
       None -> cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
     full = sandbox ++ "/" ++ rel
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-    FilePath.writeFile (FilePath full) bytes) inputs
+    FilePath.writeFile (FilePath full) bytes
+    if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
 
 -- ---------------------------------------------------------------------------------------------
 -- Sandbox (macOS: sandbox-exec). Without sandbox-exec the command runs without isolation.
@@ -197,7 +207,7 @@ cantor.worker.execute store = cases
             errD2 = cantor.cas.put store (err Bytes.++ msg)
             cantor.ActionResult.ActionResult 1 [] outD errD2
           [] ->
-            outDigests = List.map (o -> (o, cantor.cas.put store (FilePath.readFile (FilePath (sandbox ++ "/" ++ o))))) outputs
+            outDigests = List.map (o -> (o, cantor.worker.fileDigest store (sandbox ++ "/" ++ o))) outputs
             cantor.ActionResult.ActionResult 0 outDigests outD errD
     cantor.worker.rmrf sandbox
     cantor.worker.rmrf (sandbox ++ ".sb")

@@ -1,0 +1,35 @@
+use lib.base
+
+cantor.tests.mode : '{IO, Exception} [Result]
+cantor.tests.mode = do
+  cantor.test.withStore cases store ->
+    script = cantor.cas.put store (Text.toUtf8 "#!/bin/sh\necho from-script\n")
+    asExe = cantor.Digest.executable script
+    exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
+    stdoutOf = cases cantor.ActionResult.ActionResult _ _ o _ -> cantor.test.textOf store o
+    runExe = exec ["./run.sh"] [("run.sh", asExe)] []
+    runPlain = exec ["./run.sh"] [("run.sh", script)] []
+    made = exec ["/bin/sh", "-c", "printf '#!/bin/sh\\necho built\\n' > tool; chmod +x tool; echo data > data.txt"] [] ["tool", "data.txt"]
+    modes = match made with
+      cantor.ActionResult.ActionResult 0 [("tool", t), ("data.txt", d)] _ _ ->
+        Some (cantor.Digest.isExecutable t, cantor.Digest.isExecutable d)
+      _ -> None
+    modesOk = match modes with
+      Some (t, d) -> t && not d
+      None -> false
+    -- the executable output of one action is executable as the input of the next
+    chained = match made with
+      cantor.ActionResult.ActionResult 0 [("tool", t), _] _ _ -> Some (exec ["./tool"] [("tool", t)] [])
+      _ -> None
+    chainedOk = match chained with
+      Some r -> stdoutOf r == "built\n"
+      None -> false
+    -- the same content with a different mode is stored once but is a different input
+    storedOnce = cantor.Digest.toHex (cantor.Digest.content asExe) == cantor.Digest.toHex script
+    got = cantor.cas.get store asExe
+    [ cantor.test.check "an executable input can be executed" (cantor.test.exitOf runExe == 0 && stdoutOf runExe == "from-script\n")
+    , cantor.test.check "a non-executable input cannot be executed" (cantor.test.exitOf runPlain != 0)
+    , cantor.test.check "output modes are captured (executable and plain)" modesOk
+    , cantor.test.check "an executable output can be executed by the next action" chainedOk
+    , cantor.test.check "the CAS is keyed by content: one blob for both modes" (storedOnce && Optional.isSome got)
+    ]

@@ -1,0 +1,5 @@
+[frontend] compiled m/BUILD.u
+[ran]     //m:copy
+[ran]     //m:run
+built //m:run
+  $WORK/cantor-out/m/run/out.txt
