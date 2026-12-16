@@ -12,6 +12,7 @@ UPDATE=1 scripts/e2e.sh     expect.outを、実際の出力で書き直す(差�
 
 ```text
 e2e/<case>/                      1つのcase。実行ごとに、空のwork directoryを作る
+  requires                       任意。必要なcommand(1行に1つ)。無ければ、caseを飛ばす
   <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
     tree/...                     stepの前に、work directoryへ重ねてcopyするfile(追加と上書き)
     command                      `cantor`に渡す引数(1行)

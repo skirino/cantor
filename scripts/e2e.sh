@@ -5,6 +5,7 @@
 #   scripts/e2e.sh hello-basic  run the named case(s)
 #   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
+# A case may have a `requires` file: commands (one per line) that must exist, or the case is skipped.
 # Layout (see e2e/README.md):
 #   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
@@ -89,6 +90,13 @@ run_step() {
 for c in "${cases[@]}"; do
   case_dir="$ROOT/e2e/$c"
   if [ ! -d "$case_dir" ]; then echo "no such case: $c" >&2; exit 2; fi
+  missing=""
+  if [ -f "$case_dir/requires" ]; then
+    while IFS= read -r cmd; do
+      if [ -n "$cmd" ] && ! command -v "$cmd" >/dev/null 2>&1; then missing="$cmd"; fi
+    done < "$case_dir/requires"
+  fi
+  if [ -n "$missing" ]; then echo "case $c (skipped: needs $missing)"; continue; fi
   echo "case $c"
   work="$(cd "$(mktemp -d)" && pwd -P)"
   for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do

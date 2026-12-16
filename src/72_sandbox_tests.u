@@ -1,0 +1,37 @@
+use lib.base
+
+cantor.tests.sandbox : '{IO, Exception} [Result]
+cantor.tests.sandbox = do
+  if not (cantor.sandbox.available()) then [Ok "skipped (no sandbox-exec on this platform)"]
+  else cantor.test.withStore cases store ->
+    root = cantor.Store.root store
+    FilePath.writeFileUtf8 (FilePath (root ++ "/secret.txt")) "host secret\n"
+    inD = cantor.cas.put store (Text.toUtf8 "input\n")
+    exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
+    code = cantor.test.exitOf
+    readHost = exec ["/bin/cat", root ++ "/secret.txt"] [] []
+    listHost = exec ["/bin/ls", root] [] []
+    writeOutside = exec ["/bin/sh", "-c", "echo x > " ++ root ++ "/outside.txt"] [] []
+    writeInput = exec ["/bin/sh", "-c", "echo changed > in.txt"] [("in.txt", inD)] []
+    rmInput = exec ["/bin/rm", "in.txt"] [("in.txt", inD)] []
+    ownOutput = exec ["/bin/sh", "-c", "echo ok > out.txt"] [] ["out.txt"]
+    readInput = exec ["/bin/cat", "in.txt"] [("in.txt", inD)] []
+    tmpRes = exec ["/bin/sh", "-c", "echo t > \"$TMPDIR/x\" && echo \"$TMPDIR\" > out.txt"] [] ["out.txt"]
+    tmpInside = match tmpRes with
+      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> Text.contains "/sandbox-" (cantor.test.textOf store d)
+      _ -> false
+    loopbackScript = "(/usr/bin/python3 -m http.server 18771 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > pid); sleep 1.5; /usr/bin/curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:18771/ > out.txt; kill $(cat pid)"
+    loopback = exec ["/bin/sh", "-c", loopbackScript] [] ["out.txt"]
+    loopbackOk = match loopback with
+      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.test.textOf store d == "200"
+      _ -> false
+    [ cantor.test.check "an undeclared host file cannot be read" (code readHost != 0)
+    , cantor.test.check "an undeclared host directory cannot be listed" (code listHost != 0)
+    , cantor.test.check "files outside the sandbox cannot be written" (code writeOutside != 0 && not (FilePath.exists (FilePath (root ++ "/outside.txt"))))
+    , cantor.test.check "an input file cannot be modified" (code writeInput != 0)
+    , cantor.test.check "an input file cannot be removed" (code rmInput != 0)
+    , cantor.test.check "inputs can be read" (code readInput == 0)
+    , cantor.test.check "declared outputs can be written" (code ownOutput == 0)
+    , cantor.test.check "TMPDIR is inside the sandbox and writable" tmpInside
+    , cantor.test.check "loopback works without network access" loopbackOk
+    ]

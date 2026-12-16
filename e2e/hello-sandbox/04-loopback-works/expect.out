@@ -1,0 +1,4 @@
+[frontend] cached   s/BUILD.u
+[ran]     //s:loopback
+built //s:loopback
+  $WORK/cantor-out/s/loopback/out.txt

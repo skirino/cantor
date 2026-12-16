@@ -52,12 +52,14 @@ cantor.proc.drainInto h promise =
   ()
 
 -- exit code 124 on timeout, like timeout(1)
-cantor.proc.run : [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.run argv env cwd timeoutSeconds =
+cantor.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.run wrapper argv env cwd timeoutSeconds =
   script = "cd \"$1\" || exit 127; shift; exec \"$@\""
   envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
-  args = ["-i"] ++ envArgs ++ ["/bin/sh", "-c", script, "sh", cwd] ++ argv
-  (stdin, stdout, stderr, p) = IO.Process.start "/usr/bin/env" args
+  -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
+  -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.
+  args = ["-c", script, "sh", cwd] ++ wrapper ++ ["/usr/bin/env", "-i"] ++ envArgs ++ argv
+  (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" args
   Handle.close stdin
   po = IO.concurrent.Promise.new()
   pe = IO.concurrent.Promise.new()
@@ -119,16 +121,70 @@ cantor.worker.materialize store sandbox inputs =
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     FilePath.writeFile (FilePath full) bytes) inputs
 
+-- ---------------------------------------------------------------------------------------------
+-- Sandbox (macOS: sandbox-exec). Without sandbox-exec the command runs without isolation.
+--   - writes only inside the Action's sandbox directory, and never to its (read-only) inputs
+--   - no reads of undeclared host files (user data, temp, /opt, /usr/local, volumes)
+--   - no external network unless the Action's network policy allows it; loopback always works
+-- ---------------------------------------------------------------------------------------------
+
+cantor.sandbox.exe : Text
+cantor.sandbox.exe = "/usr/bin/sandbox-exec"
+
+cantor.sandbox.available : '{IO, Exception} Boolean
+cantor.sandbox.available = do FilePath.exists (FilePath cantor.sandbox.exe)
+
+-- The canonical path of a directory (macOS temp dirs are reached through symlinks, and the sandbox
+-- matches canonical paths).
+cantor.fs.realpath : Text ->{IO, Exception} Text
+cantor.fs.realpath dir =
+  (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" ["-c", "cd \"$1\" && pwd -P", "sh", dir]
+  Handle.close stdin
+  out = Text.trim (Text.fromUtf8 (cantor.proc.drain stdout))
+  _ = cantor.proc.drain stderr
+  code = IO.Process.wait p
+  if code == 0 && out != "" then out else dir
+
+cantor.sandbox.quote : Text ->{Exception} Text
+cantor.sandbox.quote p =
+  if Text.contains "\"" p || Text.contains "\\" p then cantor.fail ("unsupported character in a sandbox path: " ++ p)
+  else "\"" ++ p ++ "\""
+
+cantor.sandbox.profile : Text -> [Text] -> Boolean ->{Exception} Text
+cantor.sandbox.profile dir inputPaths network =
+  q = cantor.sandbox.quote
+  base =
+    [ "(version 1)"
+    , "(allow default)"
+    , "(deny file-write*)"
+    , "(allow file-write* (subpath " ++ q dir ++ ") (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))"
+    , "(deny file-read-data (subpath \"/Users\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/opt\") (subpath \"/usr/local\") (subpath \"/Volumes\"))"
+    , "(allow file-read-data (subpath " ++ q dir ++ "))" ]
+  readOnly = List.map (p -> "(deny file-write* (subpath " ++ q p ++ "))") inputPaths
+  net = if network then [] else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
+  Text.join "\n" (base ++ readOnly ++ net) ++ "\n"
+
 cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
 cantor.worker.execute store = cases
-  cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform _network timeout _version ->
+  cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version ->
     List.foreach (o -> cantor.worker.requirePath o) outputs
     cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
     sandboxPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
     sandbox = FilePath.toText sandboxPath
     result = catch do
       cantor.worker.materialize store sandbox inputs
-      (code, out, err) = match cantor.proc.run argv env sandbox timeout with
+      -- fixed variables: a temp dir and a home inside the sandbox (PATH stays unset)
+      cantor.fs.mkdirp (sandbox ++ "/.tmp")
+      cantor.fs.mkdirp (sandbox ++ "/.home")
+      fullEnv = [("TMPDIR", sandbox ++ "/.tmp"), ("HOME", sandbox ++ "/.home")] ++ env
+      wrapper = if cantor.sandbox.available() then
+        real = cantor.fs.realpath sandbox
+        inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
+        profileFile = sandbox ++ ".sb"
+        FilePath.writeFileUtf8 (FilePath profileFile) (cantor.sandbox.profile real inputPaths network)
+        [cantor.sandbox.exe, "-f", profileFile]
+      else []
+      (code, out, err) = match cantor.proc.run wrapper argv fullEnv sandbox timeout with
         cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out
       errD = cantor.cas.put store err
@@ -144,6 +200,7 @@ cantor.worker.execute store = cases
             outDigests = List.map (o -> (o, cantor.cas.put store (FilePath.readFile (FilePath (sandbox ++ "/" ++ o))))) outputs
             cantor.ActionResult.ActionResult 0 outDigests outD errD
     cantor.worker.rmrf sandbox
+    cantor.worker.rmrf (sandbox ++ ".sb")
     match result with
       Right r -> r
       Left f -> Exception.raise f
@@ -266,9 +323,11 @@ cantor.tests.worker = do
       cantor.ActionResult.ActionResult 3 [] o e ->
         cantor.test.textOf store o == "hi\n" && cantor.test.textOf store e == "err\n"
       _ -> false
-    envRes = cantor.test.exec store ["/bin/sh", "-c", "echo \"[$A][$HOME]\" > out.txt"] [] ["out.txt"] [("A", "1")] 30
+    envRes = cantor.test.exec store ["/usr/bin/env"] [] [] [("A", "1")] 30
     envOk = match envRes with
-      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.test.textOf store d == "[1][]\n"
+      cantor.ActionResult.ActionResult 0 [] o _ ->
+        names = List.sortBy id (List.map (l -> Text.take (Optional.getOrElse 0 (Text.indexOf "=" l)) l) (List.filter (l -> l != "") (Text.split ?\n (cantor.test.textOf store o))))
+        Text.join "," names == "A,HOME,TMPDIR"
       _ -> false
     missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
     timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
@@ -276,7 +335,7 @@ cantor.tests.worker = do
     nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
     [ cantor.test.check "cp copies the input to the declared output" copiedOk
     , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk
-    , cantor.test.check "only the declared environment is visible" envOk
+    , cantor.test.check "only the declared environment (plus TMPDIR and HOME) is visible" envOk
     , cantor.test.check "missing declared output is a failure" (cantor.test.exitOf missingOut == 1)
     , cantor.test.check "timeout kills the command (exit 124)" (cantor.test.exitOf timedOut == 124)
     , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
