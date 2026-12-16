@@ -81,3 +81,43 @@ cantor.tests.codec = do
   [ cantor.test.check "action result round trip" same
   , cantor.test.check "truncated input fails" (Either.isLeft truncated)
   ]
+
+-- Action object (ResolvedAction) as sent to a worker. Unlike the Action key material, this keeps
+-- the order as given and includes the timeout.
+cantor.codec.resolvedMagic : Text
+cantor.codec.resolvedMagic = "cantor-action-object-v1"
+
+cantor.codec.encodeResolved : cantor.ResolvedAction -> Bytes
+cantor.codec.encodeResolved = cases
+  cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network timeout version ->
+    cantor.canon.text cantor.codec.resolvedMagic
+      Bytes.++ cantor.canon.nat version
+      Bytes.++ cantor.canon.list cantor.canon.text argv
+      Bytes.++ cantor.canon.list cantor.codec.pathDigest inputs
+      Bytes.++ cantor.canon.list cantor.canon.text outputs
+      Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) env
+      Bytes.++ cantor.canon.text platform
+      Bytes.++ cantor.canon.bool network
+      Bytes.++ cantor.canon.nat timeout
+
+cantor.codec.decodeResolved : Bytes ->{Exception} cantor.ResolvedAction
+cantor.codec.decodeResolved b =
+  (magic, r0) = cantor.codec.readText b
+  if magic != cantor.codec.resolvedMagic then cantor.fail "codec: not an action object"
+  else
+    (version, r1) = cantor.codec.readNat r0
+    (argv, r2) = cantor.codec.readList cantor.codec.readText r1
+    (inputs, r3) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readDigest) r2
+    (outputs, r4) = cantor.codec.readList cantor.codec.readText r3
+    (env, r5) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readText) r4
+    (platform, r6) = cantor.codec.readText r5
+    (networkN, r7) = cantor.codec.readNat r6
+    (timeout, _) = cantor.codec.readNat r7
+    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version
+
+cantor.tests.codecResolved : '{IO, Exception} [Result]
+cantor.tests.codecResolved = do
+  d1 = cantor.Digest.ofBytes (Text.toUtf8 "i")
+  a = cantor.ResolvedAction.ResolvedAction ["/bin/cp", "a b", "o"] [("a b", d1)] ["o"] [("K", "V")] "macos-arm64" false 30 1
+  back = cantor.codec.decodeResolved (cantor.codec.encodeResolved a)
+  [ cantor.test.check "action object round trip" (cantor.codec.encodeResolved back == cantor.codec.encodeResolved a) ]

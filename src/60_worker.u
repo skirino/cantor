@@ -1,0 +1,310 @@
+use lib.base
+
+-- ---------------------------------------------------------------------------------------------
+-- Wire framing between the build tool and a worker process: 8-byte big-endian length + payload.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.wire.writeFrame : Handle -> Bytes ->{IO, Exception} ()
+cantor.wire.writeFrame h payload =
+  Handle.putBytes h (cantor.canon.nat (Bytes.size payload) Bytes.++ payload)
+
+cantor.wire.readExactly : Handle -> Nat ->{IO, Exception} Optional Bytes
+cantor.wire.readExactly h n =
+  go acc =
+    remaining = n - Bytes.size acc
+    if remaining == 0 then Some acc
+    else if Handle.isEOF h then None
+    else go (acc Bytes.++ Handle.getBytes h remaining)
+  go Bytes.empty
+
+-- None if the peer closed the stream before a new frame started.
+cantor.wire.readFrame : Handle ->{IO, Exception} Optional Bytes
+cantor.wire.readFrame h =
+  match cantor.wire.readExactly h 8 with
+    None -> None
+    Some lenBytes ->
+      match Bytes.decodeNat64be lenBytes with
+        None -> cantor.fail "wire: bad length"
+        Some (n, _) -> match cantor.wire.readExactly h n with
+          None -> cantor.fail "wire: truncated frame"
+          Some payload -> Some payload
+
+-- ---------------------------------------------------------------------------------------------
+-- Running a command. No sandbox in the minimal slice: the command runs in a fresh working
+-- directory with only the declared environment. argv[0] must be an absolute path.
+-- ---------------------------------------------------------------------------------------------
+
+structural type cantor.ProcOutcome = ProcOutcome Nat Bytes Bytes
+
+cantor.proc.drain : Handle ->{IO, Exception} Bytes
+cantor.proc.drain h =
+  go acc =
+    if Handle.isEOF h then acc else go (acc Bytes.++ Handle.getBytes h 65536)
+  go Bytes.empty
+
+cantor.proc.drainInto : Handle -> IO.concurrent.Promise Bytes ->{IO} ()
+cantor.proc.drainInto h promise =
+  _ = IO.concurrent.fork do
+    bytes = match catch do cantor.proc.drain h with
+      Right b -> b
+      Left _ -> Bytes.empty
+    IO.concurrent.Promise.write_ promise bytes
+  ()
+
+-- exit code 124 on timeout, like timeout(1)
+cantor.proc.run : [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.run argv env cwd timeoutSeconds =
+  script = "cd \"$1\" || exit 127; shift; exec \"$@\""
+  envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
+  args = ["-i"] ++ envArgs ++ ["/bin/sh", "-c", script, "sh", cwd] ++ argv
+  (stdin, stdout, stderr, p) = IO.Process.start "/usr/bin/env" args
+  Handle.close stdin
+  po = IO.concurrent.Promise.new()
+  pe = IO.concurrent.Promise.new()
+  finished = IO.concurrent.Promise.new()
+  timedOut = IO.concurrent.Promise.new()
+  cantor.proc.drainInto stdout po
+  cantor.proc.drainInto stderr pe
+  _ = IO.concurrent.fork do
+    watch waited =
+      if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
+      else if waited >= timeoutSeconds * 1000000 then
+        IO.concurrent.Promise.write_ timedOut ()
+        IO.Process.kill p
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        watch (waited + 50000)
+    _ = catch do watch 0
+    ()
+  code = IO.Process.wait p
+  IO.concurrent.Promise.write_ finished ()
+  out = IO.concurrent.Promise.read po
+  err = IO.concurrent.Promise.read pe
+  exitCode = if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124 else code
+  cantor.ProcOutcome.ProcOutcome exitCode out err
+
+-- ---------------------------------------------------------------------------------------------
+-- Executing an Action object against the store.
+-- ---------------------------------------------------------------------------------------------
+
+-- Sandbox paths must stay inside the sandbox: relative, no "..".
+cantor.worker.checkPath : Text ->{Exception} Text
+cantor.worker.checkPath p =
+  parts = Text.split ?/ p
+  if p == "" || Text.startsWith "/" p || List.contains ".." parts then
+    cantor.fail ("path escapes the sandbox: " ++ p)
+  else p
+
+cantor.worker.requirePath : Text ->{Exception} ()
+cantor.worker.requirePath p =
+  _ = cantor.worker.checkPath p
+  ()
+
+cantor.worker.rmrf : Text ->{IO, Exception} ()
+cantor.worker.rmrf path =
+  (_, out, err, p) = IO.Process.start "/bin/rm" ["-rf", path]
+  _ = cantor.proc.drain out
+  _ = cantor.proc.drain err
+  _ = IO.Process.wait p
+  ()
+
+cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
+cantor.worker.materialize store sandbox inputs =
+  List.foreach (cases (path, d) ->
+    rel = cantor.worker.checkPath path
+    bytes = match cantor.cas.get store d with
+      Some b -> b
+      None -> cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
+    full = sandbox ++ "/" ++ rel
+    cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+    FilePath.writeFile (FilePath full) bytes) inputs
+
+cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+cantor.worker.execute store = cases
+  cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform _network timeout _version ->
+    List.foreach (o -> cantor.worker.requirePath o) outputs
+    cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
+    sandboxPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
+    sandbox = FilePath.toText sandboxPath
+    result = catch do
+      cantor.worker.materialize store sandbox inputs
+      (code, out, err) = match cantor.proc.run argv env sandbox timeout with
+        cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
+      outD = cantor.cas.put store out
+      errD = cantor.cas.put store err
+      if code != 0 then cantor.ActionResult.ActionResult code [] outD errD
+      else
+        missing = List.filter (o -> not (FilePath.exists (FilePath (sandbox ++ "/" ++ o)))) outputs
+        match missing with
+          m +: _ ->
+            msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
+            errD2 = cantor.cas.put store (err Bytes.++ msg)
+            cantor.ActionResult.ActionResult 1 [] outD errD2
+          [] ->
+            outDigests = List.map (o -> (o, cantor.cas.put store (FilePath.readFile (FilePath (sandbox ++ "/" ++ o))))) outputs
+            cantor.ActionResult.ActionResult 0 outDigests outD errD
+    cantor.worker.rmrf sandbox
+    match result with
+      Right r -> r
+      Left f -> Exception.raise f
+
+-- ---------------------------------------------------------------------------------------------
+-- Worker protocol: request = action object reference (digest of the object in the store),
+-- response = "ok" + ActionResult | "error" + message.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.wire.encodeRequest : cantor.Digest -> Bytes
+cantor.wire.encodeRequest d = cantor.canon.text "cantor-run-v1" Bytes.++ cantor.canon.digest d
+
+cantor.wire.decodeRequest : Bytes ->{Exception} cantor.Digest
+cantor.wire.decodeRequest b =
+  (tag, r) = cantor.codec.readText b
+  if tag != "cantor-run-v1" then cantor.fail "wire: unknown request"
+  else
+    (d, _) = cantor.codec.readDigest r
+    d
+
+cantor.wire.encodeResponse : Either Text cantor.ActionResult -> Bytes
+cantor.wire.encodeResponse = cases
+  Right r -> cantor.canon.text "ok" Bytes.++ cantor.codec.encodeActionResult r
+  Left msg -> cantor.canon.text "error" Bytes.++ cantor.canon.text msg
+
+cantor.wire.decodeResponse : Bytes ->{Exception} Either Text cantor.ActionResult
+cantor.wire.decodeResponse b =
+  (tag, r) = cantor.codec.readText b
+  if tag == "ok" then Right (cantor.codec.decodeActionResult r)
+  else
+    (msg, _) = cantor.codec.readText r
+    Left msg
+
+cantor.failureText : Failure -> Text
+cantor.failureText = cases Failure _ msg _ -> msg
+
+cantor.worker.serve : cantor.Store -> Bytes ->{IO} Bytes
+cantor.worker.serve store request =
+  r = catch do
+    ref = cantor.wire.decodeRequest request
+    actionBytes = match cantor.cas.get store ref with
+      Some b -> b
+      None -> cantor.fail "action object not in the store"
+    cantor.worker.execute store (cantor.codec.decodeResolved actionBytes)
+  cantor.wire.encodeResponse (Either.mapLeft cantor.failureText r)
+
+cantor.worker.loop : cantor.Store ->{IO, Exception} ()
+cantor.worker.loop store =
+  match cantor.wire.readFrame Handle.stdIn with
+    None -> ()
+    Some request ->
+      cantor.wire.writeFrame Handle.stdOut (cantor.worker.serve store request)
+      cantor.worker.loop store
+
+-- Entry point of the worker executable: cantor-worker <store root>
+cantor.worker.main : '{IO, Exception} ()
+cantor.worker.main = do
+  -- the protocol is request/response: unbuffered output, or the peer waits for a reply forever
+  Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
+  match IO.getArgs() with
+    [root] -> cantor.worker.loop (cantor.Store.Store root)
+    _ -> cantor.fail "usage: cantor-worker <store root>"
+
+-- ---------------------------------------------------------------------------------------------
+-- Build-tool side of the link: spawn a worker process and send it Actions.
+-- ---------------------------------------------------------------------------------------------
+
+type cantor.WorkerConn = WorkerConn Handle Handle IO.Process
+
+cantor.worker.spawn : Text -> Text ->{IO, Exception} cantor.WorkerConn
+cantor.worker.spawn exe root =
+  (stdin, stdout, _stderr, p) = IO.Process.start exe [root]
+  Handle.setBuffering stdin BufferMode.NoBuffering
+  cantor.WorkerConn.WorkerConn stdin stdout p
+
+cantor.worker.run : cantor.WorkerConn -> cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+cantor.worker.run conn store action = match conn with
+  cantor.WorkerConn.WorkerConn stdin stdout _ ->
+    ref = cantor.cas.put store (cantor.codec.encodeResolved action)
+    cantor.wire.writeFrame stdin (cantor.wire.encodeRequest ref)
+    match cantor.wire.readFrame stdout with
+      None -> cantor.fail "worker closed the connection"
+      Some response -> match cantor.wire.decodeResponse response with
+        Right r -> r
+        Left msg -> cantor.fail ("worker error: " ++ msg)
+
+cantor.worker.shutdown : cantor.WorkerConn ->{IO, Exception} ()
+cantor.worker.shutdown = cases cantor.WorkerConn.WorkerConn stdin _ p ->
+  Handle.close stdin
+  _ = IO.Process.wait p
+  ()
+
+-- ---------------------------------------------------------------------------------------------
+-- Tests
+-- ---------------------------------------------------------------------------------------------
+
+cantor.test.exec : cantor.Store -> [Text] -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.ActionResult
+cantor.test.exec store argv inputs outputs env timeout =
+  cantor.worker.execute store
+    (cantor.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" false timeout 1)
+
+cantor.test.exitOf : cantor.ActionResult -> Nat
+cantor.test.exitOf = cases cantor.ActionResult.ActionResult c _ _ _ -> c
+
+cantor.test.textOf : cantor.Store -> cantor.Digest ->{IO, Exception} Text
+cantor.test.textOf store d = match cantor.cas.get store d with
+  Some b -> Text.fromUtf8 b
+  None -> "<missing>"
+
+cantor.tests.worker : '{IO, Exception} [Result]
+cantor.tests.worker = do
+  cantor.test.withStore cases store ->
+    inD = cantor.cas.put store (Text.toUtf8 "payload")
+    copied = cantor.test.exec store ["/bin/cp", "in.txt", "out.txt"] [("in.txt", inD)] ["out.txt"] [] 30
+    copiedOk = match copied with
+      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
+      _ -> false
+    failing = cantor.test.exec store ["/bin/sh", "-c", "echo hi; echo err 1>&2; exit 3"] [] [] [] 30
+    failingOk = match failing with
+      cantor.ActionResult.ActionResult 3 [] o e ->
+        cantor.test.textOf store o == "hi\n" && cantor.test.textOf store e == "err\n"
+      _ -> false
+    envRes = cantor.test.exec store ["/bin/sh", "-c", "echo \"[$A][$HOME]\" > out.txt"] [] ["out.txt"] [("A", "1")] 30
+    envOk = match envRes with
+      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.test.textOf store d == "[1][]\n"
+      _ -> false
+    missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
+    timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
+    escape = catch do cantor.test.exec store ["/bin/true"] [("../evil", inD)] [] [] 30
+    nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
+    [ cantor.test.check "cp copies the input to the declared output" copiedOk
+    , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk
+    , cantor.test.check "only the declared environment is visible" envOk
+    , cantor.test.check "missing declared output is a failure" (cantor.test.exitOf missingOut == 1)
+    , cantor.test.check "timeout kills the command (exit 124)" (cantor.test.exitOf timedOut == 124)
+    , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
+    , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
+    ]
+
+cantor.test.optBytesIs : Optional Bytes -> Bytes -> Boolean
+cantor.test.optBytesIs o expected = match o with
+  Some b -> b == expected
+  None -> false
+
+cantor.tests.wire : '{IO, Exception} [Result]
+cantor.tests.wire = do
+  -- frames survive a real pipe (cat echoes them back)
+  (stdin, stdout, _, p) = IO.Process.start "/bin/cat" []
+  big = Bytes.fromList (List.map (n -> Nat.mod n 256) (List.range 0 200000))
+  -- write from another thread: writing everything before reading would deadlock on the pipe buffers
+  _ = IO.concurrent.fork do
+    _ = catch do
+      cantor.wire.writeFrame stdin (Text.toUtf8 "hello")
+      cantor.wire.writeFrame stdin big
+      Handle.close stdin
+    ()
+  a = cantor.wire.readFrame stdout
+  b = cantor.wire.readFrame stdout
+  c = cantor.wire.readFrame stdout
+  _ = IO.Process.wait p
+  [ cantor.test.check "small frame round trip" (cantor.test.optBytesIs a (Text.toUtf8 "hello"))
+  , cantor.test.check "large frame round trip" (cantor.test.optBytesIs b big)
+  , cantor.test.check "EOF after the last frame" (Optional.isNone c)
+  ]

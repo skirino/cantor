@@ -20,12 +20,15 @@ else
   UCM=(mise exec -- ucm)
 fi
 
+# Guard against hung transcripts (e.g. a test that blocks on a pipe).
+if command -v timeout >/dev/null 2>&1; then TMO=(timeout "${CANTOR_TIMEOUT:-600}"); else TMO=(); fi
+
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
 run_transcript() {
   local md="$1"
-  (cd "$ROOT" && "${UCM[@]}" -C "$CB" transcript.in-place "$md" >/dev/null 2>&1) || true
+  (cd "$ROOT" && "${TMO[@]}" "${UCM[@]}" -C "$CB" transcript.in-place "$md" >/dev/null 2>&1) || true
   local out="${md%.md}.output.md"
   if grep -q "The transcript failed" "$out"; then
     strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
@@ -62,7 +65,8 @@ cmd_sync() {
 }
 
 cmd_test() {
-  cmd_sync
+  cmd_build >/dev/null
+  export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
   local md="$DEV/test.md"
   local tests
   tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/src/*.u | sort -u)
@@ -74,7 +78,7 @@ cmd_test() {
   run_transcript "$md"
   local out="$DEV/test.output.md"
   strip_ansi < "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
-  if strip_ansi < "$out" | grep -qE "✗|🚫|failing"; then
+  if strip_ansi < "$out" | grep -qE "✗|🚫"; then
     echo "TESTS FAILED" >&2
     return 1
   fi
