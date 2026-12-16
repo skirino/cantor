@@ -12,15 +12,31 @@ cantor.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
 cantor.Digest.contentSize : Nat
 cantor.Digest.contentSize = 32
 
+-- 0: a plain file digest; 1: an executable file; 2: a tree (a directory; the content digest is the
+-- digest of its manifest, see src/52_tree.u)
+cantor.Digest.marker : cantor.Digest -> Nat
+cantor.Digest.marker = cases cantor.Digest.Digest b -> match Bytes.toList (Bytes.drop cantor.Digest.contentSize b) with
+  [m] -> m
+  _ -> 0
+
 cantor.Digest.isExecutable : cantor.Digest -> Boolean
-cantor.Digest.isExecutable = cases cantor.Digest.Digest b -> Bytes.size b > cantor.Digest.contentSize
+cantor.Digest.isExecutable d = cantor.Digest.marker d == 1
+
+cantor.Digest.isTree : cantor.Digest -> Boolean
+cantor.Digest.isTree d = cantor.Digest.marker d == 2
 
 cantor.Digest.content : cantor.Digest -> cantor.Digest
 cantor.Digest.content = cases cantor.Digest.Digest b -> cantor.Digest.Digest (Bytes.take cantor.Digest.contentSize b)
 
+cantor.Digest.withMarker : Nat -> cantor.Digest -> cantor.Digest
+cantor.Digest.withMarker m d = match cantor.Digest.content d with
+  cantor.Digest.Digest b -> cantor.Digest.Digest (b Bytes.++ Bytes.fromList [m])
+
 cantor.Digest.executable : cantor.Digest -> cantor.Digest
-cantor.Digest.executable d = match cantor.Digest.content d with
-  cantor.Digest.Digest b -> cantor.Digest.Digest (b Bytes.++ Bytes.fromList [1])
+cantor.Digest.executable = cantor.Digest.withMarker 1
+
+cantor.Digest.tree : cantor.Digest -> cantor.Digest
+cantor.Digest.tree = cantor.Digest.withMarker 2
 
 cantor.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
 cantor.Digest.ofFile path = cantor.Digest.ofBytes (FilePath.readFile path)

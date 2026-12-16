@@ -72,3 +72,14 @@ ActionResult
 - workerは、入力を配置するとき、実行bitのあるdigestなら、実行権限を付ける。出力を回収するとき、実際のfileの実行bitを見て、印を付ける。
 - sourceのfileも、実際の実行bitを見る。利用者の手元へ取り出す出力(`cantor-out/`)にも、実行bitを復元する。
 - `cantor.Digest.executable`、`isExecutable`、`content`が、操作である(`src/20_digest.u`)。
+
+## ArtifactTree(directory)の実装形
+
+仮置きであり、確定ではない。実装: `src/52_tree.u`、`src/54_acache.u`。
+
+- **出力**: 宣言した出力のpathが、実行後にdirectoryなら、treeとして回収する。fileなら、これまでどおり。
+- **tree digest**: manifest(相対pathの順に並べた、(path, fileのdigest)の一覧。実行bitを含む)のdigestに、treeの印(`2`)を付けたもの。manifestは、CASに、blobとして保存する。同じfileの集合は、同じdigestになる。fileの内容か、実行bitが違えば、digestも違う。
+- **入力**: 入力のdigestがtreeなら、workerは、manifestからfileを復元して、そのpathに置く。sourceのdirectory(`SourceRef`が指す先がdirectory)も、treeとして扱う。入力のtreeは、読み取り専用である(sandboxが、そのpathへの書き込みを禁止する)。
+- **cache**: 結果が参照するtreeのfileが、1つでもCASに無ければ、cacheの結果は、missになる。
+- **取り出し**: 利用者の手元(`cantor-out/`)には、directoryとして復元する。
+- **未対応**: symlinkは、エラーにする。空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。treeの部分path(一部のfileだけを入力にする)は、未実装(cantor-8mr)。

@@ -36,21 +36,6 @@ cantor.wire.readFrame h =
 
 structural type cantor.ProcOutcome = ProcOutcome Nat Bytes Bytes
 
-cantor.proc.drain : Handle ->{IO, Exception} Bytes
-cantor.proc.drain h =
-  go acc =
-    if Handle.isEOF h then acc else go (acc Bytes.++ Handle.getBytes h 65536)
-  go Bytes.empty
-
-cantor.proc.drainInto : Handle -> IO.concurrent.Promise Bytes ->{IO} ()
-cantor.proc.drainInto h promise =
-  _ = IO.concurrent.fork do
-    bytes = match catch do cantor.proc.drain h with
-      Right b -> b
-      Left _ -> Bytes.empty
-    IO.concurrent.Promise.write_ promise bytes
-  ()
-
 -- exit code 124 on timeout, like timeout(1)
 cantor.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
 cantor.proc.run wrapper argv env cwd timeoutSeconds =
@@ -110,26 +95,24 @@ cantor.worker.rmrf path =
   _ = IO.Process.wait p
   ()
 
-cantor.fs.setExecutable : Text ->{IO, Exception} ()
-cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
-
--- The digest of a file in the sandbox: its content, marked when the file is executable.
-cantor.worker.fileDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
-cantor.worker.fileDigest store path =
-  d = cantor.cas.put store (FilePath.readFile (FilePath path))
-  if Permissions.executable (FilePath.getPermissions (FilePath path)) then cantor.Digest.executable d else d
+-- A declared output is a file or, if it is a directory, a tree.
+cantor.worker.outputDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.worker.outputDigest store path =
+  if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
 
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =
   List.foreach (cases (path, d) ->
     rel = cantor.worker.checkPath path
-    bytes = match cantor.cas.get store d with
-      Some b -> b
-      None -> cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
     full = sandbox ++ "/" ++ rel
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-    FilePath.writeFile (FilePath full) bytes
-    if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
+    if cantor.Digest.isTree d then cantor.tree.get store d full
+    else
+      bytes = match cantor.cas.get store d with
+        Some b -> b
+        None -> cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
+      FilePath.writeFile (FilePath full) bytes
+      if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
 
 -- ---------------------------------------------------------------------------------------------
 -- Sandbox (macOS: sandbox-exec). Without sandbox-exec the command runs without isolation.
@@ -207,7 +190,7 @@ cantor.worker.execute store = cases
             errD2 = cantor.cas.put store (err Bytes.++ msg)
             cantor.ActionResult.ActionResult 1 [] outD errD2
           [] ->
-            outDigests = List.map (o -> (o, cantor.worker.fileDigest store (sandbox ++ "/" ++ o))) outputs
+            outDigests = List.map (o -> (o, cantor.worker.outputDigest store (sandbox ++ "/" ++ o))) outputs
             cantor.ActionResult.ActionResult 0 outDigests outD errD
     cantor.worker.rmrf sandbox
     cantor.worker.rmrf (sandbox ++ ".sb")

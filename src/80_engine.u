@@ -122,9 +122,8 @@ cantor.engine.resolve config outputs = cases
       cantor.ArtifactRef.SourceRef rel ->
         file = FilePath (cantor.engine.sourcePath repo rel)
         if not (FilePath.exists file) then cantor.fail ("source file not found: " ++ rel)
-        else
-          d = cantor.cas.put store (FilePath.readFile file)
-          (path, if Permissions.executable (FilePath.getPermissions file) then cantor.Digest.executable d else d)
+        else if FilePath.isDirectory file then (path, cantor.tree.put store (cantor.engine.sourcePath repo rel))
+        else (path, cantor.fs.fileDigest store (cantor.engine.sourcePath repo rel))
       cantor.ArtifactRef.OutputRef label name ->
         match Map.get (cantor.label.text label) outputs with
           None -> cantor.fail ("upstream target has not been built: " ++ cantor.label.text label)
@@ -325,12 +324,16 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
       match List.find (cases (p, _) -> p == path) outputs with
         None -> cantor.fail ("default output was not produced: " ++ path)
         Some (_, d) ->
-          bytes = match cantor.cas.get store d with
-            Some b -> b
-            None -> cantor.fail ("output is not in the store: " ++ path)
           dest = dir ++ "/" ++ path
           cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
-          FilePath.writeFile (FilePath dest) bytes
-          if cantor.Digest.isExecutable d then cantor.fs.setExecutable dest else ()
+          if cantor.Digest.isTree d then
+            cantor.worker.rmrf dest
+            cantor.tree.get store d dest
+          else
+            bytes = match cantor.cas.get store d with
+              Some b -> b
+              None -> cantor.fail ("output is not in the store: " ++ path)
+            FilePath.writeFile (FilePath dest) bytes
+            if cantor.Digest.isExecutable d then cantor.fs.setExecutable dest else ()
           dest)
     (cantor.target.defaultOutputs target)

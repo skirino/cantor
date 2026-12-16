@@ -1,0 +1,31 @@
+use lib.base
+
+-- Helpers for reading from and running child processes.
+
+cantor.proc.drain : Handle ->{IO, Exception} Bytes
+cantor.proc.drain h =
+  go acc =
+    if Handle.isEOF h then acc else go (acc Bytes.++ Handle.getBytes h 65536)
+  go Bytes.empty
+
+cantor.proc.drainInto : Handle -> IO.concurrent.Promise Bytes ->{IO} ()
+cantor.proc.drainInto h promise =
+  _ = IO.concurrent.fork do
+    bytes = match catch do cantor.proc.drain h with
+      Right b -> b
+      Left _ -> Bytes.empty
+    IO.concurrent.Promise.write_ promise bytes
+  ()
+
+-- Runs a program with the inherited environment; returns exit code, stdout, stderr.
+cantor.proc.runInherit : Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
+cantor.proc.runInherit exe args =
+  (stdin, stdout, stderr, p) = IO.Process.start exe args
+  Handle.close stdin
+  po = IO.concurrent.Promise.new()
+  pe = IO.concurrent.Promise.new()
+  cantor.proc.drainInto stdout po
+  cantor.proc.drainInto stderr pe
+  code = IO.Process.wait p
+  (code, Text.fromUtf8 (IO.concurrent.Promise.read po), Text.fromUtf8 (IO.concurrent.Promise.read pe))
+

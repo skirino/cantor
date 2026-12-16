@@ -1,0 +1,53 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+make : cantor.TargetSpec
+make =
+  TargetSpec
+    (Label "//t:make")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt"]
+      []
+      ["lib"]
+      []
+      cantor.platform
+      false
+      60)
+    ["lib"]
+    None
+
+consume : cantor.TargetSpec
+consume =
+  TargetSpec
+    (Label "//t:consume")
+    [Label "//t:make"]
+    (ActionSpec
+      ["/bin/sh", "-c", "cat lib/a.txt lib/sub/b.txt > out.txt"]
+      [("lib", OutputRef (Label "//t:make") "lib")]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
+
+fromsrc : cantor.TargetSpec
+fromsrc =
+  TargetSpec
+    (Label "//t:fromsrc")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "cat data/x.txt data/y/z.txt > out.txt"]
+      [("data", SourceRef "t/data")]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [make, consume, fromsrc]

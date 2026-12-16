@@ -1,0 +1,82 @@
+use lib.base
+
+cantor.tests.tree : '{IO, Exception} [Result]
+cantor.tests.tree = do
+  cantor.test.withStore cases store ->
+    root = cantor.Store.root store
+    src = root ++ "/src"
+    cantor.test.writeText (src ++ "/a.txt") "alpha\n"
+    cantor.test.writeText (src ++ "/sub/deep/b.txt") "beta\n"
+    cantor.test.writeText (src ++ "/run.sh") "#!/bin/sh\necho tool\n"
+    cantor.fs.setExecutable (src ++ "/run.sh")
+    d1 = cantor.tree.put store src
+    d1again = cantor.tree.put store src
+    -- restore into another directory
+    cantor.tree.get store d1 (root ++ "/restored")
+    a = FilePath.readFileUtf8 (FilePath (root ++ "/restored/a.txt"))
+    b = FilePath.readFileUtf8 (FilePath (root ++ "/restored/sub/deep/b.txt"))
+    exeKept = Permissions.executable (FilePath.getPermissions (FilePath (root ++ "/restored/run.sh")))
+    plainKept = not (Permissions.executable (FilePath.getPermissions (FilePath (root ++ "/restored/a.txt"))))
+    -- the digest follows content and mode
+    cantor.test.writeText (src ++ "/a.txt") "changed\n"
+    d2 = cantor.tree.put store src
+    cantor.test.writeText (src ++ "/a.txt") "alpha\n"
+    FilePath.setPermissions (FilePath (src ++ "/run.sh")) (Permissions.Permissions true true false false)
+    d3 = cantor.tree.put store src
+    -- symlinks are rejected
+    cantor.test.writeText (root ++ "/linked/real.txt") "x\n"
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", root ++ "/linked/real.txt", root ++ "/linked/link.txt"]
+    symlinkErr = catch do cantor.tree.put store (root ++ "/linked")
+    hex = cantor.Digest.toHex
+    [ cantor.test.check "a tree digest is marked as a tree" (cantor.Digest.isTree d1)
+    , cantor.test.check "the same files give the same tree digest" (hex d1 == hex d1again)
+    , cantor.test.check "tree contents are restored" (a == "alpha\n" && b == "beta\n")
+    , cantor.test.check "executable bits are restored (and only those)" (exeKept && plainKept)
+    , cantor.test.check "a content change changes the tree digest" (hex d1 != hex d2)
+    , cantor.test.check "a mode change changes the tree digest" (hex d1 != hex d3)
+    , cantor.test.check "a symlink in a tree is rejected" (Either.isLeft symlinkErr)
+    ]
+
+cantor.tests.treeAction : '{IO, Exception} [Result]
+cantor.tests.treeAction = do
+  cantor.test.withStore cases store ->
+    exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
+    stdoutOf = cases cantor.ActionResult.ActionResult _ _ o _ -> cantor.test.textOf store o
+    made = exec ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt && printf '#!/bin/sh\\necho from-tree\\n' > lib/tool && chmod +x lib/tool"] [] ["lib"]
+    treeDigest = match made with
+      cantor.ActionResult.ActionResult 0 [("lib", d)] _ _ -> Some d
+      _ -> None
+    isTree = match treeDigest with
+      Some d -> cantor.Digest.isTree d
+      None -> false
+    used = match treeDigest with
+      Some d -> Some (exec ["/bin/sh", "-c", "cat lib/a.txt lib/sub/b.txt; ./lib/tool"] [("lib", d)] [])
+      None -> None
+    usedOk = match used with
+      Some r -> cantor.test.exitOf r == 0 && stdoutOf r == "one\ntwo\nfrom-tree\n"
+      None -> false
+    -- a tree input is read-only
+    clobber = match treeDigest with
+      Some d -> Some (exec ["/bin/sh", "-c", "echo x > lib/a.txt"] [("lib", d)] [])
+      None -> None
+    clobberFailed = match clobber with
+      Some r -> cantor.test.exitOf r != 0
+      None -> false
+    -- losing a file of the tree turns a cached result into a miss
+    key = cantor.Digest.ofBytes (Text.toUtf8 "tree-key")
+    cantor.acache.store store key (match made with
+      cantor.ActionResult.ActionResult c o so se -> cantor.ActionResult.ActionResult c o so se)
+    hit = cantor.acache.lookup store key
+    entries = match treeDigest with
+      Some d -> cantor.tree.entries store d
+      None -> []
+    lost = match List.head entries with
+      Some (_, fd) -> FilePath.removeFile (FilePath (cantor.Store.objectPath "cas" store fd))
+      None -> ()
+    afterLoss = cantor.acache.lookup store key
+    [ cantor.test.check "a declared output directory is a tree" isTree
+    , cantor.test.check "a tree is usable as an input (files and executables)" usedOk
+    , cantor.test.check "a tree input is read-only" clobberFailed
+    , cantor.test.check "a cached result with a tree is a hit while all files exist" (Optional.isSome hit)
+    , cantor.test.check "losing a file of a tree makes the cached result a miss" (Optional.isNone afterLoss)
+    ]

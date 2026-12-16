@@ -14,14 +14,15 @@
 | 実行 | broker(TCP)、worker(platformで登録)、local pool、sandbox(macOS) | `src/60_worker.u`、`src/62_broker.u` |
 | test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
 | file mode | 実行bitを、入力、出力、Action keyで保つ | `src/20_digest.u`、`src/60_worker.u` |
+| ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く | `src/52_tree.u`、`src/54_acache.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
 
 ## 未実装(specにあるが、まだ無い)
 
 優先度の高い順。bdのissueに対応する。
 
-- **ArtifactTree**: directoryの出力と、部分pathの入力(cantor-8mr)。
-- **network取得とtoolchain**: 取得のAction、checksum、mise(cantor-opk)。上のfile modeが前提。
+- **ArtifactTreeの部分path**: treeの一部だけを入力にする(cantor-8mr)。symlinkと空のdirectoryも、未対応。
+- **network取得とtoolchain**: 取得のAction、checksum、mise(cantor-opk)。file modeとtreeは、できた。
 - **動的graph拡張**、**discoveryと読み取り集合**(cantor-845、cantor-3rx)。
 - **Linuxのsandbox**(cantor-kfv)、**retry / lease / cancellation**(cantor-cit)、中断時のActionの取り消し。
 - **target pattern**(`//...`)、label文法の確定(cantor-ya4)。

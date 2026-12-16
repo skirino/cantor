@@ -12,11 +12,6 @@ cantor.test.statusText = cases cantor.engine.Report.Report statuses _ _ ->
         cantor.engine.Status.NotStarted -> "not-started"))
     statuses
 
-cantor.test.writeText : Text -> Text ->{IO, Exception} ()
-cantor.test.writeText path content =
-  cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
-  FilePath.writeFileUtf8 (FilePath path) content
-
 cantor.test.noProgress : cantor.Label -> cantor.engine.Status ->{IO, Exception} ()
 cantor.test.noProgress _ _ = ()
 

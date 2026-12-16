@@ -1,0 +1,89 @@
+use lib.base
+
+-- Files and trees in the CAS.
+--
+-- A tree is a directory: its digest is the digest of a manifest (the sorted list of relative file
+-- paths with their file digests), marked as a tree. Files keep their executable bit. Symlinks and
+-- empty directories are not supported: a symlink is an error, an empty directory is dropped.
+
+cantor.fs.setExecutable : Text ->{IO, Exception} ()
+cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
+
+-- The digest of a file: its content, marked when the file is executable.
+cantor.fs.fileDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.fs.fileDigest store path =
+  d = cantor.cas.put store (FilePath.readFile (FilePath path))
+  if Permissions.executable (FilePath.getPermissions (FilePath path)) then cantor.Digest.executable d else d
+
+cantor.tree.manifestMagic : Text
+cantor.tree.manifestMagic = "cantor-tree-v1"
+
+cantor.tree.encode : [(Text, cantor.Digest)] -> Bytes
+cantor.tree.encode entries =
+  sorted = List.sortBy at1 entries
+  cantor.canon.text cantor.tree.manifestMagic Bytes.++ cantor.canon.list cantor.codec.pathDigest sorted
+
+cantor.tree.decode : Bytes ->{Exception} [(Text, cantor.Digest)]
+cantor.tree.decode b =
+  (magic, r) = cantor.codec.readText b
+  if magic != cantor.tree.manifestMagic then cantor.fail "tree: not a tree manifest"
+  else
+    (entries, _) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readDigest) r
+    entries
+
+-- A relative path inside a tree must stay inside it.
+cantor.tree.checkPath : Text ->{Exception} Text
+cantor.tree.checkPath p =
+  if p == "" || Text.startsWith "/" p || List.contains ".." (Text.split ?/ p) then cantor.fail ("tree: unsafe path " ++ p)
+  else p
+
+-- Relative paths of the regular files under `dir`, in order.
+cantor.tree.walk : Text -> Text ->{IO, Exception} [Text]
+cantor.tree.walk dir rel =
+  listed = List.map FilePath.toText (FilePath.directoryContents (FilePath (if rel == "" then dir else dir ++ "/" ++ rel)))
+  -- the listing includes "." and ".."
+  names = List.sortBy id (List.filter (n -> n != "." && n != "..") listed)
+  visit name =
+    r = if rel == "" then name else rel ++ "/" ++ name
+    if FilePath.isDirectory (FilePath (dir ++ "/" ++ r)) then cantor.tree.walk dir r else [r]
+  List.flatMap visit names
+
+cantor.tree.symlinks : Text ->{IO, Exception} [Text]
+cantor.tree.symlinks dir =
+  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [dir, "-type", "l"]
+  List.filter (l -> l != "") (Text.split ?\n out)
+
+-- Stores the files of a directory and returns the tree digest.
+cantor.tree.put : cantor.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.tree.put store dir =
+  match cantor.tree.symlinks dir with
+    l +: _ -> cantor.fail ("symlinks are not supported in output trees: " ++ l)
+    [] ->
+      files = cantor.tree.walk dir ""
+      entries = List.map (rel -> (rel, cantor.fs.fileDigest store (dir ++ "/" ++ rel))) files
+      manifest = cantor.cas.put store (cantor.tree.encode entries)
+      cantor.Digest.tree manifest
+
+cantor.tree.entries : cantor.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
+cantor.tree.entries store d = match cantor.cas.get store d with
+  Some b -> cantor.tree.decode b
+  None -> cantor.fail ("tree manifest is not in the store: " ++ cantor.Digest.toHex d)
+
+-- Writes the files of a tree under `dest`.
+cantor.tree.get : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} ()
+cantor.tree.get store d dest =
+  cantor.fs.mkdirp dest
+  write = cases (rel, fd) ->
+    path = dest ++ "/" ++ cantor.tree.checkPath rel
+    bytes = match cantor.cas.get store fd with
+      Some b -> b
+      None -> cantor.fail ("tree file is not in the store: " ++ rel)
+    cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+    FilePath.writeFile (FilePath path) bytes
+    if cantor.Digest.isExecutable fd then cantor.fs.setExecutable path else ()
+  List.foreach write (cantor.tree.entries store d)
+
+-- The digests an output refers to: itself, and for a tree, its files.
+cantor.tree.closure : cantor.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]
+cantor.tree.closure store d =
+  if cantor.Digest.isTree d then d +: List.map at2 (cantor.tree.entries store d) else [d]

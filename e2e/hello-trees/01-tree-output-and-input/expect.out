@@ -1,0 +1,7 @@
+[frontend] compiled t/BUILD.u
+[ran]     //t:make
+[ran]     //t:consume
+built //t:consume
+  $WORK/cantor-out/t/consume/out.txt
+built //t:make
+  $WORK/cantor-out/t/make/lib

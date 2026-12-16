@@ -91,18 +91,6 @@ cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ -> c
 cantor.frontend.Config.libDir : cantor.frontend.Config -> Text
 cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l -> l
 
--- Runs a program with the inherited environment; returns exit code, stdout, stderr.
-cantor.proc.runInherit : Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
-cantor.proc.runInherit exe args =
-  (stdin, stdout, stderr, p) = IO.Process.start exe args
-  Handle.close stdin
-  po = IO.concurrent.Promise.new()
-  pe = IO.concurrent.Promise.new()
-  cantor.proc.drainInto stdout po
-  cantor.proc.drainInto stderr pe
-  code = IO.Process.wait p
-  (code, Text.fromUtf8 (IO.concurrent.Promise.read po), Text.fromUtf8 (IO.concurrent.Promise.read pe))
-
 cantor.frontend.driverSource : Text
 cantor.frontend.driverSource =
   "\ncantor.frontend.driver : '{IO, Exception} ()\n"
