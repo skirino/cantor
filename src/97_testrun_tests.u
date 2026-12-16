@@ -4,7 +4,7 @@ cantor.tests.testrun : '{IO, Exception} [Result]
 cantor.tests.testrun = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    config = cantor.engine.Config.Config store repo
+    config = cantor.engine.Config.default store repo
     run = cantor.worker.execute store
     script path body = cantor.test.writeText (repo ++ "/t/" ++ path) body
     script "pass.sh" "echo hello\n"

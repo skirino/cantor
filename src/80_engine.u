@@ -5,13 +5,34 @@ use lib.base
 
 structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped
 
-structural type cantor.engine.Config = Config cantor.Store Text
+-- How the Action Cache is used by a build (not part of any Action key):
+--   ReadWrite: read and write.  ReadOnly: read, never write.  Off: neither (the caller supplies a
+--   scratch store, so the persistent one is not read or changed).
+unique type cantor.engine.CacheMode = ReadWrite | ReadOnly | Off
+
+unique type cantor.engine.Config = Config cantor.Store Text cantor.engine.CacheMode
+
+cantor.engine.Config.default : cantor.Store -> Text -> cantor.engine.Config
+cantor.engine.Config.default store repo = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite
 
 cantor.engine.Config.store : cantor.engine.Config -> cantor.Store
-cantor.engine.Config.store = cases cantor.engine.Config.Config s _ -> s
+cantor.engine.Config.store = cases cantor.engine.Config.Config s _ _ -> s
 
 cantor.engine.Config.repo : cantor.engine.Config -> Text
-cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r -> r
+cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ -> r
+
+cantor.engine.Config.mode : cantor.engine.Config -> cantor.engine.CacheMode
+cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m -> m
+
+cantor.engine.cacheLookup : cantor.engine.Config -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
+cantor.engine.cacheLookup config key = match cantor.engine.Config.mode config with
+  cantor.engine.CacheMode.Off -> None
+  _ -> cantor.acache.lookup (cantor.engine.Config.store config) key
+
+cantor.engine.cacheStore : cantor.engine.Config -> cantor.Digest -> cantor.ActionResult ->{IO, Exception} ()
+cantor.engine.cacheStore config key result = match cantor.engine.Config.mode config with
+  cantor.engine.CacheMode.ReadWrite -> cantor.acache.store (cantor.engine.Config.store config) key result
+  _ -> ()
 
 -- ---------------------------------------------------------------------------------------------
 -- Labels: //package:name
@@ -108,8 +129,9 @@ cantor.engine.resolve config outputs = cases
 -- Build
 -- ---------------------------------------------------------------------------------------------
 
--- Report of a build: per target (in execution order) its status, and the outputs of every built target.
-structural type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] (Map Text (Map Text cantor.Digest))
+-- Report of a build: per target (in execution order) its status, the outputs of every built target,
+-- and the Action result (exit status, stdout, stderr) of every built target.
+unique type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] (Map Text (Map Text cantor.Digest)) (Map Text cantor.ActionResult)
 
 cantor.engine.failureMessage : cantor.Store -> cantor.Label -> cantor.ActionResult ->{IO, Exception} Text
 cantor.engine.failureMessage store label = cases cantor.ActionResult.ActionResult code _ out err ->
@@ -148,42 +170,42 @@ cantor.engine.build config run targets keepGoing progress roots =
   runTarget outputs t =
     action = cantor.engine.resolve config outputs (cantor.target.action t)
     key = cantor.ActionKey.of action
-    match cantor.acache.lookup store key with
+    match cantor.engine.cacheLookup config key with
       Some r -> (r, cantor.engine.Status.Cached)
       None ->
         r = run action
         match r with
           cantor.ActionResult.ActionResult 0 _ _ _ ->
-            cantor.acache.store store key r
+            cantor.engine.cacheStore config key r
             (r, cantor.engine.Status.Ran)
           _ -> cantor.fail (cantor.engine.failureMessage store (cantor.target.label t) r)
   step acc t =
-    (outputs, statuses) = acc
+    (outputs, statuses, results) = acc
     label = cantor.target.label t
     blocked = List.any (d -> match cantor.engine.statusOf statuses d with
       Some s -> cantor.engine.isBlocking s
       None -> false) (cantor.target.deps t)
     if blocked then
       progress label cantor.engine.Status.Skipped
-      (outputs, statuses :+ (label, cantor.engine.Status.Skipped))
+      (outputs, statuses :+ (label, cantor.engine.Status.Skipped), results)
     else match catch do runTarget outputs t with
       Right (result, status) ->
         progress label status
         outMap = match result with
           cantor.ActionResult.ActionResult _ outs _ _ -> Map.fromList outs
-        (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status))
+        (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status), Map.insert (cantor.label.text label) result results)
       Left f ->
         failed = cantor.engine.Status.Failed (cantor.failureText f)
         progress label failed
-        if keepGoing then (outputs, statuses :+ (label, failed))
+        if keepGoing then (outputs, statuses :+ (label, failed), results)
         else Exception.raise f
-  (finalOutputs, statuses) = List.foldLeft step (Map.empty, []) order
-  cantor.engine.Report.Report statuses finalOutputs
+  (finalOutputs, statuses, finalResults) = List.foldLeft step (Map.empty, [], Map.empty) order
+  cantor.engine.Report.Report statuses finalOutputs finalResults
 
 -- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/.
 cantor.engine.materialize :
   cantor.engine.Config -> cantor.TargetSpec -> cantor.engine.Report ->{IO, Exception} [Text]
-cantor.engine.materialize config target = cases cantor.engine.Report.Report _ allOutputs ->
+cantor.engine.materialize config target = cases cantor.engine.Report.Report _ allOutputs _ ->
   store = cantor.engine.Config.store config
   repo = cantor.engine.Config.repo config
   label = cantor.target.label target

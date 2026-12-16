@@ -14,6 +14,16 @@ cantor version
 - 既定では、最初の失敗で止まる。`-k`(`--keep-going`)では、依存しない部分を続行し、失敗したtargetに依存するtargetは`[skipped]`にする。
 - 進行は、targetごとに、`[ran]`、`[cached]`、`[failed]`、`[skipped]`で、標準出力へ出す。失敗の内容(command、exit status、stdout、stderr)は、標準エラー出力へ`error: ...`で出す。
 
+## オプション
+
+- `-k`、`--keep-going`: 上記。
+- `--cache=rw|ro|off`: Action Cacheの使い方。`rw`(既定)は、読み書き。`ro`は、読むだけで、Action Cacheへ書かない。`off`は、読まず、書かない。`off`では、使い捨てのscratchのstore(`<store>/scratch/`の下)を使い、終了時に削除するため、既存のcacheを、読まず、変えない。plan側のcache(`BUILD.u`のbundle)は、対象外である。`ro`でも、出力のblobは、CASへ書く(Action間の受け渡しに要るため)。[cacheの使い方](../../spec/caching/cache-usage.md)
+- `--show-output`: buildしたtargetのActionの、stdoutとstderrを、標準エラー出力へ出す(cache hitの場合も同じ)。既定では、成功したActionの出力は、表示しない。
+
+## ActionのlogとtestのLog
+
+- buildしたtargetごとに、Actionのstdoutとstderrを、`cantor-out/<package>/<name>/action.log`へ書く(成功したAction、cache hitの場合も)。失敗したActionの出力は、常に、`error:`に含めて出す。
+
 ## test
 
 - `TargetSpec`の5番目の欄(`Optional TestInfo`)が、test情報である。`TestInfo`は、testを実行するActionの宣言(`ActionSpec`)を持つ。exit statusが0なら、成功とする。入力に、そのtarget自身の出力(`OutputRef`)を使える。

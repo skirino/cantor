@@ -1,8 +1,10 @@
 use lib.base
 
 -- Command line:
---   cantor build [-k|--keep-going] <//package:name>...
---   cantor test  [-k|--keep-going] <//package:name>...   (targets with test info)
+--   cantor build [options] <//package:name>...
+--   cantor test  [options] <//package:name>...   (targets with test info)
+-- Options: -k|--keep-going, --cache=rw|ro|off (Action Cache: read-write (default), read-only, off),
+--   --show-output (print the stdout/stderr of the actions of built targets)
 --   cantor version
 -- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store),
 --   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
@@ -36,74 +38,119 @@ cantor.cli.frontendLine = cases (package, s) -> match s with
   cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ package ++ "/BUILD.u"
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] <//package:name>... | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] <//package:name>... | cantor version"
 
--- (keep-going, labels)
-cantor.cli.parseBuildArgs : [Text] ->{Exception} (Boolean, [Text])
-cantor.cli.parseBuildArgs args =
+type cantor.cli.Options = { keepGoing : Boolean, cacheMode : cantor.engine.CacheMode, showOutput : Boolean, labels : [Text] }
+
+cantor.cli.parseOptions : [Text] ->{Exception} cantor.cli.Options
+cantor.cli.parseOptions args =
   step acc a =
-    (keepGoing, labels) = acc
-    if a == "-k" || a == "--keep-going" then (true, labels)
+    if a == "-k" || a == "--keep-going" then cantor.cli.Options.keepGoing.set true acc
+    else if a == "--show-output" then cantor.cli.Options.showOutput.set true acc
+    else if a == "--cache=rw" then cantor.cli.Options.cacheMode.set cantor.engine.CacheMode.ReadWrite acc
+    else if a == "--cache=ro" then cantor.cli.Options.cacheMode.set cantor.engine.CacheMode.ReadOnly acc
+    else if a == "--cache=off" then cantor.cli.Options.cacheMode.set cantor.engine.CacheMode.Off acc
+    else if Text.startsWith "--cache=" a then cantor.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
     else if Text.startsWith "-" a then cantor.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.cli.usage)
-    else (keepGoing, labels :+ a)
-  List.foldLeft step (false, []) args
+    else cantor.cli.Options.labels.modify (ls -> ls :+ a) acc
+  List.foldLeft step (cantor.cli.Options.Options false cantor.engine.CacheMode.ReadWrite false []) args
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
-cantor.cli.prepare :
-  [Text] ->{IO, Exception} (Boolean, [cantor.Label], cantor.engine.Config, cantor.Store, Text, Text, Map Text cantor.TargetSpec)
+-- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, cleanup : Text }
+
+cantor.cli.prepare : [Text] ->{IO, Exception} cantor.cli.Session
 cantor.cli.prepare args =
-  (keepGoing, labelTexts) = cantor.cli.parseBuildArgs args
-  if List.isEmpty labelTexts then cantor.failUser cantor.cli.usage
+  opts = cantor.cli.parseOptions args
+  if List.isEmpty (cantor.cli.Options.labels opts) then cantor.failUser cantor.cli.usage
   else
-    labels = List.map cantor.label.parse labelTexts
+    labels = List.map cantor.label.parse (cantor.cli.Options.labels opts)
     repo = FilePath.toText (FilePath.getCurrentDirectory())
-    storeRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+    mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
     workerExe = cantor.cli.required "CANTOR_WORKER_BIN"
-    store = cantor.Store.Store storeRoot
-    cantor.fs.mkdirp storeRoot
-    config = cantor.engine.Config.Config store repo
+    cantor.fs.mkdirp mainRoot
     frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR")
-    (targets, frontendStatuses) = cantor.frontend.loadClosure frontend store repo labels
+    (targets, frontendStatuses) = cantor.frontend.loadClosure frontend (cantor.Store.Store mainRoot) repo labels
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
-    (keepGoing, labels, config, store, storeRoot, workerExe, targets)
+    mode = cantor.cli.Options.cacheMode opts
+    (storeRoot, cleanup) = match mode with
+      cantor.engine.CacheMode.Off ->
+        cantor.fs.mkdirp (mainRoot ++ "/scratch")
+        scratch = FilePath.toText (FilePath.createTempDirectory (FilePath (mainRoot ++ "/scratch")))
+        (scratch, scratch)
+      _ -> (mainRoot, "")
+    store = cantor.Store.Store storeRoot
+    config = cantor.engine.Config.Config store repo mode
+    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets cleanup
+
+-- Runs `f` on a prepared session and always removes the scratch store.
+cantor.cli.withSession : [Text] -> (cantor.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
+cantor.cli.withSession args f =
+  session = cantor.cli.prepare args
+  result = catch do f session
+  cleanup = cantor.cli.Session.cleanup session
+  if cleanup != "" then cantor.worker.rmrf cleanup else ()
+  match result with
+    Left e -> Exception.raise e
+    Right n -> n
 
 -- Builds the closure of the labels through a worker process. Raises the first failure unless keepGoing.
-cantor.cli.buildAll :
-  Boolean -> [cantor.Label] -> cantor.engine.Config -> cantor.Store -> Text -> Text -> Map Text cantor.TargetSpec
-  ->{IO, Exception} cantor.engine.Report
-cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets =
+cantor.cli.buildAll : cantor.cli.Session ->{IO, Exception} cantor.engine.Report
+cantor.cli.buildAll session =
   progress l s = printLine (cantor.cli.statusLine l s)
-  conn = cantor.worker.spawn workerExe storeRoot
-  result = catch do cantor.engine.build config (cantor.worker.run conn store) targets keepGoing progress labels
+  conn = cantor.worker.spawn (cantor.cli.Session.workerExe session) (cantor.cli.Session.storeRoot session)
+  keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
+  result = catch do cantor.engine.build (cantor.cli.Session.config session) (cantor.worker.run conn (cantor.cli.Session.store session)) (cantor.cli.Session.targets session) keepGoing progress (cantor.cli.Session.labels session)
   cantor.worker.shutdown conn
   match result with
     Left f -> Exception.raise f
     Right report -> report
 
 cantor.cli.failuresOf : cantor.engine.Report -> [Text]
-cantor.cli.failuresOf = cases cantor.engine.Report.Report statuses _ ->
+cantor.cli.failuresOf = cases cantor.engine.Report.Report statuses _ _ ->
   failureOf = cases (_, st) -> match st with
     cantor.engine.Status.Failed msg -> [msg]
     _ -> []
   List.flatMap failureOf statuses
 
+cantor.cli.outDir : cantor.engine.Config -> cantor.Label -> Text
+cantor.cli.outDir config l = cantor.engine.Config.repo config ++ "/cantor-out/" ++ cantor.label.package l ++ "/" ++ cantor.label.name l
+
+cantor.cli.writeLog : Text -> Text ->{IO, Exception} ()
+cantor.cli.writeLog path log =
+  cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+  FilePath.writeFileUtf8 (FilePath path) log
+
 cantor.cli.build : [Text] ->{IO, Exception} Nat
-cantor.cli.build args =
-  (keepGoing, labels, config, store, storeRoot, workerExe, targets) = cantor.cli.prepare args
-  report = cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets
-  statuses = match report with
-    cantor.engine.Report.Report s _ -> s
+cantor.cli.build args = cantor.cli.withSession args cantor.cli.runBuild
+
+cantor.cli.runBuild : cantor.cli.Session ->{IO, Exception} Nat
+cantor.cli.runBuild session =
+  report = cantor.cli.buildAll session
+  config = cantor.cli.Session.config session
+  store = cantor.cli.Session.store session
+  targets = cantor.cli.Session.targets session
+  (statuses, results) = match report with
+    cantor.engine.Report.Report s _ r -> (s, r)
   isBuilt l = match cantor.engine.statusOf statuses l with
     Some cantor.engine.Status.Ran -> true
     Some cantor.engine.Status.Cached -> true
     _ -> false
+  logOf l = match Map.get (cantor.label.text l) results with
+    Some r -> cantor.engine.resultLog store r
+    None -> ""
   showBuilt l = match Map.get (cantor.label.text l) targets with
     Some t ->
       outputs = cantor.engine.materialize config t report
+      cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
       printLine ("built " ++ cantor.label.text l)
       List.foreach (o -> printLine ("  " ++ o)) outputs
     None -> ()
-  List.foreach showBuilt (List.filter isBuilt labels)
+  List.foreach showBuilt (List.filter isBuilt (cantor.cli.Session.labels session))
+  if cantor.cli.Options.showOutput (cantor.cli.Session.options session) then
+    showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.label.text l ++ " ---\n" ++ logOf l)
+    List.foreach showOut (List.filter isBuilt (List.map cantor.target.label (Map.values targets)))
+  else ()
   failures = cantor.cli.failuresOf report
   List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) failures
   if List.isEmpty failures then 0 else 1
@@ -116,35 +163,42 @@ cantor.cli.testLine l = cases
   cantor.engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.label.text l ++ " (build failed)"
 
 cantor.cli.test : [Text] ->{IO, Exception} Nat
-cantor.cli.test args =
-  (keepGoing, labels, config, store, storeRoot, workerExe, targets) = cantor.cli.prepare args
+cantor.cli.test args = cantor.cli.withSession args cantor.cli.runTest
+
+cantor.cli.runTest : cantor.cli.Session ->{IO, Exception} Nat
+cantor.cli.runTest session =
+  config = cantor.cli.Session.config session
+  store = cantor.cli.Session.store session
+  targets = cantor.cli.Session.targets session
+  labels = cantor.cli.Session.labels session
   cantor.engine.requireTests targets labels
-  report = cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets
+  report = cantor.cli.buildAll session
   buildFailures = cantor.cli.failuresOf report
-  conn = cantor.worker.spawn workerExe storeRoot
+  conn = cantor.worker.spawn (cantor.cli.Session.workerExe session) (cantor.cli.Session.storeRoot session)
   tested = catch do cantor.engine.runTests config (cantor.worker.run conn store) targets report labels
   cantor.worker.shutdown conn
   results = match tested with
     Left f -> Exception.raise f
     Right r -> r
-  logPath l = cantor.engine.Config.repo config ++ "/cantor-out/" ++ cantor.label.package l ++ "/" ++ cantor.label.name l ++ "/test.log"
+  showOutput = cantor.cli.Options.showOutput (cantor.cli.Session.options session)
+  logPath l = cantor.cli.outDir config l ++ "/test.log"
   show = cases (l, status, result) ->
     printLine (cantor.cli.testLine l status)
     match result with
       Some r ->
         log = cantor.engine.resultLog store r
-        cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (logPath l))))
-        FilePath.writeFileUtf8 (FilePath (logPath l)) log
+        cantor.cli.writeLog (logPath l) log
         match status with
           cantor.engine.TestStatus.TestFailed ->
             Handle.putText Handle.stdErr ("error: test failed: " ++ cantor.label.text l ++ " (log: " ++ logPath l ++ ")\n" ++ log)
-          _ -> ()
+          _ -> if showOutput then Handle.putText Handle.stdErr ("--- output of " ++ cantor.label.text l ++ " ---\n" ++ log) else ()
       None -> ()
   List.foreach show results
   List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) buildFailures
-  anyFailed = List.any (cases (_, st, _) -> match st with
+  isFailed = cases (_, st, _) -> match st with
     cantor.engine.TestStatus.TestFailed -> true
-    _ -> false) results
+    _ -> false
+  anyFailed = List.any isFailed results
   if not (List.isEmpty buildFailures) then 1 else if anyFailed then 3 else 0
 
 cantor.cli.setExit : Nat ->{IO} ()

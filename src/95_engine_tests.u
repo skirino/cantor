@@ -1,7 +1,7 @@
 use lib.base
 
 cantor.test.statusText : cantor.engine.Report -> [Text]
-cantor.test.statusText = cases cantor.engine.Report.Report statuses _ ->
+cantor.test.statusText = cases cantor.engine.Report.Report statuses _ _ ->
   List.map
     (cases (l, s) ->
       cantor.label.text l ++ " " ++ (match s with
@@ -28,7 +28,7 @@ cantor.tests.engine = do
     repo = cantor.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     cantor.test.writeText (repo ++ "/hello/other_input.txt") "other\n"
-    config = cantor.engine.Config.Config store repo
+    config = cantor.engine.Config.default store repo
     run = cantor.worker.execute store
     shout = cantor.Label.Label "//hello:shout"
     other = cantor.Label.Label "//hello:other"
@@ -68,7 +68,7 @@ cantor.tests.engineErrors = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
-    config = cantor.engine.Config.Config store repo
+    config = cantor.engine.Config.default store repo
     calls = IO.ref 0
     run action =
       IO.ref.modify calls (n -> n + 1)
@@ -102,7 +102,7 @@ cantor.tests.engineKeepGoing : '{IO, Exception} [Result]
 cantor.tests.engineKeepGoing = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    config = cantor.engine.Config.Config store repo
+    config = cantor.engine.Config.default store repo
     run = cantor.worker.execute store
     mk label deps argv =
       cantor.TargetSpec.TargetSpec

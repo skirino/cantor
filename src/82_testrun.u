@@ -23,16 +23,15 @@ cantor.engine.runTest :
   -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec
   ->{IO, Exception} (cantor.engine.TestStatus, cantor.ActionResult)
 cantor.engine.runTest config run outputs spec =
-  store = cantor.engine.Config.store config
   action = cantor.engine.resolve config outputs spec
   key = cantor.ActionKey.of action
-  match cantor.acache.lookup store key with
+  match cantor.engine.cacheLookup config key with
     Some r -> (cantor.engine.TestStatus.TestPassed true, r)
     None ->
       r = run action
       match r with
         cantor.ActionResult.ActionResult 0 _ _ _ ->
-          cantor.acache.store store key r
+          cantor.engine.cacheStore config key r
           (cantor.engine.TestStatus.TestPassed false, r)
         _ -> (cantor.engine.TestStatus.TestFailed, r)
 
@@ -44,7 +43,7 @@ cantor.engine.runTests :
   ->{IO, Exception} [(cantor.Label, cantor.engine.TestStatus, Optional cantor.ActionResult)]
 cantor.engine.runTests config run targets report labels =
   (statuses, outputs) = match report with
-    cantor.engine.Report.Report s o -> (s, o)
+    cantor.engine.Report.Report s o _ -> (s, o)
   runOne l =
     built = match cantor.engine.statusOf statuses l with
       Some cantor.engine.Status.Ran -> true

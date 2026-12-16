@@ -1,0 +1,4 @@
+[frontend] cached   o/BUILD.u
+[cached]  //o:noisy
+built //o:noisy
+  $WORK/cantor-out/o/noisy/out.txt
