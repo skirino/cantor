@@ -6,7 +6,7 @@
 
 - Unisonのprogramが、実行時に、自分のcodebaseを操作する(sourceのparse、typecheck、codebaseの編集)APIは、**ない**。`@unison/base`に、parse、typecheck、codebaseを扱うAPIは見つからなかった。source frontendは、UCMだけにある。
 - 実行時に使えるreflectionのAPIは、**コンパイル済みのcode**を扱う(`Code.lookup`、`Code.cache_`、`Code.serialize`、`Value.dependencies`、`Value.load`など)。
-- したがって、UCMを使う形になる。方式は、次の表のとおり。**UCMをコンパイラとして使い、コンパイル済みの`.uc`をcacheして、評価ごとに起動する方式(C)**が、最も現実的である。
+- したがって、UCMを使う形になる。方式は、次の表のとおり。UCMは、sourceをcodeにするコンパイラとして使う。実規模の測定(下記)では、**codeをbuild toolのprocessへ読み込む方式(D)**が、評価の時間と、Providerの値の受け渡しの点で有利だった。
 
 ## 方式の比較
 
@@ -25,25 +25,51 @@
 - **C: compileは任意のbuiltinを扱える**。上と同じ`Text.split`、`toUtf8`、`toBase16`、hash、`Map`を使ったprogramを、`compile`でき、`.uc`(約133KB)を約0.07秒で実行できた。compile自体は約0.5秒。
 - **UCMのprocessの起動**: Unisonのprogramが、UCMを子processとして起動し、stdoutを読むことは、動作を確認した。
 
-## 推奨する構成(方式C)
+## DとCの比較(実規模の測定)
+
+評価する関数は、`@unison/json`(parseと`Decoder`)と`@unison/http`(`HttpRequest`と`Headers`)を使う。依存するcodeは289個の定義である。macOS arm64、UCM `release/2.0.2`。
+
+| 項目 | D(codeを読み込む) | C(`.uc`をcompile) |
+| --- | --- | --- |
+| UCMでの準備(typecheckとcodeの作成) | 約3.0秒(closureの収集と直列化を含む) | compileで約1.6秒 |
+| 成果物の大きさ | bundle 約140KB(消費側のprogramは約44KB) | `.uc` 約660KB |
+| 評価の起動 | 0.11秒(bundleの読み込みと1回の評価。processの起動を含む) | 0.13秒(1回の評価。processごと) |
+| 評価を1000回 | 0.15秒(1回あたり約40μs。同じprocess内) | 0.16秒(同じprocess内。processを分けると、0.13秒×1000) |
+| 型の検査 | 読み込む型は、呼び出し側が宣言し、実行時に検査されない(下記) | programの全体をtypecheckする |
+| UCMの版をまたぐ | 2.0.2が作ったbundleを、2.0.1が読み込み、実行できた | 2.0.2の`.uc`は、2.0.1では実行できない(版が違うと拒否される) |
+
+- 定義の数が増えると、bundleは、ほぼ線形に大きくなる(83個で約36KB、289個で約140KB。1定義あたり約0.5KB)。数千個の定義での時間は、測定していない。
+- Cでは、processごとの起動(約0.13秒)が、targetの数だけかかる。1つのprocessで、複数のtargetをまとめて評価する(batch)必要がある。Dでは、読み込みが1回で、評価ごとの費用は小さい。
+- **Dの型の安全性**: 読み込む型を、実際と異なる型で宣言しても、`Value.load`は成功し、誤った値を返した(`Nat`と宣言して、`TSpec`を読み、`18446744073709551615`が返った)。型の取り違えは、実行時に検出されない。対策として、bundleに、期待する型のhashや版の印を含め、読み込む前に照合する必要がある。
+- **Cの版の固定**: `.uc`は、compileしたUCMの版でしか実行できない。UCMの版を固定する方針([cantor-buildの版の固定](../../spec/build-sources/settings.md#cantor-buildの版の固定))と合う。
+- **Dの版の互換**: 2.0.1と2.0.2の間では、直列化(`Code.serialize 4`)が互換だった。主版をまたぐ互換は、未確認である。
+
+## 推奨する構成
+
+**方式D(codeを読み込む)を主とし、UCMはcodeを作るコンパイラとして使う**。方式Cは、Dに問題が見つかった場合の代替にする。
 
 ```text
 source(BUILD.u、rule library)
-  ↓ UCMでcompile(sourceのhashとUCMの版でcache)
-コンパイル済みの.uc
-  ↓ 評価ごとにunisonrtで起動(target名、configuration、読むfileの内容を渡す)
-TargetSpec / Providerなど(JSONなど)と、読み取り集合
+  ↓ UCMでtypecheckし、定義のclosureのcodeを直列化(定義のhashとUCMの版でcache)
+code bundle(Code.serialize 4)
+  ↓ build toolのprocessが、Code.cache_で読み込む(UCMなし)
+process内で評価(Providerの値は、型付きのまま、targetの間で受け渡す)
 ```
 
-- UCMは、sourceが変わったときのcompileだけに使う。評価の時間は、約0.07秒になる。
-- `Build` abilityのhandlerは、compileされたprogramの中に持つ。handlerの内部では`IO`を使い、利用者のcodeは、型により`Build`の操作に限られる。handlerが、読んだfileと列挙したdirectoryを、読み取り集合として出力する。
-- 動的拡張も、拡張の入力のJSONを渡して、同じ`.uc`を起動する形で実現できる。
-- spec([UCM](../../spec/build-sources/ucm.md))の「UCMが必須」は、「sourceのcompileに必要。cache済みの`.uc`の評価には、`unisonrt`だけで足りる」と言い直せる可能性がある(spec側の変更は未実施)。
+- 評価は、build toolのprocessの中で行う。別のprocessに分けない。そのため、spec([`Build` ability](../../spec/language-rules/typed-unison-rules.md))の暗黙の前提(plan構築は、build toolの中)と合う。
+- UCMは、sourceが変わったときの、bundleの作成にだけ使う(約3秒、cache可能)。評価のたびには、使わない。
+- bundleは、定義のhashで作るため、cacheのkeyを、「そのtargetの定義のclosureのhash」にできる。無関係な定義の変更で、cacheが無効にならない。
+- `Build` abilityのhandlerは、build toolの側に持つ。読み取り集合の記録は、handlerが行う。
+- 動的拡張は、拡張の関数をbundleにして、同じように読み込む。
+- 型の取り違えを避けるため、bundleに、期待する型の印を含め、読み込む前に照合する。
 
 ## 未確認の項目と懸念
 
-- **compileの単位と時間**: `.uc`はprogram全体である。package(`BUILD.u`)ごとにcompileすると、rule libraryのcodeを、packageごとに重複してcompileする。rule libraryが大きい場合(例: `@unison/json`、`@unison/http`に依存)の、compile時間と`.uc`の大きさは、未測定。
-- **codebaseの管理**: compileには、rule libraryを入れたcodebase(project)が要る。このcodebaseの置き場所と、版の固定(Unison Shareとの関係)は、[rule libraryの入手](../../spec/build-sources/rule-libraries.md)の未決に関わる。
-- **評価の入力の渡し方**: target名、configuration、読む対象のfileの内容を、引数、stdin、fileのどれで渡すか。
-- **方式Dの検証の範囲**: `Code.serialize 4`で、上の例が動いた。ただし、実際のrule libraryの規模、`Code.cache_`の時間とメモリ、`Value.load`の型の検査(読み込む型は、呼び出し側が宣言する。実行時には検査されない)、直列化の版の互換性(UCMの版を上げたとき)は、未確認。
+- **Dの規模**: 数千個の定義での、bundleの大きさと、`Code.cache_`の時間とメモリは、未測定(289個で約0.05秒)。
+- **Dの型の印**: bundleに期待する型の印を含め、読み込む前に照合する方法は、未実装(型の取り違えの実証のみ)。
+- **Dの版の互換**: 主版をまたぐ直列化の互換は、未確認(2.0.1と2.0.2は互換)。
+- **Cを代替にする場合の単位**: `.uc`はprogram全体である。packageごとにcompileすると、rule libraryのcodeが重複する。
+- **codebaseの管理**: bundleの作成には、rule libraryを入れたcodebase(project)が要る。置き場所と、版の固定(Unison Shareとの関係)は、[rule libraryの入手](../../spec/build-sources/rule-libraries.md)の未決に関わる。
+- **評価の入力の渡し方**: target名、configuration、読む対象のfileの内容の渡し方。Dでは、関数の引数として渡せる。
+- **bundleの作成の入力**: UCMが、`BUILD.u`のsourceから、どの定義を、bundleの起点にするか(targetごとか、packageごとか)。
 - **方式Eと、`ucm mcp`の評価の詳細**: 未測定。
