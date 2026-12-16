@@ -72,7 +72,7 @@ baseを入れたcodebaseでの測定(macOS arm64、数回の測定で、おお�
 - 大きなfileの、増分のhash(chunkごと)と、メモリの使用量。
 - 起動した多数のprocessの同時実行。timeoutとsleep。
 - `Value.load`が、足りない`term`(関数)に対して`Left`を返すこと(data以外のcode)。
-- `ucm mcp`での評価の速度。
+- 実際の`BUILD.u`の大きさでの、評価の時間とtypecheckの内訳。
 - Linux x86_64での動作(今回はmacOS arm64のみ)。
 - 長時間動くprogramの、メモリとGCの挙動。
 
