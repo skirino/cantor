@@ -32,5 +32,5 @@ target instantiation の結果を IR 生成や Action Cache と同一の key で
 
 ## 未決事項
 
-- instantiation cache の依存追跡と invalidation をどう実装するか。definition、rule library、repo 共通設定、configuration、package / discovery 定義の変更を、どの単位で結果へ伝えるかを決める必要がある。configuration 依存の式にするか、configuration ごとに部分 graph を構成するかという表現上の選択とも切り分けて検討する。
+- instantiation cache の依存追跡と invalidation をどう実装するか。definition、rule library、repo 共通設定、configuration、package / discovery 定義の変更を、どの単位で結果へ伝えるかを決める必要がある。一つの build は単一の configuration を使うため、configuration は key の入力であり、configuration ごとの部分 graph や依存式を持たせる必要はない。
 - 保存先。discovery cache、動的 graph 拡張の結果の cache と合わせて、どの store に置くか、または store として独立させるかを決める([logical stores](../storage/logical-stores.md))。

@@ -46,7 +46,6 @@ toolchainの入手の仕組み(toolの版の管理、取得、展開を担うtoo
 
 ## 未決事項
 
-- archiveの展開を取得Actionの機能に含めるか、別の通常Actionとするか。
 - network許可の粒度(全面許可か、接続先の制限か)。
-- 取得に必要な認証情報(private registryなど)の渡し方。環境変数のallowlistとの関係。
+- 取得に必要な認証情報(private registryなど)の渡し方。環境変数のallowlistとの関係。現時点では、秘密情報を環境変数の設定値に指定してはならない。環境変数の値は、ActionSpecとAction keyに入り、共有のobject storageに保存されるためである。想定される用途は、private registryの認証や、GitHubのAPIのrate limitを避けるtokenなど、取得Action(network許可)に限る。利用者向けの文書で、秘密情報を入力に含めないよう注意する。仕組みは、必要になった時点で設ける。
 - proxy、mirror、取得の並列数や速度制限の扱い。

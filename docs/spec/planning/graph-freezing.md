@@ -18,6 +18,8 @@ repository全体
 
 確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryは、source / definition / discoveryの対象全域を評価する。ただしqueryはActionを実行しないため、動的拡張は評価しない([read-only query](graph-validation.md))。buildでは、動的拡張がある場合、closureは拡張の評価によって広がる。
 
+一つのbuildは単一のconfigurationを使う。graphは、そのconfigurationに対して確定する([configurationの選択](../execution/platform.md#configurationの選択))。
+
 ## 確定の単位と実行順
 
 通常Actionは、そのActionと推移的な依存関係が確定・検証された時点で開始できる。
@@ -70,6 +72,5 @@ metadataの段階的な区別は[metadata](../model/metadata.md)で定義する�
 
 ## 未決事項
 
-- configurationごとに個別graphを確定するか、configuration依存式をgraph内に残すか
 - 部分graphを確定・検証する具体的な粒度と、巨大graphで安全に早期実行開始する方法
 - 部分的に確定したgraphを永続instantiation cacheとして再利用する境界
