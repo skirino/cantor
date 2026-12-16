@@ -40,6 +40,12 @@ graph 確定前の finite な target discovery は許可する。discovery の�
 - 実行時に初めて分かる出力内容 digest は ActionResult / Artifact として扱う。事前に必要なのは出力 path、ArtifactTree、および拡張点となる依存の宣言である。
 - scheduler / broker が Provider や言語 metadata を解釈する設計にはしない。拡張の評価は engine 側の責務とする。
 
+## remote基盤に接続できない場合
+
+- buildの開始時に、指定されたremote(broker、object storage)に接続できない場合は、**errorとする**。黙ってlocalの実行へ切り替えない。platformの違い(Linux向けのActionをmacOSで実行できない)や、cacheの共有の有無で、結果の意味が変わるためである。
+- localで実行したい場合は、利用者が、[設定](../build-sources/settings.md)で、remoteを使わないことを明示する。
+- buildの途中で接続が切れた場合は、下の異常系の課題に従う。
+
 ## workerの待ち
 
 - 対象platformのworkerが、すべて使用中の場合は、Actionを待たせる(queueに入れる)。

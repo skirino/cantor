@@ -48,3 +48,7 @@ ActionResult
 ## 固定する環境変数の一覧(未決)
 
 [Actionが見る環境](../../spec/hermeticity/input-isolation.md#actionが見る環境)で固定する変数の一覧(`TMPDIR`、`HOME`など)と、その値を決める。
+
+## pathの大文字・小文字とUnicode(未決)
+
+[pathとlabelの規則](../../spec/artifacts/paths.md)の実現方法は未決である。大文字・小文字だけが異なるpathの衝突の検出と、macOSでUnicodeの正規化の形式が変わったpathを元の形へ戻す方法を決める。

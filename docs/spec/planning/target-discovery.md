@@ -52,8 +52,10 @@ Unison製rule
 外部discoveryのtoolは、[toolchainの入手](../hermeticity/network-fetch.md#toolchainの入手)の規則(版の固定、checksumの検証)で入手する。入手は、discoveryの前に行う必要がある。
 
 - toolの入手は、graphを変えず、cacheへtoolを置くだけである。そのため、[read-only query](graph-validation.md)でも行ってよい。read-only queryが行わないのは、buildのActionの実行である。
-- discoveryのprocessは、通常のActionと同じ隔離の規約の下で、[configuration](../execution/platform.md)の対象platformに対応する実行環境で動かす。たとえば、macOS arm64のbuild toolからLinux x86_64向けのconfigurationを使う場合、discoveryはLinux x86_64の実行環境で動かす。
-- discoveryのprocessを、Actionの実行と同じ機構(worker)で動かすかどうかは、[design](../../design/language-rules/external-rule-process.md)で決める。どちらでも、graphに入るActionとしては扱わない。
+- discoveryのprocessは、**build toolと同じmachineのlocalで動かす**。remoteのworkerには任せない。discoveryは、読むfileを事前に宣言せずsnapshotの任意のfileを読む(読み取り集合として記録する)ため、Actionのように入力を宣言して送ることができない。
+- repositoryのsnapshotは、実行環境へ読み取り専用で提供する。通常のActionと同じ隔離の規約に従う。
+- [configuration](../execution/platform.md)の対象platformが、build toolのplatformと異なる場合は、対象platformに対応するlocalの実行環境(たとえば、macOS arm64のbuild toolからLinux x86_64向けのconfigurationを使う場合は、localのcontainer)で動かす。localで動かせないplatformの組み合わせは、errorとする。
+- graphに入るActionとしては扱わない。
 
 ## 実行と通常Actionの区別
 
@@ -90,4 +92,4 @@ discoveryが入力を解釈できない、未定義targetを返す、labelを重
 - import解析をどこまでdiscoveryの標準経路にするか
 - 新しいtargetがさらにdiscoveryを生む場合の反復の制限と終了検出
 - packageごとの複数discovery recipeの順序と重複扱い
-- discovery processの実行を、Actionのworkerと同じ基盤に載せるか、別のexecutorにするか(designで決める。いずれでも入力隔離の規約と、対象platformの規則を満たす)
+- localの実行環境(containerなど)の作り方と、snapshotの提供方法(designで決める。入力隔離の規約と、対象platformの規則を満たす)

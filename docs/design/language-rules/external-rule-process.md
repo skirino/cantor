@@ -31,4 +31,4 @@ protocol version 1 で一つの `python.library` target を返す例。
 
 ## discovery processの実行(未決)
 
-[discoveryのtoolの入手と実行環境](../../spec/planning/target-discovery.md#discoveryのtoolの入手と実行環境)に対応する実現方式は未決である。discoveryのprocessを、Actionのworkerと同じ機構で動かすか、別のexecutorで動かすかを決める。macOS arm64のbuild toolからLinux x86_64向けにbuildする場合は、Linuxの実行環境が要る。
+[discoveryのtoolの入手と実行環境](../../spec/planning/target-discovery.md#discoveryのtoolの入手と実行環境)に対応する実現方式は未決である。discoveryのprocessは、build toolと同じmachineのlocalで動かす。localの実行環境(containerなど)の作り方と、repositoryのsnapshotを読み取り専用で提供する方法を決める。macOS arm64のbuild toolからLinux x86_64向けにbuildする場合は、localのLinux containerが要る。
