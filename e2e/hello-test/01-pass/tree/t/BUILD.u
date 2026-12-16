@@ -85,5 +85,5 @@ lib =
     []
     None
 
-targets : [cantor.TargetSpec]
-targets = [pass, fail, broken, lib]
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [pass, fail, broken, lib]

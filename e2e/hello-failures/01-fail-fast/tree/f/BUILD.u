@@ -65,5 +65,5 @@ indep =
     ["indep.txt"]
     None
 
-targets : [cantor.TargetSpec]
-targets = [ok, bad, dep, indep]
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [ok, bad, dep, indep]

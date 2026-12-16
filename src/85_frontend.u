@@ -2,10 +2,12 @@ use lib.base
 
 -- Frontend: turns a package's BUILD.u into TargetSpec values.
 --
--- BUILD.u constructs TargetSpec values directly and defines `targets : [cantor.TargetSpec]`.
--- UCM (the compiler) typechecks BUILD.u together with a small driver, evaluates `targets`, and
--- writes a code bundle. The build tool loads the bundle into its own process, after checking that
--- the bundle was built for the same TargetSpec type. Bundles are cached by the content of BUILD.u,
+-- BUILD.u constructs TargetSpec values directly and defines
+-- `targets : cantor.Configuration -> [cantor.TargetSpec]`.
+-- UCM (the compiler) typechecks BUILD.u together with a small driver and writes a code bundle: the
+-- function `targets` and the code it depends on. The build tool loads the bundle into its own process, after checking that
+-- the bundle was built for the same Configuration and TargetSpec types, and applies `targets` to the
+-- configuration of the build. Bundles are cached by the content of BUILD.u,
 -- the library fingerprint and the cantor version.
 
 -- ---------------------------------------------------------------------------------------------
@@ -15,10 +17,11 @@ use lib.base
 cantor.frontend.bundleMagic : Text
 cantor.frontend.bundleMagic = "cantor-bundle-v1"
 
--- Identifies the expected type: the serialized type link of TargetSpec. Two bundles agree on the
--- type iff their tags are equal bytes.
+-- Identifies the expected type (Configuration -> [TargetSpec]): the serialized type links of its
+-- parts. Two bundles agree on the type iff their tags are equal bytes.
 cantor.frontend.targetTypeTag : Bytes
-cantor.frontend.targetTypeTag = reflection.Value.serialize_v4 (Value.value (typeLink cantor.TargetSpec))
+cantor.frontend.targetTypeTag =
+  reflection.Value.serialize_v4 (Value.value (typeLink cantor.Configuration, typeLink cantor.TargetSpec))
 
 cantor.frontend.closure : [Link.Term] -> [(Link.Term, Code)] ->{IO} [(Link.Term, Code)]
 cantor.frontend.closure pending acc =
@@ -30,7 +33,7 @@ cantor.frontend.closure pending acc =
         None -> cantor.frontend.closure rest acc
         Some c -> cantor.frontend.closure (rest ++ reflection.Code.dependencies c) (acc :+ (l, c))
 
-cantor.frontend.encodeWith : Bytes -> [cantor.TargetSpec] ->{IO, Exception} Bytes
+cantor.frontend.encodeWith : Bytes -> (cantor.Configuration ->{} [cantor.TargetSpec]) ->{IO, Exception} Bytes
 cantor.frontend.encodeWith tag targets =
   v = Value.value targets
   pairs = cantor.frontend.closure (reflection.Value.dependencies v) []
@@ -40,26 +43,26 @@ cantor.frontend.encodeWith tag targets =
     Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 v)
     Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value encoded))
 
-cantor.frontend.encode : [cantor.TargetSpec] ->{IO, Exception} Bytes
+cantor.frontend.encode : (cantor.Configuration ->{} [cantor.TargetSpec]) ->{IO, Exception} Bytes
 cantor.frontend.encode targets = cantor.frontend.encodeWith cantor.frontend.targetTypeTag targets
 
 -- Called by the driver that is appended to BUILD.u: writes the bundle of `targets` to a file.
-cantor.frontend.write : Text -> [cantor.TargetSpec] ->{IO, Exception} ()
+cantor.frontend.write : Text -> (cantor.Configuration ->{} [cantor.TargetSpec]) ->{IO, Exception} ()
 cantor.frontend.write out targets = FilePath.writeFile (FilePath out) (cantor.frontend.encode targets)
 
-cantor.frontend.decode : Bytes ->{IO, Exception} [cantor.TargetSpec]
+cantor.frontend.decode : Bytes ->{IO, Exception} (cantor.Configuration ->{} [cantor.TargetSpec])
 cantor.frontend.decode bundle =
   (magic, r0) = cantor.codec.readText bundle
   if magic != cantor.frontend.bundleMagic then cantor.fail "bundle: not a cantor bundle"
   else
     (tag, r1) = cantor.codec.readBytes r0
     if not (tag == cantor.frontend.targetTypeTag) then
-      cantor.fail "bundle: built for a different TargetSpec type (rebuild it with the same cantor version)"
+      cantor.fail "bundle: built for a different Configuration/TargetSpec type (rebuild it with the same cantor version)"
     else
       (valueBytes, r2) = cantor.codec.readBytes r1
       (codeBytes, _) = cantor.codec.readBytes r2
       v = reflection.Value.deserialize valueBytes
-      match (Value.load v : Either [Link.Term] [cantor.TargetSpec]) with
+      match (Value.load v : Either [Link.Term] (cantor.Configuration ->{} [cantor.TargetSpec])) with
         Right ts -> ts
         Left _missing ->
           code = reflection.Value.deserialize codeBytes
@@ -68,7 +71,7 @@ cantor.frontend.decode bundle =
             Right encoded ->
               pairs = List.map (cases (l, b) -> (l, reflection.Code.deserialize b)) encoded
               _ = reflection.Code.cache_ pairs
-              match (Value.load v : Either [Link.Term] [cantor.TargetSpec]) with
+              match (Value.load v : Either [Link.Term] (cantor.Configuration ->{} [cantor.TargetSpec])) with
                 Right ts -> ts
                 Left stillMissing -> cantor.fail ("bundle: " ++ Nat.toText (List.size stillMissing) ++ " definitions are missing")
 
@@ -150,8 +153,8 @@ structural type cantor.frontend.Status = Compiled | FromCache
 
 -- Loads the targets of one package. Returns the targets and whether BUILD.u was compiled by UCM.
 cantor.frontend.loadPackage :
-  cantor.frontend.Config -> cantor.Store -> Text -> Text ->{IO, Exception} ([cantor.TargetSpec], cantor.frontend.Status)
-cantor.frontend.loadPackage config store repo package =
+  cantor.frontend.Config -> cantor.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.frontend.Status)
+cantor.frontend.loadPackage config store repo package configuration =
   buildPath = repo ++ "/" ++ package ++ "/BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
@@ -159,26 +162,27 @@ cantor.frontend.loadPackage config store repo package =
     key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) source
     cachePath = cantor.Store.root store ++ "/frontend/" ++ cantor.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
-      (cantor.frontend.decode (FilePath.readFile (FilePath cachePath)), cantor.frontend.Status.FromCache)
+      f = cantor.frontend.decode (FilePath.readFile (FilePath cachePath))
+      (f configuration, cantor.frontend.Status.FromCache)
     else
       bundle = cantor.frontend.compile config (cantor.Store.root store ++ "/frontend-work") source
-      targets = cantor.frontend.decode bundle
+      f = cantor.frontend.decode bundle
       cantor.fs.writeAtomic cachePath bundle
-      (targets, cantor.frontend.Status.Compiled)
+      (f configuration, cantor.frontend.Status.Compiled)
 
 -- Loads the package of `root` and, transitively, the packages of its dependencies.
 -- Every target must be defined in the package whose BUILD.u defines it.
 cantor.frontend.loadClosure :
-  cantor.frontend.Config -> cantor.Store -> Text -> [cantor.Label]
+  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)])
-cantor.frontend.loadClosure config store repo roots =
+cantor.frontend.loadClosure config store repo configuration roots =
   go : [Text] -> Map Text cantor.TargetSpec -> [(Text, cantor.frontend.Status)] ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)])
   go pending targets statuses = match pending with
     [] -> (targets, statuses)
     package +: rest ->
       if List.contains package (List.map at1 statuses) then go rest targets statuses
       else
-        (ts, status) = cantor.frontend.loadPackage config store repo package
+        (ts, status) = cantor.frontend.loadPackage config store repo package configuration
         addTarget acc t =
           label = cantor.target.label t
           if cantor.label.package label != package then

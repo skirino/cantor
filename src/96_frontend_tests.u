@@ -3,10 +3,12 @@ use lib.base
 cantor.tests.frontend : '{IO, Exception} [Result]
 cantor.tests.frontend = do
   ts = [cantor.fixture.greeting, cantor.fixture.shout]
+  cfg = cantor.Configuration.Configuration "macos-arm64" Map.empty
   same a b = reflection.Value.serialize_v4 (Value.value a) == reflection.Value.serialize_v4 (Value.value b)
-  bundle = cantor.frontend.encode ts
-  back = cantor.frontend.decode bundle
-  wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) ts
+  f = (c -> ts)
+  bundle = cantor.frontend.encode f
+  back = (cantor.frontend.decode bundle) cfg
+  wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) f
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
   notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")

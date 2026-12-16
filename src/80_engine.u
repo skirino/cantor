@@ -10,19 +10,24 @@ structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped
 --   scratch store, so the persistent one is not read or changed).
 unique type cantor.engine.CacheMode = ReadWrite | ReadOnly | Off
 
-unique type cantor.engine.Config = Config cantor.Store Text cantor.engine.CacheMode
+unique type cantor.engine.Config = Config cantor.Store Text cantor.engine.CacheMode Text
 
 cantor.engine.Config.default : cantor.Store -> Text -> cantor.engine.Config
-cantor.engine.Config.default store repo = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite
+cantor.engine.Config.default store repo = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite cantor.platform
 
 cantor.engine.Config.store : cantor.engine.Config -> cantor.Store
-cantor.engine.Config.store = cases cantor.engine.Config.Config s _ _ -> s
+cantor.engine.Config.store = cases cantor.engine.Config.Config s _ _ _ -> s
 
 cantor.engine.Config.repo : cantor.engine.Config -> Text
-cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ -> r
+cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ _ -> r
 
 cantor.engine.Config.mode : cantor.engine.Config -> cantor.engine.CacheMode
-cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m -> m
+cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m _ -> m
+
+-- The target platform of the build (from the configuration; it overrides the platform written in a
+-- BUILD.u, because the platform of an Action is determined by the configuration).
+cantor.engine.Config.platform : cantor.engine.Config -> Text
+cantor.engine.Config.platform = cases cantor.engine.Config.Config _ _ _ p -> p
 
 cantor.engine.cacheLookup : cantor.engine.Config -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
 cantor.engine.cacheLookup config key = match cantor.engine.Config.mode config with
@@ -108,7 +113,8 @@ cantor.engine.sourcePath repo rel =
 cantor.engine.resolve :
   cantor.engine.Config -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolve config outputs = cases
-  cantor.ActionSpec.ActionSpec argv inputs outs env platform network timeout ->
+  cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
+    platform = cantor.engine.Config.platform config
     store = cantor.engine.Config.store config
     repo = cantor.engine.Config.repo config
     resolveOne = cases (path, ref) -> match ref with

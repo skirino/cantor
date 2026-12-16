@@ -40,5 +40,21 @@ unique type cantor.TestInfo = TestInfo cantor.ActionSpec
 structural type cantor.TargetSpec
   = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
 
+-- The configuration a BUILD.u is evaluated against: the target platform and settings values
+-- (e.g. environment variables). BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
+unique type cantor.Configuration = Configuration Text (Map Text Text)
+
+cantor.Configuration.platform : cantor.Configuration -> Text
+cantor.Configuration.platform = cases cantor.Configuration.Configuration p _ -> p
+
+-- A settings value ("env" table of the settings files and --env options), or the default.
+cantor.Configuration.setting : cantor.Configuration -> Text -> Text -> Text
+cantor.Configuration.setting cfg name default = match cfg with
+  cantor.Configuration.Configuration _ env -> Optional.getOrElse default (Map.get name env)
+
+-- Platform used by fixtures and unit tests (BUILD.u files get the platform from the configuration).
+cantor.platform : Text
+cantor.platform = "macos-arm64"
+
 cantor.actionProtocolVersion : Nat
 cantor.actionProtocolVersion = 1

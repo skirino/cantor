@@ -1,0 +1,102 @@
+use lib.base
+
+-- Settings files: cantor.toml (repo) and cantor.user.toml (optional, not committed).
+-- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, and an [env] table
+-- of `NAME = "value"`. Precedence: repo < user < command line.
+
+-- platform, cache mode, env values
+unique type cantor.Settings = Settings (Optional Text) (Optional Text) (Map Text Text)
+
+cantor.Settings.empty : cantor.Settings
+cantor.Settings.empty = cantor.Settings.Settings None None Map.empty
+
+cantor.Settings.platform : cantor.Settings -> Optional Text
+cantor.Settings.platform = cases cantor.Settings.Settings p _ _ -> p
+
+cantor.Settings.cache : cantor.Settings -> Optional Text
+cantor.Settings.cache = cases cantor.Settings.Settings _ c _ -> c
+
+cantor.Settings.env : cantor.Settings -> Map Text Text
+cantor.Settings.env = cases cantor.Settings.Settings _ _ e -> e
+
+-- `over` wins over `base`, key by key.
+cantor.Settings.merge : cantor.Settings -> cantor.Settings -> cantor.Settings
+cantor.Settings.merge base over =
+  pick a b = match b with
+    Some _ -> b
+    None -> a
+  envMerged = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.env base) (Map.toList (cantor.Settings.env over))
+  cantor.Settings.Settings
+    (pick (cantor.Settings.platform base) (cantor.Settings.platform over))
+    (pick (cantor.Settings.cache base) (cantor.Settings.cache over))
+    envMerged
+
+cantor.settings.unquote : Text -> Text ->{Exception} Text
+cantor.settings.unquote what v =
+  if Text.size v >= 2 && Text.startsWith "\"" v && Text.endsWith "\"" v then
+    inner = Text.drop 1 (Text.dropEnd 1 v)
+    replaceAll "\\\"" "\"" (replaceAll "\\\\" "\\" inner)
+  else cantor.failUser ("settings: " ++ what ++ " must be a double-quoted string")
+
+cantor.settings.validEnvName : Text -> Boolean
+cantor.settings.validEnvName name =
+  Text.size name > 0 && List.all (c -> isAlphaNum c || c == ?_) (Text.toCharList name)
+
+-- Parses one settings file. `file` is used in error messages.
+cantor.settings.parse : Text -> Text ->{Exception} cantor.Settings
+cantor.settings.parse file content =
+  step : (Text, cantor.Settings) -> Text ->{Exception} (Text, cantor.Settings)
+  step st rawLine =
+    (table, acc) = st
+    line = Text.trim rawLine
+    if line == "" || Text.startsWith "#" line then st
+    else if Text.startsWith "[" line && Text.endsWith "]" line then
+      name = Text.trim (Text.drop 1 (Text.dropEnd 1 line))
+      if name == "env" then ("env", acc)
+      else cantor.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env] is supported)")
+    else match Text.indexOf "=" line with
+      None -> cantor.failUser (file ++ ": expected `key = \"value\"`: " ++ line)
+      Some i ->
+        key = Text.trim (Text.take i line)
+        value = cantor.settings.unquote (file ++ ": " ++ key) (Text.trim (Text.drop (i + 1) line))
+        if table == "env" then
+          if cantor.settings.validEnvName key then
+            (table, cantor.Settings.Settings (cantor.Settings.platform acc) (cantor.Settings.cache acc) (Map.insert key value (cantor.Settings.env acc)))
+          else cantor.failUser (file ++ ": invalid environment variable name: " ++ key)
+        else if key == "platform" then
+          (table, cantor.Settings.Settings (Some value) (cantor.Settings.cache acc) (cantor.Settings.env acc))
+        else if key == "cache" then
+          (table, cantor.Settings.Settings (cantor.Settings.platform acc) (Some value) (cantor.Settings.env acc))
+        else cantor.failUser (file ++ ": unknown setting: " ++ key)
+  (_, result) = List.foldLeft step ("", cantor.Settings.empty) (Text.split ?\n content)
+  result
+
+cantor.settings.orEmpty : Optional Text -> Text
+cantor.settings.orEmpty = Optional.getOrElse "<none>"
+
+cantor.tests.settings : '{IO, Exception} [Result]
+cantor.tests.settings = do
+  repo = cantor.settings.parse "cantor.toml" "# repo settings\nplatform = \"linux-x86_64\"\ncache = \"ro\"\n\n[env]\nGREETING = \"hi\"\nPATH_LIKE = \"a=b\"\nQUOTED = \"say \\\"x\\\"\"\n"
+  user = cantor.settings.parse "cantor.user.toml" "[env]\nGREETING = \"yo\"\nEXTRA = \"1\"\n"
+  merged = cantor.Settings.merge repo user
+  env = cantor.Settings.env merged
+  envOf name = cantor.settings.orEmpty (Map.get name env)
+  bad src = catch do cantor.settings.parse "f" src
+  isUser = cases
+    Left e -> cantor.isUserError e
+    Right _ -> false
+  cfg = cantor.Configuration.Configuration "macos-arm64" env
+  [ cantor.test.check "platform and cache are read"
+      (cantor.settings.orEmpty (cantor.Settings.platform repo) == "linux-x86_64" && cantor.settings.orEmpty (cantor.Settings.cache repo) == "ro")
+  , cantor.test.check "env values may contain '='" (cantor.settings.orEmpty (Map.get "PATH_LIKE" (cantor.Settings.env repo)) == "a=b")
+  , cantor.test.check "quotes in values are unescaped" (cantor.settings.orEmpty (Map.get "QUOTED" (cantor.Settings.env repo)) == "say \"x\"")
+  , cantor.test.check "user settings override repo settings" (envOf "GREETING" == "yo")
+  , cantor.test.check "env tables are merged" (envOf "EXTRA" == "1" && envOf "PATH_LIKE" == "a=b")
+  , cantor.test.check "unset keys fall back to the repo value" (cantor.settings.orEmpty (cantor.Settings.platform merged) == "linux-x86_64")
+  , cantor.test.check "configuration setting with default"
+      (cantor.Configuration.setting cfg "GREETING" "d" == "yo" && cantor.Configuration.setting cfg "NOPE" "d" == "d")
+  , cantor.test.check "unknown key is a user error" (isUser (bad "color = \"red\"\n"))
+  , cantor.test.check "unknown table is a user error" (isUser (bad "[tools]\n"))
+  , cantor.test.check "unquoted value is a user error" (isUser (bad "platform = linux\n"))
+  , cantor.test.check "invalid env name is a user error" (isUser (bad "[env]\nA-B = \"x\"\n"))
+  ]

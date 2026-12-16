@@ -17,5 +17,5 @@ main =
     ["main.txt"]
     None
 
-targets : [cantor.TargetSpec]
-targets = [main]
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [main]

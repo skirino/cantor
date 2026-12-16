@@ -17,5 +17,5 @@ noisy =
     ["out.txt"]
     None
 
-targets : [cantor.TargetSpec]
-targets = [noisy]
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [noisy]

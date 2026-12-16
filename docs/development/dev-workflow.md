@@ -42,7 +42,7 @@ export CANTOR_LIB_DIR=src                              # cantorのlibraryのsour
 .cantor-dev/bin/cantor build //hello:shout   # launcher。本体は cantor-bin。終了状態は design/execution/cli.md
 ```
 
-- targetは、各packageの`BUILD.u`に、`TargetSpec`の値を**直接組み立てて**書く。`targets : [cantor.TargetSpec]`を定義する。genruleのようなruleのAPIは、提供しない。例は、`e2e/hello-basic/01-first-build/tree/hello/BUILD.u`。
+- targetは、各packageの`BUILD.u`に、`TargetSpec`の値を**直接組み立てて**書く。`targets : cantor.Configuration -> [cantor.TargetSpec]`を定義する(configurationの設定を読んで、Actionの内容を変えられる)。repositoryのrootに`cantor.toml`が要る。genruleのようなruleのAPIは、提供しない。例は、`e2e/hello-basic/01-first-build/tree/hello/BUILD.u`。
 - `BUILD.u`は、UCMがcompileし、build toolが、bundleとして読み込む。bundleは、`BUILD.u`の内容と、libraryの指紋(`CANTOR_LIB_DIR`のsourceと版)から決まるkeyで、`<store>/frontend/`にcacheされる。
 - 実行したdirectoryが、repositoryのrootになる。sourceは、`hello/input.txt`など、そのrootからの相対pathで読む。
 - 出力は`cantor-out/<package>/<name>/`、storeは`.cantor/store/`(環境変数`CANTOR_STORE`で変更できる)に置かれる。

@@ -5,9 +5,6 @@ use lib.base
 --   //hello:shout     upper-cases greeting.txt
 --   //hello:other     cp hello/other_input.txt (unrelated)
 
-cantor.platform : Text
-cantor.platform = "macos-arm64"
-
 cantor.fixture.copy : Text -> Text -> Text -> [cantor.Label] -> Text -> cantor.TargetSpec
 cantor.fixture.copy label srcPath outName deps note =
   cantor.TargetSpec.TargetSpec

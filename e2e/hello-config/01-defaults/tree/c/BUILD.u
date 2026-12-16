@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+greet : cantor.Configuration -> cantor.TargetSpec
+greet cfg =
+  TargetSpec
+    (Label "//c:greet")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "echo \"$GREETING\" > out.txt"]
+      []
+      ["out.txt"]
+      [("GREETING", cantor.Configuration.setting cfg "GREETING" "hello")]
+      (cantor.Configuration.platform cfg)
+      false
+      60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets cfg = [greet cfg]

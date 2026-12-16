@@ -8,6 +8,7 @@
 # Layout (see e2e/README.md):
 #   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
+#   e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
 #   e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
 #   e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
 #   e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
@@ -35,7 +36,9 @@ run_step() {
   if [ -d "$sdir/tree" ]; then cp -R "$sdir/tree/." "$work/"; fi
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
   # shellcheck disable=SC2046
-  (cd "$work" && "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  local cwd="."
+  if [ -f "$sdir/cwd" ]; then cwd="$(tr -d '[:space:]' < "$sdir/cwd")"; fi
+  (cd "$work/$cwd" && "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
   local actual
   actual="$(sed "s|$work|\$WORK|g" "$out")"
 

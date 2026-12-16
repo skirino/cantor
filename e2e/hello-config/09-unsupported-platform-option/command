@@ -1,0 +1,1 @@
+build --platform plan9-mips //c:greet

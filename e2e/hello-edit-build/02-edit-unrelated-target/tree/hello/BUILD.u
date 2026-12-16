@@ -49,5 +49,5 @@ other =
     ["other.txt"]
     None
 
-targets : [cantor.TargetSpec]
-targets = [greeting, shout, other]
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [greeting, shout, other]

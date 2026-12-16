@@ -15,6 +15,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
   <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
     tree/...                     stepの前に、work directoryへ重ねてcopyするfile(追加と上書き)
     command                      `cantor`に渡す引数(1行)
+    cwd                          任意。実行するdirectory(work directoryからの相対path。既定は`.`)
     expect.out                   期待するstdout(完全一致)
     expect.err                   任意。stderrに含まれなければならない行(部分一致)
     expect.err-not               任意。stderrに含まれてはならない行(部分一致)

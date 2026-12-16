@@ -18,7 +18,16 @@ cantor version
 
 - `-k`、`--keep-going`: 上記。
 - `--cache=rw|ro|off`: Action Cacheの使い方。`rw`(既定)は、読み書き。`ro`は、読むだけで、Action Cacheへ書かない。`off`は、読まず、書かない。`off`では、使い捨てのscratchのstore(`<store>/scratch/`の下)を使い、終了時に削除するため、既存のcacheを、読まず、変えない。plan側のcache(`BUILD.u`のbundle)は、対象外である。`ro`でも、出力のblobは、CASへ書く(Action間の受け渡しに要るため)。[cacheの使い方](../../spec/caching/cache-usage.md)
+- `--platform <platform>`: 対象platform(`macos-arm64`、`linux-x86_64`)。既定は、設定fileの`platform`、なければ、このmachineのplatform。対応しないplatform、または、そのplatformのworkerが無い場合(今は、このmachineのplatform以外)は、利用者の指定の誤りである。
+- `--env NAME=VALUE`: configurationの設定値(`[env]`)を、実行ごとに指定する。
 - `--show-output`: buildしたtargetのActionの、stdoutとstderrを、標準エラー出力へ出す(cache hitの場合も同じ)。既定では、成功したActionの出力は、表示しない。
+
+## 設定fileとrepositoryのroot
+
+- repositoryのrootは、`cantor.toml`があるdirectoryのうち、現在のdirectoryに最も近い祖先(自身を含む)である。無ければ、利用者の指定の誤りである。commandは、rootの中のどのdirectoryからでも実行できる。`:name`のlabelは、現在のdirectoryのpackage(rootからの相対path)を基準にする。
+- `cantor.toml`(repo設定)と`cantor.user.toml`(利用者・machine設定。任意、commitしない)を読む。形式は、TOMLの小さな部分集合である: 注釈(`#`)、`platform = "..."`、`cache = "rw|ro|off"`、`[env]`の表(`NAME = "value"`)。優先順位は、repo設定、利用者設定、command lineの順に、後のものが上書きする。
+- 設定値は、`cantor.Configuration`として、`BUILD.u`の`targets`に渡される。`BUILD.u`は、`targets : cantor.Configuration -> [cantor.TargetSpec]`を定義し、`cantor.Configuration.platform`と`cantor.Configuration.setting`で読む。ActionのplatformはConfigurationから決まる(`BUILD.u`に書いたplatformは、上書きされる)。
+- `BUILD.u`のbundleは、関数(`targets`)と、その依存するcodeを含む。build toolは、`Code.cache_`で読み込み、configurationを適用する。bundleのcache keyに、configurationは入らない(configurationごとに作り直さない)。
 
 ## ActionのlogとtestのLog
 
