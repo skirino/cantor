@@ -3,7 +3,8 @@ use lib.base
 -- Minimal engine: closure of a requested target, input resolution, Action key, Action Cache lookup,
 -- execution through an injected `run` function, and materialization of default outputs.
 
-structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped
+-- NotStarted: fail-fast stopped the build before this target was started (never reported)
+structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped | NotStarted
 
 -- How the Action Cache is used by a build (not part of any Action key):
 --   ReadWrite: read and write.  ReadOnly: read, never write.  Off: neither (the caller supplies a
@@ -151,6 +152,7 @@ cantor.engine.isBlocking : cantor.engine.Status -> Boolean
 cantor.engine.isBlocking = cases
   cantor.engine.Status.Failed _ -> true
   cantor.engine.Status.Skipped -> true
+  cantor.engine.Status.NotStarted -> true
   _ -> false
 
 cantor.engine.statusOf : [(cantor.Label, cantor.engine.Status)] -> cantor.Label -> Optional cantor.engine.Status
@@ -159,9 +161,21 @@ cantor.engine.statusOf statuses label =
     Some (_, s) -> Some s
     None -> None
 
--- Builds the closure of `roots` in dependency order. `progress` is called as soon as a target's
--- status is known. Without keepGoing, the first failure is raised; with keepGoing, independent
--- targets continue and targets that depend on a failed one are skipped.
+-- A finished target: its status and, if it was built, its Action result.
+unique type cantor.engine.Outcome = Outcome cantor.engine.Status (Optional cantor.ActionResult)
+
+cantor.engine.Outcome.status : cantor.engine.Outcome -> cantor.engine.Status
+cantor.engine.Outcome.status = cases cantor.engine.Outcome.Outcome s _ -> s
+
+cantor.engine.Outcome.result : cantor.engine.Outcome -> Optional cantor.ActionResult
+cantor.engine.Outcome.result = cases cantor.engine.Outcome.Outcome _ r -> r
+
+-- Builds the closure of `roots`. Every target is a task that waits for its dependencies, so
+-- independent targets run concurrently (as many Actions at a time as the workers allow). `progress`
+-- is called once per target, in dependency order (the order of the closure), not completion order.
+-- Without keepGoing, no new Action is started after the first failure and that failure is raised;
+-- with keepGoing, independent targets continue and dependents of a failed target are skipped.
+-- Within one build, Actions with the same Action key run once.
 cantor.engine.build :
   cantor.engine.Config
   -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
@@ -173,40 +187,125 @@ cantor.engine.build :
 cantor.engine.build config run targets keepGoing progress roots =
   store = cantor.engine.Config.store config
   order = cantor.engine.closure targets roots
-  runTarget outputs t =
-    action = cantor.engine.resolve config outputs (cantor.target.action t)
-    key = cantor.ActionKey.of action
-    match cantor.engine.cacheLookup config key with
-      Some r -> (r, cantor.engine.Status.Cached)
+  keyOf t = cantor.label.text (cantor.target.label t)
+  promises = List.map (t -> (keyOf t, Promise.new())) order
+  promiseOf label = match List.find (cases (k, _) -> k == cantor.label.text label) promises with
+    Some (_, p) -> p
+    None -> cantor.fail ("internal error: no task for " ++ cantor.label.text label)
+  stopped = TVar.newIO false
+  running = TVar.newIO Map.empty
+  printState = TVar.newIO (0, Map.empty)
+  printLock = MVar.new ()
+
+  -- print the finished prefix of the closure, in order
+  flush : '{IO, Exception} ()
+  flush = do
+    next = STM.atomically do
+      (n, m) = TVar.read printState
+      match Map.get n m with
+        Some entry ->
+          TVar.write printState (n + 1, Map.delete n m)
+          Some entry
+        None -> None
+    match next with
+      Some (l, s) ->
+        match s with
+          cantor.engine.Status.NotStarted -> ()
+          _ -> progress l s
+        flush()
+      None -> ()
+  record idx label status =
+    STM.atomically do TVar.modify printState (cases (n, m) -> (n, Map.insert idx (label, status) m))
+    MVar.modify printLock (u -> (u, flush()))
+
+  -- run an Action once per build, whichever target asks first
+  runShared key action label =
+    keyText = cantor.Digest.toHex key
+    mine = Promise.new()
+    existing = STM.atomically do
+      m = TVar.read running
+      match Map.get keyText m with
+        Some p -> Some p
+        None ->
+          TVar.write running (Map.insert keyText mine m)
+          None
+    match existing with
+      Some p -> match Promise.read p with
+        Right r -> (r, cantor.engine.Status.Cached)
+        Left msg -> cantor.fail msg
       None ->
-        r = run action
-        match r with
-          cantor.ActionResult.ActionResult 0 _ _ _ ->
-            cantor.engine.cacheStore config key r
-            (r, cantor.engine.Status.Ran)
-          _ -> cantor.fail (cantor.engine.failureMessage store (cantor.target.label t) r)
-  step acc t =
-    (outputs, statuses, results) = acc
+        outcome = catch do
+          match cantor.engine.cacheLookup config key with
+            Some r -> (r, cantor.engine.Status.Cached)
+            None ->
+              r = run action
+              match r with
+                cantor.ActionResult.ActionResult 0 _ _ _ ->
+                  cantor.engine.cacheStore config key r
+                  (r, cantor.engine.Status.Ran)
+                _ -> cantor.fail (cantor.engine.failureMessage store label r)
+        match outcome with
+          Right (r, status) ->
+            Promise.write_ mine (Right r)
+            (r, status)
+          Left f ->
+            Promise.write_ mine (Left (cantor.failureText f))
+            Exception.raise f
+
+  outputsOf o = match cantor.engine.Outcome.result o with
+    Some (cantor.ActionResult.ActionResult _ outs _ _) -> Map.fromList outs
+    None -> Map.empty
+
+  compute t =
     label = cantor.target.label t
-    blocked = List.any (d -> match cantor.engine.statusOf statuses d with
-      Some s -> cantor.engine.isBlocking s
-      None -> false) (cantor.target.deps t)
-    if blocked then
-      progress label cantor.engine.Status.Skipped
-      (outputs, statuses :+ (label, cantor.engine.Status.Skipped), results)
-    else match catch do runTarget outputs t with
-      Right (result, status) ->
-        progress label status
-        outMap = match result with
-          cantor.ActionResult.ActionResult _ outs _ _ -> Map.fromList outs
-        (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status), Map.insert (cantor.label.text label) result results)
-      Left f ->
-        failed = cantor.engine.Status.Failed (cantor.failureText f)
-        progress label failed
-        if keepGoing then (outputs, statuses :+ (label, failed), results)
-        else Exception.raise f
-  (finalOutputs, statuses, finalResults) = List.foldLeft step (Map.empty, [], Map.empty) order
-  cantor.engine.Report.Report statuses finalOutputs finalResults
+    depOutcomes = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.deps t)
+    blocked = List.any (cases (_, o) -> cantor.engine.isBlocking (cantor.engine.Outcome.status o)) depOutcomes
+    if blocked then cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+    else if not keepGoing && TVar.readIO stopped then cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
+    else
+      outputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) depOutcomes)
+      attempt = catch do
+        action = cantor.engine.resolve config outputs (cantor.target.action t)
+        runShared (cantor.ActionKey.of action) action label
+      match attempt with
+        Right (result, status) -> cantor.engine.Outcome.Outcome status (Some result)
+        Left f ->
+          STM.atomically do TVar.write stopped true
+          cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
+
+  startTask idx t =
+    label = cantor.target.label t
+    myPromise = promiseOf label
+    _ = IO.concurrent.fork do
+      outcome = match catch do compute t with
+        Right o -> o
+        Left f -> cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
+      -- record before waking the dependents and the caller: when every task has finished, every
+      -- status has been reported
+      _ = catch do record idx label (cantor.engine.Outcome.status outcome)
+      Promise.write_ myPromise outcome
+    ()
+  List.foreach (cases (t, idx) -> startTask idx t) (List.indexed order)
+
+  outcomes = List.map (cases (k, p) -> (k, Promise.read p)) promises
+  statusOfKey t = match List.find (cases (k, _) -> k == keyOf t) outcomes with
+    Some (_, o) -> cantor.engine.Outcome.status o
+    None -> cantor.engine.Status.NotStarted
+  statuses = List.map (t -> (cantor.target.label t, statusOfKey t)) order
+  isFailed = cases (_, st) -> match st with
+    cantor.engine.Status.Failed _ -> true
+    _ -> false
+  firstFailure = List.find isFailed statuses
+  built = List.filter (cases (_, o) -> Optional.isSome (cantor.engine.Outcome.result o)) outcomes
+  resultOf = cases (k, o) -> match cantor.engine.Outcome.result o with
+    Some r -> [(k, r)]
+    None -> []
+  match (keepGoing, firstFailure) with
+    (false, Some (_, cantor.engine.Status.Failed msg)) -> cantor.fail msg
+    _ ->
+      finalOutputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) built)
+      finalResults = Map.fromList (List.flatMap resultOf outcomes)
+      cantor.engine.Report.Report statuses finalOutputs finalResults
 
 -- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/.
 cantor.engine.materialize :

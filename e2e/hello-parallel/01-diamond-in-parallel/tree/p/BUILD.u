@@ -1,0 +1,53 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+a : cantor.TargetSpec
+a =
+  TargetSpec
+    (Label "//p:a")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "echo a > a.txt"]
+      []
+      ["a.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["a.txt"]
+    None
+
+b : cantor.TargetSpec
+b =
+  TargetSpec
+    (Label "//p:b")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "echo b > b.txt"]
+      []
+      ["b.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["b.txt"]
+    None
+
+c : cantor.TargetSpec
+c =
+  TargetSpec
+    (Label "//p:c")
+    [Label "//p:a", Label "//p:b"]
+    (ActionSpec
+      ["/bin/sh", "-c", "echo c > c.txt"]
+      []
+      ["c.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["c.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [a, b, c]

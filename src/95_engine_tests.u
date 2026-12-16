@@ -8,7 +8,8 @@ cantor.test.statusText = cases cantor.engine.Report.Report statuses _ _ ->
         cantor.engine.Status.Ran -> "ran"
         cantor.engine.Status.Cached -> "cached"
         cantor.engine.Status.Failed _ -> "failed"
-        cantor.engine.Status.Skipped -> "skipped"))
+        cantor.engine.Status.Skipped -> "skipped"
+        cantor.engine.Status.NotStarted -> "not-started"))
     statuses
 
 cantor.test.writeText : Text -> Text ->{IO, Exception} ()
@@ -132,8 +133,72 @@ cantor.tests.engineKeepGoing = do
         (cantor.test.listEq (cantor.test.statusText kept) ["//x:bad failed", "//x:dep skipped", "//x:ok ran"])
     , cantor.test.check "keep-going reports every status through progress"
         (cantor.test.listEq seenKept ["//x:bad", "//x:dep", "//x:ok"])
-    , cantor.test.check "fail-fast stops at the first failure" (Either.isLeft failFast && cantor.test.listEq seenFast ["//x:bad"])
+    , cantor.test.check "fail-fast raises the failure" (Either.isLeft failFast && List.contains "//x:bad" seenFast)
     , cantor.test.check "invalid label is a user error" (isUser userErr)
     , cantor.test.check "undefined target is a user error" (isUser undefinedErr)
     , cantor.test.check "a failed action is not a user error" (not (isUser actionErr))
+    ]
+
+cantor.tests.engineParallel : '{IO, Exception} [Result]
+cantor.tests.engineParallel = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    config = cantor.engine.Config.default store repo
+    calls = IO.ref 0
+    run action =
+      IO.ref.modify calls (n -> n + 1)
+      cantor.worker.execute store action
+    mk label deps argv =
+      cantor.TargetSpec.TargetSpec
+        (cantor.Label.Label label) (List.map cantor.Label.Label deps)
+        (cantor.ActionSpec.ActionSpec argv [] [] [] cantor.platform false 30)
+        []
+        None
+    timed = ["/bin/sh", "-c", "date +%s; sleep 2; date +%s"]
+    a = mk "//p:a" [] timed
+    b = mk "//p:b" [] ["/bin/sh", "-c", "date +%s; sleep 2; date +%s; true"]
+    same1 = mk "//p:same1" [] ["/usr/bin/true"]
+    same2 = mk "//p:same2" [] ["/usr/bin/true"]
+    bad = mk "//p:bad" [] ["/bin/sh", "-c", "sleep 1; exit 1"]
+    first = mk "//p:first" [] ["/bin/sh", "-c", "sleep 3"]
+    second = mk "//p:second" ["//p:first"] ["/usr/bin/true"]
+    slow = mk "//p:slow" [] ["/bin/sh", "-c", "sleep 2"]
+    after = mk "//p:after" ["//p:slow"] ["/usr/bin/true"]
+    all = Map.fromList [("//p:a", a), ("//p:b", b), ("//p:same1", same1), ("//p:same2", same2), ("//p:bad", bad), ("//p:first", first), ("//p:second", second), ("//p:slow", slow), ("//p:after", after)]
+    lbl t = cantor.Label.Label t
+    quiet = cantor.test.noProgress
+    -- independent targets run at the same time
+    par = cantor.engine.build config run all false quiet [lbl "//p:a", lbl "//p:b"]
+    span report label = match report with
+      cantor.engine.Report.Report _ _ results -> match Map.get label results with
+        Some (cantor.ActionResult.ActionResult _ _ out _) ->
+          nums = List.filterMap Nat.fromText (Text.split ?\n (cantor.test.textOf store out))
+          match nums with
+            [s, e] -> Some (s, e)
+            _ -> None
+        None -> None
+    overlap = match (span par "//p:a", span par "//p:b") with
+      (Some (s1, e1), Some (s2, e2)) -> Nat.max s1 s2 < Nat.min e1 e2
+      _ -> false
+    -- identical Actions in one build run once
+    Ref.write calls 0
+    dedup = cantor.engine.build config run all false quiet [lbl "//p:same1", lbl "//p:same2"]
+    dedupCalls = Ref.read calls
+    -- progress is reported in dependency order, once per target
+    seen = IO.ref []
+    progress l s = IO.ref.modify seen (xs -> xs :+ cantor.label.text l)
+    _ = cantor.engine.build config run all false progress [lbl "//p:second", lbl "//p:a"]
+    order = Ref.read seen
+    -- fail-fast: after the first failure no new Action starts
+    Ref.write calls 0
+    stoppedRun = catch do cantor.engine.build config run all false quiet [lbl "//p:bad", lbl "//p:after"]
+    startedAfterStop = Ref.read calls
+    [ cantor.test.check "independent targets run concurrently" overlap
+    , cantor.test.check "identical Actions in a build run once" (dedupCalls == 1)
+    , cantor.test.check "one of the identical targets runs and the other reports a cache hit"
+        (cantor.test.listEq (List.sortBy id (List.map (t -> Text.trim (Text.drop 9 t)) (cantor.test.statusText dedup))) ["cached", "ran"])
+    , cantor.test.check "progress is in dependency order, once per target"
+        (cantor.test.listEq order ["//p:first", "//p:second", "//p:a"])
+    , cantor.test.check "fail-fast: the build fails and later targets are not started"
+        (Either.isLeft stoppedRun && startedAfterStop == 2)
     ]

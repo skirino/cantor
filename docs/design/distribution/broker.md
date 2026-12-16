@@ -21,10 +21,9 @@ build tool ◀──result(id, response)────────── broker �
 - **workerが1つも登録されていないplatform**: 待ち時間(既定10秒)の後も、登録がなければ、jobを失敗させる(`no worker is registered for platform ...`)。
 - **workerの喪失**: jobの実行中にworkerが切れたら、そのjobは、失敗として返す(retryしない)。jobを渡す前に切れたら、jobをqueueへ戻す。
 - **local pool**: build toolは、`cantor-broker`と、`-j N`個の`cantor-worker`を、子processとして起動する(brokerは、`cantor-worker`と同じdirectoryにあるものを使う)。brokerは、標準入力が閉じられると終了し、workerは、brokerとの接続が閉じられると終了する。build toolが、異常終了しても、残らない(workerが、実行中のActionは、その終了まで続く)。
-- 複数のthreadから、同時に`call`できる(clientは、idでresponseを対応づける)。複数のworkerによる並行実行は、testで確認した。engineは、まだ、依存のないtargetを並行に実行しない(逐次)。
+- 複数のthreadから、同時に`call`できる(clientは、idでresponseを対応づける)。複数のworkerによる並行実行は、testで確認した。engineは、依存のないtargetを並行に実行する([コマンドと終了状態](../execution/cli.md))。
 
 ## 未実装
 
 - lease、deadline、cancellation、retry。
 - 認証。remoteのbroker(endpointの指定)。worker側のplatform能力の申告(今は、起動の引数で指定)。
-- engineの並行dispatch(`-j`は、workerの数だけを決める)。

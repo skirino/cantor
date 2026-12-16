@@ -1,0 +1,6 @@
+[frontend] cached   p/BUILD.u
+[cached]  //p:a
+[cached]  //p:b
+[cached]  //p:c
+built //p:c
+  $WORK/cantor-out/p/c/c.txt

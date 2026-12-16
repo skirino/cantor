@@ -32,6 +32,7 @@ cantor.cli.statusLine l = cases
   cantor.engine.Status.Cached -> "[cached]  " ++ cantor.label.text l
   cantor.engine.Status.Failed _ -> "[failed]  " ++ cantor.label.text l
   cantor.engine.Status.Skipped -> "[skipped] " ++ cantor.label.text l
+  cantor.engine.Status.NotStarted -> "[not started] " ++ cantor.label.text l
 
 cantor.cli.frontendLine : (Text, cantor.frontend.Status) -> Text
 cantor.cli.frontendLine = cases (package, s) -> match s with
