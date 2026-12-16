@@ -1,0 +1,23 @@
+use lib.base
+
+cantor.tests.frontend : '{IO, Exception} [Result]
+cantor.tests.frontend = do
+  ts = [cantor.fixture.greeting, cantor.fixture.shout]
+  same a b = reflection.Value.serialize_v4 (Value.value a) == reflection.Value.serialize_v4 (Value.value b)
+  bundle = cantor.frontend.encode ts
+  back = cantor.frontend.decode bundle
+  wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) ts
+  mismatch = catch do cantor.frontend.decode wrongTag
+  truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
+  notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
+  [ cantor.test.check "bundle round trip keeps the targets" (same ts back)
+  , cantor.test.check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
+  , cantor.test.check "truncated bundle is rejected" (Either.isLeft truncated)
+  , cantor.test.check "non-bundle input is rejected" (Either.isLeft notABundle)
+  , cantor.test.check "cache key depends on BUILD.u content"
+      (cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
+        != cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
+  , cantor.test.check "cache key depends on the library fingerprint"
+      (cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
+        != cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
+  ]

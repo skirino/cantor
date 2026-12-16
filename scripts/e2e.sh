@@ -18,6 +18,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 CANTOR="$DEV/bin/cantor"
+# The frontend runs UCM against the dev codebase (it contains the cantor definitions).
+export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+export CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
 

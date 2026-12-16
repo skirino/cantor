@@ -1,0 +1,20 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+data : cantor.TargetSpec
+data =
+  TargetSpec
+    (Label "//lib:data")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "data.txt"]
+      [("in", SourceRef "lib/data.txt")]
+      ["data.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["data.txt"]
+
+targets : [cantor.TargetSpec]
+targets = [data]

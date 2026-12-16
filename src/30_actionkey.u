@@ -12,6 +12,9 @@ cantor.canon.text t =
   b = Text.toUtf8 t
   cantor.canon.nat (Bytes.size b) Bytes.++ b
 
+cantor.canon.bytes : Bytes -> Bytes
+cantor.canon.bytes b = cantor.canon.nat (Bytes.size b) Bytes.++ b
+
 cantor.canon.bool : Boolean -> Bytes
 cantor.canon.bool b = cantor.canon.nat (if b then 1 else 0)
 

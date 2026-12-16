@@ -1,0 +1,50 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+greeting : cantor.TargetSpec
+greeting =
+  TargetSpec
+    (Label "//hello:greeting")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "greeting.txt"]
+      [("in", SourceRef "hello/input.txt")]
+      ["greeting.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["greeting.txt"]
+
+shout : cantor.TargetSpec
+shout =
+  TargetSpec
+    (Label "//hello:shout")
+    [Label "//hello:greeting"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt"]
+      [("greeting.txt", OutputRef (Label "//hello:greeting") "greeting.txt")]
+      ["shout.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["shout.txt"]
+
+other : cantor.TargetSpec
+other =
+  TargetSpec
+    (Label "//hello:other")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "other.txt"]
+      [("in", SourceRef "hello/other_input.txt")]
+      ["other.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["other.txt"]
+
+targets : [cantor.TargetSpec]
+targets = [greeting, shout, other]

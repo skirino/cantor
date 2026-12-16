@@ -35,9 +35,14 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 ## 最初の縦の一本の使い方
 
 ```text
-CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker .cantor-dev/bin/cantor build //hello:shout
+export CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker
+export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # cantorの定義を持つUCMのcodebase
+export CANTOR_LIB_DIR=src                              # cantorのlibraryのsource(bundleのcacheのkeyに使う)
+.cantor-dev/bin/cantor build //hello:shout
 ```
 
-- 現在のtarget(`//hello:greeting`、`//hello:shout`、`//hello:other`)は、`src/90_fixture.u`に、build toolへ組み込まれている(0a)。`BUILD.u`からの読み込み(0b)は、まだない。
+- targetは、各packageの`BUILD.u`に、`TargetSpec`の値を**直接組み立てて**書く。`targets : [cantor.TargetSpec]`を定義する。genruleのようなruleのAPIは、提供しない。例は、`e2e/hello-basic/01-first-build/tree/hello/BUILD.u`。
+- `BUILD.u`は、UCMがcompileし、build toolが、bundleとして読み込む。bundleは、`BUILD.u`の内容と、libraryの指紋(`CANTOR_LIB_DIR`のsourceと版)から決まるkeyで、`<store>/frontend/`にcacheされる。
 - 実行したdirectoryが、repositoryのrootになる。sourceは、`hello/input.txt`など、そのrootからの相対pathで読む。
 - 出力は`cantor-out/<package>/<name>/`、storeは`.cantor/store/`(環境変数`CANTOR_STORE`で変更できる)に置かれる。
+- UCMは、`CANTOR_UCM`(既定は`ucm`)で指定する。

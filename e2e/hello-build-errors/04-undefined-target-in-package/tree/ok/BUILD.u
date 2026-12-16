@@ -1,0 +1,13 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+t : cantor.TargetSpec
+t =
+  TargetSpec
+    (Label "//ok:t")
+    []
+    (ActionSpec ["/bin/true"] [] [] [] cantor.platform false 60)
+    []
+
+targets : [cantor.TargetSpec]
+targets = [t]

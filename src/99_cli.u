@@ -1,7 +1,9 @@
 use lib.base
 
 -- Command line: cantor build <//package:name> | cantor version
--- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store)
+-- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store),
+--   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
+--   CANTOR_LIB_DIR (required: directory with the cantor library sources, for the bundle cache key)
 
 cantor.cli.env : Text ->{IO} Optional Text
 cantor.cli.env name = match catch do IO.getEnv name with
@@ -12,6 +14,16 @@ cantor.cli.statusLine : (cantor.Label, cantor.engine.Status) -> Text
 cantor.cli.statusLine = cases (l, s) -> match s with
   cantor.engine.Status.Ran -> "[ran]    " ++ cantor.label.text l
   cantor.engine.Status.Cached -> "[cached] " ++ cantor.label.text l
+
+cantor.cli.required : Text ->{IO, Exception} Text
+cantor.cli.required name = match cantor.cli.env name with
+  Some v -> v
+  None -> cantor.fail (name ++ " is not set")
+
+cantor.cli.frontendLine : (Text, cantor.frontend.Status) -> Text
+cantor.cli.frontendLine = cases (package, s) -> match s with
+  cantor.frontend.Status.Compiled -> "[frontend] compiled " ++ package ++ "/BUILD.u"
+  cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ package ++ "/BUILD.u"
 
 cantor.cli.build : Text ->{IO, Exception} ()
 cantor.cli.build labelText =
@@ -24,7 +36,9 @@ cantor.cli.build labelText =
   store = cantor.Store.Store storeRoot
   cantor.fs.mkdirp storeRoot
   config = cantor.engine.Config.Config store repo
-  targets = cantor.fixture.targets
+  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR")
+  (targets, frontendStatuses) = cantor.frontend.loadClosure frontend store repo label
+  List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
   target = match Map.get labelText targets with
     Some t -> t
     None -> cantor.fail ("undefined target: " ++ labelText)

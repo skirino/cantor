@@ -35,4 +35,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
 
 | case | 内容 |
 | --- | --- |
-| `hello-basic` | 最初のbuild、cache hit、入力の編集で再実行、無関係なsourceの編集で再実行なし、未定義のtarget |
+| `hello-basic` | 最初のbuild(`BUILD.u`をUCMでcompile)、cache hit(bundleのcacheも)、入力の編集で再実行、無関係なsourceの編集で再実行なし、未定義のtarget |
+| `hello-edit-build` | `BUILD.u`の編集: 無関係なtargetの定義を変えても、他のtargetは再実行されない。targetの定義を変えると、そのtargetだけが再実行される |
+| `hello-cross-package` | package(`BUILD.u`)をまたぐ依存。依存先のpackageも読み込まれ、sourceの編集で両方が再実行される |
+| `hello-build-errors` | `BUILD.u`が無い、`BUILD.u`の型エラー(UCMのerror)、別のpackageのtargetを定義している、未定義のtarget |

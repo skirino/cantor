@@ -19,6 +19,18 @@ process 内で評価(Provider の値は、型付きのまま受け渡す)
 - bundle は、定義の closure の hash と UCM の版で cache する。
 - 測定(定義 289 個、json と http の一部を含む closure): bundle 約 140KB。読み込みと 1 回の評価で 0.11 秒。評価 1000 回で 0.15 秒。
 
+## 最初の縦の一本での実装形(`src/85_frontend.u`)
+
+仮置きであり、確定ではない。
+
+- `BUILD.u`は、`TargetSpec`の値を直接組み立て、`targets : [cantor.TargetSpec]`を定義する。ruleのAPI(genruleなど)は、提供しない。副作用を中心にしたAPIになりやすく、Providerの世界に触れない制限も、引きずるため。
+- UCMで、`BUILD.u`と、末尾に足した小さなdriver(`cantor.frontend.driver`)を、`ucm run.file`で実行する。driverは、`targets`を、bundleとして、指定されたfileへ書く。`targets`の型が違えば、UCMのtypecheckで、error(`UCM failed to compile BUILD.u`)になる。
+- **bundle**: 形式の印、型の印、値、code entryを、長さ付きの欄で並べる。**型の印**は、`TargetSpec`の型へのlinkを直列化したbytesで、読み込む前に、build toolが持つ型の印と照合する。一致しなければ、読み込まない(test済み)。
+- 今の`BUILD.u`は、dataだけを返すため、code entryは、空である。関数の値を含む場合に必要になる`Code.cache_`の経路は、まだ使っていない。
+- **cacheのkey**: `BUILD.u`の内容、libraryの指紋(libraryのsourceの内容とcantorの版)から作る。specが定める「定義のclosureのhash」ではなく、sourceの内容で代用している。
+- **frontendのcodebase**: cantorの定義を持つUCMのcodebase(開発用のcodebaseを流用)を、環境変数で渡す。利用者の環境で、このcodebaseを用意する方法(libraryのsourceの配布、またはShareでの公開)は、未決。
+- package(`BUILD.u`)をまたぐ依存は、依存先のpackageの`BUILD.u`も、順に読み込む。
+
 ## 型の照合(未決)
 
 `Value.load` は、読み込む型を呼び出し側が宣言し、実行時には検査しない(型を取り違えると、誤った値が返る)。bundle に期待する型の印(型の hash や版)を含め、読み込む前に照合する方法を決める。

@@ -1,0 +1,6 @@
+[frontend] cached   app/BUILD.u
+[frontend] cached   lib/BUILD.u
+[ran]    //lib:data
+[ran]    //app:main
+built //app:main
+  $WORK/cantor-out/app/main/main.txt

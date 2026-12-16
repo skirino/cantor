@@ -1,0 +1,20 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+main : cantor.TargetSpec
+main =
+  TargetSpec
+    (Label "//app:main")
+    [Label "//lib:data"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < data.txt > main.txt"]
+      [("data.txt", OutputRef (Label "//lib:data") "data.txt")]
+      ["main.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["main.txt"]
+
+targets : [cantor.TargetSpec]
+targets = [main]
