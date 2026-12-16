@@ -15,7 +15,15 @@ if [ -n "$untracked" ]; then
   exit 1
 fi
 
+before="$(git status --porcelain src scripts)"
 "$ROOT/scripts/dev.sh" reset
 "$ROOT/scripts/dev.sh" test
 "$ROOT/scripts/e2e.sh"
+
+after="$(git status --porcelain src scripts)"
+if [ "$before" != "$after" ]; then
+  echo "CI FAILED: src/ or scripts/ changed while running (UCM must not rewrite sources):" >&2
+  diff <(echo "$before") <(echo "$after") >&2 || true
+  exit 1
+fi
 echo "CI OK"

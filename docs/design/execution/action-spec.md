@@ -57,7 +57,8 @@ ActionResult
 
 最初の縦の一本の実装で、次の形を採った。仮置きであり、確定ではない。
 
-- 型は、すべて`structural type`とする。hashが、構造だけで決まり、別のcodebaseでも同じ宣言でdecodeできる(調査: [Unisonの機能](../../development/spikes/unison-capabilities.md))。
+- processやstorageの境界を越える型(`Digest`、`ActionSpec`、`ResolvedAction`、`ActionResult`など)は、`structural type`とする。hashが、構造だけで決まり、別のcodebaseでも同じ宣言でdecodeできる(調査: [Unisonの機能](../../development/spikes/unison-capabilities.md))。1つのprocessの中だけで使う型(`Label`、`Store`など)は、`unique type`とする。
+- **注意**: `structural type`は、構造が同じなら、**名前が違っても同じ型**(同じhash)になる。たとえば、`Text`を1つ包むだけの型は、すべて同じ型である。区別したい型を`structural`にすると、型の取り違えを検出できず、UCMも、2つを区別できない。実際に、`Label`と`Store`が同じ型になり、UCMが、読み込んだ`src/80_engine.u`を書き換えて、消してしまった。
 - `ActionSpec`は、argv、入力(sandbox内のpathと、Artifactの参照)、宣言した出力のpath、環境変数、platform、network、timeoutを持つ。入力の参照は、sourceのpath、または、labelと出力名である。
 - `ResolvedAction`(Action object)は、入力が内容のdigestに解決されたものである。Action protocol versionを持つ。
 - Action keyは、`ResolvedAction`から、timeoutを除いた材料を、正規の形で並べ、SHA-256を取ったものである。正規の形は、固定の順序で並べた、長さ付きの欄である。入力はsandbox内のpath、出力はpath、環境変数は名前で、sortする。natは8 byteのbig-endianとする。

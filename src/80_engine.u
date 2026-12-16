@@ -1,0 +1,170 @@
+use lib.base
+
+-- Minimal engine: closure of a requested target, input resolution, Action key, Action Cache lookup,
+-- execution through an injected `run` function, and materialization of default outputs.
+
+structural type cantor.engine.Status = Cached | Ran
+
+structural type cantor.engine.Config = Config cantor.Store Text
+
+cantor.engine.Config.store : cantor.engine.Config -> cantor.Store
+cantor.engine.Config.store = cases cantor.engine.Config.Config s _ -> s
+
+cantor.engine.Config.repo : cantor.engine.Config -> Text
+cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r -> r
+
+-- ---------------------------------------------------------------------------------------------
+-- Labels: //package:name
+-- ---------------------------------------------------------------------------------------------
+
+cantor.label.text : cantor.Label -> Text
+cantor.label.text = cases cantor.Label.Label t -> t
+
+cantor.label.parse : Text ->{Exception} cantor.Label
+cantor.label.parse t =
+  if Text.startsWith "//" t && Text.contains ":" t then cantor.Label.Label t
+  else cantor.fail ("invalid label (expected //package:name): " ++ t)
+
+cantor.label.package : cantor.Label -> Text
+cantor.label.package l =
+  t = Text.drop 2 (cantor.label.text l)
+  Optional.getOrElse t (List.head (Text.split ?: t))
+
+cantor.label.name : cantor.Label -> Text
+cantor.label.name l =
+  t = cantor.label.text l
+  Optional.getOrElse t (List.last (Text.split ?: t))
+
+-- ---------------------------------------------------------------------------------------------
+-- Closure in dependency order (dependencies first); detects cycles and missing targets.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.target.label : cantor.TargetSpec -> cantor.Label
+cantor.target.label = cases cantor.TargetSpec.TargetSpec l _ _ _ -> l
+
+cantor.target.deps : cantor.TargetSpec -> [cantor.Label]
+cantor.target.deps = cases cantor.TargetSpec.TargetSpec _ ds _ _ -> ds
+
+cantor.target.action : cantor.TargetSpec -> cantor.ActionSpec
+cantor.target.action = cases cantor.TargetSpec.TargetSpec _ _ a _ -> a
+
+cantor.target.defaultOutputs : cantor.TargetSpec -> [Text]
+cantor.target.defaultOutputs = cases cantor.TargetSpec.TargetSpec _ _ _ os -> os
+
+cantor.engine.closure : Map Text cantor.TargetSpec -> cantor.Label ->{Exception} [cantor.TargetSpec]
+cantor.engine.closure targets root =
+  -- state: (done in order, finished labels)
+  visit : [Text] -> ([cantor.TargetSpec], Set Text) -> cantor.Label ->{Exception} ([cantor.TargetSpec], Set Text)
+  visit path state l =
+    key = cantor.label.text l
+    (order, finished) = state
+    if Set.contains key finished then state
+    else if List.contains key path then
+      cantor.fail ("dependency cycle: " ++ Text.join " -> " (List.reverse (key +: path)))
+    else match Map.get key targets with
+      None -> cantor.fail ("undefined target: " ++ key)
+      Some t ->
+        (order2, finished2) = List.foldLeft (st d -> visit (key +: path) st d) state (cantor.target.deps t)
+        (order2 :+ t, Set.insert key finished2)
+  (order, _) = visit [] ([], Set.empty) root
+  order
+
+-- ---------------------------------------------------------------------------------------------
+-- Input resolution
+-- ---------------------------------------------------------------------------------------------
+
+cantor.engine.sourcePath : Text -> Text ->{Exception} Text
+cantor.engine.sourcePath repo rel =
+  if rel == "" || Text.startsWith "/" rel || List.contains ".." (Text.split ?/ rel) then
+    cantor.fail ("source path must stay inside the repository: " ++ rel)
+  else repo ++ "/" ++ rel
+
+-- outputs: label text -> (declared output path -> digest)
+cantor.engine.resolve :
+  cantor.engine.Config -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+cantor.engine.resolve config outputs = cases
+  cantor.ActionSpec.ActionSpec argv inputs outs env platform network timeout ->
+    store = cantor.engine.Config.store config
+    repo = cantor.engine.Config.repo config
+    resolveOne = cases (path, ref) -> match ref with
+      cantor.ArtifactRef.SourceRef rel ->
+        file = FilePath (cantor.engine.sourcePath repo rel)
+        if not (FilePath.exists file) then cantor.fail ("source file not found: " ++ rel)
+        else (path, cantor.cas.put store (FilePath.readFile file))
+      cantor.ArtifactRef.OutputRef label name ->
+        match Map.get (cantor.label.text label) outputs with
+          None -> cantor.fail ("upstream target has not been built: " ++ cantor.label.text label)
+          Some m -> match Map.get name m with
+            None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
+            Some d -> (path, d)
+    resolved = List.map resolveOne inputs
+    cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.actionProtocolVersion
+
+-- ---------------------------------------------------------------------------------------------
+-- Build
+-- ---------------------------------------------------------------------------------------------
+
+-- Report of a build: per target (in execution order) its status, and the requested target's outputs.
+structural type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] [(Text, cantor.Digest)]
+
+cantor.engine.failureMessage : cantor.Store -> cantor.Label -> cantor.ActionResult ->{IO, Exception} Text
+cantor.engine.failureMessage store label = cases cantor.ActionResult.ActionResult code _ out err ->
+  textOf d = match cantor.cas.get store d with
+    Some b -> Text.fromUtf8 b
+    None -> ""
+  "action failed (exit " ++ Nat.toText code ++ "): " ++ cantor.label.text label
+    ++ "\n--- stdout ---\n" ++ textOf out ++ "--- stderr ---\n" ++ textOf err
+
+cantor.engine.build :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> cantor.Label
+  ->{IO, Exception} cantor.engine.Report
+cantor.engine.build config run targets root =
+  store = cantor.engine.Config.store config
+  order = cantor.engine.closure targets root
+  step acc t =
+    (outputs, statuses) = acc
+    label = cantor.target.label t
+    action = cantor.engine.resolve config outputs (cantor.target.action t)
+    key = cantor.ActionKey.of action
+    (result, status) = match cantor.acache.lookup store key with
+      Some r -> (r, cantor.engine.Status.Cached)
+      None ->
+        r = run action
+        match r with
+          cantor.ActionResult.ActionResult 0 _ _ _ ->
+            cantor.acache.store store key r
+            (r, cantor.engine.Status.Ran)
+          _ -> cantor.fail (cantor.engine.failureMessage store label r)
+    outMap = match result with
+      cantor.ActionResult.ActionResult _ outs _ _ -> Map.fromList outs
+    (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status))
+  (finalOutputs, statuses) = List.foldLeft step (Map.empty, []) order
+  rootOutputs = match Map.get (cantor.label.text root) finalOutputs with
+    Some m -> Map.toList m
+    None -> []
+  cantor.engine.Report.Report statuses rootOutputs
+
+-- Materializes the requested target's default outputs under <repo>/cantor-out/<package>/<name>/.
+cantor.engine.materialize :
+  cantor.engine.Config -> cantor.TargetSpec -> cantor.engine.Report ->{IO, Exception} [Text]
+cantor.engine.materialize config target = cases cantor.engine.Report.Report _ outputs ->
+  store = cantor.engine.Config.store config
+  repo = cantor.engine.Config.repo config
+  label = cantor.target.label target
+  dir = repo ++ "/cantor-out/" ++ cantor.label.package label ++ "/" ++ cantor.label.name label
+  List.map
+    (path ->
+      match List.find (cases (p, _) -> p == path) outputs with
+        None -> cantor.fail ("default output was not produced: " ++ path)
+        Some (_, d) ->
+          bytes = match cantor.cas.get store d with
+            Some b -> b
+            None -> cantor.fail ("output is not in the store: " ++ path)
+          dest = dir ++ "/" ++ path
+          cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
+          FilePath.writeFile (FilePath dest) bytes
+          dest)
+    (cantor.target.defaultOutputs target)

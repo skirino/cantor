@@ -4,7 +4,8 @@ use lib.base
 -- Layout: <root>/cas/<hex[0:2]>/<hex>, <root>/action-cache/<hex[0:2]>/<hex>
 -- Writes go to a temp file and are renamed into place so readers never see partial content.
 
-structural type cantor.Store = Store Text
+-- `unique`: see the note on cantor.Label (a structural single-Text wrapper would equal Label).
+unique type cantor.Store = Store Text
 
 cantor.Store.root : cantor.Store -> Text
 cantor.Store.root = cases cantor.Store.Store r -> r

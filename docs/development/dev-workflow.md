@@ -28,6 +28,8 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 - testは、`cantor.tests.<名前> : '{IO, Exception} [Result]`の形で書く。名前が`cantor.tests.`で始まる定義が、自動で実行される。
 - entry pointは、`cantor.main`(build tool)と、`cantor.worker.main`(worker)とする。
 - codebaseから、削除された定義は、`sync`では消えない。きれいな状態にしたいときは、`reset`する。
+- `scripts/dev.sh sync`は、`src/*.u`の**複製**を、UCMに読み込ませる。UCMは、読み込んだfileが、codebaseの定義を再定義すると、そのfileを書き換える(消すこともある)ため、`src/`を直接は読み込ませない。
+- `structural type`は、構造が同じなら同じ型になる。区別したい型は`unique type`にする([ActionSpecの構成](../design/execution/action-spec.md))。
 - **commitの前に、`scripts/ci.sh`を実行する**。codebaseに、以前に読み込んだ定義が残っていると、`src/`からfileが欠けても、testが通ってしまうためである。
 
 ## 最初の縦の一本の使い方

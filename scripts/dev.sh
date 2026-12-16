@@ -53,10 +53,14 @@ EOT
 cmd_sync() {
   [ -d "$CB" ] || cmd_setup
   local md="$DEV/sync.md"
+  # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
+  # definitions depend on. Load copies, so src/ is never touched.
+  rm -rf "$DEV/load"; mkdir -p "$DEV/load"
+  cp "$ROOT"/src/*.u "$DEV/load/"
   {
     echo '```ucm'
     for f in "$ROOT"/src/*.u; do
-      echo "$PROJECT/$BRANCH> load ${f#$ROOT/}"
+      echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "$f")"
       echo "$PROJECT/$BRANCH> update"
     done
     echo '```'

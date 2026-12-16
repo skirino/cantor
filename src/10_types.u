@@ -1,11 +1,14 @@
 use lib.base
 
--- Core data types of the minimal slice. All are `structural` so that their hash depends only on
--- their shape (spike: structural values decode in a codebase that has the same declaration).
+-- Core data types of the minimal slice. Types that cross a process or storage boundary are
+-- `structural` so that their hash depends only on their shape (spike: structural values decode in a
+-- codebase that has the same declaration). Types that stay inside one process are `unique`.
 
 structural type cantor.Digest = Digest Bytes
 
-structural type cantor.Label = Label Text
+-- `unique`, not `structural`: a structural type with the same shape as another (e.g. any single-Text
+-- wrapper) is the *same type* with the same hash, so Label and Store would be indistinguishable.
+unique type cantor.Label = Label Text
 
 -- Reference to an Artifact in a plan: a repository source, or an output of a target.
 structural type cantor.ArtifactRef
