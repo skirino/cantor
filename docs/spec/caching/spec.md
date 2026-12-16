@@ -24,6 +24,12 @@ build 定義と rule library の incremental compile / cache は query 起点の
 
 小さな build CLI と長寿命の evaluator / compiler を分離してもよいが、これは実装形態の選択である。短命 CLI、daemon、Unison の interpreter / JIT の性能は確定済みの利点ではなく、測定して比較する。
 
+## plan側のcacheとcantor-buildの版
+
+plan側のcache(compile cache、discovery cache、instantiation cache)の**keyには、cantor-buildの版を入れる**(UCMの版を含む。UCMの版は[cantor-buildの版に紐づく](../build-sources/ucm.md#ucmの版))。版が変わると、これらのcacheは再利用されない。評価の意味が、版によって変わりうるためである。保守的な規則であり、版の違いで再利用できる範囲を広げる最適化は、必要になってから検討する。
+
+Action Cacheのkeyには、cantor-buildの版を入れない。Action protocol versionを使う。build toolの版を上げても、Actionのcacheを捨てないためである([Action Cache identity](action-cache-identity.md))。
+
 ## 子 spec
 
 - [compile cache](compile-cache.md): module単位の再利用、cache identity、実装形態と性能の検証。

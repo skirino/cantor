@@ -91,6 +91,18 @@ CASではclient側の内容digest、小fileのtree / archive、action-cacheと�
 
 native、deterministic、chaosの結果を区別し、固定scheduleでの成功をrace不在の証拠にしない。
 
+### 8. 最近の決定の検証項目
+
+次の項目を、該当する実証とあわせて確認する。
+
+- mise(design候補)でinstallしたtoolが、sandbox内の任意のpathで動くか(relocatableか)。lockfileの完全性の検証と、GitHub APIの利用の影響([toolchainの入手](../design/hermeticity/toolchain.md))。
+- macOSで、大文字・小文字だけが異なるpathの衝突と、Unicodeの正規化の形式の違いが、検出・吸収されるか([pathとlabelの規則](../spec/artifacts/paths.md))。
+- macOS arm64のbuild toolからLinux x86_64向けにbuildするとき、localのcontainerでdiscoveryが動くか([target discovery](../spec/planning/target-discovery.md))。
+- 基盤の環境(libcの版)が異なるworkerの間で、Action keyが分かれ、brokerが適合するworkerだけにdispatchするか([対応platform](../spec/execution/platform.md))。
+- cacheの使い方(読み取り専用、使わない)で、Action Cacheへの書き込みが起きないこと([cacheの使い方](../spec/caching/cache-usage.md))。
+- 読み取り集合による、discovery cacheとinstantiation cacheの再利用の判定(無関係なfileの変更で無効にならず、読んだfileの変更で無効になること)。
+- 同じbuildの中で、同じAction keyのActionが一回だけ実行されること([scheduling](../spec/execution/scheduling.md))。
+
 ## 規模と性能の記録
 
 1万〜10万targetまで段階的に増やし、次を機能検証と分けて測定する。

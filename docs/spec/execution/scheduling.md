@@ -40,6 +40,13 @@ graph 確定前の finite な target discovery は許可する。discovery の�
 - 実行時に初めて分かる出力内容 digest は ActionResult / Artifact として扱う。事前に必要なのは出力 path、ArtifactTree、および拡張点となる依存の宣言である。
 - scheduler / broker が Provider や言語 metadata を解釈する設計にはしない。拡張の評価は engine 側の責務とする。
 
+## 同じbuildの中の重複Action
+
+一つのbuildの中では、同じAction keyを持つActionは、**一回だけ実行する**。複数のtargetが同じActionを要求した場合(たとえば、同じtoolchainの取得Action)、実行中に同じkeyが要求されたら、その結果を待ち、共有する。
+
+- 実行が失敗した場合は、待っていた要求にも、同じ失敗を返す。失敗は[cacheされない](../caching/action-cache-identity.md)ため、次のbuildでは再実行される。
+- 複数のclientやbuildにまたがる重複の扱い(dedup)は、次の異常系の課題とする。
+
 ## remote基盤に接続できない場合
 
 - buildの開始時に、指定されたremote(broker、object storage)に接続できない場合は、**errorとする**。黙ってlocalの実行へ切り替えない。platformの違い(Linux向けのActionをmacOSで実行できない)や、cacheの共有の有無で、結果の意味が変わるためである。
