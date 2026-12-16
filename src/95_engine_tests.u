@@ -1,0 +1,93 @@
+use lib.base
+
+cantor.test.statusText : cantor.engine.Report -> [Text]
+cantor.test.statusText = cases cantor.engine.Report.Report statuses _ ->
+  List.map
+    (cases (l, s) ->
+      cantor.label.text l ++ " " ++ (match s with
+        cantor.engine.Status.Ran -> "ran"
+        cantor.engine.Status.Cached -> "cached"))
+    statuses
+
+cantor.test.writeText : Text -> Text ->{IO, Exception} ()
+cantor.test.writeText path content =
+  cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+  FilePath.writeFileUtf8 (FilePath path) content
+
+cantor.test.listEq : [Text] -> [Text] -> Boolean
+cantor.test.listEq a b = Text.join "|" a == Text.join "|" b
+
+cantor.tests.engine : '{IO, Exception} [Result]
+cantor.tests.engine = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
+    cantor.test.writeText (repo ++ "/hello/other_input.txt") "other\n"
+    config = cantor.engine.Config.Config store repo
+    run = cantor.worker.execute store
+    shout = cantor.Label.Label "//hello:shout"
+    other = cantor.Label.Label "//hello:other"
+    targets = cantor.fixture.targets
+    build = cantor.engine.build config run targets
+    b1 = build shout
+    materialized = cantor.engine.materialize config cantor.fixture.shout b1
+    shoutText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/shout/shout.txt"))
+    b2 = build shout
+    -- edit the source: both actions rerun
+    cantor.test.writeText (repo ++ "/hello/input.txt") "changed\n"
+    b3 = build shout
+    -- edit an unrelated source: the shout chain stays cached
+    cantor.test.writeText (repo ++ "/hello/other_input.txt") "other2\n"
+    b4 = build shout
+    bOther = build other
+    -- change the unrelated target's definition: the shout chain stays cached
+    targets2 = Map.insert "//hello:other" (cantor.fixture.other "v2") targets
+    b5 = cantor.engine.build config run targets2 shout
+    [ cantor.test.check "first build runs both actions in dependency order"
+        (cantor.test.listEq (cantor.test.statusText b1) ["//hello:greeting ran", "//hello:shout ran"])
+    , cantor.test.check "default output is materialized" (List.size materialized == 1)
+    , cantor.test.check "materialized output has the expected content" (shoutText == "HELLO\n")
+    , cantor.test.check "second build is entirely cached"
+        (cantor.test.listEq (cantor.test.statusText b2) ["//hello:greeting cached", "//hello:shout cached"])
+    , cantor.test.check "editing the input reruns both actions"
+        (cantor.test.listEq (cantor.test.statusText b3) ["//hello:greeting ran", "//hello:shout ran"])
+    , cantor.test.check "editing an unrelated source reruns nothing"
+        (cantor.test.listEq (cantor.test.statusText b4) ["//hello:greeting cached", "//hello:shout cached"])
+    , cantor.test.check "the unrelated target itself reruns" (cantor.test.listEq (cantor.test.statusText bOther) ["//hello:other ran"])
+    , cantor.test.check "changing an unrelated target definition reruns nothing"
+        (cantor.test.listEq (cantor.test.statusText b5) ["//hello:greeting cached", "//hello:shout cached"])
+    ]
+
+cantor.tests.engineErrors : '{IO, Exception} [Result]
+cantor.tests.engineErrors = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
+    config = cantor.engine.Config.Config store repo
+    calls = IO.ref 0
+    run action =
+      IO.ref.modify calls (n -> n + 1)
+      cantor.worker.execute store action
+    failing =
+      cantor.TargetSpec.TargetSpec
+        (cantor.Label.Label "//x:fail") []
+        (cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo boom 1>&2; exit 3"] [] [] [] cantor.platform false 30)
+        []
+    cyclicA = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:a") [cantor.Label.Label "//x:b"] (cantor.ActionSpec.ActionSpec ["/bin/true"] [] [] [] cantor.platform false 30) []
+    cyclicB = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:b") [cantor.Label.Label "//x:a"] (cantor.ActionSpec.ActionSpec ["/bin/true"] [] [] [] cantor.platform false 30) []
+    t = Map.fromList [("//x:fail", failing), ("//x:a", cyclicA), ("//x:b", cyclicB)]
+    f1 = catch do cantor.engine.build config run t (cantor.Label.Label "//x:fail")
+    f2 = catch do cantor.engine.build config run t (cantor.Label.Label "//x:fail")
+    callsAfter = Ref.read calls
+    cyc = catch do cantor.engine.build config run t (cantor.Label.Label "//x:a")
+    undef = catch do cantor.engine.build config run t (cantor.Label.Label "//x:nope")
+    badLabel = catch do cantor.label.parse "hello"
+    msgHas needle = cases
+      Left f -> Text.contains needle (cantor.failureText f)
+      Right _ -> false
+    [ cantor.test.check "failed action fails the build with its stderr" (msgHas "boom" f1)
+    , cantor.test.check "failed actions are not cached (executed again)" (callsAfter == 2 && Either.isLeft f2)
+    , cantor.test.check "dependency cycles are reported" (msgHas "cycle" cyc)
+    , cantor.test.check "undefined targets are reported" (msgHas "undefined target" undef)
+    , cantor.test.check "invalid labels are rejected" (Either.isLeft badLabel)
+    ]

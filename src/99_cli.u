@@ -1,0 +1,50 @@
+use lib.base
+
+-- Command line: cantor build <//package:name> | cantor version
+-- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store)
+
+cantor.cli.env : Text ->{IO} Optional Text
+cantor.cli.env name = match catch do IO.getEnv name with
+  Right v -> Some v
+  Left _ -> None
+
+cantor.cli.statusLine : (cantor.Label, cantor.engine.Status) -> Text
+cantor.cli.statusLine = cases (l, s) -> match s with
+  cantor.engine.Status.Ran -> "[ran]    " ++ cantor.label.text l
+  cantor.engine.Status.Cached -> "[cached] " ++ cantor.label.text l
+
+cantor.cli.build : Text ->{IO, Exception} ()
+cantor.cli.build labelText =
+  label = cantor.label.parse labelText
+  repo = FilePath.toText (FilePath.getCurrentDirectory())
+  storeRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+  workerExe = match cantor.cli.env "CANTOR_WORKER_BIN" with
+    Some w -> w
+    None -> cantor.fail "CANTOR_WORKER_BIN is not set (path of the cantor-worker executable)"
+  store = cantor.Store.Store storeRoot
+  cantor.fs.mkdirp storeRoot
+  config = cantor.engine.Config.Config store repo
+  targets = cantor.fixture.targets
+  target = match Map.get labelText targets with
+    Some t -> t
+    None -> cantor.fail ("undefined target: " ++ labelText)
+  conn = cantor.worker.spawn workerExe storeRoot
+  result = catch do cantor.engine.build config (cantor.worker.run conn store) targets label
+  cantor.worker.shutdown conn
+  match result with
+    Left f ->
+      Handle.putText Handle.stdErr (cantor.failureText f ++ "\n")
+      cantor.fail "build failed"
+    Right report ->
+      match report with
+        cantor.engine.Report.Report statuses _ -> List.foreach (s -> printLine (cantor.cli.statusLine s)) statuses
+      outputs = cantor.engine.materialize config target report
+      printLine ("built " ++ labelText)
+      List.foreach (o -> printLine ("  " ++ o)) outputs
+
+cantor.main : '{IO, Exception} ()
+cantor.main = do
+  match IO.getArgs() with
+    ["version"] -> printLine ("cantor " ++ cantor.version)
+    ["build", label] -> cantor.cli.build label
+    _ -> cantor.fail "usage: cantor build <//package:name> | cantor version"

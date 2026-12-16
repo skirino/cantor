@@ -17,6 +17,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 | `scripts/dev.sh test` | `sync`した後、`cantor.tests.*`のtestを、すべて実行する。失敗があれば、終了状態が1になる。 |
 | `scripts/dev.sh build` | `sync`した後、`ucm bundle`で、実行形式(`.cantor-dev/bin/cantor`、worker)を作る。 |
 | `scripts/dev.sh reset` | codebaseを削除して、作り直す。 |
+| `scripts/e2e.sh` | 実行形式(`cantor`、`cantor-worker`)で、最初の縦の一本を、通しで確認する(build、cache hit、入力の編集、無関係な編集、未定義のtarget)。 |
 
 - UCMは、`mise.toml`で版を固定している。`ucm`が`PATH`に無ければ、`mise exec -- ucm`を使う。
 - 環境変数`CANTOR_DEV`で、`.cantor-dev/`の場所を変えられる。
@@ -26,3 +27,13 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 - testは、`cantor.tests.<名前> : '{IO, Exception} [Result]`の形で書く。名前が`cantor.tests.`で始まる定義が、自動で実行される。
 - entry pointは、`cantor.main`(build tool)と、`cantor.worker.main`(worker)とする。
 - codebaseから、削除された定義は、`sync`では消えない。きれいな状態にしたいときは、`reset`する。
+
+## 最初の縦の一本の使い方
+
+```text
+CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker .cantor-dev/bin/cantor build //hello:shout
+```
+
+- 現在のtarget(`//hello:greeting`、`//hello:shout`、`//hello:other`)は、`src/90_fixture.u`に、build toolへ組み込まれている(0a)。`BUILD.u`からの読み込み(0b)は、まだない。
+- 実行したdirectoryが、repositoryのrootになる。sourceは、`hello/input.txt`など、そのrootからの相対pathで読む。
+- 出力は`cantor-out/<package>/<name>/`、storeは`.cantor/store/`(環境変数`CANTOR_STORE`で変更できる)に置かれる。
