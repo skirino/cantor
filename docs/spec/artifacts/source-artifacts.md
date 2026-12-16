@@ -17,6 +17,14 @@ repositoryのsource file(手書きのsource、設定file、lockfileなど)が、
 - 同じfileを、複数のtargetが宣言してよい。Actionの入力は読み取り専用であり([入力の保護](../execution/action-semantics.md#入力の保護と書き込み可能な場所))、衝突しない。
 - symlinkの扱いは未決事項とする。
 
+## globとdirectoryの列挙
+
+globは、**directoryを列挙して、見つかったfileを宣言する**形で認める。専用のglobの仕組みは設けない。
+
+- 列挙は、`Build` abilityの操作として行う([typed rule](../language-rules/typed-unison-rules.md))。列挙の結果は、[読み取り集合](../planning/target-discovery.md)に記録され、新しいfileの追加で、instantiationのcacheが無効になる。
+- 列挙の結果は、**UTF-8のbyte順にsortして返す**。file systemが返す順序によらず、platform(macOS、Linux)で同じ順序になる。
+- 列挙の対象から除外するfile(`.gitignore`相当)は、未決事項とする。
+
 ## source snapshot
 
 **一回のbuildが観測するsource / configの内容は、一貫していなければならない。** すなわち、一回のbuildが読むすべてのfile(build定義、config、lockfile、Artifactになるsource)の内容は、単一の時点のsource treeのものと等価でなければならない。build中にsourceが編集されても、同じbuildの中で、編集前後の内容が混在してはならない。
@@ -28,5 +36,4 @@ repositoryのsource file(手書きのsource、設定file、lockfileなど)が、
 ## 未決事項
 
 - 一貫性の実現方法と、build中の編集を今回のbuildに反映しない(次のbuildで反映する)か、検出して失敗とするか。
-- globやdirectory列挙によるfile集合の宣言を認めるか。認める場合、列挙結果もsource snapshotの一部として扱い、cache keyに反映する必要がある。
-- 除外のrule(`.gitignore`相当)、symlink、実行権限、fileのmetadataの扱い。
+- 列挙の対象から除外するrule(`.gitignore`相当)、symlink、実行権限、fileのmetadataの扱い。

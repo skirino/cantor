@@ -34,6 +34,8 @@
 | Hermeticity | [hermeticity](docs/spec/hermeticity/spec.md) | 暗黙入力の禁止、toolchain、network、sandbox |
 | Determinism | [determinism](docs/spec/determinism/spec.md) | Hermit、deterministic / chaos実行 |
 
+[用語集](docs/spec/glossary.md)に、主な用語と、正本のspecへのリンクがある。
+
 ## 開発と背景
 
 - [design](docs/design/README.md): specを実現する方法(API形、型、backend候補)。specの確定後に精査する
