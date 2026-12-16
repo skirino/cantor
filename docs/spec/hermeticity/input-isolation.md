@@ -15,7 +15,8 @@ build system側の規約として、少なくとも次を維持する。これ�
 - **environment variableのallowlist**: host / broker / workerのenvironmentをそのままActionへ引き渡さず、渡す変数を明示する。
 - **暗黙のworking tree入力の禁止**: host working tree全体を暗黙の入力にせず、source / config / dependencyをArtifactとして宣言し、入力rootから提供する。discoveryでは、読むsource / configのsnapshotが入力にあたる。sourceがArtifactになる条件と一貫性は[sourceのArtifact化とsource snapshot](../artifacts/source-artifacts.md)に従う。
 - **network取得の専用Actionとlockfile**: dependency等のnetwork取得を専用Actionとlockfileで管理し、任意のbuild Actionからの未宣言取得を前提にしない。通常のActionはnetworkにアクセスできない。詳細は[network取得とtoolchainの入手](network-fetch.md)に従う。
-- **worker固有path /状態の排除**: temporary path、host名、worker上のcache位置等を生成物へ混入させない。
+- **worker固有のpathの排除**: build system / workerは、worker固有のpath(一時領域のpath、worker上のcache位置)をActionに見せない。一時領域は、workerによらず同じpathとして見える([Actionが見る環境](#actionが見る環境))。
+  - hostname、時刻、userなどが生成物に混入することは、build systemは防がない。出力がこれらに依存しないことは、rule作者の責務とする。厳密に確認したい場合は、[Hermit](../determinism/spec.md)を使う。
 
 [Hermit等の選択的deterministic / chaos実行](../determinism/spec.md)も、この一覧の代替ではない。全Actionへの一律適用を前提にしない。
 

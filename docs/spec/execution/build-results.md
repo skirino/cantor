@@ -31,6 +31,15 @@ remote実行では、出力はCASにある。
 - 既定では、失敗を検出した時点で新しいActionの開始を止める。実行中のActionの扱い(完了を待つか、取り消すか)は[scheduling](scheduling.md)の異常系の課題とする。
 - 依存関係のない部分をできるだけ続行し、失敗をすべて集める**keep-going**モードを持てる。keep-goingでは、失敗したActionに依存するtargetは作れず、その旨を報告する。
 
+## plan構築中のエラー
+
+Actionの前に起きるエラー(`BUILD.u`のtypecheck、target instantiation、graphの検証、discoveryや動的拡張が返した不正な結果)も、Actionの失敗と同じ規則で扱う。
+
+- エラーが出たtargetは、buildできない。それに依存するtargetも、buildできない。
+- 既定では、エラーを検出した時点で、新しいActionの開始を止める。keep-goingでは、エラーのない独立した部分を続行する。
+- 報告には、該当のtargetと、可能なら生成元(package、定義、discoveryのrecipe)を含める([Graph検証](../planning/graph-validation.md)の規則)。
+- 終了状態は、build失敗に含める。
+
 ## stdout / stderr
 
 Actionのstdout / stderrは、ActionResultが参照として保持する。

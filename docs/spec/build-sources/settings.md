@@ -6,7 +6,7 @@
 
 ## 二種類のfile
 
-- **repo設定**: repositoryのrootに置き、commitする。repositoryを使う全員で共有する。
+- **repo設定**: repositoryのrootに置き、commitする。repositoryを使う全員で共有する。このfileがあるdirectoryが、[repositoryのroot](../planning/query-resolution.md#repositoryのrootとlabel)である。
 - **利用者・machine設定**: 存在すれば読む。commitしない。利用者やmachineごとの値を置く。
 
 二種類だけとし、設定を「結果に影響するもの」と「しないもの」に分ける区別は設けない。どちらのfileにも、同じ種類の設定を書ける。

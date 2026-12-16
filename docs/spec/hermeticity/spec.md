@@ -6,7 +6,7 @@
 
 ## 脅威モデル
 
-防ぐ対象は、**意図しない副作用と未宣言の入力**である。たとえば、Actionが宣言していないhost fileや環境変数、networkを暗黙に使うこと、worker固有のpathや状態が生成物に混入することである。
+防ぐ対象は、**意図しない副作用と未宣言の入力**である。たとえば、Actionが宣言していないhost fileや環境変数、networkを暗黙に使うこと、worker固有のpath(一時領域、cacheの位置)がActionに見えることである。hostnameや時刻などの混入は、build systemは防がず、rule作者の責務とする([入力隔離](input-isolation.md))。
 
 **悪意のあるActionの実行を防ぐことは、この領域のscopeに含めない。** 悪意のあるrule、tool、Actionがbuildに入り込むことを防ぐのは別のレイヤー(code review、dependencyやtoolchainの供給元の管理、アクセス制御など)の責務である。Bazel等の一般的なbuild systemと同じ位置づけをとる。
 

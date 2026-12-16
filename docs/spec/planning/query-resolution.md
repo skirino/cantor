@@ -6,6 +6,12 @@ queryまたはtarget patternを、評価すべきtargetと必要なpackageへ解
 
 ここでは`//app:test`のような外部labelを扱う。各labelをどの`.u`ファイル、Unison definition、外部discovery recipeへ対応させるかは、[source layout](../build-sources/source-layout.md)で定義する。
 
+## repositoryのrootとlabel
+
+- repositoryのrootは、[repo設定](../build-sources/settings.md)のfileがある、最も近い祖先のdirectoryである。コマンドは、rootの中のどのdirectoryからでも実行できる。rootが見つからなければ、errorとする。
+- labelは、`//`で始まる場合は、rootからの形である。`:`で始まる場合は、コマンドを実行した場所のpackageを基準にする。
+- labelの文法の詳細は、未決事項に従う。
+
 ## 要求
 
 通常のquery解決を、repository全域のtarget registryを先に作る処理へ依存させてはならない。repo共通設定([設定file](../build-sources/settings.md))は必要な範囲で読めるが、rootの設定ファイルが全packageをimportする構造は通常のbuildの必須経路にしない。
