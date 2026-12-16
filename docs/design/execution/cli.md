@@ -7,12 +7,29 @@
 ```text
 cantor build [-k|--keep-going] <//package:name>...
 cantor test  [-k|--keep-going] <//package:name>...
+cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 cantor version
 ```
 
 - 複数のtargetを指定できる。依存のclosureを、まとめて、依存の順に作る。
 - 既定では、最初の失敗で止まる。`-k`(`--keep-going`)では、依存しない部分を続行し、失敗したtargetに依存するtargetは`[skipped]`にする。
 - 進行は、targetごとに、`[ran]`、`[cached]`、`[failed]`、`[skipped]`で、標準出力へ出す。失敗の内容(command、exit status、stdout、stderr)は、標準エラー出力へ`error: ...`で出す。
+
+## query
+
+[read-only query](../../spec/planning/graph-validation.md)である。Actionを実行せず、workerも起動しない。`BUILD.u`は、通常と同じ経路でcompile・読み込みする(plan側のcacheは使う)。frontendの状態行は、標準エラー出力へ出す。
+
+| query | 内容 |
+| --- | --- |
+| `targets [//package]` | repository全体(または、そのpackage)のtargetのlabelを、並べる |
+| `deps <label>` | 推移的な依存のlabel(そのtarget自身を除く) |
+| `rdeps <label>` | repository全体で、そのtargetに(推移的に)依存するtarget |
+| `show <label>` | target(依存、command、入力、出力、既定の出力、testの有無)の内容 |
+| `validate` | repository全体の静的な検証。問題があれば、終了状態1 |
+
+`validate`が検出する問題: 未定義の依存、依存ではないtargetの出力を入力にしている、存在しない出力の参照、同じ入力のpathに異なるArtifactを置く、sandboxの外へ出るpath、同じ出力の二重の宣言、依存のcycle。`BUILD.u`の読み込みに失敗したpackage(型error、package違いのtarget、重複したlabel)も、報告する(他のpackageは続行する)。全域のqueryは、`BUILD.u`のあるdirectoryを走査して、packageを見つける(`.`で始まるdirectoryと`cantor-out`は除く)。
+
+動的拡張は、まだ無いため、queryの結果が部分的になる場合の表示は、未実装である。
 
 ## オプション
 

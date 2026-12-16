@@ -1,0 +1,37 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+data : cantor.TargetSpec
+data =
+  TargetSpec
+    (Label "//lib:data")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "data.txt"]
+      [("in", SourceRef "lib/data.txt")]
+      ["data.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["data.txt"]
+    None
+
+user : cantor.TargetSpec
+user =
+  TargetSpec
+    (Label "//lib:user")
+    [Label "//hello:shout"]
+    (ActionSpec
+      ["/bin/cp", "s", "user.txt"]
+      [("s", OutputRef (Label "//hello:shout") "shout.txt")]
+      ["user.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["user.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [data, user]

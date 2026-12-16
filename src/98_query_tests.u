@@ -1,0 +1,44 @@
+use lib.base
+
+cantor.tests.query : '{IO, Exception} [Result]
+cantor.tests.query = do
+  targets = cantor.fixture.targets
+  shout = cantor.Label.Label "//hello:shout"
+  greeting = cantor.Label.Label "//hello:greeting"
+  depsOfShout = cantor.query.sortedLabels (cantor.query.deps targets shout)
+  rdepsOfGreeting = cantor.query.sortedLabels (cantor.query.rdeps targets greeting)
+  fixtureProblems = cantor.query.validate targets
+  mk label deps inputs outs =
+    cantor.TargetSpec.TargetSpec
+      (cantor.Label.Label label) (List.map cantor.Label.Label deps)
+      (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] inputs outs [] cantor.platform false 30)
+      outs
+      None
+  out l n = cantor.ArtifactRef.OutputRef (cantor.Label.Label l) n
+  badList =
+    [ ("//q:undef", mk "//q:undef" ["//q:ghost"] [] [])
+    , ("//q:notdep", mk "//q:notdep" [] [("x", out "//q:a" "a.txt")] [])
+    , ("//q:a", mk "//q:a" [] [] ["a.txt"])
+    , ("//q:noout", mk "//q:noout" ["//q:a"] [("x", out "//q:a" "missing.txt")] [])
+    , ("//q:dup", mk "//q:dup" ["//q:a"] [("p", out "//q:a" "a.txt"), ("p", cantor.ArtifactRef.SourceRef "q/s.txt")] [])
+    , ("//q:escape", mk "//q:escape" [] [("../x", cantor.ArtifactRef.SourceRef "q/s.txt")] ["/abs"])
+    , ("//q:twice", mk "//q:twice" [] [] ["o", "o"])
+    , ("//q:c1", mk "//q:c1" ["//q:c2"] [] [])
+    , ("//q:c2", mk "//q:c2" ["//q:c1"] [] [])
+    ]
+  bad = Map.fromList badList
+  problems = Text.join "\n" (cantor.query.validate bad)
+  has needle = Text.contains needle problems
+  shown = cantor.query.show cantor.fixture.shout
+  [ cantor.test.check "deps lists the transitive dependencies" (Text.join "," depsOfShout == "//hello:greeting")
+  , cantor.test.check "rdeps lists the dependents" (Text.join "," rdepsOfGreeting == "//hello:shout")
+  , cantor.test.check "a consistent graph has no problems" (List.isEmpty fixtureProblems)
+  , cantor.test.check "undefined dependency is reported" (has "//q:undef: undefined dependency //q:ghost")
+  , cantor.test.check "input from a non-dependency is reported" (has "refers to //q:a, which is not a dependency")
+  , cantor.test.check "input of a missing output is reported" (has "//q:a has no output missing.txt")
+  , cantor.test.check "two artifacts at one input path are reported" (has "two different artifacts at the input path p")
+  , cantor.test.check "paths escaping the sandbox are reported" (has "input path escapes the sandbox: ../x" && has "output path escapes the sandbox: /abs")
+  , cantor.test.check "an output declared twice is reported" (has "output declared twice: o")
+  , cantor.test.check "dependency cycles are reported" (has "dependency cycle")
+  , cantor.test.check "show describes the target" (Text.contains "deps: //hello:greeting" shown && Text.contains "test: no" shown)
+  ]

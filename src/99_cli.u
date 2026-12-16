@@ -5,6 +5,7 @@ use lib.base
 --   cantor test  [options] <//package:name>...   (targets with test info)
 -- Options: -k|--keep-going, --cache=rw|ro|off (Action Cache: read-write (default), read-only, off),
 --   --show-output (print the stdout/stderr of the actions of built targets)
+--   cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 --   cantor version
 -- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store),
 --   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
@@ -93,37 +94,47 @@ cantor.cli.readSettings root =
   user = if FilePath.exists (FilePath userFile) then cantor.settings.parse "cantor.user.toml" (FilePath.readFileUtf8 (FilePath userFile)) else cantor.Settings.empty
   cantor.Settings.merge repo user
 
+-- What every command needs: where the repository is, the configuration, and how to run the frontend.
+type cantor.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : cantor.engine.CacheMode, frontend : cantor.frontend.Config, mainRoot : Text }
+
+cantor.cli.context : cantor.cli.Options ->{IO, Exception} cantor.cli.Context
+cantor.cli.context opts =
+  cwd = FilePath.toText (FilePath.getCurrentDirectory())
+  repo = match cantor.root.find cwd with
+    Some r -> r
+    None -> cantor.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+  package = Text.drop 1 (Text.drop (Text.size repo) cwd)
+  settings = cantor.cli.readSettings repo
+  host = cantor.platform.host()
+  platform = match cantor.cli.Options.platform opts with
+    Some p -> p
+    None -> match cantor.Settings.platform settings with
+      Some p -> p
+      None -> host
+  cantor.platform.require platform host
+  envSettings = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.env settings) (Map.toList (cantor.cli.Options.env opts))
+  mode = match cantor.cli.Options.cacheMode opts with
+    Some m -> m
+    None -> match cantor.Settings.cache settings with
+      Some t -> cantor.cli.parseCacheMode t
+      None -> cantor.engine.CacheMode.ReadWrite
+  mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+  cantor.fs.mkdirp mainRoot
+  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR")
+  cantor.cli.Context.Context repo package (cantor.Configuration.Configuration platform envSettings) mode frontend mainRoot
+
 cantor.cli.prepare : [Text] ->{IO, Exception} cantor.cli.Session
 cantor.cli.prepare args =
   opts = cantor.cli.parseOptions args
   if List.isEmpty (cantor.cli.Options.labels opts) then cantor.failUser cantor.cli.usage
   else
-    cwd = FilePath.toText (FilePath.getCurrentDirectory())
-    repo = match cantor.root.find cwd with
-      Some r -> r
-      None -> cantor.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
-    package = Text.drop 1 (Text.drop (Text.size repo) cwd)
-    settings = cantor.cli.readSettings repo
-    labels = List.map (t -> cantor.label.parse (cantor.cli.absoluteLabel package t)) (cantor.cli.Options.labels opts)
-    host = cantor.platform.host()
-    platform = match cantor.cli.Options.platform opts with
-      Some p -> p
-      None -> match cantor.Settings.platform settings with
-        Some p -> p
-        None -> host
-    cantor.platform.require platform host
-    envSettings = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.env settings) (Map.toList (cantor.cli.Options.env opts))
-    configuration = cantor.Configuration.Configuration platform envSettings
-    mode = match cantor.cli.Options.cacheMode opts with
-      Some m -> m
-      None -> match cantor.Settings.cache settings with
-        Some t -> cantor.cli.parseCacheMode t
-        None -> cantor.engine.CacheMode.ReadWrite
-    mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+    ctx = cantor.cli.context opts
+    labels = List.map (t -> cantor.label.parse (cantor.cli.absoluteLabel (cantor.cli.Context.package ctx) t)) (cantor.cli.Options.labels opts)
     workerExe = cantor.cli.required "CANTOR_WORKER_BIN"
-    cantor.fs.mkdirp mainRoot
-    frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR")
-    (targets, frontendStatuses) = cantor.frontend.loadClosure frontend (cantor.Store.Store mainRoot) repo configuration labels
+    mainRoot = cantor.cli.Context.mainRoot ctx
+    repo = cantor.cli.Context.repo ctx
+    mode = cantor.cli.Context.cacheMode ctx
+    (targets, frontendStatuses) = cantor.frontend.loadClosure (cantor.cli.Context.frontend ctx) (cantor.Store.Store mainRoot) repo (cantor.cli.Context.configuration ctx) labels
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
     (storeRoot, cleanup) = match mode with
       cantor.engine.CacheMode.Off ->
@@ -132,7 +143,7 @@ cantor.cli.prepare args =
         (scratch, scratch)
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
-    config = cantor.engine.Config.Config store repo mode platform
+    config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx))
     cantor.cli.Session.Session opts labels config store storeRoot workerExe targets cleanup (cantor.cli.Options.showOutput opts)
 
 -- Runs `f` on a prepared session and always removes the scratch store.
@@ -253,6 +264,83 @@ cantor.cli.runTest session =
   anyFailed = List.any isFailed results
   if not (List.isEmpty buildFailures) then 1 else if anyFailed then 3 else 0
 
+-- ---------------------------------------------------------------------------------------------
+-- query (read-only: no Action is run, no worker is started)
+-- ---------------------------------------------------------------------------------------------
+
+cantor.cli.queryUsage : Text
+cantor.cli.queryUsage = "usage: cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate"
+
+cantor.cli.frontendNote : (Text, cantor.frontend.Status) ->{IO, Exception} ()
+cantor.cli.frontendNote s = Handle.putText Handle.stdErr (cantor.cli.frontendLine s ++ "\n")
+
+cantor.cli.query : [Text] ->{IO, Exception} Nat
+cantor.cli.query args =
+  opts = cantor.cli.parseOptions args
+  match cantor.cli.Options.labels opts with
+    [] -> cantor.failUser cantor.cli.queryUsage
+    sub +: rest ->
+      ctx = cantor.cli.context opts
+      store = cantor.Store.Store (cantor.cli.Context.mainRoot ctx)
+      repo = cantor.cli.Context.repo ctx
+      configuration = cantor.cli.Context.configuration ctx
+      labelOf t = cantor.label.parse (cantor.cli.absoluteLabel (cantor.cli.Context.package ctx) t)
+      printAll lines = List.foreach (l -> printLine l) lines
+      withClosure : (Map Text cantor.TargetSpec -> cantor.Label ->{IO, Exception} Nat) ->{IO, Exception} Nat
+      withClosure f = match rest with
+        [t] ->
+          label = labelOf t
+          (targets, statuses) = cantor.frontend.loadClosure (cantor.cli.Context.frontend ctx) store repo configuration [label]
+          List.foreach cantor.cli.frontendNote statuses
+          if Map.contains (cantor.label.text label) targets then f targets label
+          else cantor.failUser ("undefined target: " ++ cantor.label.text label)
+        _ -> cantor.failUser cantor.cli.queryUsage
+      loadAll : '{IO, Exception} (Map Text cantor.TargetSpec, [Text])
+      loadAll = do
+        packages = cantor.repo.packages repo
+        (targets, statuses, errors) = cantor.frontend.loadAll (cantor.cli.Context.frontend ctx) store repo configuration packages
+        List.foreach cantor.cli.frontendNote statuses
+        (targets, errors)
+      reportErrors errors = List.foreach (e -> Handle.putText Handle.stdErr ("error: " ++ e ++ "\n")) errors
+      depsQuery targets label =
+        printAll (cantor.query.sortedLabels (cantor.query.deps targets label))
+        0
+      showQuery targets label =
+        match Map.get (cantor.label.text label) targets with
+          Some t -> printLine (cantor.query.show t)
+          None -> ()
+        0
+      if sub == "deps" then withClosure depsQuery
+      else if sub == "show" then withClosure showQuery
+      else if sub == "targets" then
+        (targets, errors) = loadAll()
+        prefix = match rest with
+          [p] -> p ++ ":"
+          _ -> ""
+        all = List.filter (t -> Text.startsWith prefix (cantor.label.text (cantor.target.label t))) (Map.values targets)
+        printAll (cantor.query.sortedLabels all)
+        reportErrors errors
+        if List.isEmpty errors then 0 else 1
+      else if sub == "rdeps" then
+        (targets, errors) = loadAll()
+        match rest with
+          [t] ->
+            label = labelOf t
+            if Map.contains (cantor.label.text label) targets then
+              printAll (cantor.query.sortedLabels (cantor.query.rdeps targets label))
+              reportErrors errors
+              if List.isEmpty errors then 0 else 1
+            else cantor.failUser ("undefined target: " ++ cantor.label.text label)
+          _ -> cantor.failUser cantor.cli.queryUsage
+      else if sub == "validate" then
+        (targets, errors) = loadAll()
+        problems = cantor.query.validate targets
+        reportErrors errors
+        reportErrors problems
+        printLine ("validated " ++ Nat.toText (Map.size targets) ++ " targets: " ++ Nat.toText (List.size errors + List.size problems) ++ " problems")
+        if List.isEmpty errors && List.isEmpty problems then 0 else 1
+      else cantor.failUser (cantor.cli.queryUsage ++ "\n(unknown query: " ++ sub ++ ")")
+
 cantor.cli.setExit : Nat ->{IO} ()
 cantor.cli.setExit code = match cantor.cli.env "CANTOR_EXIT_FILE" with
   Some path ->
@@ -267,6 +355,7 @@ cantor.cli.run args = match args with
     0
   "build" +: rest -> cantor.cli.build rest
   "test" +: rest -> cantor.cli.test rest
+  "query" +: rest -> cantor.cli.query rest
   _ -> cantor.failUser cantor.cli.usage
 
 cantor.main : '{IO, Exception} ()

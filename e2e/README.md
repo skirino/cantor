@@ -19,6 +19,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
     expect.out                   期待するstdout(完全一致)
     expect.err                   任意。stderrに含まれなければならない行(部分一致)
     expect.err-not               任意。stderrに含まれてはならない行(部分一致)
+    expect.absent                任意。work directoryに存在してはならないpath(1行に1つ)
     expect.exit                  任意。期待する終了状態(既定は0)
     expect.files/...             任意。work directoryに、同じpathで、同じ内容で存在しなければならないfile
 ```

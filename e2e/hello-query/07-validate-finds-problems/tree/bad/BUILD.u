@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+broken : cantor.TargetSpec
+broken =
+  TargetSpec
+    (Label "//bad:broken")
+    [Label "//bad:ghost"]
+    (ActionSpec
+      ["/usr/bin/true"]
+      []
+      []
+      []
+      cantor.platform
+      false
+      60)
+    []
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [broken]

@@ -12,6 +12,7 @@
 #   e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
 #   e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
 #   e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
+#   e2e/<case>/<NN-step>/expect.absent   optional: paths (one per line, relative to the work directory) that must not exist
 #   e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
 #   e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
@@ -67,6 +68,12 @@ run_step() {
     while IFS= read -r line; do
       if [ -n "$line" ] && grep -qF -- "$line" "$err"; then fail "$step: stderr unexpectedly has: $line"; fi
     done < "$sdir/expect.err-not"
+  fi
+
+  if [ -f "$sdir/expect.absent" ]; then
+    while IFS= read -r line; do
+      if [ -n "$line" ] && [ -e "$work/$line" ]; then fail "$step: $line must not exist"; fi
+    done < "$sdir/expect.absent"
   fi
 
   if [ -d "$sdir/expect.files" ]; then
