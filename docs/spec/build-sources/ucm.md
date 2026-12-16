@@ -26,6 +26,10 @@ UCM は build tool の明示的な component であり、build tool は frontend
 - query 時に必要な `BUILD.u` 等の source を選び、parse / typecheck / compile する処理は source frontend の責務である。これに対し、serialized root 値と参照される型定義の依存 closure を storage から取得し、worker が deserialize する処理は definition transport の責務である。後者を利用しても、未処理の Unison source の package 解決や typecheck が自動的に行われるとは仮定しない。definition transport の詳細は [definition loading](../distribution/definition-loading.md) に委ねる。
 - 実行形式の選択肢は検証対象であり、確定した実行基盤とは扱わない。
 
+## UCMの版
+
+build toolが使うUCMの版は、cantor-buildの版に紐づけて固定する。版の違いで、同じ`BUILD.u`の評価結果が変わることを避けるためである。repositoryが記録する版は、[cantor-buildの版](settings.md#cantor-buildの版の固定)だけとし、利用者がUCMの版を別に管理する必要はない。
+
 ## 未決事項
 
 source layout に応じて必要な package 依存だけを frontend へ渡す方式を、lazy load 要件とあわせて確認する必要がある。UCM なしで unknown definition の補填と deserialize をどこまで通常の Unison library で構成できるかは、definition transport 側の重要な未検証前提であり、source frontend の結論から代用しない。

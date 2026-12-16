@@ -77,6 +77,15 @@ test情報の型の形、環境変数の名前、結果fileの扱いは[design](
 - 失敗したtestのlogは利用者が参照できる状態にする。どこに取り出すかは設計で決める。
 - 失敗したAction / testの結果はcacheされず、次のbuildで再実行される([cacheする結果](../caching/action-cache-identity.md))。
 
+## 利用者による中断
+
+利用者が`build` / `test`を中断した場合(Ctrl-Cなど)の振る舞いは、次のとおりとする。
+
+- 新しいActionの開始を止め、実行中のActionの取り消しを試みる。取り消しに失敗しても、待たずに終了してよい。
+- 取り消されたActionの結果は、[cacheされない](../caching/action-cache-identity.md)。すでに完了してcacheされた結果は、そのまま残る。
+- 終了状態は、「中断」とし、build失敗やtestの失敗と区別する。
+- lease、取り消しの手順の詳細は、[scheduling](scheduling.md)の異常系の課題とする。
+
 ## 終了状態
 
 コマンドの終了状態は、少なくとも次を区別する。
@@ -85,6 +94,7 @@ test情報の型の形、環境変数の名前、結果fileの扱いは[design](
 - build失敗(Actionの失敗、graphの検証失敗など)
 - testの失敗(buildは成功し、testが失敗した)
 - 要求したtargetが無い、引数が不正など、利用者の指定の誤り
+- 利用者による中断
 
 具体的な値は設計で決める。
 

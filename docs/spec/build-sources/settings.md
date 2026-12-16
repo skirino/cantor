@@ -20,6 +20,12 @@
 - cacheの置き場所、並列度などのmachine固有の値
 - [cacheの使い方](../caching/cache-usage.md)(読み書き / 読み取り専用 / 使わない)、workerを待つ時間
 
+## cantor-buildの版の固定
+
+repo設定には、必要なcantor-buildの版を記録する。実行したbuild toolの版が、記録と異なる場合は、errorとする。cantor-buildが使うUCMの版は、cantor-buildの版に紐づけて固定し、利用者がUCMの版を意識しなくて済むようにする。
+
+正しい版を自動で入手して実行する仕組み(Bazelのbazeliskのようなもの)は、[design](../../design/build-sources/settings.md)で検討する。
+
 ## 優先順位
 
 後のものが前のものを上書きする。
