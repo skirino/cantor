@@ -95,6 +95,10 @@ cmd_build() {
   cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"
   chmod +x "$DEV/bin/cantor"
   echo "built: $DEV/bin/cantor (launcher) and cantor-bin"
+  if grep -q '^cantor\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.broker.main" "$DEV/bin/cantor-broker" >/dev/null)
+    echo "built: $DEV/bin/cantor-broker"
+  fi
   if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
     (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
     echo "built: $DEV/bin/cantor-worker"

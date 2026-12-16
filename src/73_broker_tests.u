@@ -1,0 +1,57 @@
+use lib.base
+
+-- Broker, workers and client all run as threads of the test process (real sockets).
+cantor.tests.broker : '{IO, Exception} [Result]
+cantor.tests.broker = do
+  cantor.test.withStore cases store ->
+    state = cantor.broker.State.new()
+    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    port = Nat.toText portNumber
+    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 1 listening
+    startWorker platform =
+      _ = IO.concurrent.fork do
+        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        ()
+      ()
+    startWorker cantor.platform
+    startWorker cantor.platform
+    client = cantor.broker.Client.connect "127.0.0.1" port
+    action argv inputs outputs =
+      cantor.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 30 1
+    inD = cantor.cas.put store (Text.toUtf8 "via the broker")
+    copied = cantor.broker.Client.run client store cantor.platform (action ["/bin/cp", "in", "out"] [("in", inD)] ["out"])
+    copiedOk = match copied with
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
+      _ -> false
+    failed = cantor.broker.Client.run client store cantor.platform (action ["/bin/sh", "-c", "exit 3"] [] [])
+    failedOk = cantor.test.exitOf failed == 3
+    -- two 2-second actions: with two workers they overlap in time
+    timed = action ["/bin/sh", "-c", "date +%s; sleep 2; date +%s"] [] []
+    runTimed =
+      promise = Promise.new()
+      _ = IO.concurrent.fork do
+        r = catch do cantor.broker.Client.run client store cantor.platform timed
+        Promise.write_ promise r
+      promise
+    pa = runTimed
+    pb = runTimed
+    span p = match Promise.read p with
+      Right (cantor.ActionResult.ActionResult 0 _ out _) ->
+        nums = List.filterMap Nat.fromText (Text.split ?\n (cantor.test.textOf store out))
+        match nums with
+          [s, e] -> Some (s, e)
+          _ -> None
+      _ -> None
+    overlap = match (span pa, span pb) with
+      (Some (s1, e1), Some (s2, e2)) -> Nat.max s1 s2 < Nat.min e1 e2
+      _ -> false
+    -- no worker for the platform: the job fails after the wait time
+    noWorker = catch do cantor.broker.Client.run client store "linux-x86_64" (action ["/usr/bin/true"] [] [])
+    noWorkerOk = match noWorker with
+      Left f -> Text.contains "no worker is registered for platform linux-x86_64" (cantor.failureText f)
+      Right _ -> false
+    [ cantor.test.check "an Action runs through the broker on a worker" copiedOk
+    , cantor.test.check "a failing Action's result passes through" failedOk
+    , cantor.test.check "two workers run two Actions at the same time" overlap
+    , cantor.test.check "a job for a platform without workers fails after the wait" noWorkerOk
+    ]

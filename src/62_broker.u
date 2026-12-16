@@ -1,0 +1,390 @@
+use lib.base
+
+-- Broker: routes jobs from clients (build tools) to workers by platform.
+--
+--   client  --submit(id, platform, request)-->  broker  --run(id, request)-->  worker
+--   client  <--result(id, response)-----------  broker  <--done(id, response)--  worker
+--
+-- The request and the response are opaque to the broker (a reference to an Action object in the
+-- store, and an ActionResult reference). All connections are TCP; every message is a frame:
+-- 8-byte big-endian length + payload, and the payload starts with a text tag.
+
+-- ---------------------------------------------------------------------------------------------
+-- Frames over sockets
+-- ---------------------------------------------------------------------------------------------
+
+cantor.net.readExactly : Socket -> Nat ->{IO} Optional Bytes
+cantor.net.readExactly s n =
+  go acc =
+    remaining = n - Bytes.size acc
+    if remaining == 0 then Some acc
+    else match catch do Socket.receiveAtMost s remaining with
+      Left _ -> None
+      Right chunk -> if Bytes.size chunk == 0 then None else go (acc Bytes.++ chunk)
+  go Bytes.empty
+
+-- None when the peer closed the connection (or sent a broken frame)
+cantor.net.readFrame : Socket ->{IO} Optional Bytes
+cantor.net.readFrame s = match cantor.net.readExactly s 8 with
+  None -> None
+  Some lenBytes -> match Bytes.decodeNat64be lenBytes with
+    None -> None
+    Some (n, _) -> cantor.net.readExactly s n
+
+cantor.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
+cantor.net.writeFrame s payload = Socket.send s (cantor.canon.nat (Bytes.size payload) Bytes.++ payload)
+
+-- A connection that several threads write to.
+unique type cantor.net.Out = Out Socket (MVar ())
+
+cantor.net.Out.new : Socket ->{IO} cantor.net.Out
+cantor.net.Out.new s = cantor.net.Out.Out s (MVar.new ())
+
+cantor.net.Out.send : cantor.net.Out -> Bytes ->{IO, Exception} ()
+cantor.net.Out.send out payload = match out with
+  cantor.net.Out.Out s lock -> MVar.modify lock (u -> (u, cantor.net.writeFrame s payload))
+
+-- ---------------------------------------------------------------------------------------------
+-- Messages
+-- ---------------------------------------------------------------------------------------------
+
+cantor.broker.helloClient : Bytes
+cantor.broker.helloClient = cantor.canon.text "hello-client"
+
+cantor.broker.helloWorker : Text -> Bytes
+cantor.broker.helloWorker platform = cantor.canon.text "hello-worker" Bytes.++ cantor.canon.text platform
+
+cantor.broker.submit : Nat -> Text -> Bytes -> Bytes
+cantor.broker.submit id platform request =
+  cantor.canon.text "submit" Bytes.++ cantor.canon.nat id Bytes.++ cantor.canon.text platform Bytes.++ cantor.canon.bytes request
+
+cantor.broker.run : Nat -> Bytes -> Bytes
+cantor.broker.run id request = cantor.canon.text "run" Bytes.++ cantor.canon.nat id Bytes.++ cantor.canon.bytes request
+
+-- from a worker: the response of job `id`; to a client: the result of job `id`
+cantor.broker.done : Text -> Nat -> Bytes -> Bytes
+cantor.broker.done tag id response = cantor.canon.text tag Bytes.++ cantor.canon.nat id Bytes.++ cantor.canon.bytes response
+
+-- A job the broker could not hand to any worker
+cantor.broker.failed : Text -> Nat -> Text -> Bytes
+cantor.broker.failed tag id msg = cantor.broker.done tag id (cantor.wire.encodeResponse (Left msg))
+
+-- ---------------------------------------------------------------------------------------------
+-- Broker
+-- ---------------------------------------------------------------------------------------------
+
+-- id, request, reply (sends a `result` message to the submitting client)
+unique type cantor.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ())
+
+cantor.broker.Job.id : cantor.broker.Job -> Nat
+cantor.broker.Job.id = cases cantor.broker.Job.Job i _ _ -> i
+
+unique type cantor.broker.State = State (TVar (Map Text [cantor.broker.Job])) (TVar (Map Text Nat))
+-- queued jobs per platform, registered workers per platform
+
+cantor.broker.State.new : '{IO} cantor.broker.State
+cantor.broker.State.new = do cantor.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty)
+
+cantor.broker.State.jobs : cantor.broker.State -> TVar (Map Text [cantor.broker.Job])
+cantor.broker.State.jobs = cases cantor.broker.State.State j _ -> j
+
+cantor.broker.State.workers : cantor.broker.State -> TVar (Map Text Nat)
+cantor.broker.State.workers = cases cantor.broker.State.State _ w -> w
+
+cantor.broker.enqueue : cantor.broker.State -> Text -> cantor.broker.Job ->{IO} ()
+cantor.broker.enqueue state platform job =
+  jobs = cantor.broker.State.jobs state
+  STM.atomically do
+    m = TVar.read jobs
+    queue = Optional.getOrElse [] (Map.get platform m)
+    TVar.write jobs (Map.insert platform (queue :+ job) m)
+
+-- Blocks until a job for the platform is queued.
+cantor.broker.dequeue : cantor.broker.State -> Text ->{IO} cantor.broker.Job
+cantor.broker.dequeue state platform =
+  jobs = cantor.broker.State.jobs state
+  STM.atomically do
+    m = TVar.read jobs
+    match Map.get platform m with
+      Some (j +: rest) ->
+        TVar.write jobs (Map.insert platform rest m)
+        j
+      _ -> STM.retry()
+
+-- Removes a still-queued job; true if it was queued.
+cantor.broker.dequeueById : cantor.broker.State -> Text -> Nat ->{IO} Boolean
+cantor.broker.dequeueById state platform id =
+  jobs = cantor.broker.State.jobs state
+  STM.atomically do
+    m = TVar.read jobs
+    queue = Optional.getOrElse [] (Map.get platform m)
+    if List.any (j -> cantor.broker.Job.id j == id) queue then
+      TVar.write jobs (Map.insert platform (List.filter (j -> not (cantor.broker.Job.id j == id)) queue) m)
+      true
+    else false
+
+cantor.broker.workerCount : cantor.broker.State -> Text ->{IO} Nat
+cantor.broker.workerCount state platform =
+  STM.atomically do Optional.getOrElse 0 (Map.get platform (TVar.read (cantor.broker.State.workers state)))
+
+cantor.broker.addWorkers : cantor.broker.State -> Text -> Int ->{IO} ()
+cantor.broker.addWorkers state platform delta =
+  workers = cantor.broker.State.workers state
+  STM.atomically do
+    m = TVar.read workers
+    current = Nat.toInt (Optional.getOrElse 0 (Map.get platform m))
+    TVar.write workers (Map.insert platform (Int.truncate0 (current + delta)) m)
+
+-- A client submits jobs; each is queued for its platform. If no worker is registered for the
+-- platform within `waitSeconds`, the job fails (workers that are only busy are waited for).
+cantor.broker.serveClient : cantor.broker.State -> Nat -> Socket ->{IO} ()
+cantor.broker.serveClient state waitSeconds socket =
+  out = cantor.net.Out.new socket
+  reply tag id response = cantor.net.Out.send out (cantor.broker.done tag id response)
+  loop = do
+    match cantor.net.readFrame socket with
+      None -> ()
+      Some msg ->
+        r = catch do
+          (tag, r0) = cantor.codec.readText msg
+          (id, r1) = cantor.codec.readNat r0
+          (platform, r2) = cantor.codec.readText r1
+          (request, _) = cantor.codec.readBytes r2
+          (tag, id, platform, request)
+        match r with
+          Right ("submit", id, platform, request) ->
+            job = cantor.broker.Job.Job id request (response -> reply "result" id response)
+            cantor.broker.enqueue state platform job
+            _ = IO.concurrent.fork do
+              _ = catch do
+                IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
+                if cantor.broker.workerCount state platform == 0 && cantor.broker.dequeueById state platform id then
+                  cantor.net.Out.send out (cantor.broker.failed "result" id ("no worker is registered for platform " ++ platform ++ " (waited " ++ Nat.toText waitSeconds ++ "s)"))
+                else ()
+              ()
+            loop()
+          _ -> ()
+  loop()
+
+-- A worker is handed jobs of its platform one at a time.
+cantor.broker.serveWorker : cantor.broker.State -> Text -> Socket ->{IO} ()
+cantor.broker.serveWorker state platform socket =
+  cantor.broker.addWorkers state platform +1
+  loop = do
+    job = cantor.broker.dequeue state platform
+    match job with
+      cantor.broker.Job.Job id request reply ->
+        sent = catch do cantor.net.writeFrame socket (cantor.broker.run id request)
+        match sent with
+          Left _ ->
+            -- the worker is gone before it got the job: give the job back
+            cantor.broker.enqueue state platform job
+          Right _ ->
+            match cantor.net.readFrame socket with
+              None ->
+                _ = catch do reply (cantor.wire.encodeResponse (Left "the worker was lost while running the job"))
+                ()
+              Some msg ->
+                r = catch do
+                  (_, r0) = cantor.codec.readText msg
+                  (_, r1) = cantor.codec.readNat r0
+                  (response, _) = cantor.codec.readBytes r1
+                  response
+                match r with
+                  Right response ->
+                    _ = catch do reply response
+                    loop()
+                  Left _ -> ()
+  loop()
+  cantor.broker.addWorkers state platform -1
+
+cantor.broker.serveConnection : cantor.broker.State -> Nat -> Socket ->{IO} ()
+cantor.broker.serveConnection state waitSeconds socket =
+  match cantor.net.readFrame socket with
+    None -> ()
+    Some hello ->
+      r = catch do
+        (tag, r0) = cantor.codec.readText hello
+        if tag == "hello-worker" then
+          (platform, _) = cantor.codec.readText r0
+          ("worker", platform)
+        else ("client", "")
+      match r with
+        Right ("worker", platform) -> cantor.broker.serveWorker state platform socket
+        Right ("client", _) -> cantor.broker.serveClient state waitSeconds socket
+        _ -> ()
+
+-- Serves on host:port until the program ends. Returns the port actually bound (use 0 to choose one).
+cantor.broker.listen : Text -> Text ->{IO, Exception} (ListeningServerSocket, Nat)
+cantor.broker.listen host port =
+  bound = Socket.server (Some (HostName host)) (Port port)
+  portNumber = match bound with BoundServerSocket.BoundServerSocket s -> Socket.portNumber s
+  (Socket.listen bound, portNumber)
+
+cantor.broker.acceptLoop : cantor.broker.State -> Nat -> ListeningServerSocket ->{IO} ()
+cantor.broker.acceptLoop state waitSeconds listening =
+  match catch do Socket.accept listening with
+    Left _ -> ()
+    Right socket ->
+      _ = IO.concurrent.fork do
+        _ = catch do cantor.broker.serveConnection state waitSeconds socket
+        ()
+      cantor.broker.acceptLoop state waitSeconds listening
+
+-- ---------------------------------------------------------------------------------------------
+-- Client (the build tool's side)
+-- ---------------------------------------------------------------------------------------------
+
+unique type cantor.broker.Client = Client cantor.net.Out (TVar (Map Nat (Promise (Either Text Bytes)))) (TVar Nat)
+
+cantor.broker.Client.connect : Text -> Text ->{IO, Exception} cantor.broker.Client
+cantor.broker.Client.connect host port =
+  socket = Socket.client (HostName host) (Port port)
+  out = cantor.net.Out.new socket
+  cantor.net.Out.send out cantor.broker.helloClient
+  pending = TVar.newIO Map.empty
+  counter = TVar.newIO 0
+  failAll msg = STM.atomically do
+    m = TVar.read pending
+    TVar.write pending Map.empty
+    m
+  deliver id result =
+    waiting = STM.atomically do
+      m = TVar.read pending
+      TVar.write pending (Map.delete id m)
+      Map.get id m
+    match waiting with
+      Some p -> Promise.write_ p result
+      None -> ()
+  _ = IO.concurrent.fork do
+    readLoop = do
+      match cantor.net.readFrame socket with
+        None ->
+          m = failAll "the broker closed the connection"
+          List.foreach (kv -> Promise.write_ (at2 kv) (Left "the broker closed the connection")) (Map.toList m)
+        Some msg ->
+          r = catch do
+            (_, r0) = cantor.codec.readText msg
+            (id, r1) = cantor.codec.readNat r0
+            (response, _) = cantor.codec.readBytes r1
+            (id, response)
+          match r with
+            Right (id, response) ->
+              deliver id (Right response)
+              readLoop()
+            Left _ -> readLoop()
+    readLoop()
+  cantor.broker.Client.Client out pending counter
+
+-- Submits a request and waits for the response bytes. Several threads may submit at the same time.
+cantor.broker.Client.call : cantor.broker.Client -> Text -> Bytes ->{IO, Exception} Bytes
+cantor.broker.Client.call client platform request = match client with
+  cantor.broker.Client.Client out pending counter ->
+    id = STM.atomically do
+      n = TVar.read counter
+      TVar.write counter (n + 1)
+      n
+    promise = Promise.new()
+    STM.atomically do TVar.modify pending (m -> Map.insert id promise m)
+    cantor.net.Out.send out (cantor.broker.submit id platform request)
+    match Promise.read promise with
+      Right response -> response
+      Left msg -> cantor.fail msg
+
+-- Runs an Action through the broker: a reference to the Action object goes in, an ActionResult comes out.
+cantor.broker.Client.run : cantor.broker.Client -> cantor.Store -> Text -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+cantor.broker.Client.run client store platform action =
+  ref = cantor.cas.put store (cantor.codec.encodeResolved action)
+  response = cantor.broker.Client.call client platform (cantor.wire.encodeRequest ref)
+  match cantor.wire.decodeResponse response with
+    Right r -> r
+    Left msg -> cantor.fail ("worker error: " ++ msg)
+
+-- ---------------------------------------------------------------------------------------------
+-- Worker (connects to the broker and serves jobs one at a time)
+-- ---------------------------------------------------------------------------------------------
+
+cantor.worker.connectLoop : cantor.Store -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.worker.connectLoop store host port platform =
+  socket = Socket.client (HostName host) (Port port)
+  cantor.net.writeFrame socket (cantor.broker.helloWorker platform)
+  loop = do
+    match cantor.net.readFrame socket with
+      None -> ()
+      Some msg ->
+        (_, r0) = cantor.codec.readText msg
+        (id, r1) = cantor.codec.readNat r0
+        (request, _) = cantor.codec.readBytes r1
+        response = cantor.worker.serve store request
+        cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+        loop()
+  loop()
+
+-- Entry point of the worker executable: cantor-worker <store root> <broker host:port> <platform>
+cantor.worker.main : '{IO, Exception} ()
+cantor.worker.main = do
+  match IO.getArgs() with
+    [root, endpoint, platform] ->
+      match Text.split ?: endpoint with
+        [host, port] -> cantor.worker.connectLoop (cantor.Store.Store root) host port platform
+        _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
+    _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
+
+-- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds>.
+-- Prints "listening <port>" and runs until its standard input is closed (the parent went away).
+cantor.broker.main : '{IO, Exception} ()
+cantor.broker.main = do
+  Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
+  match IO.getArgs() with
+    [host, port, waitText] ->
+      waitSeconds = Optional.getOrElse 5 (Nat.fromText waitText)
+      state = cantor.broker.State.new()
+      (listening, portNumber) = cantor.broker.listen host port
+      printLine ("listening " ++ Nat.toText portNumber)
+      _ = IO.concurrent.fork do cantor.broker.acceptLoop state waitSeconds listening
+      -- the lifetime of the broker is tied to its standard input
+      _ = catch do cantor.proc.drain Handle.stdIn
+      ()
+    _ -> cantor.fail "usage: cantor-broker <host> <port> <wait seconds>"
+
+-- ---------------------------------------------------------------------------------------------
+-- Local pool: a broker and some workers started as child processes of the build tool.
+-- Their lifetime is tied to the build tool: the broker exits when its standard input closes, and a
+-- worker exits when its connection to the broker closes.
+-- ---------------------------------------------------------------------------------------------
+
+unique type cantor.pool.Pool = Pool Handle IO.Process [IO.Process] cantor.broker.Client
+
+cantor.pool.readLine : Handle ->{IO, Exception} Text
+cantor.pool.readLine h =
+  go acc =
+    if Handle.isEOF h then acc
+    else
+      b = Handle.getBytes h 1
+      if b == Text.toUtf8 "\n" then acc else go (acc Bytes.++ b)
+  Text.fromUtf8 (go Bytes.empty)
+
+-- brokerExe workerExe storeRoot platform workers waitSeconds
+cantor.pool.start : Text -> Text -> Text -> Text -> Nat -> Nat ->{IO, Exception} cantor.pool.Pool
+cantor.pool.start brokerExe workerExe storeRoot platform workers waitSeconds =
+  (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds]
+  Handle.setBuffering stdin BufferMode.NoBuffering
+  line = cantor.pool.readLine stdout
+  port = match Text.split ?\s line with
+    ["listening", p] -> p
+    _ -> cantor.fail ("the broker did not start: " ++ line)
+  startWorker _ =
+    (wi, _, _, p) = IO.Process.start workerExe [storeRoot, "127.0.0.1:" ++ port, platform]
+    p
+  procs = List.map startWorker (List.range 0 workers)
+  client = cantor.broker.Client.connect "127.0.0.1" port
+  cantor.pool.Pool.Pool stdin broker procs client
+
+cantor.pool.client : cantor.pool.Pool -> cantor.broker.Client
+cantor.pool.client = cases cantor.pool.Pool.Pool _ _ _ c -> c
+
+cantor.pool.stop : cantor.pool.Pool ->{IO, Exception} ()
+cantor.pool.stop = cases cantor.pool.Pool.Pool stdin broker procs _ ->
+  Handle.close stdin
+  _ = IO.Process.wait broker
+  List.foreach (p -> IO.Process.kill p) procs

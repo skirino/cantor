@@ -39,10 +39,10 @@ cantor.cli.frontendLine = cases (package, s) -> match s with
   cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ package ++ "/BUILD.u"
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] <//package:name>... | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] <//package:name>... | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional cantor.engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, labels : [Text] }
+type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional cantor.engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, labels : [Text] }
 
 cantor.cli.parseOptions : [Text] ->{Exception} cantor.cli.Options
 cantor.cli.parseOptions args =
@@ -52,6 +52,9 @@ cantor.cli.parseOptions args =
     (acc, pending) = st
     match pending with
       Some "platform" -> (cantor.cli.Options.platform.set (Some a) acc, None)
+      Some "jobs" -> match Nat.fromText a with
+        Some n -> if n == 0 then cantor.failUser "--jobs must be at least 1" else (cantor.cli.Options.jobs.set (Some n) acc, None)
+        None -> cantor.failUser ("--jobs expects a number: " ++ a)
       Some "env" -> match Text.indexOf "=" a with
         Some i -> (cantor.cli.Options.env.modify (m -> Map.insert (Text.take i a) (Text.drop (i + 1) a) m) acc, None)
         None -> cantor.failUser ("--env expects NAME=VALUE: " ++ a)
@@ -60,13 +63,14 @@ cantor.cli.parseOptions args =
         else if a == "--show-output" then (cantor.cli.Options.showOutput.set true acc, None)
         else if a == "--platform" then (acc, Some "platform")
         else if a == "--env" then (acc, Some "env")
+        else if a == "--jobs" || a == "-j" then (acc, Some "jobs")
         else if a == "--cache=rw" then (mode cantor.engine.CacheMode.ReadWrite acc, None)
         else if a == "--cache=ro" then (mode cantor.engine.CacheMode.ReadOnly acc, None)
         else if a == "--cache=off" then (mode cantor.engine.CacheMode.Off acc, None)
         else if Text.startsWith "--cache=" a then cantor.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
         else if Text.startsWith "-" a then cantor.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.cli.usage)
         else (cantor.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false None Map.empty [], None) args
+  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false None Map.empty None [], None) args
   match pending with
     Some name -> cantor.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -80,7 +84,7 @@ cantor.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, cleanup : Text, showOutput : Boolean }
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, cleanup : Text, showOutput : Boolean, jobs : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.cli.absoluteLabel : Text -> Text -> Text
@@ -144,7 +148,7 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
     config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx))
-    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets cleanup (cantor.cli.Options.showOutput opts)
+    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.cli.withSession : [Text] -> (cantor.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
@@ -157,17 +161,29 @@ cantor.cli.withSession args f =
     Left e -> Exception.raise e
     Right n -> n
 
--- Builds the closure of the labels through a worker process. Raises the first failure unless keepGoing.
+-- Starts the local pool (a broker and workers); `f` gets a function that runs an Action through it.
+-- The pool is always stopped.
+cantor.cli.withPool : cantor.cli.Session -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withPool session f =
+  workerExe = cantor.cli.Session.workerExe session
+  brokerExe = Text.join "/" (dropLast (Text.split ?/ workerExe) :+ "cantor-broker")
+  config = cantor.cli.Session.config session
+  platform = cantor.engine.Config.platform config
+  pool = cantor.pool.start brokerExe workerExe (cantor.cli.Session.storeRoot session) platform (cantor.cli.Session.jobs session) 10
+  run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session) platform
+  result = catch do f run
+  cantor.pool.stop pool
+  match result with
+    Left e -> Exception.raise e
+    Right r -> r
+
+-- Builds the closure of the labels. Raises the first failure unless keepGoing.
 cantor.cli.buildAll : cantor.cli.Session ->{IO, Exception} cantor.engine.Report
 cantor.cli.buildAll session =
   progress l s = printLine (cantor.cli.statusLine l s)
-  conn = cantor.worker.spawn (cantor.cli.Session.workerExe session) (cantor.cli.Session.storeRoot session)
   keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
-  result = catch do cantor.engine.build (cantor.cli.Session.config session) (cantor.worker.run conn (cantor.cli.Session.store session)) (cantor.cli.Session.targets session) keepGoing progress (cantor.cli.Session.labels session)
-  cantor.worker.shutdown conn
-  match result with
-    Left f -> Exception.raise f
-    Right report -> report
+  build run = cantor.engine.build (cantor.cli.Session.config session) run (cantor.cli.Session.targets session) keepGoing progress (cantor.cli.Session.labels session)
+  cantor.cli.withPool session build
 
 cantor.cli.failuresOf : cantor.engine.Report -> [Text]
 cantor.cli.failuresOf = cases cantor.engine.Report.Report statuses _ _ ->
@@ -235,14 +251,14 @@ cantor.cli.runTest session =
   targets = cantor.cli.Session.targets session
   labels = cantor.cli.Session.labels session
   cantor.engine.requireTests targets labels
-  report = cantor.cli.buildAll session
+  progress l s = printLine (cantor.cli.statusLine l s)
+  keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
+  buildAndTest run =
+    report = cantor.engine.build config run targets keepGoing progress labels
+    tested = cantor.engine.runTests config run targets report labels
+    (report, tested)
+  (report, results) = cantor.cli.withPool session buildAndTest
   buildFailures = cantor.cli.failuresOf report
-  conn = cantor.worker.spawn (cantor.cli.Session.workerExe session) (cantor.cli.Session.storeRoot session)
-  tested = catch do cantor.engine.runTests config (cantor.worker.run conn store) targets report labels
-  cantor.worker.shutdown conn
-  results = match tested with
-    Left f -> Exception.raise f
-    Right r -> r
   showOutput = cantor.cli.Session.showOutput session
   logPath l = cantor.cli.outDir config l ++ "/test.log"
   show = cases (l, status, result) ->

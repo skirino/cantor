@@ -1,3 +1,5 @@
+> **この文書は、過去の記録である。** brokerを入れていない最初の接続(pipe)は、brokerを使う構成に置き換えた。現在の構成は、[brokerの実装](../distribution/broker.md)を参照する。以下の「実装で分かったこと」(bufferingとdeadlock、環境変数とcwdの指定、timeout)は、今も有効である。
+
 # build toolとworkerの接続(最初の縦の一本)
 
 対応するspec: [local execution](../../spec/execution/local-execution.md)、[broker protocol](../../spec/distribution/broker-protocol.md)。実装: `src/60_worker.u`。仮置きであり、確定ではない。

@@ -1,0 +1,4 @@
+[frontend] compiled j/BUILD.u
+[ran]     //j:t
+built //j:t
+  $WORK/cantor-out/j/t/out.txt

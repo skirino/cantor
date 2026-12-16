@@ -1,0 +1,14 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+t : cantor.TargetSpec
+t =
+  TargetSpec
+    (Label "//j:t")
+    []
+    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "j/in.txt")] ["out.txt"] [] cantor.platform false 60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [t]

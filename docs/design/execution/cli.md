@@ -35,6 +35,7 @@ cantor version
 
 - `-k`、`--keep-going`: 上記。
 - `--cache=rw|ro|off`: Action Cacheの使い方。`rw`(既定)は、読み書き。`ro`は、読むだけで、Action Cacheへ書かない。`off`は、読まず、書かない。`off`では、使い捨てのscratchのstore(`<store>/scratch/`の下)を使い、終了時に削除するため、既存のcacheを、読まず、変えない。plan側のcache(`BUILD.u`のbundle)は、対象外である。`ro`でも、出力のblobは、CASへ書く(Action間の受け渡しに要るため)。[cacheの使い方](../../spec/caching/cache-usage.md)
+- `-j N`、`--jobs N`: 起動するworkerの数(既定は1)。brokerとworkerは、子processとして起動する([broker](../distribution/broker.md))。
 - `--platform <platform>`: 対象platform(`macos-arm64`、`linux-x86_64`)。既定は、設定fileの`platform`、なければ、このmachineのplatform。対応しないplatform、または、そのplatformのworkerが無い場合(今は、このmachineのplatform以外)は、利用者の指定の誤りである。
 - `--env NAME=VALUE`: configurationの設定値(`[env]`)を、実行ごとに指定する。
 - `--show-output`: buildしたtargetのActionの、stdoutとstderrを、標準エラー出力へ出す(cache hitの場合も同じ)。既定では、成功したActionの出力は、表示しない。
