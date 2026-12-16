@@ -1,0 +1,15 @@
+use lib.base
+
+cantor.version : Text
+cantor.version = "0.0.0-slice0"
+
+cantor.main : '{IO, Exception} ()
+cantor.main = do
+  printLine ("cantor " ++ cantor.version)
+
+cantor.test.check : Text -> Boolean -> Result
+cantor.test.check name ok = if ok then Ok name else Fail name
+
+cantor.tests.smoke : '{IO, Exception} [Result]
+cantor.tests.smoke = do
+  [cantor.test.check "version is set" (cantor.version == "0.0.0-slice0")]

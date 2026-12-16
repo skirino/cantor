@@ -39,6 +39,7 @@
 ## 開発と背景
 
 - [design](docs/design/README.md): specを実現する方法(API形、型、backend候補)。specの確定後に精査する
+- [開発の手順](docs/development/dev-workflow.md): `scripts/dev.sh`でtestとbuildを行う
 - [開発計画](docs/development/plan.md)
 - [検証計画](docs/development/verification.md)
 - [Bazel / Pantsに感じたpain points](docs/background/bazel-and-pants.md)

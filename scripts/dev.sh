@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Dev workflow for the cantor-build Unison project.
+#   scripts/dev.sh setup   create the dev codebase (once)
+#   scripts/dev.sh reset   delete and recreate the dev codebase (src/*.u is the source of truth)
+#   scripts/dev.sh sync    load src/*.u into the codebase
+#   scripts/dev.sh test    sync, then run all tests (cantor.tests.*)
+#   scripts/dev.sh build   sync, then bundle cantor and cantor-worker into .cantor-dev/bin
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+CB="$DEV/codebase"
+PROJECT="cantor"
+BRANCH="main"
+
+# ucm comes from mise (mise.toml pins the Unison version).
+if command -v ucm >/dev/null 2>&1; then
+  UCM=(ucm)
+else
+  UCM=(mise exec -- ucm)
+fi
+
+strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+
+# Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
+run_transcript() {
+  local md="$1"
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" transcript.in-place "$md" >/dev/null 2>&1) || true
+  local out="${md%.md}.output.md"
+  if grep -q "The transcript failed" "$out"; then
+    strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
+    return 1
+  fi
+}
+
+cmd_setup() {
+  mkdir -p "$DEV"
+  if [ -d "$CB" ]; then echo "codebase exists: $CB"; return; fi
+  local md="$DEV/setup.md"
+  cat > "$md" <<EOT
+\`\`\`ucm
+scratch/main> project.create $PROJECT
+$PROJECT/$BRANCH> lib.install @unison/base
+\`\`\`
+EOT
+  run_transcript "$md"
+  echo "created codebase: $CB"
+}
+
+cmd_sync() {
+  [ -d "$CB" ] || cmd_setup
+  local md="$DEV/sync.md"
+  {
+    echo '```ucm'
+    for f in "$ROOT"/src/*.u; do
+      echo "$PROJECT/$BRANCH> load ${f#$ROOT/}"
+      echo "$PROJECT/$BRANCH> update"
+    done
+    echo '```'
+  } > "$md"
+  run_transcript "$md"
+}
+
+cmd_test() {
+  cmd_sync
+  local md="$DEV/test.md"
+  local tests
+  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/src/*.u | sort -u)
+  {
+    echo '```ucm'
+    for t in $tests; do echo "$PROJECT/$BRANCH> io.test $t"; done
+    echo '```'
+  } > "$md"
+  run_transcript "$md"
+  local out="$DEV/test.output.md"
+  strip_ansi < "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
+  if strip_ansi < "$out" | grep -qE "✗|🚫|failing"; then
+    echo "TESTS FAILED" >&2
+    return 1
+  fi
+}
+
+cmd_build() {
+  cmd_sync
+  mkdir -p "$DEV/bin"
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor" >/dev/null)
+  echo "built: $DEV/bin/cantor"
+  if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
+    echo "built: $DEV/bin/cantor-worker"
+  fi
+}
+
+cmd_reset() {
+  # The dev codebase is derived state (src/*.u is the source of truth); recreate it from scratch.
+  [ -n "$CB" ] && rm -rf "$CB"
+  cmd_setup
+}
+
+case "${1:-}" in
+  reset) cmd_reset ;;
+  setup) cmd_setup ;;
+  sync)  cmd_sync ;;
+  test)  cmd_test ;;
+  build) cmd_build ;;
+  *) echo "usage: $0 {setup|reset|sync|test|build}" >&2; exit 2 ;;
+esac
