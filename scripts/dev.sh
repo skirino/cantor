@@ -91,8 +91,10 @@ cmd_test() {
 cmd_build() {
   cmd_sync
   mkdir -p "$DEV/bin"
-  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor" >/dev/null)
-  echo "built: $DEV/bin/cantor"
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor-bin" >/dev/null)
+  cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"
+  chmod +x "$DEV/bin/cantor"
+  echo "built: $DEV/bin/cantor (launcher) and cantor-bin"
   if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
     (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
     echo "built: $DEV/bin/cantor-worker"

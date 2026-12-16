@@ -3,6 +3,18 @@ use lib.base
 cantor.fail : Text ->{Exception} a
 cantor.fail msg = Exception.raiseGeneric msg ()
 
+-- Errors caused by what the user asked for (unknown target, invalid label, bad arguments).
+-- They map to their own exit status, distinct from build failures.
+unique type cantor.UserError = UserError
+
+cantor.failUser : Text ->{Exception} a
+cantor.failUser msg = Exception.raiseFailure (typeLink cantor.UserError) msg ()
+
+cantor.isUserError : Failure -> Boolean
+cantor.isUserError f =
+  reflection.Value.serialize_v4 (Value.value (Failure.failureType f))
+    == reflection.Value.serialize_v4 (Value.value (typeLink cantor.UserError))
+
 -- Decoders matching the canonical encoders in 30_actionkey.u (length-prefixed fields).
 -- All reads fail with an Exception on truncated or malformed input.
 

@@ -6,13 +6,18 @@ cantor.test.statusText = cases cantor.engine.Report.Report statuses _ ->
     (cases (l, s) ->
       cantor.label.text l ++ " " ++ (match s with
         cantor.engine.Status.Ran -> "ran"
-        cantor.engine.Status.Cached -> "cached"))
+        cantor.engine.Status.Cached -> "cached"
+        cantor.engine.Status.Failed _ -> "failed"
+        cantor.engine.Status.Skipped -> "skipped"))
     statuses
 
 cantor.test.writeText : Text -> Text ->{IO, Exception} ()
 cantor.test.writeText path content =
   cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
   FilePath.writeFileUtf8 (FilePath path) content
+
+cantor.test.noProgress : cantor.Label -> cantor.engine.Status ->{IO, Exception} ()
+cantor.test.noProgress _ _ = ()
 
 cantor.test.listEq : [Text] -> [Text] -> Boolean
 cantor.test.listEq a b = Text.join "|" a == Text.join "|" b
@@ -28,7 +33,7 @@ cantor.tests.engine = do
     shout = cantor.Label.Label "//hello:shout"
     other = cantor.Label.Label "//hello:other"
     targets = cantor.fixture.targets
-    build = cantor.engine.build config run targets
+    build l = cantor.engine.build config run targets false cantor.test.noProgress [l]
     b1 = build shout
     materialized = cantor.engine.materialize config cantor.fixture.shout b1
     shoutText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/shout/shout.txt"))
@@ -42,7 +47,7 @@ cantor.tests.engine = do
     bOther = build other
     -- change the unrelated target's definition: the shout chain stays cached
     targets2 = Map.insert "//hello:other" (cantor.fixture.other "v2") targets
-    b5 = cantor.engine.build config run targets2 shout
+    b5 = cantor.engine.build config run targets2 false cantor.test.noProgress [shout]
     [ cantor.test.check "first build runs both actions in dependency order"
         (cantor.test.listEq (cantor.test.statusText b1) ["//hello:greeting ran", "//hello:shout ran"])
     , cantor.test.check "default output is materialized" (List.size materialized == 1)
@@ -73,14 +78,14 @@ cantor.tests.engineErrors = do
         (cantor.Label.Label "//x:fail") []
         (cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo boom 1>&2; exit 3"] [] [] [] cantor.platform false 30)
         []
-    cyclicA = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:a") [cantor.Label.Label "//x:b"] (cantor.ActionSpec.ActionSpec ["/bin/true"] [] [] [] cantor.platform false 30) []
-    cyclicB = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:b") [cantor.Label.Label "//x:a"] (cantor.ActionSpec.ActionSpec ["/bin/true"] [] [] [] cantor.platform false 30) []
+    cyclicA = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:a") [cantor.Label.Label "//x:b"] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
+    cyclicB = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:b") [cantor.Label.Label "//x:a"] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
     t = Map.fromList [("//x:fail", failing), ("//x:a", cyclicA), ("//x:b", cyclicB)]
-    f1 = catch do cantor.engine.build config run t (cantor.Label.Label "//x:fail")
-    f2 = catch do cantor.engine.build config run t (cantor.Label.Label "//x:fail")
+    f1 = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
+    f2 = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
     callsAfter = Ref.read calls
-    cyc = catch do cantor.engine.build config run t (cantor.Label.Label "//x:a")
-    undef = catch do cantor.engine.build config run t (cantor.Label.Label "//x:nope")
+    cyc = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:a"]
+    undef = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:nope"]
     badLabel = catch do cantor.label.parse "hello"
     msgHas needle = cases
       Left f -> Text.contains needle (cantor.failureText f)
@@ -90,4 +95,43 @@ cantor.tests.engineErrors = do
     , cantor.test.check "dependency cycles are reported" (msgHas "cycle" cyc)
     , cantor.test.check "undefined targets are reported" (msgHas "undefined target" undef)
     , cantor.test.check "invalid labels are rejected" (Either.isLeft badLabel)
+    ]
+
+cantor.tests.engineKeepGoing : '{IO, Exception} [Result]
+cantor.tests.engineKeepGoing = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    config = cantor.engine.Config.Config store repo
+    run = cantor.worker.execute store
+    mk label deps argv =
+      cantor.TargetSpec.TargetSpec
+        (cantor.Label.Label label) (List.map cantor.Label.Label deps)
+        (cantor.ActionSpec.ActionSpec argv [] [] [] cantor.platform false 30)
+        []
+    bad = mk "//x:bad" [] ["/bin/sh", "-c", "echo boom 1>&2; exit 3"]
+    dep = mk "//x:dep" ["//x:bad"] ["/usr/bin/true"]
+    ok = mk "//x:ok" [] ["/usr/bin/true"]
+    t = Map.fromList [("//x:bad", bad), ("//x:dep", dep), ("//x:ok", ok)]
+    roots = [cantor.Label.Label "//x:dep", cantor.Label.Label "//x:ok"]
+    seen = IO.ref []
+    progress l s = IO.ref.modify seen (xs -> xs :+ cantor.label.text l)
+    kept = cantor.engine.build config run t true progress roots
+    seenKept = Ref.read seen
+    Ref.write seen []
+    failFast = catch do cantor.engine.build config run t false progress roots
+    seenFast = Ref.read seen
+    userErr = catch do cantor.label.parse "not-a-label"
+    undefinedErr = catch do cantor.engine.build config run t false progress [cantor.Label.Label "//x:nope"]
+    actionErr = failFast
+    isUser = cases
+      Left f -> cantor.isUserError f
+      Right _ -> false
+    [ cantor.test.check "keep-going: failed, dependent skipped, independent target still runs"
+        (cantor.test.listEq (cantor.test.statusText kept) ["//x:bad failed", "//x:dep skipped", "//x:ok ran"])
+    , cantor.test.check "keep-going reports every status through progress"
+        (cantor.test.listEq seenKept ["//x:bad", "//x:dep", "//x:ok"])
+    , cantor.test.check "fail-fast stops at the first failure" (Either.isLeft failFast && cantor.test.listEq seenFast ["//x:bad"])
+    , cantor.test.check "invalid label is a user error" (isUser userErr)
+    , cantor.test.check "undefined target is a user error" (isUser undefinedErr)
+    , cantor.test.check "a failed action is not a user error" (not (isUser actionErr))
     ]

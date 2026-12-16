@@ -3,7 +3,7 @@ use lib.base
 -- Minimal engine: closure of a requested target, input resolution, Action key, Action Cache lookup,
 -- execution through an injected `run` function, and materialization of default outputs.
 
-structural type cantor.engine.Status = Cached | Ran
+structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped
 
 structural type cantor.engine.Config = Config cantor.Store Text
 
@@ -23,7 +23,7 @@ cantor.label.text = cases cantor.Label.Label t -> t
 cantor.label.parse : Text ->{Exception} cantor.Label
 cantor.label.parse t =
   if Text.startsWith "//" t && Text.contains ":" t then cantor.Label.Label t
-  else cantor.fail ("invalid label (expected //package:name): " ++ t)
+  else cantor.failUser ("invalid label (expected //package:name): " ++ t)
 
 cantor.label.package : cantor.Label -> Text
 cantor.label.package l =
@@ -51,8 +51,8 @@ cantor.target.action = cases cantor.TargetSpec.TargetSpec _ _ a _ -> a
 cantor.target.defaultOutputs : cantor.TargetSpec -> [Text]
 cantor.target.defaultOutputs = cases cantor.TargetSpec.TargetSpec _ _ _ os -> os
 
-cantor.engine.closure : Map Text cantor.TargetSpec -> cantor.Label ->{Exception} [cantor.TargetSpec]
-cantor.engine.closure targets root =
+cantor.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
+cantor.engine.closure targets roots =
   -- state: (done in order, finished labels)
   visit : [Text] -> ([cantor.TargetSpec], Set Text) -> cantor.Label ->{Exception} ([cantor.TargetSpec], Set Text)
   visit path state l =
@@ -62,11 +62,12 @@ cantor.engine.closure targets root =
     else if List.contains key path then
       cantor.fail ("dependency cycle: " ++ Text.join " -> " (List.reverse (key +: path)))
     else match Map.get key targets with
-      None -> cantor.fail ("undefined target: " ++ key)
+      None -> cantor.failUser ("undefined target: " ++ key)
       Some t ->
         (order2, finished2) = List.foldLeft (st d -> visit (key +: path) st d) state (cantor.target.deps t)
         (order2 :+ t, Set.insert key finished2)
-  (order, _) = visit [] ([], Set.empty) root
+  walk st root = visit [] st root
+  (order, _) = List.foldLeft walk ([], Set.empty) roots
   order
 
 -- ---------------------------------------------------------------------------------------------
@@ -104,8 +105,8 @@ cantor.engine.resolve config outputs = cases
 -- Build
 -- ---------------------------------------------------------------------------------------------
 
--- Report of a build: per target (in execution order) its status, and the requested target's outputs.
-structural type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] [(Text, cantor.Digest)]
+-- Report of a build: per target (in execution order) its status, and the outputs of every built target.
+structural type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] (Map Text (Map Text cantor.Digest))
 
 cantor.engine.failureMessage : cantor.Store -> cantor.Label -> cantor.ActionResult ->{IO, Exception} Text
 cantor.engine.failureMessage store label = cases cantor.ActionResult.ActionResult code _ out err ->
@@ -115,21 +116,36 @@ cantor.engine.failureMessage store label = cases cantor.ActionResult.ActionResul
   "action failed (exit " ++ Nat.toText code ++ "): " ++ cantor.label.text label
     ++ "\n--- stdout ---\n" ++ textOf out ++ "--- stderr ---\n" ++ textOf err
 
+cantor.engine.isBlocking : cantor.engine.Status -> Boolean
+cantor.engine.isBlocking = cases
+  cantor.engine.Status.Failed _ -> true
+  cantor.engine.Status.Skipped -> true
+  _ -> false
+
+cantor.engine.statusOf : [(cantor.Label, cantor.engine.Status)] -> cantor.Label -> Optional cantor.engine.Status
+cantor.engine.statusOf statuses label =
+  match List.find (cases (l, _) -> cantor.label.text l == cantor.label.text label) statuses with
+    Some (_, s) -> Some s
+    None -> None
+
+-- Builds the closure of `roots` in dependency order. `progress` is called as soon as a target's
+-- status is known. Without keepGoing, the first failure is raised; with keepGoing, independent
+-- targets continue and targets that depend on a failed one are skipped.
 cantor.engine.build :
   cantor.engine.Config
   -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
   -> Map Text cantor.TargetSpec
-  -> cantor.Label
+  -> Boolean
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
   ->{IO, Exception} cantor.engine.Report
-cantor.engine.build config run targets root =
+cantor.engine.build config run targets keepGoing progress roots =
   store = cantor.engine.Config.store config
-  order = cantor.engine.closure targets root
-  step acc t =
-    (outputs, statuses) = acc
-    label = cantor.target.label t
+  order = cantor.engine.closure targets roots
+  runTarget outputs t =
     action = cantor.engine.resolve config outputs (cantor.target.action t)
     key = cantor.ActionKey.of action
-    (result, status) = match cantor.acache.lookup store key with
+    match cantor.acache.lookup store key with
       Some r -> (r, cantor.engine.Status.Cached)
       None ->
         r = run action
@@ -137,23 +153,40 @@ cantor.engine.build config run targets root =
           cantor.ActionResult.ActionResult 0 _ _ _ ->
             cantor.acache.store store key r
             (r, cantor.engine.Status.Ran)
-          _ -> cantor.fail (cantor.engine.failureMessage store label r)
-    outMap = match result with
-      cantor.ActionResult.ActionResult _ outs _ _ -> Map.fromList outs
-    (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status))
+          _ -> cantor.fail (cantor.engine.failureMessage store (cantor.target.label t) r)
+  step acc t =
+    (outputs, statuses) = acc
+    label = cantor.target.label t
+    blocked = List.any (d -> match cantor.engine.statusOf statuses d with
+      Some s -> cantor.engine.isBlocking s
+      None -> false) (cantor.target.deps t)
+    if blocked then
+      progress label cantor.engine.Status.Skipped
+      (outputs, statuses :+ (label, cantor.engine.Status.Skipped))
+    else match catch do runTarget outputs t with
+      Right (result, status) ->
+        progress label status
+        outMap = match result with
+          cantor.ActionResult.ActionResult _ outs _ _ -> Map.fromList outs
+        (Map.insert (cantor.label.text label) outMap outputs, statuses :+ (label, status))
+      Left f ->
+        failed = cantor.engine.Status.Failed (cantor.failureText f)
+        progress label failed
+        if keepGoing then (outputs, statuses :+ (label, failed))
+        else Exception.raise f
   (finalOutputs, statuses) = List.foldLeft step (Map.empty, []) order
-  rootOutputs = match Map.get (cantor.label.text root) finalOutputs with
-    Some m -> Map.toList m
-    None -> []
-  cantor.engine.Report.Report statuses rootOutputs
+  cantor.engine.Report.Report statuses finalOutputs
 
--- Materializes the requested target's default outputs under <repo>/cantor-out/<package>/<name>/.
+-- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/.
 cantor.engine.materialize :
   cantor.engine.Config -> cantor.TargetSpec -> cantor.engine.Report ->{IO, Exception} [Text]
-cantor.engine.materialize config target = cases cantor.engine.Report.Report _ outputs ->
+cantor.engine.materialize config target = cases cantor.engine.Report.Report _ allOutputs ->
   store = cantor.engine.Config.store config
   repo = cantor.engine.Config.repo config
   label = cantor.target.label target
+  outputs = match Map.get (cantor.label.text label) allOutputs with
+    Some m -> Map.toList m
+    None -> []
   dir = repo ++ "/cantor-out/" ++ cantor.label.package label ++ "/" ++ cantor.label.name label
   List.map
     (path ->

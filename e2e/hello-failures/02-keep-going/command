@@ -1,0 +1,1 @@
+build --keep-going //f:dep //f:indep //f:ok

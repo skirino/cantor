@@ -1,0 +1,1 @@
+build -k //f:dep //f:indep

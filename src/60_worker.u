@@ -272,7 +272,7 @@ cantor.tests.worker = do
       _ -> false
     missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
     timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
-    escape = catch do cantor.test.exec store ["/bin/true"] [("../evil", inD)] [] [] 30
+    escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
     nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
     [ cantor.test.check "cp copies the input to the declared output" copiedOk
     , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk

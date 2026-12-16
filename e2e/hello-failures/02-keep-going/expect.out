@@ -1,0 +1,9 @@
+[frontend] cached   f/BUILD.u
+[failed]  //f:bad
+[skipped] //f:dep
+[ran]     //f:indep
+[ran]     //f:ok
+built //f:indep
+  $WORK/cantor-out/f/indep/indep.txt
+built //f:ok
+  $WORK/cantor-out/f/ok/ok.txt

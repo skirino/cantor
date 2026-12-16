@@ -1,0 +1,65 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+ok : cantor.TargetSpec
+ok =
+  TargetSpec
+    (Label "//f:ok")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "ok.txt"]
+      [("in", SourceRef "f/in.txt")]
+      ["ok.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["ok.txt"]
+
+bad : cantor.TargetSpec
+bad =
+  TargetSpec
+    (Label "//f:bad")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "echo boom 1>&2; exit 3"]
+      []
+      []
+      []
+      cantor.platform
+      false
+      60)
+    []
+
+dep : cantor.TargetSpec
+dep =
+  TargetSpec
+    (Label "//f:dep")
+    [Label "//f:bad"]
+    (ActionSpec
+      ["/bin/cp", "in", "dep.txt"]
+      [("in", SourceRef "f/in.txt")]
+      ["dep.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["dep.txt"]
+
+indep : cantor.TargetSpec
+indep =
+  TargetSpec
+    (Label "//f:indep")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "indep.txt"]
+      [("in", SourceRef "f/in.txt")]
+      ["indep.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["indep.txt"]
+
+targets : [cantor.TargetSpec]
+targets = [ok, bad, dep, indep]

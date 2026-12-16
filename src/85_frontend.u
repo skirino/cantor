@@ -153,7 +153,7 @@ cantor.frontend.loadPackage :
   cantor.frontend.Config -> cantor.Store -> Text -> Text ->{IO, Exception} ([cantor.TargetSpec], cantor.frontend.Status)
 cantor.frontend.loadPackage config store repo package =
   buildPath = repo ++ "/" ++ package ++ "/BUILD.u"
-  if not (FilePath.exists (FilePath buildPath)) then cantor.fail ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
+  if not (FilePath.exists (FilePath buildPath)) then cantor.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
     source = FilePath.readFile (FilePath buildPath)
     key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) source
@@ -169,9 +169,9 @@ cantor.frontend.loadPackage config store repo package =
 -- Loads the package of `root` and, transitively, the packages of its dependencies.
 -- Every target must be defined in the package whose BUILD.u defines it.
 cantor.frontend.loadClosure :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Label
+  cantor.frontend.Config -> cantor.Store -> Text -> [cantor.Label]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)])
-cantor.frontend.loadClosure config store repo root =
+cantor.frontend.loadClosure config store repo roots =
   go : [Text] -> Map Text cantor.TargetSpec -> [(Text, cantor.frontend.Status)] ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)])
   go pending targets statuses = match pending with
     [] -> (targets, statuses)
@@ -188,4 +188,4 @@ cantor.frontend.loadClosure config store repo root =
         added = List.foldLeft addTarget targets ts
         depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps ts)
         go (rest ++ depPackages) added (statuses :+ (package, status))
-  go [cantor.label.package root] Map.empty []
+  go (List.map cantor.label.package roots) Map.empty []

@@ -1,5 +1,5 @@
 [frontend] cached   hello/BUILD.u
-[ran]    //hello:greeting
-[ran]    //hello:shout
+[ran]     //hello:greeting
+[ran]     //hello:shout
 built //hello:shout
   $WORK/cantor-out/hello/shout/shout.txt

@@ -6,7 +6,7 @@ t =
   TargetSpec
     (Label "//ok:t")
     []
-    (ActionSpec ["/bin/true"] [] [] [] cantor.platform false 60)
+    (ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 60)
     []
 
 targets : [cantor.TargetSpec]

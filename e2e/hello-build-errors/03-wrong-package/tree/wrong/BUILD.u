@@ -7,7 +7,7 @@ t =
     (Label "//other:t")
     []
     (ActionSpec
-      ["/bin/true"]
+      ["/usr/bin/true"]
       []
       []
       []

@@ -18,6 +18,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 | `scripts/dev.sh build` | `sync`した後、`ucm bundle`で、実行形式(`.cantor-dev/bin/cantor`、worker)を作る。 |
 | `scripts/dev.sh reset` | codebaseを削除して、作り直す。 |
 | `scripts/ci.sh` | **commitの前に実行する**。untrackedなfileが`src/`と`scripts/`に無いことを確認し、codebaseを`src/*.u`だけから作り直して、testと、e2eを実行する。 |
+| `scripts/launcher_test.sh` | launcherの終了状態の対応を、偽の本体で確認する。 |
 | `scripts/e2e.sh` | 実行形式(`cantor`、`cantor-worker`)で、`e2e/`の下のcaseを、実際にbuildして照合する。caseは、通常のfileとして置く([e2e/README.md](../../e2e/README.md))。 |
 
 - UCMは、`mise.toml`で版を固定している。`ucm`が`PATH`に無ければ、`mise exec -- ucm`を使う。
@@ -38,7 +39,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 export CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker
 export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # cantorの定義を持つUCMのcodebase
 export CANTOR_LIB_DIR=src                              # cantorのlibraryのsource(bundleのcacheのkeyに使う)
-.cantor-dev/bin/cantor build //hello:shout
+.cantor-dev/bin/cantor build //hello:shout   # launcher。本体は cantor-bin。終了状態は design/execution/cli.md
 ```
 
 - targetは、各packageの`BUILD.u`に、`TargetSpec`の値を**直接組み立てて**書く。`targets : [cantor.TargetSpec]`を定義する。genruleのようなruleのAPIは、提供しない。例は、`e2e/hello-basic/01-first-build/tree/hello/BUILD.u`。
