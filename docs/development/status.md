@@ -1,0 +1,39 @@
+# 実装の現状
+
+非規範的な記録。specは、意図された振る舞いの正本であり、実装の状態は、ここと、bdのissueで追跡する。更新は、区切りごとに行う。
+
+## 動くもの(`scripts/ci.sh`で確認)
+
+| 領域 | 内容 | 主な実装 |
+| --- | --- | --- |
+| build / test / query | `cantor build|test|query`。複数のtarget、`-k`、`--cache=rw|ro|off`、`--show-output`、`--platform`、`--env`、`-j` | `src/99_cli.u` |
+| `BUILD.u` | `TargetSpec`を直接組み立てる。`targets : Configuration -> [TargetSpec]`。UCMがcompileし、bundleとして読み込む(`Code.cache_`)。bundleはcacheされる | `src/85_frontend.u` |
+| 設定 | `cantor.toml`、`cantor.user.toml`(TOMLの部分集合)。repoのroot探索、相対label | `src/45_settings.u`、`src/86_platform.u` |
+| engine | 依存の順の並行実行、同じAction keyは一回、進行は依存の順、fail-fast / keep-going | `src/80_engine.u` |
+| Action key / cache | 正規の符号化、成功だけをcache、先勝ち、出力が欠けたentryはmiss | `src/30_actionkey.u`、`src/50_store.u` |
+| 実行 | broker(TCP)、worker(platformで登録)、local pool、sandbox(macOS) | `src/60_worker.u`、`src/62_broker.u` |
+| test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
+| query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
+
+## 未実装(specにあるが、まだ無い)
+
+優先度の高い順。bdのissueに対応する。
+
+- **file mode(実行bit)**: 出力のfileの実行bitを保持できない。toolchainの取得や、生成した実行形式の実行に必要。
+- **ArtifactTree**: directoryの出力と、部分pathの入力(cantor-8mr)。
+- **network取得とtoolchain**: 取得のAction、checksum、mise(cantor-opk)。上のfile modeが前提。
+- **動的graph拡張**、**discoveryと読み取り集合**(cantor-845、cantor-3rx)。
+- **Linuxのsandbox**(cantor-kfv)、**retry / lease / cancellation**(cantor-cit)、中断時のActionの取り消し。
+- **target pattern**(`//...`)、label文法の確定(cantor-ya4)。
+- spec側の未決の整理: source snapshot(cantor-yot)、plan側cacheの保存先(cantor-35w)。
+
+## 簡略化していること
+
+- `BUILD.u`のbundleは、定義のclosureのhashではなく、`BUILD.u`とlibraryのsourceの内容で、cacheのkeyを作る。
+- frontendのcodebaseは、開発用のcodebaseを流用する(利用者の環境での用意の仕方は未決)。
+- sandboxは、macOSの`sandbox-exec`だけである。`TMPDIR`のpathは、workerごとに異なる。
+- brokerの認証、remote endpoint、workerの能力の申告は、無い。
+
+## 開発の勘所
+
+[開発の手順](dev-workflow.md)を参照する。Unisonの落とし穴(structural typeの衝突、UCMが読み込んだfileを書き換える、bufferingとdeadlock、構文の制約)は、`bd remember`の`unison-pitfalls`に記録してある。
