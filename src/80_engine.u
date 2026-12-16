@@ -40,16 +40,19 @@ cantor.label.name l =
 -- ---------------------------------------------------------------------------------------------
 
 cantor.target.label : cantor.TargetSpec -> cantor.Label
-cantor.target.label = cases cantor.TargetSpec.TargetSpec l _ _ _ -> l
+cantor.target.label = cases cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
 
 cantor.target.deps : cantor.TargetSpec -> [cantor.Label]
-cantor.target.deps = cases cantor.TargetSpec.TargetSpec _ ds _ _ -> ds
+cantor.target.deps = cases cantor.TargetSpec.TargetSpec _ ds _ _ _ -> ds
 
 cantor.target.action : cantor.TargetSpec -> cantor.ActionSpec
-cantor.target.action = cases cantor.TargetSpec.TargetSpec _ _ a _ -> a
+cantor.target.action = cases cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
 
 cantor.target.defaultOutputs : cantor.TargetSpec -> [Text]
-cantor.target.defaultOutputs = cases cantor.TargetSpec.TargetSpec _ _ _ os -> os
+cantor.target.defaultOutputs = cases cantor.TargetSpec.TargetSpec _ _ _ os _ -> os
+
+cantor.target.test : cantor.TargetSpec -> Optional cantor.TestInfo
+cantor.target.test = cases cantor.TargetSpec.TargetSpec _ _ _ _ t -> t
 
 cantor.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
 cantor.engine.closure targets roots =

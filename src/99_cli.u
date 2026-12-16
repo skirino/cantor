@@ -2,6 +2,7 @@ use lib.base
 
 -- Command line:
 --   cantor build [-k|--keep-going] <//package:name>...
+--   cantor test  [-k|--keep-going] <//package:name>...   (targets with test info)
 --   cantor version
 -- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store),
 --   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
@@ -35,7 +36,7 @@ cantor.cli.frontendLine = cases (package, s) -> match s with
   cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ package ++ "/BUILD.u"
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build [-k|--keep-going] <//package:name>... | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] <//package:name>... | cantor version"
 
 -- (keep-going, labels)
 cantor.cli.parseBuildArgs : [Text] ->{Exception} (Boolean, [Text])
@@ -47,8 +48,10 @@ cantor.cli.parseBuildArgs args =
     else (keepGoing, labels :+ a)
   List.foldLeft step (false, []) args
 
-cantor.cli.build : [Text] ->{IO, Exception} Nat
-cantor.cli.build args =
+-- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
+cantor.cli.prepare :
+  [Text] ->{IO, Exception} (Boolean, [cantor.Label], cantor.engine.Config, cantor.Store, Text, Text, Map Text cantor.TargetSpec)
+cantor.cli.prepare args =
   (keepGoing, labelTexts) = cantor.cli.parseBuildArgs args
   if List.isEmpty labelTexts then cantor.failUser cantor.cli.usage
   else
@@ -62,33 +65,87 @@ cantor.cli.build args =
     frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR")
     (targets, frontendStatuses) = cantor.frontend.loadClosure frontend store repo labels
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
-    progress l s = printLine (cantor.cli.statusLine l s)
-    conn = cantor.worker.spawn workerExe storeRoot
-    result = catch do cantor.engine.build config (cantor.worker.run conn store) targets keepGoing progress labels
-    cantor.worker.shutdown conn
+    (keepGoing, labels, config, store, storeRoot, workerExe, targets)
+
+-- Builds the closure of the labels through a worker process. Raises the first failure unless keepGoing.
+cantor.cli.buildAll :
+  Boolean -> [cantor.Label] -> cantor.engine.Config -> cantor.Store -> Text -> Text -> Map Text cantor.TargetSpec
+  ->{IO, Exception} cantor.engine.Report
+cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets =
+  progress l s = printLine (cantor.cli.statusLine l s)
+  conn = cantor.worker.spawn workerExe storeRoot
+  result = catch do cantor.engine.build config (cantor.worker.run conn store) targets keepGoing progress labels
+  cantor.worker.shutdown conn
+  match result with
+    Left f -> Exception.raise f
+    Right report -> report
+
+cantor.cli.failuresOf : cantor.engine.Report -> [Text]
+cantor.cli.failuresOf = cases cantor.engine.Report.Report statuses _ ->
+  failureOf = cases (_, st) -> match st with
+    cantor.engine.Status.Failed msg -> [msg]
+    _ -> []
+  List.flatMap failureOf statuses
+
+cantor.cli.build : [Text] ->{IO, Exception} Nat
+cantor.cli.build args =
+  (keepGoing, labels, config, store, storeRoot, workerExe, targets) = cantor.cli.prepare args
+  report = cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets
+  statuses = match report with
+    cantor.engine.Report.Report s _ -> s
+  isBuilt l = match cantor.engine.statusOf statuses l with
+    Some cantor.engine.Status.Ran -> true
+    Some cantor.engine.Status.Cached -> true
+    _ -> false
+  showBuilt l = match Map.get (cantor.label.text l) targets with
+    Some t ->
+      outputs = cantor.engine.materialize config t report
+      printLine ("built " ++ cantor.label.text l)
+      List.foreach (o -> printLine ("  " ++ o)) outputs
+    None -> ()
+  List.foreach showBuilt (List.filter isBuilt labels)
+  failures = cantor.cli.failuresOf report
+  List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) failures
+  if List.isEmpty failures then 0 else 1
+
+cantor.cli.testLine : cantor.Label -> cantor.engine.TestStatus -> Text
+cantor.cli.testLine l = cases
+  cantor.engine.TestStatus.TestPassed true -> "[passed]  " ++ cantor.label.text l ++ " (cached)"
+  cantor.engine.TestStatus.TestPassed false -> "[passed]  " ++ cantor.label.text l
+  cantor.engine.TestStatus.TestFailed -> "[FAILED]  " ++ cantor.label.text l
+  cantor.engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.label.text l ++ " (build failed)"
+
+cantor.cli.test : [Text] ->{IO, Exception} Nat
+cantor.cli.test args =
+  (keepGoing, labels, config, store, storeRoot, workerExe, targets) = cantor.cli.prepare args
+  cantor.engine.requireTests targets labels
+  report = cantor.cli.buildAll keepGoing labels config store storeRoot workerExe targets
+  buildFailures = cantor.cli.failuresOf report
+  conn = cantor.worker.spawn workerExe storeRoot
+  tested = catch do cantor.engine.runTests config (cantor.worker.run conn store) targets report labels
+  cantor.worker.shutdown conn
+  results = match tested with
+    Left f -> Exception.raise f
+    Right r -> r
+  logPath l = cantor.engine.Config.repo config ++ "/cantor-out/" ++ cantor.label.package l ++ "/" ++ cantor.label.name l ++ "/test.log"
+  show = cases (l, status, result) ->
+    printLine (cantor.cli.testLine l status)
     match result with
-      Left f -> Exception.raise f
-      Right report ->
-        match report with
-          cantor.engine.Report.Report statuses _ ->
-            failureOf = cases (_, st) -> match st with
-              cantor.engine.Status.Failed msg -> [msg]
-              _ -> []
-            failures = List.flatMap failureOf statuses
-            isBuilt l = match cantor.engine.statusOf statuses l with
-              Some cantor.engine.Status.Ran -> true
-              Some cantor.engine.Status.Cached -> true
-              _ -> false
-            built = List.filter isBuilt labels
-            showBuilt l = match Map.get (cantor.label.text l) targets with
-              Some t ->
-                outputs = cantor.engine.materialize config t report
-                printLine ("built " ++ cantor.label.text l)
-                List.foreach (o -> printLine ("  " ++ o)) outputs
-              None -> ()
-            List.foreach showBuilt built
-            List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) failures
-            if List.isEmpty failures then 0 else 1
+      Some r ->
+        log = cantor.engine.resultLog store r
+        cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (logPath l))))
+        FilePath.writeFileUtf8 (FilePath (logPath l)) log
+        match status with
+          cantor.engine.TestStatus.TestFailed ->
+            Handle.putText Handle.stdErr ("error: test failed: " ++ cantor.label.text l ++ " (log: " ++ logPath l ++ ")\n" ++ log)
+          _ -> ()
+      None -> ()
+  List.foreach show results
+  List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) buildFailures
+  anyFailed = List.any (cases (_, st, _) -> match st with
+    cantor.engine.TestStatus.TestFailed -> true
+    _ -> false) results
+  if not (List.isEmpty buildFailures) then 1 else if anyFailed then 3 else 0
 
 cantor.cli.setExit : Nat ->{IO} ()
 cantor.cli.setExit code = match cantor.cli.env "CANTOR_EXIT_FILE" with
@@ -103,6 +160,7 @@ cantor.cli.run args = match args with
     printLine ("cantor " ++ cantor.version)
     0
   "build" +: rest -> cantor.cli.build rest
+  "test" +: rest -> cantor.cli.test rest
   _ -> cantor.failUser cantor.cli.usage
 
 cantor.main : '{IO, Exception} ()

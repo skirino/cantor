@@ -31,10 +31,14 @@ structural type cantor.ResolvedAction
 structural type cantor.ActionResult
   = ActionResult Nat [(Text, cantor.Digest)] cantor.Digest cantor.Digest
 
--- Common representation of a target: label, dependencies, its Action, default output paths
--- (the "standard exposed info" for `build`).
+-- Common representation of a target: label, dependencies, its Action, default output paths and
+-- test info (the "standard exposed info" used by `build` and `test`).
+-- How a test is run (the "test info" of the standard exposed info): the Action that executes it.
+-- Exit status 0 means the test passed. Its inputs may refer to the target's own outputs.
+unique type cantor.TestInfo = TestInfo cantor.ActionSpec
+
 structural type cantor.TargetSpec
-  = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text]
+  = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
 
 cantor.actionProtocolVersion : Nat
 cantor.actionProtocolVersion = 1

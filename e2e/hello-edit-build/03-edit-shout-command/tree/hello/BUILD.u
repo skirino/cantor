@@ -15,6 +15,7 @@ greeting =
       false
       60)
     ["greeting.txt"]
+    None
 
 shout : cantor.TargetSpec
 shout =
@@ -30,6 +31,7 @@ shout =
       false
       60)
     ["shout.txt"]
+    None
 
 other : cantor.TargetSpec
 other =
@@ -45,6 +47,7 @@ other =
       false
       60)
     ["other.txt"]
+    None
 
 targets : [cantor.TargetSpec]
 targets = [greeting, shout, other]

@@ -15,6 +15,7 @@ data =
       false
       60)
     ["data.txt"]
+    None
 
 targets : [cantor.TargetSpec]
 targets = [data]

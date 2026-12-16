@@ -1,0 +1,5 @@
+[frontend] cached   t/BUILD.u
+[cached]  //t:pass
+[failed]  //t:broken
+[passed]  //t:pass (cached)
+[not run] //t:broken (build failed)

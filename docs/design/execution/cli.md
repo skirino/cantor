@@ -6,12 +6,22 @@
 
 ```text
 cantor build [-k|--keep-going] <//package:name>...
+cantor test  [-k|--keep-going] <//package:name>...
 cantor version
 ```
 
 - 複数のtargetを指定できる。依存のclosureを、まとめて、依存の順に作る。
 - 既定では、最初の失敗で止まる。`-k`(`--keep-going`)では、依存しない部分を続行し、失敗したtargetに依存するtargetは`[skipped]`にする。
 - 進行は、targetごとに、`[ran]`、`[cached]`、`[failed]`、`[skipped]`で、標準出力へ出す。失敗の内容(command、exit status、stdout、stderr)は、標準エラー出力へ`error: ...`で出す。
+
+## test
+
+- `TargetSpec`の5番目の欄(`Optional TestInfo`)が、test情報である。`TestInfo`は、testを実行するActionの宣言(`ActionSpec`)を持つ。exit statusが0なら、成功とする。入力に、そのtarget自身の出力(`OutputRef`)を使える。
+- `cantor test <label>...`は、指定したtargetをbuildした後、testのActionを実行する。test情報の無いtargetを指定すると、利用者の指定の誤り(終了状態2)になる。
+- 指定したtestは、1つが失敗しても、すべて実行する。buildは、既定では最初の失敗で止まる。`-k`では、buildに失敗したtargetのtestは、`[not run]`になる。
+- testのActionは、他のActionと同じ規則で、成功したものだけがcacheされる。cache hitは、`[passed]  <label> (cached)`と示す。
+- 結果の行: `[passed]`、`[FAILED]`、`[not run]`。logは、`cantor-out/<package>/<name>/test.log`に書き、失敗したtestは、そのlogを、標準エラー出力にも出す。
+- 終了状態: buildの失敗があれば1、そうでなくtestの失敗があれば3、すべて成功なら0。
 
 ## 終了状態
 
@@ -20,7 +30,7 @@ cantor version
 | 0 | 成功 |
 | 1 | build失敗(Actionの失敗、`BUILD.u`のerrorなどのplan構築中のerror) |
 | 2 | 利用者の指定の誤り(引数、未知のoption、不正なlabel、未定義のtarget、`BUILD.u`が無いpackage) |
-| 3 | testの失敗(`test`の実装後) |
+| 3 | testの失敗(buildは成功し、testが失敗した) |
 | 4 | 中断(signalで終了した場合) |
 
 - 利用者の指定の誤りは、`cantor.UserError`の型のfailureで表す(`cantor.failUser`)。それ以外の失敗は、build失敗として扱う。
@@ -36,4 +46,5 @@ Unisonのruntimeは、processの終了状態を指定できない(未捕捉の�
 ## 未実装
 
 - 中断(Ctrl-C)のときに、実行中のActionの取り消しを試みること。
-- `test`と、その終了状態3。
+- `//...`のようなtargetの集合の指定(`test //...`で、test情報を持つtargetだけを選ぶ)。patternの解釈が要る。
+- testごとのtimeoutの上書きや、sharding。

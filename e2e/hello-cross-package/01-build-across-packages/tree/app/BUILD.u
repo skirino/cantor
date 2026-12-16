@@ -15,6 +15,7 @@ main =
       false
       60)
     ["main.txt"]
+    None
 
 targets : [cantor.TargetSpec]
 targets = [main]

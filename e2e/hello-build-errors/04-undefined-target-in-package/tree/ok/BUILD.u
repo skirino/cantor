@@ -8,6 +8,7 @@ t =
     []
     (ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 60)
     []
+    None
 
 targets : [cantor.TargetSpec]
 targets = [t]

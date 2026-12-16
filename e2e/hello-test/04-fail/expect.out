@@ -1,0 +1,3 @@
+[frontend] cached   t/BUILD.u
+[ran]     //t:fail
+[FAILED]  //t:fail

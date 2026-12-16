@@ -1,0 +1,71 @@
+use lib.base
+
+-- Running tests. A test is the Action of the target's test info; exit status 0 means it passed.
+-- Like any Action, a passing test is cached (keyed by its resolved inputs); a failing one is not.
+
+-- TestPassed cached? | TestFailed | TestNotRun (the target could not be built)
+structural type cantor.engine.TestStatus = TestPassed Boolean | TestFailed | TestNotRun
+
+cantor.engine.testInfoAction : cantor.TestInfo -> cantor.ActionSpec
+cantor.engine.testInfoAction = cases cantor.TestInfo.TestInfo spec -> spec
+
+cantor.engine.requireTests : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} ()
+cantor.engine.requireTests targets labels =
+  check l = match Map.get (cantor.label.text l) targets with
+    None -> cantor.failUser ("undefined target: " ++ cantor.label.text l)
+    Some t -> match cantor.target.test t with
+      None -> cantor.failUser ("not a test target (no test info): " ++ cantor.label.text l)
+      Some _ -> ()
+  List.foreach check labels
+
+cantor.engine.runTest :
+  cantor.engine.Config -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec
+  ->{IO, Exception} (cantor.engine.TestStatus, cantor.ActionResult)
+cantor.engine.runTest config run outputs spec =
+  store = cantor.engine.Config.store config
+  action = cantor.engine.resolve config outputs spec
+  key = cantor.ActionKey.of action
+  match cantor.acache.lookup store key with
+    Some r -> (cantor.engine.TestStatus.TestPassed true, r)
+    None ->
+      r = run action
+      match r with
+        cantor.ActionResult.ActionResult 0 _ _ _ ->
+          cantor.acache.store store key r
+          (cantor.engine.TestStatus.TestPassed false, r)
+        _ -> (cantor.engine.TestStatus.TestFailed, r)
+
+-- Runs the tests of `labels` (all of them: a failing test does not stop the others). A target whose
+-- build did not succeed is reported as not run.
+cantor.engine.runTests :
+  cantor.engine.Config -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec -> cantor.engine.Report -> [cantor.Label]
+  ->{IO, Exception} [(cantor.Label, cantor.engine.TestStatus, Optional cantor.ActionResult)]
+cantor.engine.runTests config run targets report labels =
+  (statuses, outputs) = match report with
+    cantor.engine.Report.Report s o -> (s, o)
+  runOne l =
+    built = match cantor.engine.statusOf statuses l with
+      Some cantor.engine.Status.Ran -> true
+      Some cantor.engine.Status.Cached -> true
+      _ -> false
+    spec = match Map.get (cantor.label.text l) targets with
+      Some t -> match cantor.target.test t with
+        Some info -> Some (cantor.engine.testInfoAction info)
+        None -> None
+      None -> None
+    match (built, spec) with
+      (true, Some s) ->
+        (status, result) = cantor.engine.runTest config run outputs s
+        (l, status, Some result)
+      _ -> (l, cantor.engine.TestStatus.TestNotRun, None)
+  List.map runOne labels
+
+-- stdout and stderr of an Action result as text
+cantor.engine.resultLog : cantor.Store -> cantor.ActionResult ->{IO, Exception} Text
+cantor.engine.resultLog store = cases cantor.ActionResult.ActionResult _ _ out err ->
+  textOf d = match cantor.cas.get store d with
+    Some b -> Text.fromUtf8 b
+    None -> ""
+  "--- stdout ---\n" ++ textOf out ++ "--- stderr ---\n" ++ textOf err

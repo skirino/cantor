@@ -15,6 +15,7 @@ ok =
       false
       60)
     ["ok.txt"]
+    None
 
 bad : cantor.TargetSpec
 bad =
@@ -30,6 +31,7 @@ bad =
       false
       60)
     []
+    None
 
 dep : cantor.TargetSpec
 dep =
@@ -45,6 +47,7 @@ dep =
       false
       60)
     ["dep.txt"]
+    None
 
 indep : cantor.TargetSpec
 indep =
@@ -60,6 +63,7 @@ indep =
       false
       60)
     ["indep.txt"]
+    None
 
 targets : [cantor.TargetSpec]
 targets = [ok, bad, dep, indep]

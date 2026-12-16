@@ -1,0 +1,68 @@
+use lib.base
+
+cantor.tests.testrun : '{IO, Exception} [Result]
+cantor.tests.testrun = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    config = cantor.engine.Config.Config store repo
+    run = cantor.worker.execute store
+    script path body = cantor.test.writeText (repo ++ "/t/" ++ path) body
+    script "pass.sh" "echo hello\n"
+    script "fail.sh" "echo nope 1>&2\nexit 1\n"
+    mkTest label src buildArgv =
+      self = cantor.Label.Label label
+      cantor.TargetSpec.TargetSpec
+        self []
+        (cantor.ActionSpec.ActionSpec buildArgv [("in", cantor.ArtifactRef.SourceRef src)] ["prog.sh"] [] cantor.platform false 30)
+        ["prog.sh"]
+        (Some (cantor.TestInfo.TestInfo
+          (cantor.ActionSpec.ActionSpec ["/bin/sh", "prog.sh"] [("prog.sh", cantor.ArtifactRef.OutputRef self "prog.sh")] [] [] cantor.platform false 30)))
+    pass = mkTest "//t:pass" "t/pass.sh" ["/bin/cp", "in", "prog.sh"]
+    failing = mkTest "//t:fail" "t/fail.sh" ["/bin/cp", "in", "prog.sh"]
+    broken = mkTest "//t:broken" "t/pass.sh" ["/bin/sh", "-c", "exit 9"]
+    plain =
+      cantor.TargetSpec.TargetSpec
+        (cantor.Label.Label "//t:plain") []
+        (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30)
+        []
+        None
+    targets = Map.fromList [("//t:pass", pass), ("//t:fail", failing), ("//t:broken", broken), ("//t:plain", plain)]
+    p = cantor.Label.Label "//t:pass"
+    f = cantor.Label.Label "//t:fail"
+    b = cantor.Label.Label "//t:broken"
+    quiet = cantor.test.noProgress
+    runTests keepGoing labels =
+      report = cantor.engine.build config run targets keepGoing quiet labels
+      cantor.engine.runTests config run targets report labels
+    describe = cases (l, st, _) ->
+      cantor.label.text l ++ " " ++ (match st with
+        cantor.engine.TestStatus.TestPassed true -> "passed-cached"
+        cantor.engine.TestStatus.TestPassed false -> "passed"
+        cantor.engine.TestStatus.TestFailed -> "failed"
+        cantor.engine.TestStatus.TestNotRun -> "not-run")
+    summary rs = Text.join "|" (List.map describe rs)
+    first = runTests false [p]
+    second = runTests false [p]
+    script "pass.sh" "echo changed\n"
+    third = runTests false [p]
+    failA = runTests false [f]
+    failB = runTests false [f]
+    failLog = match failA with
+      [(_, _, Some r)] -> cantor.engine.resultLog store r
+      _ -> ""
+    both = runTests false [p, f]
+    kept = runTests true [p, b]
+    notTest = catch do cantor.engine.requireTests targets [cantor.Label.Label "//t:plain"]
+    isUser = cases
+      Left e -> cantor.isUserError e
+      Right _ -> false
+    [ cantor.test.check "a passing test runs the first time" (summary first == "//t:pass passed")
+    , cantor.test.check "a passing test is cached" (summary second == "//t:pass passed-cached")
+    , cantor.test.check "editing the test input reruns it" (summary third == "//t:pass passed")
+    , cantor.test.check "a failing test fails" (summary failA == "//t:fail failed")
+    , cantor.test.check "a failing test is not cached" (summary failB == "//t:fail failed")
+    , cantor.test.check "the failing test's log is retrievable" (Text.contains "nope" failLog)
+    , cantor.test.check "all requested tests run even if one fails" (summary both == "//t:pass passed-cached|//t:fail failed")
+    , cantor.test.check "a test whose build failed is not run (keep-going)" (summary kept == "//t:pass passed-cached|//t:broken not-run")
+    , cantor.test.check "a target without test info is a user error" (isUser notTest)
+    ]

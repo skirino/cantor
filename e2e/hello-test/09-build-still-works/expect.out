@@ -1,0 +1,4 @@
+[frontend] cached   t/BUILD.u
+[cached]  //t:pass
+built //t:pass
+  $WORK/cantor-out/t/pass/prog.sh

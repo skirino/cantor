@@ -1,0 +1,89 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+
+pass : cantor.TargetSpec
+pass =
+  TargetSpec
+    (Label "//t:pass")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "prog.sh"]
+      [("in", SourceRef "t/pass.sh")]
+      ["prog.sh"]
+      []
+      cantor.platform
+      false
+      60)
+    ["prog.sh"]
+    (Some
+      (TestInfo
+        (ActionSpec
+          ["/bin/sh", "prog.sh"]
+          [("prog.sh", OutputRef (Label "//t:pass") "prog.sh")]
+          []
+          []
+          cantor.platform
+          false
+          60)))
+
+fail : cantor.TargetSpec
+fail =
+  TargetSpec
+    (Label "//t:fail")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "prog.sh"]
+      [("in", SourceRef "t/fail.sh")]
+      ["prog.sh"]
+      []
+      cantor.platform
+      false
+      60)
+    ["prog.sh"]
+    (Some
+      (TestInfo
+        (ActionSpec
+          ["/bin/sh", "prog.sh"]
+          [("prog.sh", OutputRef (Label "//t:fail") "prog.sh")]
+          []
+          []
+          cantor.platform
+          false
+          60)))
+
+broken : cantor.TargetSpec
+broken =
+  TargetSpec
+    (Label "//t:broken")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "exit 9"]
+      [("in", SourceRef "t/pass.sh")]
+      ["prog.sh"]
+      []
+      cantor.platform
+      false
+      60)
+    ["prog.sh"]
+    (Some
+      (TestInfo
+        (ActionSpec
+          ["/bin/sh", "prog.sh"]
+          [("prog.sh", OutputRef (Label "//t:broken") "prog.sh")]
+          []
+          []
+          cantor.platform
+          false
+          60)))
+
+lib : cantor.TargetSpec
+lib =
+  TargetSpec
+    (Label "//t:lib")
+    []
+    (ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 60)
+    []
+    None
+
+targets : [cantor.TargetSpec]
+targets = [pass, fail, broken, lib]

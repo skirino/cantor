@@ -22,6 +22,7 @@ cantor.fixture.copy label srcPath outName deps note =
       false
       60)
     [outName]
+    None
 
 cantor.fixture.greeting : cantor.TargetSpec
 cantor.fixture.greeting = cantor.fixture.copy "//hello:greeting" "hello/input.txt" "greeting.txt" [] "v1"
@@ -40,6 +41,7 @@ cantor.fixture.shout =
       false
       60)
     ["shout.txt"]
+    None
 
 cantor.fixture.other : Text -> cantor.TargetSpec
 cantor.fixture.other note = cantor.fixture.copy "//hello:other" "hello/other_input.txt" "other.txt" [] note
