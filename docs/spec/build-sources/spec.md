@@ -6,7 +6,7 @@
 
 ## 共通原則
 
-Unison source の parse / typecheck / compile、source からの target discovery、target instantiationは別の処理である。UCM は Unison 製 build 定義の load と開発・compile に必要な frontend であり、execution worker など compile 済み program の実行には不要である。詳細は[UCM と実行 runtime](ucm.md)を正本とする。
+Unison source の parse / typecheck / compile、source からの target discovery、target instantiationは別の処理である。UCM は Unison 製 build 定義を compile して code bundle にするコンパイラ(source frontend)であり、execution worker など compile 済み program の実行には不要である。詳細は[UCM と実行 runtime](ucm.md)を正本とする。
 
 worker へ Action object(データ)とその型定義を配布する definition transport は、source を load して build 定義を評価する経路とは別である。前者は serialized definition の取得と cache、後者は source file、package 依存、frontend の呼び出しを問題にする。
 

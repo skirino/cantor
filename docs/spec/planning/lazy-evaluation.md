@@ -53,6 +53,6 @@ discoveryについても、対象packageとdiscovery key等を単位としてmem
 
 ## 未決事項
 
-- UCMのsource frontendとengineを接続する際、無関係definitionをどの粒度でloadするか
+- code bundleの起点の粒度(targetごとか、packageごとか)([UCM](../build-sources/ucm.md))
 - 長寿命evaluatorのprocess形態と、短命CLIから使う場合のcache共有
 - repo共通設定、rule library、package定義のcache keyと更新範囲

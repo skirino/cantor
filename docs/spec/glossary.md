@@ -25,6 +25,7 @@
 | 動的graph拡張 | Actionが生成したArtifactの内容から、targetなどを追加する処理。 | [dynamic-graph](planning/dynamic-graph.md) |
 | graph freezing | Actionの開始に必要なgraphを確定すること。 | [graph-freezing](planning/graph-freezing.md) |
 | `Build` ability | plan構築で許される操作を限定するUnisonのability。 | [typed-unison-rules](language-rules/typed-unison-rules.md) |
+| code bundle | UCM が compile した、target の定義の closure の code。build tool が読み込んで評価する。 | [ucm](build-sources/ucm.md#rule-codeの読み込みcode-bundle) |
 | 読み取り集合 | discovery / instantiationが読んだfile、directory、存在確認の記録。 | [target-discovery](planning/target-discovery.md) |
 | source snapshot | 一つのbuildが観測するsource / configの一貫した内容。 | [source-artifacts](artifacts/source-artifacts.md) |
 

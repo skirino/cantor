@@ -6,9 +6,9 @@
 
 ## モデル
 
-compile cache は、source module、rule library の interface、Unison definition hash 等から作る。Unison の content-addressed code を利用すると、名前ではなく definition hash に基づいて同一性を扱えるため、compile cache と 型定義の配布を簡潔にできる可能性がある。
+compile cache の entry は、要求 target の定義の closure の[code bundle](../build-sources/ucm.md#rule-codeの読み込みcode-bundle)である。key は、定義の closure の hash と、cantor-build の版(UCM の版を含む)から作る。source module、rule library の interface、Unison definition hash 等が、closure の hash に反映される。Unison の content-addressed code を利用すると、名前ではなく definition hash に基づいて同一性を扱えるため、compile cache と 型定義の配布を簡潔にできる可能性がある。
 
-package / module 単位の independent compile cache と query 起点の評価を組み合わせ、変更・cache の状態と要求 target の依存 closure に応じて再処理する。repository 全体を単一 executable に compile / link することを実行の前提にはしない。
+要求 target の定義の closure 単位の compile cache と query 起点の評価を組み合わせ、変更・cache の状態に応じて再処理する。repository 全体を単一 executable に compile / link することを実行の前提にはしない。
 
 ## 要件・制約
 

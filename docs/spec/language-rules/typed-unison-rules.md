@@ -14,7 +14,7 @@ typed rule は、言語固有の入力から `Target<P>` を構成する通常�
 
 ## plan 構築を限定する `Build` 相当 ability
 
-plan 構築は `Build` 相当の ability に限定する。その handler は、graph への追加と memoization に加えて、source / config の読み取りと、動的拡張のための Artifact 内容の読み取りを扱う。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
+plan 構築は `Build` 相当の ability に限定する。その handler は、graph への追加と memoization に加えて、source / config の読み取りと、動的拡張のための Artifact 内容の読み取りを扱う。handler は、build tool の側が持つ。rule の code は、[code bundle](../build-sources/ucm.md#rule-codeの読み込みcode-bundle)として build tool の process に読み込まれ、型により `Build` の操作に限られる。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
 
 build 定義と typed rule には次を求める。
 

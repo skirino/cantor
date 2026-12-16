@@ -8,7 +8,7 @@ Unison source の compile 環境と、UCM なしで動作する worker の実行
 
 ## compileとruntimeの分離
 
-Unison sourceのparse / typecheck / compileにはUCM相当のfrontendが必要だが、compile済みprogramの実行にUCMは不要である(Unison製build定義をquery時にloadするbuild toolはUCMを使う。[build sources / UCM](../build-sources/ucm.md)を参照)。実行形式には`.uc`を`unisonrt`で実行する方式と、self-contained bundleを使う方式がある。現状bundleはexperimentalなので、利用前に動作確認する。
+Unison sourceのparse / typecheck / compileにはUCM相当のfrontendが必要だが、compile済みprogramの実行にUCMは不要である(Unison製build定義は、UCMがcompileしてcode bundleにし、build toolが読み込んで評価する。評価にUCMは要らない。[build sources / UCM](../build-sources/ucm.md)を参照)。実行形式には`.uc`を`unisonrt`で実行する方式と、self-contained bundleを使う方式がある。現状bundleはexperimentalなので、利用前に動作確認する。
 
 この分離から、queryのたびに全build sourceをUCMへ投入する必要は導かれない。source frontendとlazy loadの要件は[build sources / UCM](../build-sources/ucm.md)に委ねる。
 

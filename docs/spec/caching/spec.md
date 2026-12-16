@@ -8,7 +8,7 @@
 
 | 処理 | 内容 | 対応する cache |
 | --- | --- | --- |
-| 定義の compile | BUILD 相当の module や rule library を機械語、bytecode、中間表現などにする | [compile cache](compile-cache.md) |
+| 定義の compile | BUILD 相当の module や rule library を、build tool が読み込める code bundle にする | [compile cache](compile-cache.md) |
 | target discovery | 必要な source / config から target 群と依存を発見する | [discovery cache](discovery-cache.md) |
 | target instantiation | 指定された target と依存を計算して `Target<P>` / `TargetSpec` を得る | [instantiation cache](instantiation-cache.md) |
 | 動的 graph 拡張 | 生成 Artifact の内容から target / Provider を追加する | [instantiation cache](instantiation-cache.md)(拡張結果の cache も同 spec で扱う) |
