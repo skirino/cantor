@@ -18,6 +18,7 @@
 - [configurationの設定値](../execution/platform.md#configurationの構成)の既定(Actionへ渡す環境変数の指定など)
 - remote実行のbroker、object storageのendpoint
 - cacheの置き場所、並列度などのmachine固有の値
+- [cacheの使い方](../caching/cache-usage.md)(読み書き / 読み取り専用 / 使わない)、workerを待つ時間
 
 ## 優先順位
 

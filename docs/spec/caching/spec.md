@@ -29,6 +29,7 @@ build 定義と rule library の incremental compile / cache は query 起点の
 - [compile cache](compile-cache.md): module単位の再利用、cache identity、実装形態と性能の検証。
 - [discovery cache](discovery-cache.md): graph確定前discoveryの入力と通常Actionとの境界。
 - [instantiation cache](instantiation-cache.md): target instantiation と動的 graph 拡張の結果に対する依存追跡。保存先は未決。
+- [cacheの使い方](cache-usage.md): 実行ごとの、読み書き / 読み取り専用 / 使わない、の選択。
 - [Action Cache identity](action-cache-identity.md): 長期Action keyの正規化とtransportからの分離。
 
 各cacheの具体的な入力、正規化、invalidationは子specを正本とする。

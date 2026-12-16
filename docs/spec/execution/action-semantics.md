@@ -27,6 +27,13 @@ brokerへ渡すのはActionSpec全体のinline payloadではなく、object stor
 
 [Action Cache key](../caching/action-cache-identity.md)は、上記のAction keyであり、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
 
+## timeout
+
+すべてのActionは、timeoutを持つ。ruleがtimeoutを指定しないActionにも、既定のtimeoutを適用する。既定の値は[design](../../design/execution/action-spec.md)で決める。ruleは、Actionごとに既定を上書きできる。
+
+- timeoutに達したActionは、失敗とする。通常の失敗と同じく、[cacheされない](../caching/action-cache-identity.md)。
+- timeoutは、[Action keyに入らない](../caching/action-cache-identity.md#keyに入れる項目)。
+
 ## sandbox内の入力と出力のpath
 
 Actionの入力は、sandboxの中の決まったpathに置かれる。pathはcommandの引数やtoolの探索に影響し、入力rootのdigestを通じて[Action key](../caching/action-cache-identity.md)にも入る。

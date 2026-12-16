@@ -40,6 +40,12 @@ graph 確定前の finite な target discovery は許可する。discovery の�
 - 実行時に初めて分かる出力内容 digest は ActionResult / Artifact として扱う。事前に必要なのは出力 path、ArtifactTree、および拡張点となる依存の宣言である。
 - scheduler / broker が Provider や言語 metadata を解釈する設計にはしない。拡張の評価は engine 側の責務とする。
 
+## workerの待ち
+
+- 対象platformのworkerが、すべて使用中の場合は、Actionを待たせる(queueに入れる)。
+- 対象platformのworkerが、一つも登録されておらず、一定の時間がたっても現れない場合は、errorとする。待つ時間は、[設定](../build-sources/settings.md)で決められる。
+- localのworkerが、起動の途中である間は、登録されるまで待つ([local execution](local-execution.md))。
+
 ## 異常系の現時点での扱い
 
 PoC / remote execution の段階では、少なくとも次を試す。
