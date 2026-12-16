@@ -1,0 +1,141 @@
+use lib.base
+
+-- Local disk object store: content-addressed blobs (cas/) and Action results (action-cache/).
+-- Layout: <root>/cas/<hex[0:2]>/<hex>, <root>/action-cache/<hex[0:2]>/<hex>
+-- Writes go to a temp file and are renamed into place so readers never see partial content.
+
+structural type cantor.Store = Store Text
+
+cantor.Store.root : cantor.Store -> Text
+cantor.Store.root = cases cantor.Store.Store r -> r
+
+cantor.fs.mkdirp : Text ->{IO, Exception} ()
+cantor.fs.mkdirp path =
+  parts = List.filter (p -> p != "") (Text.split ?/ path)
+  go prefix rest = match rest with
+    [] -> ()
+    p +: more ->
+      cur = prefix ++ "/" ++ p
+      if not (FilePath.exists (FilePath cur)) then FilePath.createDirectory (FilePath cur) else ()
+      go cur more
+  go "" parts
+
+cantor.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
+cantor.fs.writeAtomic path bytes =
+  dir = Text.join "/" (dropLast (Text.split ?/ path))
+  cantor.fs.mkdirp dir
+  tmpDir = FilePath.createTempDirectory (FilePath dir)
+  tmp = FilePath.toText tmpDir ++ "/blob"
+  FilePath.writeFile (FilePath tmp) bytes
+  FilePath.renameFile (FilePath tmp) (FilePath path)
+  FilePath.removeDirectory tmpDir
+
+cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
+cantor.Store.objectPath kind store d =
+  hex = cantor.Digest.toHex d
+  cantor.Store.root store ++ "/" ++ kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
+
+cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.cas.has store d = FilePath.exists (FilePath (cantor.Store.objectPath "cas" store d))
+
+cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.cas.put store bytes =
+  d = cantor.Digest.ofBytes bytes
+  if not (cantor.cas.has store d) then cantor.fs.writeAtomic (cantor.Store.objectPath "cas" store d) bytes
+  else ()
+  d
+
+-- Returns None if absent. Raises if the stored content does not match its digest (corruption).
+cantor.cas.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.cas.get store d =
+  path = FilePath (cantor.Store.objectPath "cas" store d)
+  if not (FilePath.exists path) then None
+  else
+    b = FilePath.readFile path
+    if cantor.Digest.toHex (cantor.Digest.ofBytes b) == cantor.Digest.toHex d then Some b
+    else cantor.fail ("cas: content does not match digest " ++ cantor.Digest.toHex d)
+
+cantor.actionResult.referenced : cantor.ActionResult -> [cantor.Digest]
+cantor.actionResult.referenced = cases
+  cantor.ActionResult.ActionResult _ outputs out err ->
+    List.map at2 outputs ++ [out, err]
+
+cantor.cas.hasAll : cantor.Store -> [cantor.Digest] ->{IO, Exception} Boolean
+cantor.cas.hasAll store ds = List.all (d -> cantor.cas.has store d) ds
+
+-- A hit requires every output (and stdout/stderr) to be retrievable from the CAS;
+-- otherwise the entry is treated as a miss.
+cantor.acache.lookup : cantor.Store -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
+cantor.acache.lookup store key =
+  path = FilePath (cantor.Store.objectPath "action-cache" store key)
+  if not (FilePath.exists path) then None
+  else
+    result = cantor.codec.decodeActionResult (FilePath.readFile path)
+    if cantor.cas.hasAll store (cantor.actionResult.referenced result) then Some result else None
+
+-- First write wins, unless the existing entry is incomplete (an output was lost): then replace it.
+cantor.acache.store : cantor.Store -> cantor.Digest -> cantor.ActionResult ->{IO, Exception} ()
+cantor.acache.store store key result =
+  path = cantor.Store.objectPath "action-cache" store key
+  complete = Optional.isSome (cantor.acache.lookup store key)
+  if complete then ()
+  else cantor.fs.writeAtomic path (cantor.codec.encodeActionResult result)
+
+cantor.test.withStore : (cantor.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
+cantor.test.withStore f =
+  tmp = FilePath.createTempDirectory (FilePath.getTempDirectory ())
+  f (cantor.Store.Store (FilePath.toText tmp))
+
+cantor.tests.store : '{IO, Exception} [Result]
+cantor.tests.store = do
+  cantor.test.withStore cases store ->
+    b1 = Text.toUtf8 "hello"
+    d1 = cantor.cas.put store b1
+    d1again = cantor.cas.put store b1
+    got = cantor.cas.get store d1
+    gotOk = match got with
+      Some b -> b == b1
+      None -> false
+    missing = cantor.cas.get store (cantor.Digest.ofBytes (Text.toUtf8 "absent"))
+    -- corrupt the stored blob
+    FilePath.writeFile (FilePath (cantor.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
+    corrupted = catch do cantor.cas.get store d1
+    [ cantor.test.check "cas put returns the content digest" (cantor.Digest.toHex d1 == cantor.Digest.toHex (cantor.Digest.ofBytes b1))
+    , cantor.test.check "cas put is idempotent" (cantor.Digest.toHex d1 == cantor.Digest.toHex d1again)
+    , cantor.test.check "cas get returns content" gotOk
+    , cantor.test.check "cas get of absent digest is None" (Optional.isNone missing)
+    , cantor.test.check "cas detects corruption" (Either.isLeft corrupted)
+    ]
+
+cantor.tests.acache : '{IO, Exception} [Result]
+cantor.tests.acache = do
+  cantor.test.withStore cases store ->
+    out = cantor.cas.put store (Text.toUtf8 "output")
+    so = cantor.cas.put store Bytes.empty
+    se = cantor.cas.put store Bytes.empty
+    key = cantor.Digest.ofBytes (Text.toUtf8 "key1")
+    r1 = cantor.ActionResult.ActionResult 0 [("out.txt", out)] so se
+    before = cantor.acache.lookup store key
+    cantor.acache.store store key r1
+    hit = cantor.acache.lookup store key
+    -- first write wins while the entry is complete
+    out3 = cantor.cas.put store (Text.toUtf8 "output3")
+    r2 = cantor.ActionResult.ActionResult 0 [("other.txt", out3)] so se
+    cantor.acache.store store key r2
+    stillFirst = cantor.acache.lookup store key
+    firstWins = match stillFirst with
+      Some (cantor.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "out.txt"
+      _ -> false
+    -- losing an output turns the entry into a miss, and then it may be replaced
+    FilePath.removeFile (FilePath (cantor.Store.objectPath "cas" store out))
+    afterLoss = cantor.acache.lookup store key
+    cantor.acache.store store key r2
+    replaced = match cantor.acache.lookup store key with
+      Some (cantor.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "other.txt"
+      _ -> false
+    [ cantor.test.check "lookup before store is a miss" (Optional.isNone before)
+    , cantor.test.check "lookup after store is a hit" (Optional.isSome hit)
+    , cantor.test.check "first write wins" firstWins
+    , cantor.test.check "entry with a lost output is a miss" (Optional.isNone afterLoss)
+    , cantor.test.check "incomplete entry can be replaced" replaced
+    ]

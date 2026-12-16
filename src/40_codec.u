@@ -1,0 +1,83 @@
+use lib.base
+
+cantor.fail : Text ->{Exception} a
+cantor.fail msg = Exception.raiseGeneric msg ()
+
+-- Decoders matching the canonical encoders in 30_actionkey.u (length-prefixed fields).
+-- All reads fail with an Exception on truncated or malformed input.
+
+cantor.codec.readNat : Bytes ->{Exception} (Nat, Bytes)
+cantor.codec.readNat b = match Bytes.decodeNat64be b with
+  Some r -> r
+  None -> cantor.fail "codec: truncated nat"
+
+cantor.codec.readText : Bytes ->{Exception} (Text, Bytes)
+cantor.codec.readText b =
+  (n, rest) = cantor.codec.readNat b
+  if Bytes.size rest < n then
+    cantor.fail "codec: truncated text"
+  else (Text.fromUtf8 (Bytes.take n rest), Bytes.drop n rest)
+
+cantor.codec.readList : (Bytes ->{Exception} (a, Bytes)) -> Bytes ->{Exception} ([a], Bytes)
+cantor.codec.readList f b =
+  (n, rest) = cantor.codec.readNat b
+  go i acc bs =
+    if i >= n then (List.reverse acc, bs)
+    else
+      (x, bs2) = f bs
+      go (i + 1) (x +: acc) bs2
+  go 0 [] rest
+
+cantor.codec.readDigest : Bytes ->{Exception} (cantor.Digest, Bytes)
+cantor.codec.readDigest b =
+  (n, rest) = cantor.codec.readNat b
+  if Bytes.size rest < n then
+    cantor.fail "codec: truncated digest"
+  else (cantor.Digest.Digest (Bytes.take n rest), Bytes.drop n rest)
+
+cantor.codec.readPair : (Bytes ->{Exception} (a, Bytes)) -> (Bytes ->{Exception} (b, Bytes)) -> Bytes ->{Exception} ((a, b), Bytes)
+cantor.codec.readPair fa fb bs =
+  (a, r1) = fa bs
+  (b, r2) = fb r1
+  ((a, b), r2)
+
+cantor.codec.pathDigest : (Text, cantor.Digest) -> Bytes
+cantor.codec.pathDigest = cases (p, d) -> cantor.canon.text p Bytes.++ cantor.canon.digest d
+
+-- ActionResult: magic, exit status, outputs, stdout, stderr
+cantor.codec.actionResultMagic : Text
+cantor.codec.actionResultMagic = "cantor-action-result-v1"
+
+cantor.codec.encodeActionResult : cantor.ActionResult -> Bytes
+cantor.codec.encodeActionResult = cases
+  cantor.ActionResult.ActionResult code outputs out err ->
+    cantor.canon.text cantor.codec.actionResultMagic
+      Bytes.++ cantor.canon.nat code
+      Bytes.++ cantor.canon.list cantor.codec.pathDigest outputs
+      Bytes.++ cantor.canon.digest out
+      Bytes.++ cantor.canon.digest err
+
+cantor.codec.decodeActionResult : Bytes ->{Exception} cantor.ActionResult
+cantor.codec.decodeActionResult b =
+  (magic, r0) = cantor.codec.readText b
+  if magic != cantor.codec.actionResultMagic then
+    cantor.fail "codec: not an action result"
+  else
+    (code, r1) = cantor.codec.readNat r0
+    (outputs, r2) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readDigest) r1
+    (out, r3) = cantor.codec.readDigest r2
+    (err, _) = cantor.codec.readDigest r3
+    cantor.ActionResult.ActionResult code outputs out err
+
+cantor.tests.codec : '{IO, Exception} [Result]
+cantor.tests.codec = do
+  d1 = cantor.Digest.ofBytes (Text.toUtf8 "o1")
+  d2 = cantor.Digest.ofBytes (Text.toUtf8 "so")
+  d3 = cantor.Digest.ofBytes (Text.toUtf8 "se")
+  r = cantor.ActionResult.ActionResult 3 [("out dir/a.txt", d1), ("b.txt", d1)] d2 d3
+  back = cantor.codec.decodeActionResult (cantor.codec.encodeActionResult r)
+  same = cantor.codec.encodeActionResult back == cantor.codec.encodeActionResult r
+  truncated = catch do cantor.codec.decodeActionResult (Bytes.take 10 (cantor.codec.encodeActionResult r))
+  [ cantor.test.check "action result round trip" same
+  , cantor.test.check "truncated input fails" (Either.isLeft truncated)
+  ]
