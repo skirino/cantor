@@ -1,0 +1,22 @@
+use lib.base
+
+cantor.Digest.ofBytes : Bytes -> cantor.Digest
+cantor.Digest.ofBytes b = cantor.Digest.Digest (crypto.hashBytes HashAlgorithm.Sha2_256 b)
+
+cantor.Digest.toHex : cantor.Digest -> Text
+cantor.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
+
+cantor.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
+cantor.Digest.ofFile path = cantor.Digest.ofBytes (FilePath.readFile path)
+
+cantor.tests.digest : '{IO, Exception} [Result]
+cantor.tests.digest = do
+  abc = cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 "abc"))
+  empty = cantor.Digest.toHex (cantor.Digest.ofBytes Bytes.empty)
+  [ cantor.test.check
+      "sha256 abc"
+      (abc == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+  , cantor.test.check
+      "sha256 empty"
+      (empty == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+  ]

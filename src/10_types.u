@@ -1,0 +1,37 @@
+use lib.base
+
+-- Core data types of the minimal slice. All are `structural` so that their hash depends only on
+-- their shape (spike: structural values decode in a codebase that has the same declaration).
+
+structural type cantor.Digest = Digest Bytes
+
+structural type cantor.Label = Label Text
+
+-- Reference to an Artifact in a plan: a repository source, or an output of a target.
+structural type cantor.ArtifactRef
+  = SourceRef Text
+  | OutputRef cantor.Label Text
+
+-- Plan-time declaration of an Action (inputs are references; no content digests).
+--   argv, inputs (sandbox path, artifact), declared outputs (sandbox paths), env (name, value),
+--   platform id, network allowed, timeout in seconds (not part of the Action key)
+structural type cantor.ActionSpec
+  = ActionSpec [Text] [(Text, cantor.ArtifactRef)] [Text] [(Text, Text)] Text Boolean Nat
+
+-- Action object: an ActionSpec whose inputs are resolved to content digests.
+--   argv, inputs (sandbox path, digest), declared outputs, env, platform, network, timeout,
+--   Action protocol version
+structural type cantor.ResolvedAction
+  = ResolvedAction [Text] [(Text, cantor.Digest)] [Text] [(Text, Text)] Text Boolean Nat Nat
+
+-- Result of an executed Action: exit status, outputs (sandbox path, digest), stdout, stderr
+structural type cantor.ActionResult
+  = ActionResult Nat [(Text, cantor.Digest)] cantor.Digest cantor.Digest
+
+-- Common representation of a target: label, dependencies, its Action, default output paths
+-- (the "standard exposed info" for `build`).
+structural type cantor.TargetSpec
+  = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text]
+
+cantor.actionProtocolVersion : Nat
+cantor.actionProtocolVersion = 1

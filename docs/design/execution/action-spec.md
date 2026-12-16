@@ -52,3 +52,13 @@ ActionResult
 ## pathの大文字・小文字とUnicode(未決)
 
 [pathとlabelの規則](../../spec/artifacts/paths.md)の実現方法は未決である。大文字・小文字だけが異なるpathの衝突の検出と、macOSでUnicodeの正規化の形式が変わったpathを元の形へ戻す方法を決める。
+
+## 最初の縦の一本での実装形(`src/10_types.u`、`src/30_actionkey.u`)
+
+最初の縦の一本の実装で、次の形を採った。仮置きであり、確定ではない。
+
+- 型は、すべて`structural type`とする。hashが、構造だけで決まり、別のcodebaseでも同じ宣言でdecodeできる(調査: [Unisonの機能](../../development/spikes/unison-capabilities.md))。
+- `ActionSpec`は、argv、入力(sandbox内のpathと、Artifactの参照)、宣言した出力のpath、環境変数、platform、network、timeoutを持つ。入力の参照は、sourceのpath、または、labelと出力名である。
+- `ResolvedAction`(Action object)は、入力が内容のdigestに解決されたものである。Action protocol versionを持つ。
+- Action keyは、`ResolvedAction`から、timeoutを除いた材料を、正規の形で並べ、SHA-256を取ったものである。正規の形は、固定の順序で並べた、長さ付きの欄である。入力はsandbox内のpath、出力はpath、環境変数は名前で、sortする。natは8 byteのbig-endianとする。
+- `TargetSpec`は、label、依存のlabel、Action、既定の出力のpath(標準の公開情報)を持つ。1つのtargetは、1つのActionを持つ。
