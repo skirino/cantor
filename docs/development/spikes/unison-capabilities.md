@@ -8,7 +8,7 @@ build tool、broker、workerをUnisonで実装する方針は、**成立する�
 
 - child processに、環境変数とcwdを直接指定できない。
 - symlink、hardlink、file copy、chmod(mode)、file lockの操作がない。
-- UCMでの`BUILD.u`の評価に、1回あたり約1秒かかる。
+- UCMでの`BUILD.u`の評価に、1回あたり約1秒かかる(processを使い回すと約0.6秒。内訳は[UCMでの評価の時間](#ucmでの評価の時間))。
 
 ## 確認した項目
 
@@ -29,6 +29,21 @@ build tool、broker、workerをUnisonで実装する方針は、**成立する�
 | UCMでのfileの評価 | 動作 | `ucm -C <codebase> run.file <file> <symbol>`。baseのみのcodebaseで、1回約1秒。 |
 | Shareからの取得 | 動作 | `lib.install @unison/base`、`@unison/json`、`@unison/http`、`@unison/routes`が成功した。http、json、routesのinstallには、数分かかった(原因は未確認)。 |
 
+## UCMでの評価の時間
+
+baseを入れたcodebaseでの測定(macOS arm64、数回の測定で、おおよその値)。
+
+| 測定 | 時間 |
+| --- | --- |
+| codebaseを開いて終了(`ucm -C <codebase> --exit`) | 約0.17秒 |
+| `run.file`で、何もしないfileを評価(baseを使わない) | 約0.45秒 |
+| `run.file`で、baseを使う小さなfileを評価 | 約0.97秒 |
+| `ucm mcp`のprocessを使い回して、同じfileを評価(2回目以降) | 約0.57秒 |
+
+- 起動のcostだけではない。processを使い回すと、約0.4秒短くなるが、約0.6秒は残る。残りは、fileのtypecheckと実行の時間と思われる(内訳は未測定)。
+- fileの大きさや、依存するlibraryの量で、時間は変わる。実際の`BUILD.u`での測定は未実施。
+- `ucm version`が約1.8秒かかる測定があった。原因は不明(初回の影響の可能性がある)。
+
 ## 存在だけ確認した項目(実行は未確認)
 
 - `@unison/json`(`Decoder`)、`@unison/http`(client、server、websocket)。
@@ -48,7 +63,7 @@ build tool、broker、workerをUnisonで実装する方針は、**成立する�
 
 - **Action objectは、`structural type`のdataにする**。型の定義を、workerへ転送しなくても、decodeできる。型の構造を変えると、hashが変わるため、Action protocol versionで管理する。`unique type`は、宣言ごとにhashが異なるため、protocolの型には向かない。
 - **sandboxの実行は、外部の命令で構成する**。macOSの`sandbox-exec`、Linuxのcontainerなどを、`IO.Process.start`で起動する。環境変数とcwdも、wrapperで指定する。
-- **`BUILD.u`の評価の1秒**は、build toolが、UCMのprocessを使い回す(MCPなど)か、評価をまとめて行う必要がある。query単位でprocessを起動する方式は、遅い。
+- **`BUILD.u`の評価の約1秒**は、processを使い回しても、約0.6秒は残る。評価の結果を、読み取り集合と定義のhashでcacheすること([instantiation cache](../../spec/caching/instantiation-cache.md))と、複数のtargetの評価をまとめることが、重要になる。query単位でprocessを起動する方式は、遅い。
 - **bundle**は、workerの配布形式として、有望である(起動が速く、UCMが不要)。
 
 ## 未確認の項目
