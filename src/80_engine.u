@@ -157,8 +157,16 @@ cantor.engine.resolve config outputs = cases
         match Map.get (cantor.label.text label) outputs with
           None -> cantor.fail ("upstream target has not been built: " ++ cantor.label.text label)
           Some m -> match Map.get name m with
-            None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
             Some d -> (path, d)
+            None ->
+              -- a part of a declared output tree: `<output>/<path inside the tree>`
+              within = List.find (cases (o, od) -> cantor.Digest.isTree od && Text.startsWith (o ++ "/") name) (Map.toList m)
+              match within with
+                None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
+                Some (o, od) ->
+                  match cantor.tree.subpath store od (Text.drop (Text.size o + 1) name) with
+                    Some d -> (path, d)
+                    None -> cantor.fail ("upstream target has no " ++ name ++ ": " ++ cantor.label.text label)
     resolved = List.map resolveOne inputs
     cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.actionProtocolVersion
 

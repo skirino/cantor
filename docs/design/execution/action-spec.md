@@ -45,9 +45,14 @@ digestへ含める属性と、その正規化は、次のとおり。
 
 specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
 
-## ArtifactTreeの部分pathの表現(未決)
+## ArtifactTreeの部分pathの表現(実装形)
 
-[ArtifactTreeの部分path](../../spec/artifacts/artifact-tree.md#artifacttreeの部分path)の型の形と、digestへの解決方法(tree manifestからの部分path抽出など)は未決である。
+専用の型は設けず、`OutputRef label path`の`path`を、宣言した出力(tree)の中へ延ばして書く(例: 出力`out`のtreeの中の`lib/a.txt`は`OutputRef l "out/lib/a.txt"`)。
+
+- **解決**: 宣言した出力そのものでなければ、treeの出力のうち、`<出力>/`で始まるものを探し、その中のpathとして、manifestから取り出す(`cantor.tree.subpath`、`src/52_tree.u`)。fileなら、そのfileのdigest(実行bitを含む)。directoryなら、その下のfileだけのtree(pathは、そのdirectoryからの相対)のdigest。
+- Action keyには、その部分のdigestだけが入る。treeの中の無関係なfileが変わっても、keyは変わらない(e2e `hello-subpaths`)。
+- 無ければ、そのActionは失敗する(cacheしない)。symlink単体は入力にできない。部分の下のsymlinkが、その部分の外を指すときは、errorとする。
+- 生成Actionへの実行時依存は、tree全体を入力にする場合と同じである(依存は`deps`に宣言する)。
 
 ## sandbox内のpathの表現(未決)
 
@@ -95,4 +100,4 @@ fileの属性のうち、**実行bit(ownerのx)**を、digestに入れる。時�
 - **cache**: 結果が参照するtreeのfileが、1つでもCASに無ければ、cacheの結果は、missになる。
 - **取り出し**: 利用者の手元(`cantor-out/`)には、directoryとして復元する。
 - **symlink**: tree内のsymlinkは、manifestの項目になる。digestは、link先の文字列(CASのblob)に、symlinkの印(`3`)を付けたもの。link先は、相対pathで、tree(のroot)の外へ出てはならない(`..`で、rootより上へ上がるものと、絶対pathは、errorとする)。存在しない先を指してもよい(dangling)。復元は、同じ文字列で`ln -s`する。directoryへのsymlinkは、辿らずに、symlinkとして扱う。toolchainのtree(例: Rustのarchive)が、symlinkを含むことがあるため。
-- **未対応**: 空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。treeの部分path(一部のfileだけを入力にする)は、未実装(cantor-8mr)。
+- **未対応**: 空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。

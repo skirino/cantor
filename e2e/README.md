@@ -47,6 +47,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
 | `hello-packages` | 入れ子のpackage、rootのpackage(`//:name`)、入れ子のpackageからの相対label、不正なlabel |
 | `hello-patterns` | `//...`、`//pkg/...`、`:all`。testはtestを持つtargetだけを実行する。合うtargetがなければerror |
 | `hello-symlinks` | tree内の相対symlinkが保たれる。treeの外へ出るsymlinkと、symlinkの出力はerror |
+| `hello-subpaths` | treeの一部(file)を入力にする。treeの無関係な部分の変更では、消費側がcachedのまま。無い部分pathはerror |
 | `hello-discovery` | BUILD.uが`cantor.Build`でdirectoryを読み、targetを生成する。入力の追加、編集、削除(`remove`)で、instantiationが無効になる |
 | `hello-expansion` | 生成されたfileの内容から、拡張点がtargetを追加する。定義されていないlabelの要求は、拡張後に判定される |
 | `hello-modes` | 実行bit(sourceの実行bit、toolが作った実行形式、modeの変更でkeyが変わる) |

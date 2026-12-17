@@ -126,3 +126,31 @@ cantor.tree.get store d dest =
 cantor.tree.closure : cantor.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]
 cantor.tree.closure store d =
   if cantor.Digest.isTree d then d +: List.map at2 (cantor.tree.entries store d) else [d]
+
+-- A part of a tree, as an input: `sub` is a path inside the tree. A file gives the file's digest; a
+-- directory gives the digest of the tree of the files below it (paths relative to it). The digest
+-- covers only that part, so unrelated changes elsewhere in the tree do not change it. None if there
+-- is nothing at `sub`. A symlink cannot be used by itself, and a link below `sub` must not point
+-- outside of it.
+cantor.tree.subpath : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} Optional cantor.Digest
+cantor.tree.subpath store d sub =
+  entries = cantor.tree.entries store d
+  match List.find (cases (p, _) -> p == sub) entries with
+    Some (_, fd) ->
+      if cantor.Digest.isSymlink fd then cantor.fail ("a symlink cannot be used as an input by itself: " ++ sub)
+      else Some fd
+    None ->
+      prefix = sub ++ "/"
+      under = List.filter (cases (p, _) -> Text.startsWith prefix p) entries
+      if List.isEmpty under then None
+      else
+        relative = List.map (cases (p, fd) -> (Text.drop (Text.size prefix) p, fd)) under
+        checkEntry = cases (rel, fd) ->
+          if cantor.Digest.isSymlink fd then
+            target = match cantor.cas.get store fd with
+              Some b -> Text.fromUtf8 b
+              None -> cantor.fail ("tree file is not in the store: " ++ rel)
+            cantor.tree.checkLink rel target
+          else ""
+        _ = List.map checkEntry relative
+        Some (cantor.Digest.tree (cantor.cas.put store (cantor.tree.encode relative)))

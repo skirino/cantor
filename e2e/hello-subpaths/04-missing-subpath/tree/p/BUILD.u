@@ -1,0 +1,23 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+gen : cantor.TargetSpec
+gen =
+  TargetSpec
+    (Label "//p:gen")
+    []
+    (ActionSpec ["/bin/sh", "-c", "mkdir -p out/lib out/other && echo uno > out/lib/a.txt && echo CHANGED > out/other/b.txt"] [] ["out"] [] cantor.platform false 60)
+    ["out"]
+    None
+
+consumer : cantor.TargetSpec
+consumer =
+  TargetSpec
+    (Label "//p:part")
+    [Label "//p:gen"]
+    (ActionSpec ["/bin/sh", "-c", "cat in > got.txt"] [("in", OutputRef (Label "//p:gen") "out/lib/missing.txt")] ["got.txt"] [] cantor.platform false 60)
+    ["got.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [gen, consumer]

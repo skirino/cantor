@@ -62,6 +62,42 @@ cantor.tests.tree = do
     , cantor.test.check "a declared output that is a symlink is rejected" (Either.isLeft topErr)
     ]
 
+cantor.tests.treeSubpath : '{IO, Exception} [Result]
+cantor.tests.treeSubpath = do
+  cantor.test.withStore cases store ->
+    root = cantor.Store.root store
+    src = root ++ "/src"
+    cantor.test.writeText (src ++ "/lib/a.txt") "alpha\n"
+    cantor.test.writeText (src ++ "/lib/deep/b.txt") "beta\n"
+    cantor.test.writeText (src ++ "/other/c.txt") "gamma\n"
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "b.txt", src ++ "/lib/deep/up"]
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "../other/c.txt", src ++ "/lib/out"]
+    t1 = cantor.tree.put store src
+    file = cantor.tree.subpath store t1 "lib/a.txt"
+    sub1 = cantor.tree.subpath store t1 "lib/deep"
+    missing = cantor.tree.subpath store t1 "lib/nothing"
+    linkAlone = catch do cantor.tree.subpath store t1 "lib/deep/up"
+    escaping = catch do cantor.tree.subpath store t1 "lib"
+    cantor.test.writeText (src ++ "/other/c.txt") "changed\n"
+    t2 = cantor.tree.put store src
+    sub2 = cantor.tree.subpath store t2 "lib/deep"
+    hex = cantor.Digest.toHex
+    same a b = match (a, b) with
+      (Some x, Some y) -> hex x == hex y
+      _ -> false
+    plainFile = cantor.fs.fileDigest store (src ++ "/lib/a.txt")
+    [ cantor.test.check "the subpath of a file is the file digest" (match file with
+        Some fd -> hex fd == hex plainFile
+        None -> false)
+    , cantor.test.check "the subpath of a directory is a tree" (match sub1 with
+        Some sd -> cantor.Digest.isTree sd
+        None -> false)
+    , cantor.test.check "an unrelated change elsewhere keeps the digest of a subpath" (hex t1 != hex t2 && same sub1 sub2)
+    , cantor.test.check "a missing subpath is None" (Optional.isNone missing)
+    , cantor.test.check "a symlink alone cannot be an input" (Either.isLeft linkAlone)
+    , cantor.test.check "a directory whose link points outside of it is rejected" (Either.isLeft escaping)
+    ]
+
 cantor.tests.treeAction : '{IO, Exception} [Result]
 cantor.tests.treeAction = do
   cantor.test.withStore cases store ->
