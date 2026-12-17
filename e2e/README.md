@@ -12,7 +12,7 @@ UPDATE=1 scripts/e2e.sh     expect.outを、実際の出力で書き直す(差�
 
 ```text
 e2e/<case>/                      1つのcase。実行ごとに、空のwork directoryを作る
-  requires                       任意。必要なcommand(1行に1つ)。無ければ、caseを飛ばす
+  requires                       任意。必要なもの(1行に1つ)。満たさなければ、caseを飛ばす。command名、`env:NAME`(環境変数が設定されている)、`url:URL`(到達できる)
   <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
     tree/...                     stepの前に、work directoryへ重ねてcopyするfile(追加と上書き)
     command                      `cantor`に渡す引数(1行)
@@ -42,4 +42,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
 | `hello-basic` | 最初のbuild(`BUILD.u`をUCMでcompile)、cache hit(bundleのcacheも)、入力の編集で再実行、無関係なsourceの編集で再実行なし、未定義のtarget |
 | `hello-edit-build` | `BUILD.u`の編集: 無関係なtargetの定義を変えても、他のtargetは再実行されない。targetの定義を変えると、そのtargetだけが再実行される |
 | `hello-cross-package` | package(`BUILD.u`)をまたぐ依存。依存先のpackageも読み込まれ、sourceの編集で両方が再実行される |
+| `hello-trees` | directoryの出力(tree)、treeと、sourceのdirectoryを入力にする、directory内のfileの編集 |
+| `hello-modes` | 実行bit(sourceの実行bit、toolが作った実行形式、modeの変更でkeyが変わる) |
+| `rust-hello` | (遅い。`CANTOR_E2E_SLOW=1`と、network)Rustのtoolchainを取得して、hello worldをbuildして実行する |
 | `hello-build-errors` | `BUILD.u`が無い、`BUILD.u`の型エラー(UCMのerror)、別のpackageのtargetを定義している、未定義のtarget |

@@ -1,0 +1,6 @@
+[frontend] cached   rust/BUILD.u
+[cached]  //rust:rustc-archive
+[cached]  //rust:std-archive
+[cached]  //rust:toolchain
+[cached]  //rust:hello
+[passed]  //rust:hello

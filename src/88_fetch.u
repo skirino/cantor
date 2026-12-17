@@ -1,0 +1,29 @@
+use lib.base
+
+-- Fetching from the network: an Action with the network policy on, that downloads a file and
+-- verifies its SHA-256. Without a matching checksum the Action fails, so a changed or tampered
+-- file never becomes an input. Once the result is cached, the source may disappear.
+
+cantor.fetch.safe : Text -> Boolean
+cantor.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+) (Text.toCharList t)
+
+-- url, sha256 of the file, output file name, platform
+cantor.fetch.spec : Text -> Text -> Text -> Text -> cantor.ActionSpec
+cantor.fetch.spec url sha256 file platform =
+  if cantor.fetch.safe url && cantor.fetch.safe sha256 && cantor.fetch.safe file then
+    script = "/usr/bin/curl -fsSL --retry 3 -o " ++ file ++ " " ++ url ++ " && echo '" ++ sha256 ++ "  " ++ file ++ "' | /usr/bin/shasum -a 256 -c -"
+    cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", script] [] [file] [] platform true 900
+  else
+    -- BUILD.u evaluation is pure: an unsafe value yields an Action that fails with a clear message
+    cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo 'cantor.fetch.spec: unsafe characters in the url, checksum or file name' 1>&2; exit 2"] [] [file] [] platform false 10
+
+cantor.tests.fetch : '{IO, Exception} [Result]
+cantor.tests.fetch = do
+  good = cantor.fetch.spec "https://example.org/a-b_c.tar.xz" "ab12" "a.tar.xz" "macos-arm64"
+  bad = cantor.fetch.spec "https://example.org/x; rm -rf /" "ab12" "a.tar.xz" "macos-arm64"
+  networkOf = cases cantor.ActionSpec.ActionSpec _ _ _ _ _ n _ -> n
+  scriptOf = cases cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> Text.join " " argv
+  [ cantor.test.check "a fetch Action has the network policy on" (networkOf good)
+  , cantor.test.check "a fetch Action verifies the checksum" (Text.contains "shasum -a 256 -c" (scriptOf good))
+  , cantor.test.check "an unsafe url never reaches a shell command" (not (networkOf bad) && not (Text.contains "rm -rf" (scriptOf bad)))
+  ]

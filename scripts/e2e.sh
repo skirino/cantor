@@ -5,7 +5,8 @@
 #   scripts/e2e.sh hello-basic  run the named case(s)
 #   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
-# A case may have a `requires` file: commands (one per line) that must exist, or the case is skipped.
+# A case may have a `requires` file, or the case is skipped. One requirement per line:
+#   <command>   must exist;  env:NAME   must be set;  url:URL   must be reachable (curl -I).
 # Layout (see e2e/README.md):
 #   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
@@ -97,7 +98,12 @@ for c in "${cases[@]}"; do
   missing=""
   if [ -f "$case_dir/requires" ]; then
     while IFS= read -r cmd; do
-      if [ -n "$cmd" ] && ! command -v "$cmd" >/dev/null 2>&1; then missing="$cmd"; fi
+      case "$cmd" in
+        "") ;;
+        env:*) envname="${cmd#env:}"; if [ -z "${!envname:-}" ]; then missing="$cmd"; fi ;;
+        url:*) if ! curl -fsI -m 10 "${cmd#url:}" >/dev/null 2>&1; then missing="$cmd"; fi ;;
+        *) if ! command -v "$cmd" >/dev/null 2>&1; then missing="$cmd"; fi ;;
+      esac
     done < "$case_dir/requires"
   fi
   if [ -n "$missing" ]; then echo "case $c (skipped: needs $missing)"; continue; fi
