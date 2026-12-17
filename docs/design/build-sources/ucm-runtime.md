@@ -29,6 +29,7 @@ process 内で評価(Provider の値は、型付きのまま受け渡す)
 - 今の`BUILD.u`は、dataだけを返すため、code entryは、空である。関数の値を含む場合に必要になる`Code.cache_`の経路は、まだ使っていない。
 - **cacheのkey**: `BUILD.u`の内容、libraryの指紋(libraryのsourceの内容とcantorの版)から作る。specが定める「定義のclosureのhash」ではなく、sourceの内容で代用している。
 - **frontendのcodebase**: cantorの定義を持つUCMのcodebase(開発用のcodebaseを流用)を、環境変数で渡す。利用者の環境で、このcodebaseを用意する方法(libraryのsourceの配布、またはShareでの公開)は、未決。
+- **labelとpackageの対応**: label `//a/b:x`は、package `a/b`の`<root>/a/b/BUILD.u`に定義される。`//:x`は`<root>/BUILD.u`である。targetのlabelのpackageが、定義した`BUILD.u`のpackageと違えば、error。出力は`<root>/cantor-out/<package>/<name>/`に置く。文法は[query解決](../../spec/planning/query-resolution.md)。
 - package(`BUILD.u`)をまたぐ依存は、依存先のpackageの`BUILD.u`も、順に読み込む。
 
 ## 型の照合(未決)

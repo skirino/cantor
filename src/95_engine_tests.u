@@ -197,3 +197,23 @@ cantor.tests.engineParallel = do
     , cantor.test.check "fail-fast: the build fails and later targets are not started"
         (Either.isLeft stoppedRun && startedAfterStop == 2)
     ]
+
+cantor.tests.labels : '{IO, Exception} [Result]
+cantor.tests.labels = do
+  ok t = Either.isRight (catch do cantor.label.parse t)
+  bad t = Either.isLeft (catch do cantor.label.parse t)
+  rootLabel = cantor.label.parse "//:tool"
+  nested = cantor.label.parse "//a/b-c/d_e:x.y+z"
+  [ cantor.test.check "package and name" (ok "//app:test")
+  , cantor.test.check "nested packages, dots, dashes and plus" (ok "//a/b-c/d_e:x.y+z")
+  , cantor.test.check "the root package" (ok "//:tool" && cantor.label.package rootLabel == "" && cantor.label.name rootLabel == "tool")
+  , cantor.test.check "package and name of a nested label" (cantor.label.package nested == "a/b-c/d_e" && cantor.label.name nested == "x.y+z")
+  , cantor.test.check "no leading //" (bad "app:test")
+  , cantor.test.check "no name" (bad "//app" && bad "//app:")
+  , cantor.test.check "two colons" (bad "//app:a:b")
+  , cantor.test.check "empty and dot segments" (bad "//a//b:x" && bad "//a/:x" && bad "//./a:x" && bad "//a/../b:x" && bad "//.hidden:x")
+  , cantor.test.check "cantor-out is not a package" (bad "//cantor-out:x" && bad "//a/cantor-out:x")
+  , cantor.test.check "spaces, slashes in names and wildcards" (bad "//a:b c" && bad "//a:b/c" && bad "//a:*" && bad "//...:all")
+  , cantor.test.check "a name may not start with a dot or dash" (bad "//a:.x" && bad "//a:-x")
+  , cantor.test.check "a package segment may not start with a dash" (bad "//-a:x")
+  ]

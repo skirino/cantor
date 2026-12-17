@@ -1,0 +1,8 @@
+[frontend] compiled tools/BUILD.u
+[frontend] compiled BUILD.u
+[frontend] compiled a/b/c/BUILD.u
+[ran]     //:top
+[ran]     //a/b/c:deep
+[ran]     //tools:both
+built //tools:both
+  $WORK/cantor-out/tools/both/both.txt

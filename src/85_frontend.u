@@ -211,7 +211,7 @@ cantor.frontend.loadPackageX :
   cantor.frontend.Config -> cantor.Store -> Text -> Text -> cantor.Configuration
   ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], cantor.frontend.Status)
 cantor.frontend.loadPackageX config store repo package configuration =
-  buildPath = repo ++ "/" ++ package ++ "/BUILD.u"
+  buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
     source = FilePath.readFile (FilePath buildPath)
@@ -242,7 +242,7 @@ cantor.frontend.loadClosureX config store repo configuration roots =
         addTarget acc t =
           label = cantor.target.label t
           if cantor.label.package label != package then
-            cantor.fail ("target " ++ cantor.label.text label ++ " is defined in " ++ package ++ "/BUILD.u, but belongs to package " ++ cantor.label.package label)
+            cantor.fail ("target " ++ cantor.label.text label ++ " is defined in " ++ cantor.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.label.package label)
           else if Map.contains (cantor.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.label.text label)
           else Map.insert (cantor.label.text label) t acc
         added = List.foldLeft addTarget targets ts

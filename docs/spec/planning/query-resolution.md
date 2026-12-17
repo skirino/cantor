@@ -10,7 +10,18 @@ queryまたはtarget patternを、評価すべきtargetと必要なpackageへ解
 
 - repositoryのrootは、[repo設定](../build-sources/settings.md)のfileがある、最も近い祖先のdirectoryである。コマンドは、rootの中のどのdirectoryからでも実行できる。rootが見つからなければ、errorとする。
 - labelは、`//`で始まる場合は、rootからの形である。`:`で始まる場合は、コマンドを実行した場所のpackageを基準にする。
-- labelの文法の詳細は、未決事項に従う。
+- labelの文法は次のとおり。
+
+```text
+label   = "//" package ":" name
+package = ""  |  segment ("/" segment)*       "" はrepositoryのroot(`//:name`)
+segment = 先頭が英数字か`_`、続きが英数字、`_`、`.`、`-`。ただし`cantor-out`は不可
+name    = 先頭が英数字か`_`、続きが英数字、`_`、`.`、`+`、`-`
+```
+
+  空のsegment、`.`、`..`、先頭が`.`のsegment、空のname、空白、`*`は、errorとする。`:`で始まる相対labelは、コマンドを実行したpackageを基準にする(rootで実行すれば`//:name`)。
+- packageは、repositoryのrootからの相対pathで識別する。packageは入れ子にできる(`//a`と`//a/b`は別のpackage)。入れ子のpackageは、外側のpackageに属するsourceを妨げない。
+- 文法に反するlabelは、build / test / queryを始める前に、使い方のerrorとする。
 
 ## 要求
 
@@ -38,7 +49,7 @@ repo共通設定と外部labelを解決
 
 ## 未決事項
 
-- labelの具体的な文法と、外部labelからUnison definitionへのmapping
+- 外部labelからUnison definitionへのmapping(designが定める`BUILD.u`方式は、[ucm-runtime](../../design/build-sources/ucm-runtime.md))。target pattern(`//...`、`//pkg/...`、`:all`)の文法
 - packageごとのmultiple source / discovery recipeを許可する場合の探索順
 - 明示的なdiscoveryを含むqueryにおいて、全target列挙を遅延させるAPI
 - `select`、cross compilation、configurationをqueryとtarget instantiationのどこに表現するか。初期は、利用者が明示した、または既定で決まる単一のconfigurationに限定する([configurationの選択](../execution/platform.md))。platformごとにtargetの定義を分岐する`select`は初期は設けない。configurationは対象platformを含み、クロスコンパイルは扱わない([対応platform](../execution/platform.md))。

@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+top : cantor.TargetSpec
+top =
+  TargetSpec
+    (Label "//:top")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "top.txt"]
+      [("in", SourceRef "data.txt")]
+      ["top.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["top.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [top]

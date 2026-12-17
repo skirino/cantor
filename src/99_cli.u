@@ -36,8 +36,8 @@ cantor.cli.statusLine l = cases
 
 cantor.cli.frontendLine : (Text, cantor.frontend.Status) -> Text
 cantor.cli.frontendLine = cases (package, s) -> match s with
-  cantor.frontend.Status.Compiled -> "[frontend] compiled " ++ package ++ "/BUILD.u"
-  cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ package ++ "/BUILD.u"
+  cantor.frontend.Status.Compiled -> "[frontend] compiled " ++ cantor.package.path package "BUILD.u"
+  cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ cantor.package.path package "BUILD.u"
 
 cantor.cli.usage : Text
 cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] <//package:name>... | cantor version"
@@ -194,7 +194,7 @@ cantor.cli.failuresOf = cases cantor.engine.Report.Report statuses _ _ ->
   List.flatMap failureOf statuses
 
 cantor.cli.outDir : cantor.engine.Config -> cantor.Label -> Text
-cantor.cli.outDir config l = cantor.engine.Config.repo config ++ "/cantor-out/" ++ cantor.label.package l ++ "/" ++ cantor.label.name l
+cantor.cli.outDir config l = cantor.engine.Config.repo config ++ "/cantor-out/" ++ cantor.package.path (cantor.label.package l) (cantor.label.name l)
 
 cantor.cli.writeLog : Text -> Text ->{IO, Exception} ()
 cantor.cli.writeLog path log =

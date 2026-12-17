@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+deep : cantor.TargetSpec
+deep =
+  TargetSpec
+    (Label "//a/b/c:deep")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "deep.txt"]
+      [("in", SourceRef "a/b/c/data.txt")]
+      ["deep.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["deep.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [deep]

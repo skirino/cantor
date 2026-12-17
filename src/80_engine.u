@@ -47,10 +47,38 @@ cantor.engine.cacheStore config key result = match cantor.engine.Config.mode con
 cantor.label.text : cantor.Label -> Text
 cantor.label.text = cases cantor.Label.Label t -> t
 
+-- Label grammar (docs/spec/planning/query-resolution.md):
+--   label   = "//" package ":" name
+--   package = ""  (the repository root)  |  segment ("/" segment)*
+--   segment = a letter, digit or "_", then letters, digits, "_", "." or "-"; not "cantor-out"
+--   name    = a letter, digit or "_", then letters, digits, "_", ".", "+" or "-"
+cantor.label.isWordStart : Char -> Boolean
+cantor.label.isWordStart c = Text.contains (Char.toText c) "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+
+cantor.label.isWordPart : Text -> Char -> Boolean
+cantor.label.isWordPart extra c = cantor.label.isWordStart c || Text.contains (Char.toText c) extra
+
+cantor.label.validWord : Text -> Text -> Boolean
+cantor.label.validWord extra w = match Text.toCharList w with
+  [] -> false
+  c +: rest -> cantor.label.isWordStart c && List.all (cantor.label.isWordPart extra) rest
+
+cantor.label.validPackage : Text -> Boolean
+cantor.label.validPackage p =
+  p == "" || List.all (seg -> seg != "cantor-out" && cantor.label.validWord ".-" seg) (Text.split ?/ p)
+
 cantor.label.parse : Text ->{Exception} cantor.Label
 cantor.label.parse t =
-  if Text.startsWith "//" t && Text.contains ":" t then cantor.Label.Label t
-  else cantor.failUser ("invalid label (expected //package:name): " ++ t)
+  bad _ = cantor.failUser ("invalid label (expected //package:name, see docs/spec/planning/query-resolution.md): " ++ t)
+  if not (Text.startsWith "//" t) then bad()
+  else match Text.split ?: (Text.drop 2 t) with
+    [package, name] ->
+      if cantor.label.validPackage package && cantor.label.validWord ".+-" name then cantor.Label.Label t else bad()
+    _ -> bad()
+
+-- A path inside a package directory ("" is the repository root): <package>/<rel>
+cantor.package.path : Text -> Text -> Text
+cantor.package.path package rel = if package == "" then rel else package ++ "/" ++ rel
 
 cantor.label.package : cantor.Label -> Text
 cantor.label.package l =
@@ -318,7 +346,7 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
   outputs = match Map.get (cantor.label.text label) allOutputs with
     Some m -> Map.toList m
     None -> []
-  dir = repo ++ "/cantor-out/" ++ cantor.label.package label ++ "/" ++ cantor.label.name label
+  dir = repo ++ "/cantor-out/" ++ cantor.package.path (cantor.label.package label) (cantor.label.name label)
   List.map
     (path ->
       match List.find (cases (p, _) -> p == path) outputs with

@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+both : cantor.TargetSpec
+both =
+  TargetSpec
+    (Label "//tools:both")
+    [Label "//:top", Label "//a/b/c:deep"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/bin/cat top.txt deep.txt > both.txt"]
+      [("top.txt", OutputRef (Label "//:top") "top.txt"), ("deep.txt", OutputRef (Label "//a/b/c:deep") "deep.txt")]
+      ["both.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["both.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [both]
