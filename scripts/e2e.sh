@@ -8,6 +8,7 @@
 # A case may have a `requires` file, or the case is skipped. One requirement per line:
 #   <command>   must exist;  env:NAME   must be set;  url:URL   must be reachable (curl -I).
 # Layout (see e2e/README.md):
+#   e2e/<case>/<NN-step>/remove          optional: paths (one per line, relative to the work directory) deleted before tree/ is copied
 #   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
 #   e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
@@ -36,6 +37,15 @@ fail() { echo "  FAIL: $1" >&2; failures=$((failures + 1)); }
 run_step() {
   local case_dir="$1" step="$2" work="$3"
   local sdir="$case_dir/$step"
+  if [ -f "$sdir/remove" ]; then
+    while IFS= read -r line; do
+      case "$line" in
+        "") ;;
+        /*|*..*) fail "$step: remove: path must be relative and stay in the work directory: $line" ;;
+        *) rm -rf "${work:?}/$line" ;;
+      esac
+    done < "$sdir/remove"
+  fi
   if [ -d "$sdir/tree" ]; then
     # replace files (not overwrite): an existing file would keep its old mode
     (cd "$sdir/tree" && find . -type f) | while IFS= read -r f; do rm -f "$work/$f"; done
