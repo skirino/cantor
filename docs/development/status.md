@@ -17,6 +17,7 @@
 | network取得とtoolchain | networkを許可した取得Action(checksum検証)。Rustのtoolchainを取得して、hello worldをbuildして実行する(遅いe2e) | `src/88_fetch.u`、`e2e/rust-hello/` |
 | ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く。tree内の相対symlinkを保つ。部分path(`OutputRef l "out/sub"`)を入力にできる | `src/52_tree.u`、`src/54_acache.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
+| source snapshot | build中のsource、`BUILD.u`、`cantor.toml`の編集を、終了時に検出して失敗にする。repositoryの外を指すsymlinkはerror | `src/80_engine.u`、`src/99_cli.u`、[設計](../design/build-sources/source-snapshot.md) |
 | discovery | `BUILD.u`は、`cantor.Build`(`readFile`、`listDir`)で、repoのfileとdirectoryを読める。読み取り集合を記録し、変化でinstantiationを無効にする | `src/11_build.u`、`src/46_buildrun.u` |
 | 動的graph拡張 | `BUILD.u`の任意の`expansions`。anchorのoutputの内容から、targetを追加する(追加のみ、一段、同じpackage) | `src/81_expand.u`、[設計](../design/language-rules/dynamic-expansion.md) |
 
@@ -28,7 +29,6 @@
 - 動的graph拡張の制限: 静的に宣言したtargetは、追加されたtargetに依存できない。拡張結果の個別cacheは無い。
 - **Linuxのsandbox**(cantor-kfv)。
 - **target pattern**(`//...`)、label文法の確定(cantor-ya4)。
-- spec側の未決の整理: source snapshot(cantor-yot)、plan側cacheの保存先(cantor-35w)。
 
 ## 簡略化していること
 

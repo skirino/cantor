@@ -85,7 +85,7 @@ cantor.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], cleanup : Text, showOutput : Boolean, jobs : Nat }
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], definitions : [(Text, cantor.Digest)], cleanup : Text, showOutput : Boolean, jobs : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.cli.absoluteLabel : Text -> Text -> Text
@@ -154,6 +154,8 @@ cantor.cli.prepare args =
     matched = List.flatMap matchOne patternPackages
     labels = List.distinct (explicit ++ matched)
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
+    buildFiles = List.map (pkg -> cantor.package.path pkg "BUILD.u") (List.map at1 frontendStatuses)
+    definitions = List.map (p -> (p, cantor.Digest.ofFile (FilePath (repo ++ "/" ++ p)))) (buildFiles :+ "cantor.toml")
     (storeRoot, cleanup) = match mode with
       cantor.engine.CacheMode.Off ->
         cantor.fs.mkdirp (mainRoot ++ "/scratch")
@@ -162,7 +164,19 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
     config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironment())
-    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
+    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
+
+-- The first build definition (or settings file) whose content is not what the build started with.
+cantor.cli.editedDefinition : Text -> [(Text, cantor.Digest)] ->{IO} Optional Text
+cantor.cli.editedDefinition repo definitions =
+  differs = cases (p, d) ->
+    now = catch do cantor.Digest.ofFile (FilePath (repo ++ "/" ++ p))
+    match now with
+      Right x -> cantor.Digest.toHex x != cantor.Digest.toHex d
+      Left _ -> true
+  match List.find differs definitions with
+    Some (p, _) -> Some p
+    None -> None
 
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.cli.withSession : [Text] -> (cantor.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
@@ -171,9 +185,16 @@ cantor.cli.withSession args f =
   result = catch do f session
   cleanup = cantor.cli.Session.cleanup session
   if cleanup != "" then cantor.worker.rmrf cleanup else ()
+  repo = cantor.engine.Config.repo (cantor.cli.Session.config session)
+  -- the build definitions and the settings are part of the snapshot of the build
+  edited = cantor.cli.editedDefinition repo (cantor.cli.Session.definitions session)
   match result with
     Left e -> Exception.raise e
-    Right n -> n
+    Right n -> match edited with
+      Some p ->
+        Handle.putText Handle.stdErr ("error: " ++ p ++ " changed during the build (build again)\n")
+        if n == 0 then 1 else n
+      None -> n
 
 -- Starts the local pool (a broker and workers); `f` gets a function that runs an Action through it.
 -- The pool is always stopped.

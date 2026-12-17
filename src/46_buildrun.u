@@ -18,6 +18,7 @@ cantor.build.fileDigest : Text -> Text ->{IO, Exception} Optional (cantor.Digest
 cantor.build.fileDigest repo path =
   full = cantor.build.full repo path
   if FilePath.exists (FilePath full) && not (FilePath.isDirectory (FilePath full)) then
+    cantor.repo.requireInside repo full
     bytes = FilePath.readFile (FilePath full)
     Some (cantor.Digest.ofBytes bytes, bytes)
   else None
@@ -26,6 +27,7 @@ cantor.build.listing : Text -> Text ->{IO, Exception} Optional [Text]
 cantor.build.listing repo path =
   full = cantor.build.full repo path
   if FilePath.exists (FilePath full) && FilePath.isDirectory (FilePath full) then
+    cantor.repo.requireInside repo full
     names = List.map FilePath.toText (FilePath.directoryContents (FilePath full))
     visible = List.filter (n -> n != "." && n != ".." && not (Text.startsWith "." n) && n != "cantor-out") names
     Some (List.sortBy id visible)

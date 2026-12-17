@@ -29,3 +29,17 @@ cantor.proc.runInherit exe args =
   code = IO.Process.wait p
   (code, Text.fromUtf8 (IO.concurrent.Promise.read po), Text.fromUtf8 (IO.concurrent.Promise.read pe))
 
+-- The real path of an existing file or directory (symbolic links resolved).
+cantor.repo.realpath : Text ->{IO, Exception} Text
+cantor.repo.realpath p =
+  (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" ["-f", p]
+  Text.trim out
+
+-- A symbolic link in the repository may lead anywhere inside it; one that leads outside is an
+-- error (the content would not be part of the repository snapshot). `full` must exist.
+cantor.repo.requireInside : Text -> Text ->{IO, Exception} ()
+cantor.repo.requireInside repo full =
+  real = cantor.repo.realpath full
+  root = cantor.repo.realpath repo
+  if real == root || Text.startsWith (root ++ "/") real then ()
+  else cantor.fail ("a symlink leads outside the repository: " ++ full ++ " -> " ++ real)

@@ -150,7 +150,13 @@ cantor.engine.sourcePath repo rel =
 -- outputs: label text -> (declared output path -> digest)
 cantor.engine.resolve :
   cantor.engine.Config -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
-cantor.engine.resolve config outputs = cases
+cantor.engine.resolve config outputs action =
+  cantor.engine.resolveRecording config (_ _ -> ()) outputs action
+
+-- Like resolve; `record` gets every source path with the digest that was taken of it.
+cantor.engine.resolveRecording :
+  cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+cantor.engine.resolveRecording config record outputs = cases
   cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
     platform = cantor.engine.Config.platformId config
     store = cantor.engine.Config.store config
@@ -159,8 +165,12 @@ cantor.engine.resolve config outputs = cases
       cantor.ArtifactRef.SourceRef rel ->
         file = FilePath (cantor.engine.sourcePath repo rel)
         if not (FilePath.exists file) then cantor.fail ("source file not found: " ++ rel)
-        else if FilePath.isDirectory file then (path, cantor.tree.put store (cantor.engine.sourcePath repo rel))
-        else (path, cantor.fs.fileDigest store (cantor.engine.sourcePath repo rel))
+        else
+          cantor.repo.requireInside repo (cantor.engine.sourcePath repo rel)
+          d = if FilePath.isDirectory file then cantor.tree.put store (cantor.engine.sourcePath repo rel)
+              else cantor.fs.fileDigest store (cantor.engine.sourcePath repo rel)
+          record rel d
+          (path, d)
       cantor.ArtifactRef.OutputRef label name ->
         match Map.get (cantor.label.text label) outputs with
           None -> cantor.fail ("upstream target has not been built: " ++ cantor.label.text label)
@@ -177,6 +187,23 @@ cantor.engine.resolve config outputs = cases
                     None -> cantor.fail ("upstream target has no " ++ name ++ ": " ++ cantor.label.text label)
     resolved = List.map resolveOne inputs
     cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.actionProtocolVersion
+
+-- The first of the recorded source paths whose content is not what was taken (or that is gone):
+-- the repository was edited during the build.
+cantor.engine.sourceChanged : cantor.engine.Config -> [(Text, cantor.Digest)] ->{IO} Optional Text
+cantor.engine.sourceChanged config reads =
+  store = cantor.engine.Config.store config
+  repo = cantor.engine.Config.repo config
+  changed = cases (rel, d) ->
+    now = catch do
+      full = cantor.engine.sourcePath repo rel
+      if FilePath.isDirectory (FilePath full) then cantor.tree.put store full else cantor.fs.fileDigest store full
+    match now with
+      Right x -> cantor.Digest.toHex x != cantor.Digest.toHex d
+      Left _ -> true
+  match List.find changed (List.distinct reads) with
+    Some (rel, _) -> Some rel
+    None -> None
 
 -- ---------------------------------------------------------------------------------------------
 -- Build
@@ -239,6 +266,8 @@ cantor.engine.build config run targets keepGoing progress roots =
     Some (_, p) -> p
     None -> cantor.fail ("internal error: no task for " ++ cantor.label.text label)
   stopped = TVar.newIO false
+  sourceReads = TVar.newIO []
+  recordSource rel d = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, d))
   running = TVar.newIO Map.empty
   printState = TVar.newIO (0, Map.empty)
   printLock = MVar.new ()
@@ -311,7 +340,7 @@ cantor.engine.build config run targets keepGoing progress roots =
     else
       outputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) depOutcomes)
       attempt = catch do
-        action = cantor.engine.resolve config outputs (cantor.target.action t)
+        action = cantor.engine.resolveRecording config recordSource outputs (cantor.target.action t)
         runShared (cantor.ActionKey.of action) action label
       match attempt with
         Right (result, status) -> cantor.engine.Outcome.Outcome status (Some result)
@@ -342,6 +371,10 @@ cantor.engine.build config run targets keepGoing progress roots =
     cantor.engine.Status.Failed _ -> true
     _ -> false
   firstFailure = List.find isFailed statuses
+  -- one build sees one version of the sources: an edit during the build fails it
+  match cantor.engine.sourceChanged config (TVar.readIO sourceReads) with
+    Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
+    None -> ()
   built = List.filter (cases (_, o) -> Optional.isSome (cantor.engine.Outcome.result o)) outcomes
   resultOf = cases (k, o) -> match cantor.engine.Outcome.result o with
     Some r -> [(k, r)]

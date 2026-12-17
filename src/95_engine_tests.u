@@ -249,3 +249,39 @@ cantor.tests.baseEnvironment = do
     , cantor.test.check "the platform id joins platform and base environment"
         (cantor.platform.fullId "macos-arm64" "macos-15" == "macos-arm64+macos-15")
     ]
+
+cantor.tests.snapshot : '{IO, Exception} [Result]
+cantor.tests.snapshot = do
+  cantor.test.withStore cases store ->
+    root = cantor.Store.root store
+    repo = root ++ "/repo"
+    cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
+    cantor.test.writeText (root ++ "/outside.txt") "secret\n"
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "input.txt", repo ++ "/hello/inside-link.txt"]
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", root ++ "/outside.txt", repo ++ "/hello/outside-link.txt"]
+    config = cantor.engine.Config.default store repo
+    greeting = cantor.Label.Label "//hello:greeting"
+    targetsOf srcPath = Map.fromList [("//hello:greeting", cantor.fixture.copy "//hello:greeting" srcPath "greeting.txt" [] "v1")]
+    -- an edit while the build runs: the Action starts, then the source changes
+    editing action =
+      cantor.test.writeText (repo ++ "/hello/input.txt") "edited\n"
+      cantor.worker.execute store action
+    quiet = cantor.worker.execute store
+    -- (first: a cache hit would not run the Action, so nothing would edit the source)
+    edited = catch do cantor.engine.build config editing (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
+    unchanged = catch do cantor.engine.build config quiet (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
+    viaInsideLink = catch do cantor.engine.build config quiet (targetsOf "hello/inside-link.txt") false cantor.test.noProgress [greeting]
+    viaOutsideLink = catch do cantor.engine.build config quiet (targetsOf "hello/outside-link.txt") false cantor.test.noProgress [greeting]
+    msgHas needle = cases
+      Left f -> Text.contains needle (cantor.failureText f)
+      Right _ -> false
+    readThrough path = catch do
+      (_, _) = cantor.build.eval repo (p -> Optional.getOrElse "" (cantor.Build.readFile path)) ""
+      ()
+    [ cantor.test.check "a build without edits passes the snapshot check" (Either.isRight unchanged)
+    , cantor.test.check "a source edited during the build fails the build" (msgHas "source changed during the build: hello/input.txt" edited)
+    , cantor.test.check "a symlink inside the repository is followed" (Either.isRight viaInsideLink)
+    , cantor.test.check "a symlink to outside the repository is an error" (msgHas "a symlink leads outside the repository" viaOutsideLink)
+    , cantor.test.check "BUILD.u reading a symlink to outside is an error" (Either.isLeft (readThrough "hello/outside-link.txt"))
+    , cantor.test.check "BUILD.u reading a symlink inside is fine" (Either.isRight (readThrough "hello/inside-link.txt"))
+    ]
