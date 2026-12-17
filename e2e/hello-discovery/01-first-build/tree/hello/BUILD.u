@@ -1,0 +1,39 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+copy : Text -> cantor.TargetSpec
+copy name =
+  TargetSpec
+    (Label ("//hello:copy-" ++ name))
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "out.txt"]
+      [("in", SourceRef ("hello/inputs/" ++ name))]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
+
+combine : [Text] -> cantor.TargetSpec
+combine names =
+  TargetSpec
+    (Label "//hello:all")
+    (List.map (n -> Label ("//hello:copy-" ++ n)) names)
+    (ActionSpec
+      ["/bin/sh", "-c", "/bin/cat part-*.txt > all.txt"]
+      (List.map (n -> ("part-" ++ n ++ ".txt", OutputRef (Label ("//hello:copy-" ++ n)) "out.txt")) names)
+      ["all.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["all.txt"]
+    None
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets _ =
+  names = Optional.getOrElse [] (cantor.Build.listDir "hello/inputs")
+  List.map copy names List.++ [combine names]

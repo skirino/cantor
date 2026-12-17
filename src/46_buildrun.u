@@ -1,0 +1,114 @@
+use lib.base
+
+-- Handler of the Build ability, read-set validation and its encoding.
+
+cantor.build.checkPath : Text ->{Exception} Text
+cantor.build.checkPath p =
+  if Text.startsWith "/" p || List.contains ".." (Text.split ?/ p) then
+    cantor.fail ("BUILD.u may only read inside the repository: " ++ p)
+  else p
+
+cantor.build.full : Text -> Text ->{Exception} Text
+cantor.build.full repo path =
+  rel = cantor.build.checkPath path
+  if rel == "" || rel == "." then repo else repo ++ "/" ++ rel
+
+-- The content digest of a repository file (None if it is missing or a directory).
+cantor.build.fileDigest : Text -> Text ->{IO, Exception} Optional (cantor.Digest, Bytes)
+cantor.build.fileDigest repo path =
+  full = cantor.build.full repo path
+  if FilePath.exists (FilePath full) && not (FilePath.isDirectory (FilePath full)) then
+    bytes = FilePath.readFile (FilePath full)
+    Some (cantor.Digest.ofBytes bytes, bytes)
+  else None
+
+cantor.build.listing : Text -> Text ->{IO, Exception} Optional [Text]
+cantor.build.listing repo path =
+  full = cantor.build.full repo path
+  if FilePath.exists (FilePath full) && FilePath.isDirectory (FilePath full) then
+    names = List.map FilePath.toText (FilePath.directoryContents (FilePath full))
+    visible = List.filter (n -> n != "." && n != ".." && not (Text.startsWith "." n) && n != "cantor-out") names
+    Some (List.sortBy id visible)
+  else None
+
+-- Evaluates `f arg` with the Build ability handled against the repository, and returns the result
+-- with the reads it made.
+cantor.build.eval : Text -> (a ->{cantor.Build} b) -> a ->{IO, Exception} (b, [cantor.build.Read])
+cantor.build.eval repo f arg =
+  reads = IO.ref []
+  record r = IO.ref.modify reads (xs -> xs :+ r)
+  go : Request {cantor.Build} b ->{IO, Exception} b
+  go = cases
+    { result } -> result
+    { cantor.Build.readFile path -> resume } ->
+      found = cantor.build.fileDigest repo path
+      record (cantor.build.Read.ReadFile path (match found with
+        Some (d, _) -> Some d
+        None -> None))
+      content = match found with
+        Some (_, bytes) -> Some (Text.fromUtf8 bytes)
+        None -> None
+      handle resume content with go
+    { cantor.Build.listDir path -> resume } ->
+      names = cantor.build.listing repo path
+      record (cantor.build.Read.ListDir path names)
+      handle resume names with go
+  result = handle f arg with go
+  (result, Ref.read reads)
+
+-- True if every read would return the same today.
+cantor.build.holds : Text -> [cantor.build.Read] ->{IO, Exception} Boolean
+cantor.build.holds repo reads =
+  same = cases
+    cantor.build.Read.ReadFile path expected ->
+      now = match cantor.build.fileDigest repo path with
+        Some (d, _) -> Some (cantor.Digest.toHex d)
+        None -> None
+      want = match expected with
+        Some d -> Some (cantor.Digest.toHex d)
+        None -> None
+      Optional.getOrElse "<none>" now == Optional.getOrElse "<none>" want
+    cantor.build.Read.ListDir path expected ->
+      now = match cantor.build.listing repo path with
+        Some names -> Text.join "\n" names
+        None -> "<none>"
+      want = match expected with
+        Some names -> Text.join "\n" names
+        None -> "<none>"
+      now == want
+  List.all same reads
+
+cantor.build.encodeRead : cantor.build.Read -> Bytes
+cantor.build.encodeRead = cases
+  cantor.build.Read.ReadFile path d ->
+    cantor.canon.nat 0 Bytes.++ cantor.canon.text path Bytes.++ (match d with
+      Some x -> cantor.canon.nat 1 Bytes.++ cantor.canon.digest x
+      None -> cantor.canon.nat 0)
+  cantor.build.Read.ListDir path names ->
+    cantor.canon.nat 1 Bytes.++ cantor.canon.text path Bytes.++ (match names with
+      Some l -> cantor.canon.nat 1 Bytes.++ cantor.canon.list cantor.canon.text l
+      None -> cantor.canon.nat 0)
+
+cantor.build.readRead : Bytes ->{Exception} (cantor.build.Read, Bytes)
+cantor.build.readRead b =
+  (kind, r0) = cantor.codec.readNat b
+  (path, r1) = cantor.codec.readText r0
+  (present, r2) = cantor.codec.readNat r1
+  if kind == 0 then
+    if present == 1 then
+      (d, r3) = cantor.codec.readDigest r2
+      (cantor.build.Read.ReadFile path (Some d), r3)
+    else (cantor.build.Read.ReadFile path None, r2)
+  else
+    if present == 1 then
+      (l, r3) = cantor.codec.readList cantor.codec.readText r2
+      (cantor.build.Read.ListDir path (Some l), r3)
+    else (cantor.build.Read.ListDir path None, r2)
+
+cantor.build.encodeReads : [cantor.build.Read] -> Bytes
+cantor.build.encodeReads reads = cantor.canon.list cantor.build.encodeRead reads
+
+cantor.build.decodeReads : Bytes ->{Exception} [cantor.build.Read]
+cantor.build.decodeReads b =
+  (reads, _) = cantor.codec.readList cantor.build.readRead b
+  reads

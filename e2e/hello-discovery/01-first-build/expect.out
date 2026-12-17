@@ -1,0 +1,6 @@
+[frontend] compiled hello/BUILD.u
+[ran]     //hello:copy-a
+[ran]     //hello:copy-b
+[ran]     //hello:all
+built //hello:all
+  $WORK/cantor-out/hello/all/all.txt

@@ -43,6 +43,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
 | `hello-edit-build` | `BUILD.u`の編集: 無関係なtargetの定義を変えても、他のtargetは再実行されない。targetの定義を変えると、そのtargetだけが再実行される |
 | `hello-cross-package` | package(`BUILD.u`)をまたぐ依存。依存先のpackageも読み込まれ、sourceの編集で両方が再実行される |
 | `hello-trees` | directoryの出力(tree)、treeと、sourceのdirectoryを入力にする、directory内のfileの編集 |
+| `hello-discovery` | BUILD.uが`cantor.Build`でdirectoryを読み、targetを生成する。入力の追加と編集で、instantiationが無効になる |
 | `hello-modes` | 実行bit(sourceの実行bit、toolが作った実行形式、modeの変更でkeyが変わる) |
 | `rust-hello` | (遅い。`CANTOR_E2E_SLOW=1`と、network)Rustのtoolchainを取得して、hello worldをbuildして実行する |
 | `hello-build-errors` | `BUILD.u`が無い、`BUILD.u`の型エラー(UCMのerror)、別のpackageのtargetを定義している、未定義のtarget |

@@ -1,0 +1,17 @@
+use lib.base
+
+-- What a BUILD.u may do while it is evaluated: read the repository as it is now. Nothing else (no
+-- IO, no process, no network). The build tool handles these operations (src/46_buildrun.u) and
+-- records every read, so that a cached evaluation can be validated later.
+--   readFile path  the content of a repository file, None if it does not exist (UTF-8 text)
+--   listDir path   the names in a directory, sorted by bytes; None if it is not a directory.
+--                  Entries starting with "." and "cantor-out" are not listed.
+-- Paths are relative to the repository root; absolute paths and ".." are errors.
+ability cantor.Build where
+  readFile : Text -> Optional Text
+  listDir : Text -> Optional [Text]
+
+-- One read made by an evaluation: what was asked and what came back (the content digest, or the listing).
+unique type cantor.build.Read
+  = ReadFile Text (Optional cantor.Digest)
+  | ListDir Text (Optional [Text])

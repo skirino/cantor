@@ -17,6 +17,7 @@
 | network取得とtoolchain | networkを許可した取得Action(checksum検証)。Rustのtoolchainを取得して、hello worldをbuildして実行する(遅いe2e) | `src/88_fetch.u`、`e2e/rust-hello/` |
 | ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く | `src/52_tree.u`、`src/54_acache.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
+| discovery | `BUILD.u`は、`cantor.Build`(`readFile`、`listDir`)で、repoのfileとdirectoryを読める。読み取り集合を記録し、変化でinstantiationを無効にする | `src/11_build.u`、`src/46_buildrun.u` |
 
 ## 未実装(specにあるが、まだ無い)
 
@@ -24,7 +25,7 @@
 
 - **ArtifactTreeの部分path**: treeの一部だけを入力にする(cantor-8mr)。symlinkと空のdirectoryも、未対応。
 - **組み込みの取得Action、mise**: 取得は、curlとshasumのActionで実現した。workerが検証する形と、miseの調査は、残っている。
-- **動的graph拡張**、**discoveryと読み取り集合**(cantor-845、cantor-3rx)。
+- **動的graph拡張**(cantor-845)。
 - **Linuxのsandbox**(cantor-kfv)、**retry / lease / cancellation**(cantor-cit)、中断時のActionの取り消し。
 - **target pattern**(`//...`)、label文法の確定(cantor-ya4)。
 - spec側の未決の整理: source snapshot(cantor-yot)、plan側cacheの保存先(cantor-35w)。
