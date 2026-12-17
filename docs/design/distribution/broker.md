@@ -21,11 +21,13 @@ build tool ◀──result(id, response)────────── broker �
 - **protocol version**: `cantor.broker.protocolVersion`(今は1)。違うversionを名乗るworkerは、brokerが`rejected <理由>`を返して切断し、workerは、その理由でerrorになる。
 - **routing**: jobは、platform idごとのqueueに入る。workerは、自分のplatform idのqueueから、1つずつjobを取る。workerが全員使用中なら、jobは待つ。
 - **workerが1つも登録されていないplatform**: 待ち時間(既定10秒)の後も、登録がなければ、jobを失敗させる(`no worker is registered for platform ...`)。
-- **workerの喪失**: jobの実行中にworkerが切れたら、そのjobは、失敗として返す(retryしない)。jobを渡す前に切れたら、jobをqueueへ戻す。
-- **local pool**: build toolは、`cantor-broker`と、`-j N`個の`cantor-worker`を、子processとして起動する(brokerは、`cantor-worker`と同じdirectoryにあるものを使う)。brokerは、標準入力が閉じられると終了し、workerは、brokerとの接続が閉じられると終了する。build toolが、異常終了しても、残らない(workerが、実行中のActionは、その終了まで続く)。
+- **lease**: clientは、`submit`に猶予(秒)を含める。値は、Actionのtimeoutに30秒(`cantor.broker.leaseGrace`)を足したもの。brokerは、workerにjobを渡したときから数え、過ぎても応答がなければ、そのworkerの接続を閉じる。
+- **workerの喪失とretry**: jobの実行中にworkerが切れた(または、leaseが切れた)ら、jobは、試行の回数を1つ増やして、queueへ戻る(最大`cantor.broker.maxAttempts` = 3回)。使い切ったら、`the worker was lost while running the job (3 attempts)`で失敗する。戻したjobに、workerが現れなければ、通常の待ち時間の後に失敗する。Actionの失敗(終了状態が0でない)は、responseとして返るため、retryしない。jobを渡す前に切れたら、試行を増やさずに、queueへ戻す。
+- **取り消し**: workerは、jobを別のthreadで実行し、brokerとの接続を読み続ける。接続が閉じたら、実行中のcommandを止める(終了状態143、結果は、送り先が無いので捨てる)。build toolが終了すると、brokerが、標準入力の終了で止まり、workerの接続が閉じるため、実行中のActionも止まる(`scripts/interrupt_test.sh`)。commandが生成した子processは、止まらないことがある。
+- **local pool**: build toolは、`cantor-broker`と、`-j N`個の`cantor-worker`を、子processとして起動する(brokerは、`cantor-worker`と同じdirectoryにあるものを使う)。brokerは、標準入力が閉じられると終了し、workerは、brokerとの接続が閉じられると終了する。build toolが、異常終了しても、残らない(実行中のActionも、上の取り消しで止まる)。
 - 複数のthreadから、同時に`call`できる(clientは、idでresponseを対応づける)。複数のworkerによる並行実行は、testで確認した。engineは、依存のないtargetを並行に実行する([コマンドと終了状態](../execution/cli.md))。
 
 ## 未実装
 
-- lease、deadline、cancellation、retry。
+- clientからの個別の取り消し(今は、接続が閉じたときだけ)。fail-fastで、実行中のActionを止めること。子processの回収。
 - 認証。remoteのbroker(endpointの指定)。clientのprotocol versionの確認(今は、workerだけ)。remoteで、build toolが基盤の環境を知る方法(今は、local poolの前提で、build toolのhostと同じ)。

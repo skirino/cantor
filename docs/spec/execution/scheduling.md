@@ -59,21 +59,21 @@ graph 確定前の finite な target discovery は許可する。discovery の�
 - 対象platformのworkerが、一つも登録されておらず、一定の時間がたっても現れない場合は、errorとする。待つ時間は、[設定](../build-sources/settings.md)で決められる。
 - localのworkerが、起動の途中である間は、登録されるまで待つ([local execution](local-execution.md))。
 
-## 異常系の現時点での扱い
+## 異常系
 
-PoC / remote execution の段階では、少なくとも次を試す。
+Actionは、hermeticであり、出力はworkerのsandboxの中にしか残らず、cacheへの公開は成功時だけ・先勝ちである([Action Cache](../caching/action-cache-identity.md))。そのため、Actionを実行し直しても、結果の意味は変わらない。この性質を前提に、次を定める。
 
-- worker crash、処理中の lease、重複した Action 依頼
-- missing object、定義依存の取得失敗、deserialize 失敗
-- retry、cancellation、timeout
-- 出力・ActionResult・Action Cache の結果整合性
-
-これらの詳細な error 処理規約は未決である。現時点では、crash や missing object を一律に retry 可能 / 不可能と分類せず、何回 retry するか、lease をどの粒度で持つか、cancellation と結果確定をどう調停するかも定めない。dedup の範囲、部分出力の扱い、cache へ結果を公開する時点も同様に、実装と実験の対象とする。
+- **workerの喪失**: Actionの実行中にworkerが失われた(接続が切れた、後述のleaseが切れた)場合、そのActionは、別のworkerで**再実行する**。試行は、最初の実行を含め、**最大3回**とする。3回とも失われたら、失敗とし、試行の回数を含むerrorで返す。
+- **retryしないもの**: Action自体の失敗(終了状態が0でない、timeout、宣言した出力が無い)は、Actionの**結果**であり、retryしない。入力のobjectが無い、Action objectを読めない、といったworkerの処理のerrorも、そのjobのerrorとして返し、retryしない(原因が、別のworkerで直るとは限らないため)。
+- **lease**: workerにjobを渡してから、結果が返るまでの猶予は、Actionのtimeoutに30秒を足したものとする。これを過ぎても結果が返らないworkerは、失われたものとして扱う(接続を閉じる)。leaseは、brokerへの依頼に含まれる制御情報であり、brokerはActionの中身を解釈しない。
+- **利用者による中断・build toolの終了**: build toolとbrokerの接続が閉じると、workerは、実行中のActionのcommandを止める([利用者による中断](build-results.md#利用者による中断))。止められたActionの結果は、捨てる。commandが生成した子processは、止まるとは限らない。
+- **fail-fast**: 失敗した後は、新しいActionを始めない。すでに実行中のActionは、完了まで待つ。
+- 複数のclientやbuildにまたがる、同じActionの重複(dedup)は、扱わない。同じbuildの中では、[一度だけ実行する](#同じbuildの中の重複action)。
 
 ## 未検証前提・未決事項
 
 - 評価、動的拡張、実行を重ねた場合の終了条件、必要 closure の検査範囲、cache 効率を確認する。
-- broker / storage の異常系、duplicate Action の dedup、lease の粒度と結果整合性を設計する。
-- 前述の異常を観測できることと、その回復 semantics が決まっていることは別である。本 spec は後者を仮定しない。
+- storageの異常(接続できない、書き込みに失敗する)の扱い。buildの途中でobject storageへの接続が切れた場合。
+- 子processの回収(commandが作った孫processを、取り消しや時間切れで止める方法)。
 
 関連: [execution 全体](spec.md)、[broker protocol](../distribution/broker-protocol.md)、[Action Cache identity](../caching/action-cache-identity.md)。

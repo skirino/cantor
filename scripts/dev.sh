@@ -75,6 +75,13 @@ cmd_setup() {
 }
 
 cmd_sync() {
+  # After a failed sync the codebase is half-updated, and the next sync on top of it fails with a
+  # misleading message ("Your scratch file has edits to lib.base...Map.insert") even when the source
+  # is fixed. So a failed sync leaves a marker and the next sync starts from a fresh codebase.
+  if [ -e "$DEV/sync-failed" ]; then
+    echo "the previous sync failed: starting from a fresh codebase" >&2
+    cmd_reset
+  fi
   [ -d "$CB" ] || cmd_setup
   local md="$DEV/sync.md"
   # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
@@ -92,8 +99,9 @@ cmd_sync() {
   if ! run_transcript "$md"; then
     # A failed load can leave a half-applied codebase, and definitions removed from src/ linger in
     # it ("ambiguous name", names that should be gone). Retrying automatically would double the
-    # wait for every genuine error, so only point at the cheap fix (reset takes a second).
-    echo "sync failed. If the error mentions a definition that is not in src/ (or an ambiguous name), run: scripts/dev.sh reset" >&2
+    # wait for every genuine error; the marker makes the next sync start clean instead.
+    touch "$DEV/sync-failed"
+    echo "sync failed (the next sync starts from a fresh codebase)" >&2
     return 1
   fi
 }
@@ -137,6 +145,7 @@ cmd_build() {
 
 cmd_reset() {
   # The dev codebase is derived state (src/*.u is the source of truth); recreate it from scratch.
+  rm -f "$DEV/sync-failed"
   [ -n "$CB" ] && rm -rf "$CB"
   cmd_setup
 }

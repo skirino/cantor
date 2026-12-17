@@ -69,3 +69,123 @@ cantor.tests.broker = do
     , cantor.test.check "two workers run two Actions at the same time" overlap
     , cantor.test.check "a job for a platform without workers fails after the wait" noWorkerOk
     ]
+
+-- Failure injection: workers that crash or hang while they hold a job, and a connection that closes
+-- while a command runs. Everything runs in this process (real sockets).
+cantor.tests.brokerFailures : '{IO, Exception} [Result]
+cantor.tests.brokerFailures = do
+  cantor.test.withStore cases store ->
+    state = cantor.broker.State.new()
+    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    port = Nat.toText portNumber
+    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 2 listening
+    pause ms = IO.concurrent.sleepMicroseconds (ms * 1000)
+    goodWorker platform =
+      _ = IO.concurrent.fork do
+        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        ()
+      ()
+    -- connects, takes one job, then crashes (closes) or hangs (answers nothing)
+    badWorker platform hang =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          _ = cantor.net.readFrame socket
+          if hang then pause 10000 else ()
+          Socket.close socket
+        ()
+      ()
+    action argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 1
+    submit platform lease argv =
+      p = Promise.new()
+      attempt = do
+        client = cantor.broker.Client.connect "127.0.0.1" port
+        ref = cantor.cas.put store (cantor.codec.encodeResolved (action argv))
+        cantor.broker.Client.call client platform lease (cantor.wire.encodeRequest ref)
+      _ = IO.concurrent.fork do Promise.write_ p (catch attempt)
+      p
+    okResult = cases
+      Right response -> match cantor.wire.decodeResponse response with
+        Right (cantor.ActionResult.ActionResult 0 _ _ _) -> true
+        _ -> false
+      _ -> false
+    failureText = cases
+      Right response -> match cantor.wire.decodeResponse response with
+        Left msg -> msg
+        Right _ -> ""
+      _ -> ""
+
+    -- 1. a worker crashes with the job: it is run again by another worker
+    badWorker "crash+e" false
+    pause 300
+    crashed = submit "crash+e" 30 ["/usr/bin/true"]
+    pause 300
+    goodWorker "crash+e"
+    crashedOk = okResult (Promise.read crashed)
+
+    -- 2. a worker hangs with the job: the lease runs out, then another worker runs it
+    badWorker "hang+e" true
+    pause 300
+    hung = submit "hang+e" 1 ["/usr/bin/true"]
+    pause 300
+    goodWorker "hang+e"
+    hungOk = okResult (Promise.read hung)
+
+    -- 3. every worker crashes: after the last attempt the job fails
+    repeat n = if n == 0 then () else
+      badWorker "dead+e" false
+      pause 400
+      repeat (n - 1)
+    runRepeat = do repeat 6
+    _ = IO.concurrent.fork do
+      _ = catch runRepeat
+      ()
+    dead = submit "dead+e" 30 ["/usr/bin/true"]
+    deadText = failureText (Promise.read dead)
+
+    -- 4. an Action that fails is a result, not a lost worker: it is not retried
+    goodWorker "fail+e"
+    failing = submit "fail+e" 30 ["/bin/sh", "-c", "exit 4"]
+    failedAsResult = match Promise.read failing with
+      Right response -> match cantor.wire.decodeResponse response with
+        Right (cantor.ActionResult.ActionResult 4 _ _ _) -> true
+        _ -> false
+      _ -> false
+
+    -- 5. a missing Action object is an error of the job (not retried)
+    goodWorker "miss+e"
+    missing = Promise.new()
+    askMissing = do
+      client = cantor.broker.Client.connect "127.0.0.1" port
+      absent = cantor.Digest.ofBytes (Text.toUtf8 "no such action object")
+      cantor.broker.Client.call client "miss+e" 30 (cantor.wire.encodeRequest absent)
+    _ = IO.concurrent.fork do Promise.write_ missing (catch askMissing)
+    missingText = failureText (Promise.read missing)
+
+    -- 6. the connection closes while a command runs: the worker kills it and returns
+    (fakeListening, fakePort) = cantor.broker.listen "127.0.0.1" "0"
+    workerDone = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do cantor.worker.connectLoop store "127.0.0.1" (Nat.toText fakePort) "cancel+e"
+      Promise.write_ workerDone ()
+    fakeSocket = Socket.accept fakeListening
+    _ = cantor.net.readFrame fakeSocket
+    ref = cantor.cas.put store (cantor.codec.encodeResolved (action ["/bin/sleep", "20"]))
+    cantor.net.writeFrame fakeSocket (cantor.broker.run 1 (cantor.wire.encodeRequest ref))
+    pause 1000
+    Socket.close fakeSocket
+    waitDone n = if n == 0 then false else
+      if Optional.isSome (Promise.tryRead workerDone) then true
+      else
+        pause 100
+        waitDone (n - 1)
+    killedPromptly = waitDone 60
+
+    [ cantor.test.check "a job whose worker crashed is run again by another worker" crashedOk
+    , cantor.test.check "a job whose worker hangs is run again when the lease runs out" hungOk
+    , cantor.test.check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
+    , cantor.test.check "a failing Action is a result and is not retried" failedAsResult
+    , cantor.test.check "a missing Action object is an error of the job" (Text.contains "action object not in the store" missingText)
+    , cantor.test.check "a closed connection kills the running command" killedPromptly
+    ]

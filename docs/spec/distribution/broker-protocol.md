@@ -32,7 +32,7 @@ build tool                         broker                         worker
 
 - job ID / attempt は同じ job の制御と観測に必要な概念として扱う。ここで retry 条件や完結条件を定めない。
 - worker pool / scheduling requirements は routing に必要な要件を表す。platform(configuration の対象 platform)もこれに含まれ、broker は適合する worker にだけ dispatch する。言語 rule や Provider の解釈には使わない。一つの broker は、configuration の異なる複数の client と worker からの接続を受け付ける([対応platform](../execution/platform.md))。
-- lease / deadline / cancel は必要な制御項目であり、期限切れ後の回復、重複実行、結果公開時点の semantics は未決とする。
+- lease / deadline / cancel は必要な制御項目である。workerの喪失時の再実行、lease、中断時の取り消しは、[scheduling](../execution/scheduling.md#異常系)に従う。複数clientにまたがる重複実行と、結果公開時点の semantics は未決とする。
 - payload の schema evolution は broker に持ち込まない。
 - broker protocol versioning、認証、権限、runtime / codec compatibility は別途管理する。Unison definition hash がこれら全ての運用 version を代替するとは扱わない。
 - object reference の digest / size / codec 等は [object references](object-references.md) に従う。
@@ -48,7 +48,6 @@ build tool                         broker                         worker
 ## 未検証前提・未決事項
 
 - job ID の採番、attempt の扱い、duplicate Action の dedup 範囲。
-- lease の粒度、deadline、cancellation との関係、retry の条件・回数。
 - worker crash、missing object、deserialize 失敗の結果整合性。
 - 上記を表す具体的な message / error schema、wire encoding。
 - protocol version の交換、認証・権限の具体的な運用方式。

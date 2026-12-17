@@ -39,6 +39,11 @@ structural type cantor.ProcOutcome = ProcOutcome Nat Bytes Bytes
 -- exit code 124 on timeout, like timeout(1)
 cantor.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
 cantor.proc.run wrapper argv env cwd timeoutSeconds =
+  cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds (IO.concurrent.Promise.new())
+
+-- Like run; the command is killed when `cancel` is written (exit code 143).
+cantor.proc.runCancellable : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
   script = "cd \"$1\" || exit 127; shift; exec \"$@\""
   envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
   -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
@@ -50,11 +55,15 @@ cantor.proc.run wrapper argv env cwd timeoutSeconds =
   pe = IO.concurrent.Promise.new()
   finished = IO.concurrent.Promise.new()
   timedOut = IO.concurrent.Promise.new()
+  cancelled = IO.concurrent.Promise.new()
   cantor.proc.drainInto stdout po
   cantor.proc.drainInto stderr pe
   _ = IO.concurrent.fork do
     watch waited =
       if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
+      else if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then
+        IO.concurrent.Promise.write_ cancelled ()
+        IO.Process.kill p
       else if waited >= timeoutSeconds * 1000000 then
         IO.concurrent.Promise.write_ timedOut ()
         IO.Process.kill p
@@ -67,7 +76,10 @@ cantor.proc.run wrapper argv env cwd timeoutSeconds =
   IO.concurrent.Promise.write_ finished ()
   out = IO.concurrent.Promise.read po
   err = IO.concurrent.Promise.read pe
-  exitCode = if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124 else code
+  exitCode =
+    if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) then 143
+    else if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124
+    else code
   cantor.ProcOutcome.ProcOutcome exitCode out err
 
 -- ---------------------------------------------------------------------------------------------
@@ -159,7 +171,11 @@ cantor.sandbox.profile dir inputPaths network =
   Text.join "\n" (base ++ readOnly ++ net) ++ "\n"
 
 cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-cantor.worker.execute store = cases
+cantor.worker.execute store = cantor.worker.executeCancellable store (IO.concurrent.Promise.new())
+
+-- Writing `cancel` kills the running command (the result is then discarded by the caller).
+cantor.worker.executeCancellable : cantor.Store -> IO.concurrent.Promise () -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+cantor.worker.executeCancellable store cancel = cases
   cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version ->
     List.foreach (o -> cantor.worker.requirePath o) outputs
     cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
@@ -178,7 +194,7 @@ cantor.worker.execute store = cases
         FilePath.writeFileUtf8 (FilePath profileFile) (cantor.sandbox.profile real inputPaths network)
         [cantor.sandbox.exe, "-f", profileFile]
       else []
-      (code, out, err) = match cantor.proc.run wrapper argv fullEnv sandbox timeout with
+      (code, out, err) = match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
         cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out
       errD = cantor.cas.put store err
@@ -232,13 +248,16 @@ cantor.failureText : Failure -> Text
 cantor.failureText = cases Failure _ msg _ -> msg
 
 cantor.worker.serve : cantor.Store -> Bytes ->{IO} Bytes
-cantor.worker.serve store request =
+cantor.worker.serve store request = cantor.worker.serveCancellable store (IO.concurrent.Promise.new()) request
+
+cantor.worker.serveCancellable : cantor.Store -> IO.concurrent.Promise () -> Bytes ->{IO} Bytes
+cantor.worker.serveCancellable store cancel request =
   r = catch do
     ref = cantor.wire.decodeRequest request
     actionBytes = match cantor.cas.get store ref with
       Some b -> b
       None -> cantor.fail "action object not in the store"
-    cantor.worker.execute store (cantor.codec.decodeResolved actionBytes)
+    cantor.worker.executeCancellable store cancel (cantor.codec.decodeResolved actionBytes)
   cantor.wire.encodeResponse (Either.mapLeft cantor.failureText r)
 
 -- ---------------------------------------------------------------------------------------------

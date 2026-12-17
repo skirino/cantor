@@ -84,7 +84,7 @@ test情報の型の形、環境変数の名前、結果fileの扱いは[design](
 - 新しいActionの開始を止め、実行中のActionの取り消しを試みる。取り消しに失敗しても、待たずに終了してよい。
 - 取り消されたActionの結果は、[cacheされない](../caching/action-cache-identity.md)。すでに完了してcacheされた結果は、そのまま残る。
 - 終了状態は、「中断」とし、build失敗やtestの失敗と区別する。
-- lease、取り消しの手順の詳細は、[scheduling](scheduling.md)の異常系の課題とする。
+- 取り消しの手順(実行中のcommandを止める、結果を捨てる)は、[scheduling](scheduling.md#異常系)に従う。
 
 ## 終了状態
 

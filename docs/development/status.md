@@ -11,7 +11,7 @@
 | 設定 | `cantor.toml`、`cantor.user.toml`(TOMLの部分集合)。repoのroot探索、相対label | `src/45_settings.u`、`src/86_platform.u` |
 | engine | 依存の順の並行実行、同じAction keyは一回、進行は依存の順、fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | 正規の符号化、成功だけをcache、先勝ち、出力が欠けたentryはmiss | `src/30_actionkey.u`、`src/50_store.u` |
-| 実行 | broker(TCP)、worker(platformで登録)、local pool、sandbox(macOS) | `src/60_worker.u`、`src/62_broker.u` |
+| 実行 | broker(TCP)、worker(platform idで登録)、local pool、sandbox(macOS)。workerの喪失で再実行(最大3回)、lease、中断でActionを止める | `src/60_worker.u`、`src/62_broker.u` |
 | test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
 | file mode | 実行bitを、入力、出力、Action keyで保つ | `src/20_digest.u`、`src/60_worker.u` |
 | network取得とtoolchain | networkを許可した取得Action(checksum検証)。Rustのtoolchainを取得して、hello worldをbuildして実行する(遅いe2e) | `src/88_fetch.u`、`e2e/rust-hello/` |
@@ -26,7 +26,7 @@
 
 - **組み込みの取得Action、mise**: 取得は、curlとshasumのActionで実現した。workerが検証する形と、miseの調査は、残っている。
 - 動的graph拡張の制限: 静的に宣言したtargetは、追加されたtargetに依存できない。拡張結果の個別cacheは無い。
-- **Linuxのsandbox**(cantor-kfv)、**retry / lease / cancellation**(cantor-cit)、中断時のActionの取り消し。
+- **Linuxのsandbox**(cantor-kfv)。
 - **target pattern**(`//...`)、label文法の確定(cantor-ya4)。
 - spec側の未決の整理: source snapshot(cantor-yot)、plan側cacheの保存先(cantor-35w)。
 
