@@ -234,3 +234,18 @@ cantor.tests.patterns = do
   , cantor.test.check "an invalid package in a pattern is an error" (bad "//.x/..." && bad "//a//b/...")
   , cantor.test.check "the name all is reserved" (Either.isLeft reserved)
   ]
+
+cantor.tests.baseEnvironment : '{IO, Exception} [Result]
+cantor.tests.baseEnvironment = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
+    configFor env = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite cantor.platform env
+    keyFor env =
+      resolved = cantor.engine.resolve (configFor env) Map.empty (cantor.target.action cantor.fixture.greeting)
+      cantor.Digest.toHex (cantor.ActionKey.of resolved)
+    [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
+    , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")
+    , cantor.test.check "the platform id joins platform and base environment"
+        (cantor.platform.fullId "macos-arm64" "macos-15" == "macos-arm64+macos-15")
+    ]

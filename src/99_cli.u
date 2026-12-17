@@ -161,7 +161,7 @@ cantor.cli.prepare args =
         (scratch, scratch)
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
-    config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx))
+    config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironment())
     cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- Runs `f` on a prepared session and always removes the scratch store.
@@ -184,7 +184,7 @@ cantor.cli.withPool session f =
   config = cantor.cli.Session.config session
   platform = cantor.engine.Config.platform config
   pool = cantor.pool.start brokerExe workerExe (cantor.cli.Session.storeRoot session) platform (cantor.cli.Session.jobs session) 10
-  run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session) platform
+  run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session) (cantor.engine.Config.platformId config)
   result = catch do f run
   cantor.pool.stop pool
   match result with

@@ -50,7 +50,21 @@ cantor.tests.broker = do
     noWorkerOk = match noWorker with
       Left f -> Text.contains "no worker is registered for platform linux-x86_64" (cantor.failureText f)
       Right _ -> false
+    -- a worker is matched on platform and base environment together
+    startWorker "plat+envA"
+    sameEnv = catch do cantor.broker.Client.run client store "plat+envA" (action ["/usr/bin/true"] [] [])
+    otherEnv = catch do cantor.broker.Client.run client store "plat+envB" (action ["/usr/bin/true"] [] [])
+    otherEnvOk = match otherEnv with
+      Left f -> Text.contains "no worker is registered for platform plat+envB" (cantor.failureText f)
+      Right _ -> false
+    wrongVersion = catch do cantor.worker.connectLoopAs store "127.0.0.1" port "plat+envC" 999
+    rejectedOk = match wrongVersion with
+      Left f -> Text.contains "rejected this worker" (cantor.failureText f) && Text.contains "protocol version 999" (cantor.failureText f)
+      Right _ -> false
     [ cantor.test.check "an Action runs through the broker on a worker" copiedOk
+    , cantor.test.check "a worker of the same platform and base environment gets the job" (Either.isRight sameEnv)
+    , cantor.test.check "a worker of another base environment gets no job" otherEnvOk
+    , cantor.test.check "a worker with another protocol version is rejected" rejectedOk
     , cantor.test.check "a failing Action's result passes through" failedOk
     , cantor.test.check "two workers run two Actions at the same time" overlap
     , cantor.test.check "a job for a platform without workers fails after the wait" noWorkerOk

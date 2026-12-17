@@ -35,7 +35,7 @@
 - `BUILD.u`のbundleは、定義のclosureのhashではなく、`BUILD.u`とlibraryのsourceの内容で、cacheのkeyを作る。
 - frontendのcodebaseは、開発用のcodebaseを流用する(利用者の環境での用意の仕方は未決)。
 - sandboxは、macOSの`sandbox-exec`だけである。`TMPDIR`のpathは、workerごとに異なる。
-- brokerの認証、remote endpoint、workerの能力の申告は、無い。
+- brokerの認証とremote endpointは、無い。workerの能力は、platform id(platform + 基盤の環境)とprotocol versionだけを申告する。
 
 ## 開発の勘所
 

@@ -11,24 +11,32 @@ structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped | No
 --   scratch store, so the persistent one is not read or changed).
 unique type cantor.engine.CacheMode = ReadWrite | ReadOnly | Off
 
-unique type cantor.engine.Config = Config cantor.Store Text cantor.engine.CacheMode Text
+unique type cantor.engine.Config = Config cantor.Store Text cantor.engine.CacheMode Text Text
 
 cantor.engine.Config.default : cantor.Store -> Text -> cantor.engine.Config
-cantor.engine.Config.default store repo = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite cantor.platform
+cantor.engine.Config.default store repo = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite cantor.platform "test-base"
 
 cantor.engine.Config.store : cantor.engine.Config -> cantor.Store
-cantor.engine.Config.store = cases cantor.engine.Config.Config s _ _ _ -> s
+cantor.engine.Config.store = cases cantor.engine.Config.Config s _ _ _ _ -> s
 
 cantor.engine.Config.repo : cantor.engine.Config -> Text
-cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ _ -> r
+cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ _ _ -> r
 
 cantor.engine.Config.mode : cantor.engine.Config -> cantor.engine.CacheMode
-cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m _ -> m
+cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m _ _ -> m
 
 -- The target platform of the build (from the configuration; it overrides the platform written in a
 -- BUILD.u, because the platform of an Action is determined by the configuration).
 cantor.engine.Config.platform : cantor.engine.Config -> Text
-cantor.engine.Config.platform = cases cantor.engine.Config.Config _ _ _ p -> p
+cantor.engine.Config.platform = cases cantor.engine.Config.Config _ _ _ p _ -> p
+
+-- The base environment of the workers the build uses (part of the platform id).
+cantor.engine.Config.baseEnvironment : cantor.engine.Config -> Text
+cantor.engine.Config.baseEnvironment = cases cantor.engine.Config.Config _ _ _ _ b -> b
+
+-- Platform and base environment: what the Action key contains and the broker matches workers on.
+cantor.engine.Config.platformId : cantor.engine.Config -> Text
+cantor.engine.Config.platformId config = cantor.platform.fullId (cantor.engine.Config.platform config) (cantor.engine.Config.baseEnvironment config)
 
 cantor.engine.cacheLookup : cantor.engine.Config -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
 cantor.engine.cacheLookup config key = match cantor.engine.Config.mode config with
@@ -144,7 +152,7 @@ cantor.engine.resolve :
   cantor.engine.Config -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolve config outputs = cases
   cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
-    platform = cantor.engine.Config.platform config
+    platform = cantor.engine.Config.platformId config
     store = cantor.engine.Config.store config
     repo = cantor.engine.Config.repo config
     resolveOne = cases (path, ref) -> match ref with

@@ -51,8 +51,18 @@ cantor.net.Out.send out payload = match out with
 cantor.broker.helloClient : Bytes
 cantor.broker.helloClient = cantor.canon.text "hello-client"
 
-cantor.broker.helloWorker : Text -> Bytes
-cantor.broker.helloWorker platform = cantor.canon.text "hello-worker" Bytes.++ cantor.canon.text platform
+-- Version of the messages between broker, workers and clients. A worker that announces another
+-- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
+cantor.broker.protocolVersion : Nat
+cantor.broker.protocolVersion = 1
+
+-- A worker announces the id of its platform and base environment (cantor.platform.fullId) and the protocol version.
+cantor.broker.helloWorker : Text -> Nat -> Bytes
+cantor.broker.helloWorker platformId version =
+  cantor.canon.text "hello-worker" Bytes.++ cantor.canon.text platformId Bytes.++ cantor.canon.nat version
+
+cantor.broker.rejected : Text -> Bytes
+cantor.broker.rejected reason = cantor.canon.text "rejected" Bytes.++ cantor.canon.text reason
 
 cantor.broker.submit : Nat -> Text -> Bytes -> Bytes
 cantor.broker.submit id platform request =
@@ -206,10 +216,17 @@ cantor.broker.serveConnection state waitSeconds socket =
       r = catch do
         (tag, r0) = cantor.codec.readText hello
         if tag == "hello-worker" then
-          (platform, _) = cantor.codec.readText r0
-          ("worker", platform)
+          (platform, r1) = cantor.codec.readText r0
+          (version, _) = cantor.codec.readNat r1
+          if version == cantor.broker.protocolVersion then ("worker", platform)
+          else
+            ("rejected", "protocol version " ++ Nat.toText version ++ " is not supported (the broker speaks "
+              ++ Nat.toText cantor.broker.protocolVersion ++ ")")
         else ("client", "")
       match r with
+        Right ("rejected", reason) ->
+          _ = catch do cantor.net.writeFrame socket (cantor.broker.rejected reason)
+          ()
         Right ("worker", platform) -> cantor.broker.serveWorker state platform socket
         Right ("client", _) -> cantor.broker.serveClient state waitSeconds socket
         _ -> ()
@@ -305,14 +322,23 @@ cantor.broker.Client.run client store platform action =
 -- ---------------------------------------------------------------------------------------------
 
 cantor.worker.connectLoop : cantor.Store -> Text -> Text -> Text ->{IO, Exception} ()
-cantor.worker.connectLoop store host port platform =
+cantor.worker.connectLoop store host port platformId =
+  cantor.worker.connectLoopAs store host port platformId cantor.broker.protocolVersion
+
+-- With an explicit protocol version (tests use a wrong one).
+cantor.worker.connectLoopAs : cantor.Store -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.worker.connectLoopAs store host port platformId version =
   socket = Socket.client (HostName host) (Port port)
-  cantor.net.writeFrame socket (cantor.broker.helloWorker platform)
+  cantor.net.writeFrame socket (cantor.broker.helloWorker platformId version)
   loop = do
     match cantor.net.readFrame socket with
       None -> ()
       Some msg ->
-        (_, r0) = cantor.codec.readText msg
+        (tag, r0) = cantor.codec.readText msg
+        if tag == "rejected" then
+          (reason, _) = cantor.codec.readText r0
+          cantor.fail ("the broker rejected this worker: " ++ reason)
+        else ()
         (id, r1) = cantor.codec.readNat r0
         (request, _) = cantor.codec.readBytes r1
         response = cantor.worker.serve store request
@@ -326,7 +352,7 @@ cantor.worker.main = do
   match IO.getArgs() with
     [root, endpoint, platform] ->
       match Text.split ?: endpoint with
-        [host, port] -> cantor.worker.connectLoop (cantor.Store.Store root) host port platform
+        [host, port] -> cantor.worker.connectLoop (cantor.Store.Store root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
         _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
 

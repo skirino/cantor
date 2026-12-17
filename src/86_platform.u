@@ -16,15 +16,6 @@ cantor.root.find dir =
 cantor.platform.supported : [Text]
 cantor.platform.supported = ["macos-arm64", "linux-x86_64"]
 
--- The platform of this machine, from `uname -sm`.
-cantor.platform.host : '{IO, Exception} Text
-cantor.platform.host = do
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/uname" ["-sm"]
-  match Text.words (Text.trim out) with
-    ["Darwin", "arm64"] -> "macos-arm64"
-    ["Linux", "x86_64"] -> "linux-x86_64"
-    other -> "unknown(" ++ Text.join " " other ++ ")"
-
 -- The requested platform must be supported and runnable by a worker. Only a local worker of the
 -- host platform exists for now.
 cantor.platform.require : Text -> Text ->{Exception} ()
