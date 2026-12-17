@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The packaged cantor works from an empty place: package, unpack, run e2e cases with it, check the
+# version pin and the UCM version check.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+archive="$(CANTOR_DIST="$tmp/dist" "$ROOT/scripts/package.sh")"
+mkdir -p "$tmp/unpacked"
+tar -C "$tmp/unpacked" -xzf "$archive"
+bin="$(echo "$tmp"/unpacked/cantor-*/bin/cantor)"
+# a user cache that is empty: the launcher copies the frontend codebase there
+export XDG_CACHE_HOME="$tmp/cache"
+unset CANTOR_FRONTEND_CODEBASE CANTOR_LIB_DIR CANTOR_WORKER_BIN
+CANTOR_E2E_BIN="$bin" "$ROOT/scripts/e2e.sh" hello-basic hello-test hello-config
+[ -d "$XDG_CACHE_HOME/cantor" ] || { echo "FAIL: the launcher did not prepare the frontend codebase" >&2; exit 1; }
+# the version pin
+repo="$tmp/repo"; mkdir -p "$repo"
+printf 'version = "9.9.9"\n' > "$repo/cantor.toml"
+if (cd "$repo" && "$bin" build //x:y >/dev/null 2>"$tmp/err"); then echo "FAIL: a wrong version pin was accepted" >&2; exit 1; fi
+grep -q "requires cantor-build 9.9.9" "$tmp/err" || { echo "FAIL: version pin message missing" >&2; cat "$tmp/err" >&2; exit 1; }
+# the UCM version check
+cat > "$tmp/ucm" <<'XEOF'
+#!/bin/sh
+echo "ucm version: release/0.0.0 (built on never)"
+XEOF
+chmod +x "$tmp/ucm"
+if (cd "$repo" && CANTOR_UCM="$tmp/ucm" "$bin" version >/dev/null 2>"$tmp/err2"); then echo "FAIL: a wrong UCM version was accepted" >&2; exit 1; fi
+grep -q "needs UCM" "$tmp/err2" || { echo "FAIL: UCM version message missing" >&2; cat "$tmp/err2" >&2; exit 1; }
+echo "PACKAGE OK"

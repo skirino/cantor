@@ -10,6 +10,6 @@ The name of the repo settings file is `cantor.toml` (decided). The format is TOM
 
 The name and location of the user / machine settings file are undecided. Take a form like Bazel's user rcfile (read if it exists) as a reference. Place it outside the repository, or at a location that is ignored, so that it is not committed.
 
-## Pinning and launching the cantor-build version (undecided)
+## Pinning and launching the cantor-build version
 
-The implementation of [pinning the cantor-build version](../../spec/build-sources/settings.md#pinning-the-cantor-build-version) is undecided. Consider writing the version in `cantor.toml`, and a launch mechanism that automatically obtains and runs the correct version when the version differs (equivalent to Bazel's bazelisk). How to distribute the UCM version tied to the cantor-build version is also decided here.
+Decided and implemented: `version = "..."` in `cantor.toml`, checked at start; the archive, the launcher and the UCM version check are in [packaging](packaging.md). A launcher that obtains the right version by itself (bazelisk-like) is not done (cantor-gja).

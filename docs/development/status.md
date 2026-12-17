@@ -18,6 +18,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | ArtifactTree | Directory outputs and inputs (including source directories). The manifest is placed in the CAS. Relative symlinks inside a tree are preserved. A partial path (`OutputRef l "out/sub"`) can be an input | `src/52_tree.u`, `src/54_acache.u` |
 | query | `targets`, `deps`, `rdeps`, `show`, `validate` (read-only) | `src/87_query.u` |
 | source snapshot | Edits to sources, `BUILD.u`, and `cantor.toml` during a build are detected at the end and make the build fail. A symlink pointing outside the repository is an error | `src/80_engine.u`, `src/99_cli.u`, [design](../design/build-sources/source-snapshot.md) |
+| packaging and the version pin | `scripts/package.sh` builds an archive (launcher, bundles, library sources, frontend codebase); the launcher checks the UCM version and prepares a writable frontend codebase in the user cache; `version = "..."` in `cantor.toml` is checked | `scripts/package.sh`, `scripts/cantor-launcher.sh`, `src/45_settings.u`, [design](../design/build-sources/packaging.md) |
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
 | discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation | `src/11_build.u`, `src/46_buildrun.u` |
 | dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
@@ -32,7 +33,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - Definition completion on a fresh worker without UCM, and the `unison-objects/` store (cantor-5yi).
 
 **Using cantor for real**
-- Shipping cantor to users: packaging, the frontend codebase, the cantor version pin, a launcher (cantor-drt).
+- A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
 - Remote execution: an external broker endpoint (cantor-2lh), a remote object store (cantor-aph), broker authentication (cantor-06y), a broker on workerd (cantor-nji), bulk upload of small files (cantor-xfw).
 - Retention and GC of the stores (cantor-g7u).
 - Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).

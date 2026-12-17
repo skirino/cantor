@@ -111,6 +111,11 @@ cantor.cli.context opts =
     None -> cantor.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
   package = Text.drop 1 (Text.drop (Text.size repo) cwd)
   settings = cantor.cli.readSettings repo
+  -- the repository may pin the cantor-build version it needs
+  match cantor.Settings.version settings with
+    Some required | required != cantor.version ->
+      cantor.failUser ("this repository requires cantor-build " ++ required ++ " (cantor.toml), but this is cantor-build " ++ cantor.version)
+    _ -> ()
   host = cantor.platform.host()
   platform = match cantor.cli.Options.platform opts with
     Some p -> p

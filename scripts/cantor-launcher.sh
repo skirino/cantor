@@ -2,11 +2,46 @@
 # Launcher of `cantor`. The Unison runtime cannot choose the process exit status, so the program
 # (cantor-bin) writes its status to $CANTOR_EXIT_FILE and this launcher exits with it.
 #   0 success, 1 build failure, 2 usage error, 3 test failure, 4 interrupted
+#
+# Two layouts:
+#   development  cantor, cantor-bin, cantor-broker, cantor-worker side by side (scripts/dev.sh build);
+#                the caller sets CANTOR_WORKER_BIN, CANTOR_FRONTEND_CODEBASE and CANTOR_LIB_DIR.
+#   installed    <root>/bin/cantor with <root>/libexec/*, <root>/lib/*.u, <root>/share/codebase and
+#                <root>/share/VERSION (scripts/package.sh). The launcher checks the UCM version, puts
+#                a writable copy of the frontend codebase in the user's cache on first use, and sets
+#                the variables above itself (unless the caller has set them).
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+bin="$here/cantor-bin"
+if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
+  root="$(cd "$here/.." && pwd)"
+  bin="$root/libexec/cantor-bin"
+  version="$(sed -n 's/^cantor //p' "$root/share/VERSION")"
+  ucm_wanted="$(sed -n 's/^ucm //p' "$root/share/VERSION")"
+  export CANTOR_UCM="${CANTOR_UCM:-$(command -v ucm || true)}"
+  if [ -z "$CANTOR_UCM" ]; then
+    echo "cantor $version needs UCM $ucm_wanted on the PATH (or CANTOR_UCM)" >&2; exit 2
+  fi
+  ucm_found="$("$CANTOR_UCM" version 2>/dev/null | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+  if [ "$ucm_found" != "$ucm_wanted" ]; then
+    echo "cantor $version needs UCM $ucm_wanted, but $CANTOR_UCM is $ucm_found" >&2; exit 2
+  fi
+  export CANTOR_WORKER_BIN="${CANTOR_WORKER_BIN:-$root/libexec/cantor-worker}"
+  export CANTOR_LIB_DIR="${CANTOR_LIB_DIR:-$root/lib}"
+  if [ -z "${CANTOR_FRONTEND_CODEBASE:-}" ]; then
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/$version"
+    if [ ! -d "$cache/codebase" ]; then
+      mkdir -p "$cache"
+      tmp="$(mktemp -d "$cache/codebase.XXXXXX")"
+      cp -R "$root/share/codebase/." "$tmp/"
+      mv "$tmp" "$cache/codebase" 2>/dev/null || rm -rf "$tmp"
+    fi
+    export CANTOR_FRONTEND_CODEBASE="$cache/codebase"
+  fi
+fi
 status_file="$(mktemp)"
 trap 'rm -f "$status_file"' EXIT
-CANTOR_EXIT_FILE="$status_file" "$here/cantor-bin" "$@"
+CANTOR_EXIT_FILE="$status_file" "$bin" "$@"
 rc=$?
 if [ -s "$status_file" ]; then exit "$(cat "$status_file")"; fi
 # No status was written: the program was killed or crashed.

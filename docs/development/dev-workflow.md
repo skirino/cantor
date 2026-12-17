@@ -60,3 +60,8 @@ On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) con
 | `CANTOR_E2E_LINUX=1 scripts/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`e2e/hello-linux/env`). |
 
 The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` does not run them (because docker and the image are prerequisites).
+
+## Packaging
+
+`scripts/package.sh` builds `dist/cantor-<version>-<os>-<arch>.tar.gz` (see [packaging](../design/build-sources/packaging.md)); `scripts/package_test.sh` unpacks it into an empty place and runs e2e cases with it. The archive needs UCM of the version recorded in it on the PATH.
+

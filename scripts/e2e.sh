@@ -21,14 +21,19 @@
 #   e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-"$ROOT/scripts/dev.sh" build >/dev/null
-DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
-export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
-CANTOR="$DEV/bin/cantor"
-# The frontend runs UCM against the dev codebase (it contains the cantor definitions).
-export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
-export CANTOR_LIB_DIR="$ROOT/src"
-export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+if [ -n "${CANTOR_E2E_BIN:-}" ]; then
+  # an installed cantor (scripts/package.sh): its launcher sets the rest up itself
+  CANTOR="$CANTOR_E2E_BIN"
+else
+  "$ROOT/scripts/dev.sh" build >/dev/null
+  DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+  export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+  CANTOR="$DEV/bin/cantor"
+  # The frontend runs UCM against the dev codebase (it contains the cantor definitions).
+  export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+  export CANTOR_LIB_DIR="$ROOT/src"
+  export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+fi
 
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
 
