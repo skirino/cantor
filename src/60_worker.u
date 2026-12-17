@@ -98,7 +98,8 @@ cantor.worker.rmrf path =
 -- A declared output is a file or, if it is a directory, a tree.
 cantor.worker.outputDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.worker.outputDigest store path =
-  if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
+  if cantor.fs.isSymlink path then cantor.fail ("a declared output may not be a symlink: " ++ path)
+  else if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
 
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =

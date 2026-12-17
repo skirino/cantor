@@ -1,0 +1,14 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+dir : cantor.TargetSpec
+dir =
+  TargetSpec
+    (Label "//s:dir")
+    []
+    (ActionSpec ["/bin/sh", "-c", "mkdir out && ln -s ../../outside out/bad"] [] ["out"] [] cantor.platform false 60)
+    ["out"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [dir]

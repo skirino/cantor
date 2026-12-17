@@ -1,0 +1,5 @@
+[frontend] compiled s/BUILD.u
+[ran]     //s:dir
+[ran]     //s:read
+built //s:read
+  $WORK/cantor-out/s/read/got.txt

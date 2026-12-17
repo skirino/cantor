@@ -15,7 +15,7 @@
 | test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
 | file mode | 実行bitを、入力、出力、Action keyで保つ | `src/20_digest.u`、`src/60_worker.u` |
 | network取得とtoolchain | networkを許可した取得Action(checksum検証)。Rustのtoolchainを取得して、hello worldをbuildして実行する(遅いe2e) | `src/88_fetch.u`、`e2e/rust-hello/` |
-| ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く | `src/52_tree.u`、`src/54_acache.u` |
+| ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く。tree内の相対symlinkを保つ | `src/52_tree.u`、`src/54_acache.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
 | discovery | `BUILD.u`は、`cantor.Build`(`readFile`、`listDir`)で、repoのfileとdirectoryを読める。読み取り集合を記録し、変化でinstantiationを無効にする | `src/11_build.u`、`src/46_buildrun.u` |
 | 動的graph拡張 | `BUILD.u`の任意の`expansions`。anchorのoutputの内容から、targetを追加する(追加のみ、一段、同じpackage) | `src/81_expand.u`、[設計](../design/language-rules/dynamic-expansion.md) |
@@ -24,7 +24,7 @@
 
 優先度の高い順。bdのissueに対応する。
 
-- **ArtifactTreeの部分path**: treeの一部だけを入力にする(cantor-8mr)。symlinkと空のdirectoryも、未対応。
+- **ArtifactTreeの部分path**: treeの一部だけを入力にする(cantor-8mr)。空のdirectoryは、未対応。
 - **組み込みの取得Action、mise**: 取得は、curlとshasumのActionで実現した。workerが検証する形と、miseの調査は、残っている。
 - 動的graph拡張の制限: 静的に宣言したtargetは、追加されたtargetに依存できない。拡張結果の個別cacheは無い。
 - **Linuxのsandbox**(cantor-kfv)、**retry / lease / cancellation**(cantor-cit)、中断時のActionの取り消し。

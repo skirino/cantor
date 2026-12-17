@@ -15,7 +15,7 @@ repositoryのsource file(手書きのsource、設定file、lockfileなど)が、
 - 宣言できるのは、**repositoryの中のfile**に限る。絶対pathや、repositoryの外へ出るpath(`../`で外へ出るものなど)は、errorとする。
 - 他のpackageのdirectoryにあるfileも、repositoryの中なら宣言できる。package境界によるfileの参照の制限は、初期は設けない([依存の制限](../model/target.md#依存の制限visibility)と同じ方針とする)。
 - 同じfileを、複数のtargetが宣言してよい。Actionの入力は読み取り専用であり([入力の保護](../execution/action-semantics.md#入力の保護と書き込み可能な場所))、衝突しない。
-- symlinkの扱いは未決事項とする。
+- 宣言したfileがsymlinkなら、その先の内容を使う。directoryの中のsymlinkは、そのままの形(link先の文字列)で保つ(相対pathで、そのdirectoryの外へ出ないものに限る)。詳細は[design](../../design/execution/action-spec.md)。
 
 ## globとdirectoryの列挙
 
@@ -36,4 +36,4 @@ globは、**directoryを列挙して、見つかったfileを宣言する**形�
 ## 未決事項
 
 - 一貫性の実現方法と、build中の編集を今回のbuildに反映しない(次のbuildで反映する)か、検出して失敗とするか。
-- 列挙の対象から除外するrule(`.gitignore`相当)、symlink、実行権限、fileのmetadataの扱い。
+- 列挙の対象から除外するrule(`.gitignore`相当)。

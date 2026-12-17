@@ -29,9 +29,21 @@ ActionResult
 - [汎用 Action と Provider の API 形](../model/provider-and-action.md)の `ActionSpec` の field 列挙との統合。
 - 「Action IR」「Action object」との関係の整理。
 
-## 出力の属性とdigest(未決)
+## 出力の属性とdigest(決定)
 
-実行権限、symlink、mtimeなど、出力fileの属性のうちdigestへ含めるものと、その正規化の方法は未決である。specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
+digestへ含める属性と、その正規化は、次のとおり。
+
+| 属性 | digestに | 扱い |
+| --- | --- | --- |
+| 内容 | 含める | |
+| 実行bit(ownerのx) | 含める | 下の「fileの実行bit」 |
+| symlink(tree内) | 含める | 下の「ArtifactTree」。相対pathで、tree内に留まるものだけ。 |
+| mtime、atime、owner、group | 含めない | 復元時は、復元した時刻になる。 |
+| 実行bit以外のmode | 含めない | 復元時は、fileは`0644`/`0755`相当(umaskに依らない)にしたい(今は実行bitだけを設定する)。 |
+| 空のdirectory、directoryのmode | 含めない | 空のdirectoryは、消える。 |
+| 宣言した出力そのものがsymlink | errorとする | 内容を辿って回収するのではなく、拒否する。 |
+
+specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
 
 ## ArtifactTreeの部分pathの表現(未決)
 
@@ -66,7 +78,7 @@ ActionResult
 
 ## fileの実行bit(実装形)
 
-仮置きであり、確定ではない。digestに入れるfileの属性のうち、**実行bit(ownerのx)だけ**を扱う。symlink、時刻、その他のmodeは、未決である。
+fileの属性のうち、**実行bit(ownerのx)**を、digestに入れる。時刻とその他のmodeは入れない(上の表)。
 
 - **fileのdigest**は、内容のdigest(32 byte)に、実行bitがあるときだけ、1 byteの印を足したものである。CASは、内容だけをkeyにする(同じ内容は、modeによらず、1つのblob)。modeは、digestとともに運ばれる(入力、出力、Action key)。そのため、modeを変えると、そのfileを入力にするActionのkeyが変わる。
 - workerは、入力を配置するとき、実行bitのあるdigestなら、実行権限を付ける。出力を回収するとき、実際のfileの実行bitを見て、印を付ける。
@@ -82,4 +94,5 @@ ActionResult
 - **入力**: 入力のdigestがtreeなら、workerは、manifestからfileを復元して、そのpathに置く。sourceのdirectory(`SourceRef`が指す先がdirectory)も、treeとして扱う。入力のtreeは、読み取り専用である(sandboxが、そのpathへの書き込みを禁止する)。
 - **cache**: 結果が参照するtreeのfileが、1つでもCASに無ければ、cacheの結果は、missになる。
 - **取り出し**: 利用者の手元(`cantor-out/`)には、directoryとして復元する。
-- **未対応**: symlinkは、エラーにする。空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。treeの部分path(一部のfileだけを入力にする)は、未実装(cantor-8mr)。
+- **symlink**: tree内のsymlinkは、manifestの項目になる。digestは、link先の文字列(CASのblob)に、symlinkの印(`3`)を付けたもの。link先は、相対pathで、tree(のroot)の外へ出てはならない(`..`で、rootより上へ上がるものと、絶対pathは、errorとする)。存在しない先を指してもよい(dangling)。復元は、同じ文字列で`ln -s`する。directoryへのsymlinkは、辿らずに、symlinkとして扱う。toolchainのtree(例: Rustのarchive)が、symlinkを含むことがあるため。
+- **未対応**: 空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。treeの部分path(一部のfileだけを入力にする)は、未実装(cantor-8mr)。

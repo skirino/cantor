@@ -23,10 +23,31 @@ cantor.tests.tree = do
     cantor.test.writeText (src ++ "/a.txt") "alpha\n"
     FilePath.setPermissions (FilePath (src ++ "/run.sh")) (Permissions.Permissions true true false false)
     d3 = cantor.tree.put store src
-    -- symlinks are rejected
-    cantor.test.writeText (root ++ "/linked/real.txt") "x\n"
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", root ++ "/linked/real.txt", root ++ "/linked/link.txt"]
-    symlinkErr = catch do cantor.tree.put store (root ++ "/linked")
+    -- symlinks: relative ones inside the tree are kept, others are rejected
+    link = root ++ "/linked"
+    cantor.test.writeText (link ++ "/real.txt") "x\n"
+    cantor.test.writeText (link ++ "/d/inner.txt") "y\n"
+    ln target at = cantor.proc.runInherit "/bin/ln" ["-s", target, at]
+    (_, _, _) = ln "real.txt" (link ++ "/ok.txt")
+    (_, _, _) = ln "../real.txt" (link ++ "/d/up.txt")
+    (_, _, _) = ln "d" (link ++ "/dirlink")
+    (_, _, _) = ln "missing" (link ++ "/dangling")
+    dl = cantor.tree.put store link
+    cantor.tree.get store dl (root ++ "/linked-out")
+    readLink at =
+      (_, o, _) = cantor.proc.runInherit "/usr/bin/readlink" [at]
+      Text.dropEnd 1 o
+    keptThroughLink = FilePath.readFileUtf8 (FilePath (root ++ "/linked-out/ok.txt")) == "x\n"
+    keptTargets = readLink (root ++ "/linked-out/d/up.txt") == "../real.txt" && readLink (root ++ "/linked-out/dirlink") == "d" && readLink (root ++ "/linked-out/dangling") == "missing"
+    dlAgain = cantor.tree.put store (root ++ "/linked-out")
+    cantor.test.writeText (root ++ "/bad1/a.txt") "z\n"
+    (_, _, _) = ln (root ++ "/bad1/a.txt") (root ++ "/bad1/abs")
+    absoluteErr = catch do cantor.tree.put store (root ++ "/bad1")
+    cantor.test.writeText (root ++ "/bad2/sub/a.txt") "z\n"
+    (_, _, _) = ln "../../x" (root ++ "/bad2/sub/out")
+    escapeErr = catch do cantor.tree.put store (root ++ "/bad2")
+    (_, _, _) = ln "src" (root ++ "/toplink")
+    topErr = catch do cantor.worker.outputDigest store (root ++ "/toplink")
     hex = cantor.Digest.toHex
     [ cantor.test.check "a tree digest is marked as a tree" (cantor.Digest.isTree d1)
     , cantor.test.check "the same files give the same tree digest" (hex d1 == hex d1again)
@@ -34,7 +55,11 @@ cantor.tests.tree = do
     , cantor.test.check "executable bits are restored (and only those)" (exeKept && plainKept)
     , cantor.test.check "a content change changes the tree digest" (hex d1 != hex d2)
     , cantor.test.check "a mode change changes the tree digest" (hex d1 != hex d3)
-    , cantor.test.check "a symlink in a tree is rejected" (Either.isLeft symlinkErr)
+    , cantor.test.check "relative symlinks in a tree are restored as symlinks" (keptThroughLink && keptTargets)
+    , cantor.test.check "a tree with symlinks has the same digest after a round trip" (hex dl == hex dlAgain)
+    , cantor.test.check "an absolute symlink in a tree is rejected" (Either.isLeft absoluteErr)
+    , cantor.test.check "a symlink leaving the tree is rejected" (Either.isLeft escapeErr)
+    , cantor.test.check "a declared output that is a symlink is rejected" (Either.isLeft topErr)
     ]
 
 cantor.tests.treeAction : '{IO, Exception} [Result]

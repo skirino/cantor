@@ -1,0 +1,14 @@
+use lib.base
+use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+lnk : cantor.TargetSpec
+lnk =
+  TargetSpec
+    (Label "//s:lnk")
+    []
+    (ActionSpec ["/bin/sh", "-c", "echo x > real.txt && ln -s real.txt out.txt"] [] ["out.txt"] [] cantor.platform false 60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [lnk]

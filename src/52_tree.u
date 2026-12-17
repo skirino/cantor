@@ -3,8 +3,10 @@ use lib.base
 -- Files and trees in the CAS.
 --
 -- A tree is a directory: its digest is the digest of a manifest (the sorted list of relative file
--- paths with their file digests), marked as a tree. Files keep their executable bit. Symlinks and
--- empty directories are not supported: a symlink is an error, an empty directory is dropped.
+-- paths with their file digests), marked as a tree. Files keep their executable bit. A symbolic link
+-- inside a tree is an entry whose digest is marked as a symlink (the content is the link target
+-- text); its target must be relative and stay inside the tree (it may dangle). Modification times
+-- and the other mode bits are not recorded; empty directories are dropped.
 
 cantor.fs.setExecutable : Text ->{IO, Exception} ()
 cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
@@ -37,32 +39,64 @@ cantor.tree.checkPath p =
   if p == "" || Text.startsWith "/" p || List.contains ".." (Text.split ?/ p) then cantor.fail ("tree: unsafe path " ++ p)
   else p
 
--- Relative paths of the regular files under `dir`, in order.
-cantor.tree.walk : Text -> Text ->{IO, Exception} [Text]
-cantor.tree.walk dir rel =
+-- The symbolic links under `dir`, as relative paths.
+cantor.tree.symlinks : Text ->{IO, Exception} [Text]
+cantor.tree.symlinks dir =
+  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [dir, "-type", "l"]
+  prefix = dir ++ "/"
+  List.map (l -> Text.drop (Text.size prefix) l) (List.filter (l -> l != "") (Text.split ?\n out))
+
+-- True if `path` itself is a symbolic link.
+cantor.fs.isSymlink : Text ->{IO, Exception} Boolean
+cantor.fs.isSymlink path =
+  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [path, "-maxdepth", "0", "-type", "l"]
+  out != ""
+
+-- A link target must be relative and must not leave the tree (`..` may not climb above its root).
+cantor.tree.checkLink : Text -> Text ->{Exception} Text
+cantor.tree.checkLink rel target =
+  depth0 = List.size (dropLast (Text.split ?/ rel))
+  step : Optional Int -> Text -> Optional Int
+  step acc seg = match acc with
+    None -> None
+    Some d ->
+      if seg == "" || seg == "." then Some d
+      else if seg == ".." then (if d <= +0 then None else Some (d - +1))
+      else Some (d + +1)
+  stays = List.foldLeft step (Some (Nat.toInt depth0)) (Text.split ?/ target)
+  if target == "" || Text.startsWith "/" target || Optional.isNone stays then
+    cantor.fail ("a symlink must be relative and stay inside the tree: " ++ rel ++ " -> " ++ target)
+  else target
+
+-- Relative paths of the files and symbolic links under `dir`, in order. Links are not followed.
+cantor.tree.walk : Text -> [Text] -> Text ->{IO, Exception} [Text]
+cantor.tree.walk dir links rel =
   listed = List.map FilePath.toText (FilePath.directoryContents (FilePath (if rel == "" then dir else dir ++ "/" ++ rel)))
   -- the listing includes "." and ".."
   names = List.sortBy id (List.filter (n -> n != "." && n != "..") listed)
   visit name =
     r = if rel == "" then name else rel ++ "/" ++ name
-    if FilePath.isDirectory (FilePath (dir ++ "/" ++ r)) then cantor.tree.walk dir r else [r]
+    if List.contains r links then [r]
+    else if FilePath.isDirectory (FilePath (dir ++ "/" ++ r)) then cantor.tree.walk dir links r
+    else [r]
   List.flatMap visit names
 
-cantor.tree.symlinks : Text ->{IO, Exception} [Text]
-cantor.tree.symlinks dir =
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [dir, "-type", "l"]
-  List.filter (l -> l != "") (Text.split ?\n out)
+cantor.tree.entryDigest : cantor.Store -> Text -> [Text] -> Text ->{IO, Exception} cantor.Digest
+cantor.tree.entryDigest store dir links rel =
+  if List.contains rel links then
+    (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
+    target = cantor.tree.checkLink rel (Text.dropEnd 1 out)
+    cantor.Digest.symlink (cantor.cas.put store (Text.toUtf8 target))
+  else cantor.fs.fileDigest store (dir ++ "/" ++ rel)
 
 -- Stores the files of a directory and returns the tree digest.
 cantor.tree.put : cantor.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.tree.put store dir =
-  match cantor.tree.symlinks dir with
-    l +: _ -> cantor.fail ("symlinks are not supported in output trees: " ++ l)
-    [] ->
-      files = cantor.tree.walk dir ""
-      entries = List.map (rel -> (rel, cantor.fs.fileDigest store (dir ++ "/" ++ rel))) files
-      manifest = cantor.cas.put store (cantor.tree.encode entries)
-      cantor.Digest.tree manifest
+  links = cantor.tree.symlinks dir
+  files = cantor.tree.walk dir links ""
+  entries = List.map (rel -> (rel, cantor.tree.entryDigest store dir links rel)) files
+  manifest = cantor.cas.put store (cantor.tree.encode entries)
+  cantor.Digest.tree manifest
 
 cantor.tree.entries : cantor.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
 cantor.tree.entries store d = match cantor.cas.get store d with
@@ -79,8 +113,13 @@ cantor.tree.get store d dest =
       Some b -> b
       None -> cantor.fail ("tree file is not in the store: " ++ rel)
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
-    FilePath.writeFile (FilePath path) bytes
-    if cantor.Digest.isExecutable fd then cantor.fs.setExecutable path else ()
+    if cantor.Digest.isSymlink fd then
+      target = cantor.tree.checkLink rel (Text.fromUtf8 bytes)
+      (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", target, path]
+      ()
+    else
+      FilePath.writeFile (FilePath path) bytes
+      if cantor.Digest.isExecutable fd then cantor.fs.setExecutable path else ()
   List.foreach write (cantor.tree.entries store d)
 
 -- The digests an output refers to: itself, and for a tree, its files.
