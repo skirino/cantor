@@ -1,0 +1,33 @@
+use lib.base
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec Target.new
+
+-- The public information (the Provider) of a greeter: the word, known at plan time, and the file
+-- that holds it. A rule is an ordinary function that returns a `Target` of it.
+unique type GreeterInfo = GreeterInfo Text cantor.ArtifactRef
+
+unique type OtherInfo = OtherInfo Text
+
+greeter : Text -> cantor.Target GreeterInfo
+greeter word =
+  me = Label "//p:greeter"
+  new me []
+    (ActionSpec ["/bin/sh", "-c", "echo " ++ word ++ " > word.txt"] [] ["word.txt"] [] cantor.platform false 60)
+    ["word.txt"] None (GreeterInfo word (OutputRef me "word.txt"))
+
+other : cantor.Target OtherInfo
+other =
+  new (Label "//p:other") []
+    (ActionSpec ["/bin/sh", "-c", "echo x > x.txt"] [] ["x.txt"] [] cantor.platform false 60)
+    ["x.txt"] None (OtherInfo "x")
+
+-- A rule that takes a greeter: it reads the word at plan time (into its command) and uses the file as
+-- an input, which is what makes it depend on the greeter.
+shout : cantor.Target GreeterInfo -> cantor.Target Nat
+shout g = match cantor.Target.info g with
+  GreeterInfo word file ->
+    new (Label "//p:shout") []
+      (ActionSpec ["/bin/sh", "-c", "tr a-z A-Z < in > out.txt; echo plan-time-word=" ++ word ++ " >> out.txt"] [("in", file)] ["out.txt"] [] cantor.platform false 60)
+      ["out.txt"] None (Text.size word)
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [cantor.Target.erase ((greeter "hello")), cantor.Target.erase ((shout other))]

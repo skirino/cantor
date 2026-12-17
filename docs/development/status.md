@@ -19,6 +19,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | query | `targets`, `deps`, `rdeps`, `show`, `validate` (read-only) | `src/87_query.u` |
 | source snapshot | Edits to sources, `BUILD.u`, and `cantor.toml` during a build are detected at the end and make the build fail. A symlink pointing outside the repository is an error | `src/80_engine.u`, `src/99_cli.u`, [design](../design/build-sources/source-snapshot.md) |
 | packaging and the version pin | `scripts/package.sh` builds an archive (launcher, bundles, library sources, frontend codebase); the launcher checks the UCM version and prepares a writable frontend codebase in the user cache; `version = "..."` in `cantor.toml` is checked | `scripts/package.sh`, `scripts/cantor-launcher.sh`, `src/45_settings.u`, [design](../design/build-sources/packaging.md) |
+| Provider / `Target<P>` | `cantor.Target p` (a `TargetSpec` and typed public information), `Target.new` derives dependencies from the inputs; rules are ordinary functions; a wrong type is a UCM compile error. Within one `BUILD.u` | `src/12_target.u`, [design](../design/model/provider-and-action.md#unison-realization-src12_targetu) |
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
 | discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation | `src/11_build.u`, `src/46_buildrun.u` |
 | dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
@@ -28,7 +29,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are for.
 
 **The central idea of the spec**
-- Provider / `Target<P>`: typed public information flowing between targets (cantor-yya). `BUILD.u` builds `TargetSpec` directly today.
+- Typed `Target<P>` across packages and across rule libraries (cantor-zpp). Within one `BUILD.u` it works.
 - External rule process and versioned JSON for discovery (cantor-1kj).
 - Definition completion on a fresh worker without UCM, and the `unison-objects/` store (cantor-5yi).
 

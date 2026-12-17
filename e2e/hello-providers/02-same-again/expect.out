@@ -1,0 +1,5 @@
+[frontend] cached   p/BUILD.u
+[cached]  //p:greeter
+[cached]  //p:shout
+built //p:shout
+  $WORK/cantor-out/p/shout/out.txt

@@ -1,0 +1,5 @@
+[frontend] compiled p/BUILD.u
+[ran]     //p:greeter
+[ran]     //p:shout
+built //p:shout
+  $WORK/cantor-out/p/shout/out.txt
