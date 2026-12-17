@@ -1,0 +1,14 @@
+[frontend] compiled t/BUILD.u
+[frontend] compiled t/sub/BUILD.u
+[ran]     //t/sub:data
+[ran]     //t/sub:ok
+[ran]     //t:lib
+[ran]     //t:pass
+built //t/sub:data
+  $WORK/cantor-out/t/sub/data/data.txt
+built //t/sub:ok
+  $WORK/cantor-out/t/sub/ok/prog.sh
+built //t:lib
+  $WORK/cantor-out/t/lib/lib.txt
+built //t:pass
+  $WORK/cantor-out/t/pass/prog.sh

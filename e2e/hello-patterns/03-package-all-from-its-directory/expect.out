@@ -1,0 +1,7 @@
+[frontend] cached   t/sub/BUILD.u
+[cached]  //t/sub:data
+[cached]  //t/sub:ok
+built //t/sub:data
+  $WORK/cantor-out/t/sub/data/data.txt
+built //t/sub:ok
+  $WORK/cantor-out/t/sub/ok/prog.sh

@@ -232,6 +232,13 @@ cantor.frontend.loadClosureX :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
 cantor.frontend.loadClosureX config store repo configuration roots =
+  cantor.frontend.loadPackages config store repo configuration (List.map cantor.label.package roots)
+
+-- Loads the given packages and, transitively, the packages of their dependencies.
+cantor.frontend.loadPackages :
+  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
+cantor.frontend.loadPackages config store repo configuration initial =
   go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.frontend.Status)] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
   go pending targets expansions statuses = match pending with
     [] -> (targets, expansions, statuses)
@@ -248,7 +255,7 @@ cantor.frontend.loadClosureX config store repo configuration roots =
         added = List.foldLeft addTarget targets ts
         depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps ts)
         go (rest ++ depPackages) added (expansions ++ exps) (statuses :+ (package, status))
-  go (List.map cantor.label.package roots) Map.empty [] []
+  go initial Map.empty [] []
 
 cantor.frontend.loadClosure :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]

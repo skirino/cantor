@@ -2,6 +2,6 @@
 [ran]     //hello:copy-a
 [cached]  //hello:copy-b
 [cached]  //hello:copy-c
-[ran]     //hello:all
-built //hello:all
-  $WORK/cantor-out/hello/all/all.txt
+[ran]     //hello:combined
+built //hello:combined
+  $WORK/cantor-out/hello/combined/all.txt

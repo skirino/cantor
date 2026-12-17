@@ -1,0 +1,6 @@
+[frontend] cached   t/BUILD.u
+[frontend] cached   t/sub/BUILD.u
+[cached]  //t/sub:ok
+[cached]  //t:pass
+[passed]  //t/sub:ok
+[passed]  //t:pass

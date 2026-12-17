@@ -1,0 +1,23 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+
+ok : cantor.TargetSpec
+ok =
+  TargetSpec
+    (Label "//t/sub:ok")
+    []
+    (ActionSpec ["/bin/cp", "in", "prog.sh"] [("in", SourceRef "t/sub/ok.sh")] ["prog.sh"] [] cantor.platform false 60)
+    ["prog.sh"]
+    (Some (TestInfo (ActionSpec ["/bin/sh", "prog.sh"] [("prog.sh", OutputRef (Label "//t/sub:ok") "prog.sh")] [] [] cantor.platform false 60)))
+
+data : cantor.TargetSpec
+data =
+  TargetSpec
+    (Label "//t/sub:data")
+    []
+    (ActionSpec ["/bin/sh", "-c", "echo data > data.txt"] [] ["data.txt"] [] cantor.platform false 60)
+    ["data.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [ok, data]

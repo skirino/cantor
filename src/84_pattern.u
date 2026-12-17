@@ -1,0 +1,28 @@
+use lib.base
+
+-- Target patterns (docs/spec/planning/query-resolution.md):
+--   //...        every package
+--   //a/b/...    the package a/b and every package below it
+--   //a/b:all    every target of the package a/b   (":all" relative to the current package)
+-- `build` builds the targets a pattern matches; `test` runs those that have a test.
+unique type cantor.Pattern = Subtree Text | PackageAll Text
+
+-- Some pattern if `t` (an absolute label or pattern) is a pattern, None if it is a plain label.
+cantor.pattern.parse : Text ->{Exception} Optional cantor.Pattern
+cantor.pattern.parse t =
+  checked package =
+    if cantor.label.validPackage package then package
+    else cantor.failUser ("invalid pattern (the package is not valid): " ++ t)
+  if t == "//..." then Some (cantor.Pattern.Subtree "")
+  else if Text.startsWith "//" t && Text.endsWith "/..." t then
+    Some (cantor.Pattern.Subtree (checked (Text.dropEnd 4 (Text.drop 2 t))))
+  else if Text.startsWith "//" t && Text.endsWith ":all" t then
+    Some (cantor.Pattern.PackageAll (checked (Text.dropEnd 4 (Text.drop 2 t))))
+  else None
+
+-- The packages a pattern covers, given every package of the repository.
+cantor.pattern.packages : [Text] -> cantor.Pattern -> [Text]
+cantor.pattern.packages all = cases
+  cantor.Pattern.Subtree "" -> all
+  cantor.Pattern.Subtree p -> List.filter (q -> q == p || Text.startsWith (p ++ "/") q) all
+  cantor.Pattern.PackageAll p -> [p]

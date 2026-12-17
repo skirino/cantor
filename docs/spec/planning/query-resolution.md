@@ -21,6 +21,11 @@ name    = 先頭が英数字か`_`、続きが英数字、`_`、`.`、`+`、`-`
 
   空のsegment、`.`、`..`、先頭が`.`のsegment、空のname、空白、`*`は、errorとする。`:`で始まる相対labelは、コマンドを実行したpackageを基準にする(rootで実行すれば`//:name`)。
 - packageは、repositoryのrootからの相対pathで識別する。packageは入れ子にできる(`//a`と`//a/b`は別のpackage)。入れ子のpackageは、外側のpackageに属するsourceを妨げない。
+- **target pattern**は、build / testの引数に書ける。
+  - `//...`は、すべてのpackageのtargetである。`//a/b/...`は、package `a/b`とその下のすべてのpackageのtargetである。`//a/b:all`は、package `a/b`のすべてのtargetである(`:all`は、現在のpackageの`:all`)。
+  - `build`は、patternに合うtargetをすべてbuildする。`test`は、そのうちtestを持つものだけを実行する。patternに合うtargetがなければ、使い方のerrorとする。
+  - `all`は、patternのために予約された名前であり、target名にできない。
+  - patternは、明示的に全域(またはsubtree)を対象とするqueryであり、対象のpackageをすべてloadしてよい。
 - 文法に反するlabelは、build / test / queryを始める前に、使い方のerrorとする。
 
 ## 要求
@@ -49,7 +54,7 @@ repo共通設定と外部labelを解決
 
 ## 未決事項
 
-- 外部labelからUnison definitionへのmapping(designが定める`BUILD.u`方式は、[ucm-runtime](../../design/build-sources/ucm-runtime.md))。target pattern(`//...`、`//pkg/...`、`:all`)の文法
+- 外部labelからUnison definitionへのmapping(designが定める`BUILD.u`方式は、[ucm-runtime](../../design/build-sources/ucm-runtime.md))。`query`でのtarget pattern
 - packageごとのmultiple source / discovery recipeを許可する場合の探索順
 - 明示的なdiscoveryを含むqueryにおいて、全target列挙を遅延させるAPI
 - `select`、cross compilation、configurationをqueryとtarget instantiationのどこに表現するか。初期は、利用者が明示した、または既定で決まる単一のconfigurationに限定する([configurationの選択](../execution/platform.md))。platformごとにtargetの定義を分岐する`select`は初期は設けない。configurationは対象platformを含み、クロスコンパイルは扱わない([対応platform](../execution/platform.md))。

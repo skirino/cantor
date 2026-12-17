@@ -20,7 +20,7 @@ copy name =
 combine : [Text] -> cantor.TargetSpec
 combine names =
   TargetSpec
-    (Label "//hello:all")
+    (Label "//hello:combined")
     (List.map (n -> Label ("//hello:copy-" ++ n)) names)
     (ActionSpec
       ["/bin/sh", "-c", "/bin/cat part-*.txt > all.txt"]

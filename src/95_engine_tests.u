@@ -217,3 +217,20 @@ cantor.tests.labels = do
   , cantor.test.check "a name may not start with a dot or dash" (bad "//a:.x" && bad "//a:-x")
   , cantor.test.check "a package segment may not start with a dash" (bad "//-a:x")
   ]
+
+cantor.tests.patterns : '{IO, Exception} [Result]
+cantor.tests.patterns = do
+  pkgs = ["a", "a/b", "ab", "c"]
+  cover t = match cantor.pattern.parse t with
+    Some p -> cantor.pattern.packages pkgs p
+    None -> ["not a pattern"]
+  bad t = Either.isLeft (catch do cantor.pattern.parse t)
+  reserved = catch do cantor.label.parse "//a:all"
+  [ cantor.test.check "//... covers every package" (cantor.test.listEq (cover "//...") pkgs)
+  , cantor.test.check "//a/... covers a and below, not ab" (cantor.test.listEq (cover "//a/...") ["a", "a/b"])
+  , cantor.test.check "//a:all is the package a" (cantor.test.listEq (cover "//a:all") ["a"])
+  , cantor.test.check "//:all is the root package" (cantor.test.listEq (cover "//:all") [""])
+  , cantor.test.check "a label is not a pattern" (cantor.test.listEq (cover "//a:x") ["not a pattern"])
+  , cantor.test.check "an invalid package in a pattern is an error" (bad "//.x/..." && bad "//a//b/...")
+  , cantor.test.check "the name all is reserved" (Either.isLeft reserved)
+  ]

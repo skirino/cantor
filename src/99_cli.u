@@ -85,7 +85,7 @@ cantor.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], cleanup : Text, showOutput : Boolean, jobs : Nat }
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], cleanup : Text, showOutput : Boolean, jobs : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.cli.absoluteLabel : Text -> Text -> Text
@@ -134,12 +134,25 @@ cantor.cli.prepare args =
   if List.isEmpty (cantor.cli.Options.labels opts) then cantor.failUser cantor.cli.usage
   else
     ctx = cantor.cli.context opts
-    labels = List.map (t -> cantor.label.parse (cantor.cli.absoluteLabel (cantor.cli.Context.package ctx) t)) (cantor.cli.Options.labels opts)
+    absolute = List.map (t -> cantor.cli.absoluteLabel (cantor.cli.Context.package ctx) t) (cantor.cli.Options.labels opts)
+    patterns = List.flatMap (t -> Optional.toList (cantor.pattern.parse t)) absolute
+    explicit = List.flatMap (t -> match cantor.pattern.parse t with
+      Some _ -> []
+      None -> [cantor.label.parse t]) absolute
     workerExe = cantor.cli.required "CANTOR_WORKER_BIN"
     mainRoot = cantor.cli.Context.mainRoot ctx
     repo = cantor.cli.Context.repo ctx
     mode = cantor.cli.Context.cacheMode ctx
-    (targets, expansions, frontendStatuses) = cantor.frontend.loadClosureX (cantor.cli.Context.frontend ctx) (cantor.Store.Store mainRoot) repo (cantor.cli.Context.configuration ctx) labels
+    repoPackages = if List.isEmpty patterns then [] else cantor.repo.packages repo
+    patternPackages = List.map (p -> (p, cantor.pattern.packages repoPackages p)) patterns
+    (targets, expansions, frontendStatuses) =
+      cantor.frontend.loadPackages (cantor.cli.Context.frontend ctx) (cantor.Store.Store mainRoot) repo (cantor.cli.Context.configuration ctx)
+        (List.map cantor.label.package explicit ++ List.flatMap at2 patternPackages)
+    matchOne = cases (_, packages) ->
+      found = List.sortBy cantor.label.text (List.filter (l -> List.contains (cantor.label.package l) packages) (List.map cantor.target.label (Map.values targets)))
+      if List.isEmpty found then cantor.failUser "a pattern matches no target" else found
+    matched = List.flatMap matchOne patternPackages
+    labels = List.distinct (explicit ++ matched)
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
     (storeRoot, cleanup) = match mode with
       cantor.engine.CacheMode.Off ->
@@ -149,7 +162,7 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
     config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx))
-    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets expansions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
+    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.cli.withSession : [Text] -> (cantor.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
@@ -248,10 +261,15 @@ cantor.cli.runTest : cantor.cli.Session ->{IO, Exception} Nat
 cantor.cli.runTest session =
   config = cantor.cli.Session.config session
   store = cantor.cli.Session.store session
-  labels = cantor.cli.Session.labels session
+  staticTargets = cantor.cli.Session.targets session
+  matchedKeys = List.map cantor.label.text (cantor.cli.Session.matched session)
+  -- a pattern selects the tests among the targets it matches; an explicit label must be a test
+  keep l = not (List.contains (cantor.label.text l) matchedKeys) || (match Map.get (cantor.label.text l) staticTargets with
+    Some t -> Optional.isSome (cantor.target.test t)
+    None -> true)
+  labels = List.filter keep (cantor.cli.Session.labels session)
   progress l s = printLine (cantor.cli.statusLine l s)
   keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
-  staticTargets = cantor.cli.Session.targets session
   -- fail before building anything when every label is already known and one is not a test
   if List.all (l -> Map.contains (cantor.label.text l) staticTargets) labels then cantor.engine.requireTests staticTargets labels else ()
   buildAndTest run =

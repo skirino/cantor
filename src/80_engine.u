@@ -73,7 +73,8 @@ cantor.label.parse t =
   if not (Text.startsWith "//" t) then bad()
   else match Text.split ?: (Text.drop 2 t) with
     [package, name] ->
-      if cantor.label.validPackage package && cantor.label.validWord ".+-" name then cantor.Label.Label t else bad()
+      if name == "all" then cantor.failUser ("the target name \"all\" is reserved for the pattern " ++ t)
+      else if cantor.label.validPackage package && cantor.label.validWord ".+-" name then cantor.Label.Label t else bad()
     _ -> bad()
 
 -- A path inside a package directory ("" is the repository root): <package>/<rel>
