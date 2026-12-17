@@ -1,92 +1,92 @@
-# Action semanticsとREAPIとの境界
+# Action semantics and the boundary with REAPI
 
-## 目的とscope
+## Purpose and scope
 
-local / remoteの外部実行に共通して必要なAction表現と、REAPIを必須としない場合にも維持すべき実行上の意味論を定義する。
+Defines the Action representation commonly required for local / remote external execution, and the execution semantics that must be maintained even when REAPI is not required.
 
 ## ActionSpec / ActionResult
 
-外部実行とAction Cacheのため、`ActionSpec`は少なくとも次の情報を表現できなければならない: command argv、入力(Artifactへの参照)、宣言された出力pathまたはArtifactTree、environment / cwd、platform / worker requirements、network access policy、timeout、executor / tool identity、execution policy([ExecutionPolicy](../determinism/execution-policy.md))。`ActionResult`は少なくとも、exit status、出力digest、stdout / stderrへの参照、実行metadataを表現できなければならない。
+For external execution and the Action Cache, `ActionSpec` must be able to represent at least the following: command argv, inputs (references to Artifacts), declared output paths or ArtifactTrees, environment / cwd, platform / worker requirements, network access policy, timeout, executor / tool identity, and execution policy ([ExecutionPolicy](../determinism/execution-policy.md)). `ActionResult` must be able to represent at least the exit status, output digests, references to stdout / stderr, and execution metadata.
 
-`ActionSpec`の項目のうち、Action keyに入るものと入らないものは[keyに入れる項目](../caching/action-cache-identity.md)で定める。
+Which `ActionSpec` items go into the Action key and which do not is defined in [Items included in the key](../caching/action-cache-identity.md).
 
-## plan時の宣言と実行時の解決
+## Declaration at plan time and resolution at execution time
 
-`ActionSpec`は、graph確定時に得られる**宣言**である。入力はArtifactへの参照で表し、入力の内容digestは持たない。
+`ActionSpec` is a **declaration** obtained at graph freezing. Inputs are expressed as references to Artifacts and do not hold the content digests of the inputs.
 
-Actionを実行する直前に、すべての入力Artifactが確定している(上流のActionが完了、またはcache hitしている)必要がある。このとき入力を内容digestに解決し、input root digestを得る。
+Immediately before an Action is executed, all input Artifacts must be determined (the upstream Actions have completed or hit the cache). At that point the inputs are resolved to content digests, yielding the input root digest.
 
-- **Action key**は、入力を内容digestに解決した`ActionSpec`のcanonical表現のdigestである。上流Actionの完了後に初めて計算でき、graph確定時には計算しない。
-- **Action object**(workerへ渡すデータ)は、解決後の`ActionSpec`を表す。workerが入力を取得できる情報(input root digestなど)を含む。
+- The **Action key** is the digest of the canonical representation of the `ActionSpec` with inputs resolved to content digests. It can be computed only after the upstream Actions complete, and is not computed at graph freezing.
+- The **Action object** (the data passed to the worker) represents the resolved `ActionSpec`. It includes the information the worker needs to fetch the inputs (such as the input root digest).
 
-field構成や型の分け方は[design: ActionSpec / ActionResultの構成](../../design/execution/action-spec.md)を参照する。
+For the field layout and how the types are divided, see [design: Structure of ActionSpec / ActionResult](../../design/execution/action-spec.md).
 
-Action objectは`ActionSpec`を表すデータであり、関数やcodeを含まない。実行の意味はworker側の実装が与え、その差はAction protocol versionとexecutor / tool identityで表す。
+An Action object is data that represents an `ActionSpec` and contains no functions or code. The meaning of execution is given by the worker-side implementation, and differences in it are expressed by the Action protocol version and the executor / tool identity.
 
-brokerへ渡すのはActionSpec全体のinline payloadではなく、object storage上のAction object referenceとrouting等の制御情報である。`ActionSpec` / `ActionResult`の表現と、brokerの[`BrokerEnvelope`](../distribution/broker-protocol.md)は別の層として扱う。
+What is passed to the broker is not the inline payload of the whole ActionSpec but the Action object reference on object storage plus control information such as routing. The representation of `ActionSpec` / `ActionResult` and the broker's [`BrokerEnvelope`](../distribution/broker-protocol.md) are treated as separate layers.
 
-[Action Cache key](../caching/action-cache-identity.md)は、上記のAction keyであり、長期保存を前提とした安定したcanonical表現を使う。型定義の配布に使うobject referenceやdefinition hashは、長期保存のAction identityと同一視しない。
+The [Action Cache key](../caching/action-cache-identity.md) is the Action key above and uses a stable canonical representation intended for long-term storage. The object references and definition hashes used to distribute type definitions are not treated as identical to the long-term Action identity.
 
 ## timeout
 
-すべてのActionは、timeoutを持つ。ruleがtimeoutを指定しないActionにも、既定のtimeoutを適用する。既定の値は[design](../../design/execution/action-spec.md)で決める。ruleは、Actionごとに既定を上書きできる。
+Every Action has a timeout. A default timeout is also applied to Actions for which the rule does not specify one. The default value is decided in the [design](../../design/execution/action-spec.md). A rule can override the default per Action.
 
-- timeoutに達したActionは、失敗とする。通常の失敗と同じく、[cacheされない](../caching/action-cache-identity.md)。
-- timeoutは、[Action keyに入らない](../caching/action-cache-identity.md#keyに入れる項目)。
+- An Action that reaches its timeout is a failure. As with ordinary failures, it is [not cached](../caching/action-cache-identity.md).
+- The timeout is [not included in the Action key](../caching/action-cache-identity.md#items-in-the-key).
 
-## sandbox内の入力と出力のpath
+## Input and output paths inside the sandbox
 
-Actionの入力は、sandboxの中の決まったpathに置かれる。pathはcommandの引数やtoolの探索に影響し、入力rootのdigestを通じて[Action key](../caching/action-cache-identity.md)にも入る。
+Action inputs are placed at fixed paths inside the sandbox. The paths affect command arguments and tool lookup, and also enter the [Action key](../caching/action-cache-identity.md) through the digest of the input root.
 
-- **repositoryのsource file**: repository内の相対pathに置く。
-- **他のActionが生成した出力**: そのtargetとoutput名から決まるpathに置く。pathは、targetのlabel由来の名前空間と、ruleが宣言したoutput名で構成する。生成された出力のpathは、sourceのpathとは別の名前空間に置き、sourceと衝突しない。
-- **ArtifactTree**: treeのpathに置き、その配下にtreeの内容を置く。
-- sandboxのpathに、configurationは含めない。一つのbuildは単一のconfigurationを使うためである。利用者の手元へ取り出す(materializeする)出力の配置先は、[buildの結果](build-results.md)の設計で決める。
+- **Source files of the repository**: placed at paths relative to the repository.
+- **Outputs generated by other Actions**: placed at a path determined by the target and the output name. The path consists of a namespace derived from the target's label and the output name declared by the rule. Paths of generated outputs are placed in a namespace separate from source paths and do not collide with sources.
+- **ArtifactTree**: placed at the tree's path, with the tree's contents placed beneath it.
+- The sandbox path does not include the configuration, because one build uses a single configuration. Where outputs that are retrieved to the user's machine (materialized) are placed is decided in the design of the [build results](build-results.md).
 
-同じpathに、異なるArtifactを置こうとした場合は**error**とする。同じpathに同じArtifact(内容が同じもの)を重ねて置くことは、衝突としない。ArtifactTreeとfileが重なる場合(treeの配下のpathに、別のArtifactを置く場合)も、衝突とする。
+Attempting to place different Artifacts at the same path is an **error**. Placing the same Artifact (with the same content) at the same path more than once is not a collision. An overlap between an ArtifactTree and a file (placing another Artifact at a path beneath the tree) is also a collision.
 
-- pathとArtifactの対応がgraph確定時に分かる場合は、graphの検証([graph検証](../planning/graph-validation.md))でerrorとする。
-- ArtifactTreeの内容が確定するまで分からない衝突は、入力を解決するとき(Actionの開始前)にerrorとし、Actionを実行しない。
+- If the correspondence between paths and Artifacts is known at graph freezing, it is an error in graph validation ([Graph validation](../planning/graph-validation.md)).
+- A collision that cannot be known until the contents of an ArtifactTree are determined is an error when the inputs are resolved (before the Action starts), and the Action is not executed.
 
-pathの具体的な書き方(名前空間の接頭辞、output名の規則)は[design](../../design/execution/action-spec.md)で決める。
+The concrete way to write the paths (namespace prefix, output name rules) is decided in the [design](../../design/execution/action-spec.md).
 
-## 入力の保護と書き込み可能な場所
+## Input protection and writable locations
 
-Actionの入力は、**読み取り専用**として扱う。Actionが入力を書き換えても、CAS、他のActionの入力、Action Cacheに影響してはならない。
+Action inputs are treated as **read-only**. Even if an Action modifies its inputs, it must not affect the CAS, the inputs of other Actions, or the Action Cache.
 
-- Actionが書き込めるのは、そのActionの一時領域と、宣言した出力のpathに限る。
-- 入力のsourceの隣に、中間fileを書こうとするtool(例: `.pyc`の生成)は、一時領域か宣言した出力へ書き込めるように、ruleが構成する。入力の場所への書き込みは、失敗するか、他に影響しない形で隔離される。
-- 同じhostで共有diskを使ってcopyを減らす場合([local execution](local-execution.md))も、この保護を損なわない。
-- 一時領域は、Actionごとに独立であり、Actionの終了後に破棄される。一時領域の内容は、出力にならない。
+- An Action may write only to its own temporary area and to the declared output paths.
+- For a tool that tries to write intermediate files next to the input sources (for example, generating `.pyc`), the rule configures it so that it can write to the temporary area or to a declared output. Writes to the input location either fail or are isolated so that they affect nothing else.
+- Reducing copies by sharing a disk on the same host ([local execution](local-execution.md)) must not weaken this protection either.
+- The temporary area is independent for each Action and is discarded after the Action ends. The contents of the temporary area do not become outputs.
 
-実現の方法(read-onlyのmount、copy-on-writeなど)は[design](../../design/execution/action-spec.md)で決める。
+The means of realization (read-only mounts, copy-on-write, etc.) are decided in the [design](../../design/execution/action-spec.md).
 
-## 出力の検証
+## Output verification
 
-Actionの実行後、workerは宣言された出力を回収し、ActionResultへ反映する。Bazelと同じ扱いとする。
+After an Action runs, the worker collects the declared outputs and reflects them in the ActionResult. This is handled the same way as in Bazel.
 
-- **宣言した出力が無い場合**: exit statusが0でも、そのActionは失敗とする。失敗は[cacheされない](../caching/action-cache-identity.md)。報告には、不足している出力のpathを含める。
-- **宣言していない出力ができた場合**: 回収しない。ActionResultにも含めず、実行用の一時領域とともに破棄する。後続Actionの入力にはならず、エラーにもしない。
-- 宣言された出力がArtifactTreeの場合は、その配下に作られたfile全体を出力とする。
+- **When a declared output is missing**: the Action is a failure even if the exit status is 0. The failure is [not cached](../caching/action-cache-identity.md). The report includes the paths of the missing outputs.
+- **When an undeclared output is produced**: it is not collected. It is not included in the ActionResult and is discarded together with the temporary area for execution. It does not become an input of subsequent Actions, and it is not an error.
+- When a declared output is an ArtifactTree, all files created beneath it are the output.
 
-出力するfileの属性(実行権限、symlink、mtimeなど)のうち、digestに含めるものと正規化の方法は、[design](../../design/execution/action-spec.md)で決める。worker固有のpathや時刻が出力digestに混入しないことは、[hermeticity](../hermeticity/input-isolation.md)の検証対象である。
+Among the attributes of output files (execute permission, symlinks, mtime, etc.), which are included in the digest and how they are normalized is decided in the [design](../../design/execution/action-spec.md). That worker-specific paths and timestamps do not leak into the output digest is a subject of verification for [hermeticity](../hermeticity/input-isolation.md).
 
-## REAPIを必須としない範囲
+## Scope where REAPI is not required
 
-REAPI互換は必須としない。Unisonのvalue / 定義の transportを利用した独自protocolを第一候補とし、必要になれば共通Action IRからREAPI adapterを後付けできる形を維持する。
+REAPI compatibility is not required. A custom protocol that uses Unison's value / definition transport is the first candidate, and the design keeps open the option of adding a REAPI adapter later from a common Action IR if needed.
 
-一方、REAPIを使わなくても、次のAction semanticsは必要である。
+On the other hand, the following Action semantics are needed even without REAPI.
 
-- Action identityとcache判定
-- 入力CASの準備と出力回収
-- retry、lease、cancellation、timeout
-- worker資源とsandbox
-- 結果整合性と異常系の扱い
+- Action identity and cache decisions
+- Preparing the input CAS and collecting outputs
+- retry, lease, cancellation, timeout
+- Worker resources and the sandbox
+- Result consistency and handling of abnormal cases
 
-これらを必要項目として挙げることと、個々のretry条件や結果公開時点を決めることは別である。未決の異常系は[scheduling](scheduling.md)に残す。
+Listing these as required items is separate from deciding individual retry conditions or the point at which results become visible. Undecided abnormal cases remain in [scheduling](scheduling.md).
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- Action Cache、入力tree、出力回収をこのprotocolで一貫して運用できるかはPoCで確認する。
-- worker crash、missing object、deserialize失敗、retry、cancellationは検証対象であるが、細かな処理規約は現時点で確定しない。
-- `Remote`等の既存Unison libraryをそのまま使えるか、独自broker向けの薄い実装が必要かは未決である。
+- Whether the Action Cache, input trees, and output collection can be operated consistently with this protocol will be confirmed in a PoC.
+- Worker crash, missing object, deserialize failure, retry, and cancellation are subjects of verification, but detailed handling conventions are not fixed at this time.
+- Whether existing Unison libraries such as `Remote` can be used as they are, or a thin implementation for the custom broker is needed, is undecided.

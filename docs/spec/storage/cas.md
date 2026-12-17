@@ -1,55 +1,55 @@
-# CAS: 内容 digest と immutable object
+# CAS: content digest and immutable object
 
-## 目的と scope
+## Purpose and scope
 
-通常 file、ArtifactTree manifest、Action output を内容で参照する CAS の原則を定義する。内容 digest と storage backend の ETag、content address と create-only write の実現方法、多数の小 file に対する検証を区別する。
+This defines the principles of the CAS that refers to ordinary files, ArtifactTree manifests, and Action outputs by content. It distinguishes the content digest from the storage backend's ETag, how to realize content addressing and create-only writes, and verification for many small files.
 
-## モデル
+## Model
 
 ```text
 file / manifest / output bytes
-  ↓ client側で内容digestを計算
-内容に対応するobjectをcas/へ保存
+  ↓ compute content digest on the client side
+store the object corresponding to the content in cas/
   ↓
-Artifact / ArtifactTree / ActionResultからdigestで参照
-  ↓ 取得後に内容を検証
-後続Actionの入力
+referenced by digest from Artifact / ArtifactTree / ActionResult
+  ↓ verify the content after fetching
+input of subsequent Actions
 ```
 
-CAS object は immutable content として扱う。同じ内容を別の digest へ任意に対応させたり、既存 reference が指す内容を mutable に置き換えたりしない。入力 root や ActionResult は、この不変 object への参照を保持する。
+A CAS object is treated as immutable content. The same content is not arbitrarily mapped to a different digest, and the content that an existing reference points to is not mutably replaced. Input roots and ActionResult hold references to these immutable objects.
 
-## 要件・制約
+## Requirements and constraints
 
-- client 側で内容 digest を計算し、取得・保存の各境界で内容を検証できるようにする。
-- object reference は実体の検証に必要な digest / size を持つ。Codec 等の共通事項は [object references](../distribution/object-references.md) を参照する。
-- ETag は backend / 操作によって意味が異なる metadata であり、汎用 CAS digest と同一視しない。
-- serialized Unison object や Action key を、そのまま通常 file の CAS identity に混同しない。各 store の論理分離は [storage 全体](spec.md) に従う。
-- digest 計算方法・canonical表現の具体仕様は新たに確定せず、Action Cache key との同一視もしない。Action Cache identity は [別 spec](../caching/action-cache-identity.md) を正本とする。
+- The content digest is computed on the client side, so that the content can be verified at each boundary of fetching and storing.
+- An object reference holds the digest / size needed to verify the content. For common matters such as Codec, see [object references](../distribution/object-references.md).
+- The ETag is metadata whose meaning differs by backend / operation, and is not treated as identical to the generic CAS digest.
+- A serialized Unison object or an Action key is not confused with the CAS identity of an ordinary file. The logical separation of each store follows [storage overall](spec.md).
+- The concrete specification of the digest computation method and canonical representation is not newly fixed, and is not treated as identical to the Action Cache key. The authoritative source for Action Cache identity is [another spec](../caching/action-cache-identity.md).
 
 ## create-only / conditional write
 
-CAS では create-only put を利用できると、同じ内容 object の競合や不必要な上書きを抑える実装を検討できる。ただし create-only / conditional write は backend capability であり、全 backend が同じ API・整合性を持つ前提にはしない。
+If a create-only put is available in the CAS, implementations that suppress conflicts and unnecessary overwrites of objects with the same content can be considered. However, create-only / conditional write is a backend capability, and it is not assumed that all backends have the same API and consistency.
 
-採用する backend ごとに、実際に使う API の conditional write 対応を contract test で確認する。conditional write が無い、または意味が異なる backend への実装詳細はここで一律には定めない。
+For each backend adopted, support for conditional write in the API actually used is confirmed by a contract test. Implementation details for backends without conditional write, or with a different meaning, are not uniformly defined here.
 
-immutable content という設計原則と、conditional write という実装手段を区別する。CAS の成立を特定の conditional write API へ依存させる記述にはしない。
+The design principle of immutable content is distinguished from the implementation means of conditional write. The description does not make the CAS depend on a specific conditional write API for it to hold.
 
-## 多数の小 file と実測
+## Many small files and measurement
 
-小 file ごとの object fetch / upload 数を減らすため、ArtifactTree manifest、archive、bulk upload を検証する。評価では少なくとも次を測る。
+To reduce the number of object fetches / uploads per small file, ArtifactTree manifests, archives, and bulk upload are verified. The evaluation measures at least the following.
 
-- 入力取得とoutput保存のobject操作回数
-- 小 file 群の latency / throughput
-- manifest / archive を使った場合の改善と追加 cost
-- local disk store と remote object storage の差
+- The number of object operations for input fetching and output storing
+- Latency / throughput for groups of small files
+- The improvement and additional cost when using a manifest / archive
+- The difference between a local disk store and remote object storage
 
-bulk 化は実体配置と操作回数の最適化であり、file の内容検証やインターフェース上の ArtifactTree の意味を変えない。現時点では単一の archive 方式を必須にしない。
+Bulking is an optimization of content placement and operation count, and does not change the content verification of files or the meaning of the ArtifactTree at the interface. At present, no single archive method is made mandatory.
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- digest 計算と検証を担う具体的な実装境界、missing / 不一致 object の扱い。
-- 利用 backend が提供する create-only / conditional write の詳細な capability。
-- manifest / archive / bulk 処理の適用単位と、実際の I/O 改善幅。
-- CAS object の owner / root と GC は [retention and GC](retention-and-gc.md) の未決事項とする。
+- The concrete implementation boundary responsible for digest computation and verification, and the handling of missing / mismatched objects.
+- The detailed capabilities of create-only / conditional write provided by the backends used.
+- The unit of applying manifest / archive / bulk processing, and the actual I/O improvement.
+- The owner / root of CAS objects and GC are open questions of [retention and GC](retention-and-gc.md).
 
-関連: [local execution](../execution/local-execution.md)。
+Related: [local execution](../execution/local-execution.md).

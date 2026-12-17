@@ -1,74 +1,74 @@
-# 開発計画
+# Development plan
 
-この文書は、specの理解と実証のための順序を記録する。仕様の正本は[モデルspec](../spec/model/spec.md)と、そこから辿る各領域のspecとし、この計画を実現不可能な要件の根拠にはしない。
+This document records the order for understanding and demonstrating the spec. The authoritative source of the specification is the [model spec](../spec/model/spec.md) and the area specs reachable from it; this plan must not be used as grounds for requirements that cannot be realized.
 
-PoCではrepositoryや言語機能の規模を小さくしてよい。一方、全targetのeager登録を前提とする中心APIを採用すると後の設計変更が大きいため、query起点の評価は初期から意識する。また、Action objectはデータのみとし、workerは自前のcodeで実行する。deserializeに必要なデータ型定義の補填は早い段階で試す。
+The PoC may keep the scale of the repository and language features small. On the other hand, adopting a central API that assumes eager registration of all targets would make later design changes large, so query-driven evaluation is kept in mind from the start. Action objects are data only, and the worker executes with its own code. Attempt the completion of the data type definitions needed for deserialization early.
 
-## 第1段階: core IRとquery起点の評価
+## Stage 1: core IR and query-driven evaluation
 
-- 言語非依存の`TargetSpec`、Artifact、Action IRを定義する
-- Unison製rule用の`Target<P>`と言語依存adapterの境界を確認する
-- 単一queryに必要なtargetだけを評価する
-- 依存closureに対するcycle、重複output、未定義参照の検証とgraph dump
-- `//app:test`以外の無関係なsubtreeを評価せず、共有依存をmemoizeできるか確認する
-- UCMでのsource更新、typecheck、definition解決、engine評価の経路を実験する
+- Define the language-independent `TargetSpec`, Artifact, and Action IR
+- Confirm the boundary between `Target<P>` for Unison rules and language-specific adapters
+- Evaluate only the targets needed by a single query
+- Validate cycles, duplicate outputs, and undefined references over the dependency closure, and dump the graph
+- Confirm that unrelated subtrees other than `//app:test` are not evaluated and that shared dependencies can be memoized
+- Experiment with the path of source update, typecheck, definition resolution, and engine evaluation in UCM
 
-## 第2段階: discoveryと二つのrule実装方式
+## Stage 2: discovery and two rule implementation approaches
 
-- 同じtargetをUnison製typed ruleと外部process + JSONの双方で生成する
-- coreが同一の正規化済みgraph / Action IRを得られることを確認する
-- discoveryによるtarget追加がgraph確定前に完了し、確定済み部分を変更できないことを確認する
-- Actionの生成物の内容から動的graph拡張でtarget / Providerを追加でき、追加のみ・検証・有限性の不変条件を守ることを確認する
-- generator Actionが`PythonLibraryInfo`等を公開できるUnison製rule pathを確認する
-- `pythonLibrary` / `pythonTest`等が、手書きとgeneratorのtargetを同じ扱いで利用できることを確認する
-- discovery cacheと通常Action Cacheを分けたinvalidationを確認する
+- Generate the same target with both a typed Unison rule and an external process + JSON
+- Confirm that the core obtains the same normalized graph / Action IR
+- Confirm that target additions by discovery complete before graph freezing and cannot modify the frozen part
+- Confirm that targets / Providers can be added by dynamic graph expansion from the contents of an Action's output, and that the invariants of additions only, validation, and finiteness are kept
+- Confirm the Unison rule path where a generator Action can expose `PythonLibraryInfo` and the like
+- Confirm that `pythonLibrary` / `pythonTest` and the like treat hand-written and generator targets the same way
+- Confirm invalidation with the discovery cache separated from the ordinary Action Cache
 
-## 第3段階: local broker / workerと型定義の補填
+## Stage 3: local broker / worker and type definition completion
 
-- build tool、別processのbroker / worker、local disk object storeでActionを実行する
-- opaque object referenceをbrokerで中継する
-- fresh workerを、UCM / codebaseなしで起動する
-- build tool側で新しく定義したデータ型を含むAction objectをworkerへ送る
-- workerが未知の型の依存closureをstorageから補い、deserializeでき、自前のcodeで実行できることを確認する
-- 二回目にdefinition transferがcacheで減ることを測る
-- definition cacheを含まないAction Cacheのkeyがruntimeを跨いで安定することを確認する
+- Execute Actions with the build tool, a separate-process broker / worker, and a local disk object store
+- Relay opaque object references through the broker
+- Start a fresh worker without UCM / codebase
+- Send the worker an Action object containing data types newly defined on the build tool side
+- Confirm that the worker can complete the dependency closure of unknown types from storage, deserialize, and execute with its own code
+- Measure that definition transfer decreases through the cache on the second run
+- Confirm that the Action Cache key, which does not include the definition cache, is stable across runtimes
 
-## 第4段階: remote execution / cache
+## Stage 4: remote execution / cache
 
-- local protocolを変えずにobject storageとremote workerへ接続する
-- 入力tree、command、output指定からAction CacheとCASへ保存・回収する
-- worker crash、missing object、deserialize失敗、retry、cancellationを試す
-- Cloudflareを採用するなら、Workers / Durable Objects / R2へ接続する
-- Cloudflare Containers上のUnison workerも検討し、cold start、cache locality、ephemeral diskの影響を測る
-- REAPI互換は初期の必須scopeにしない
+- Connect to object storage and remote workers without changing the local protocol
+- Store to and retrieve from the Action Cache and CAS from the input tree, command, and output specification
+- Try worker crash, missing object, deserialization failure, retry, and cancellation
+- If Cloudflare is adopted, connect to Workers / Durable Objects / R2
+- Also consider a Unison worker on Cloudflare Containers, and measure the effects of cold start, cache locality, and ephemeral disk
+- REAPI compatibility is not an initial mandatory scope
 
-## 第5段階: 外部Python environment
+## Stage 5: external Python environment
 
-- `pyproject.toml + uv.lock`から環境ArtifactTreeを作る
-- 検証とmanifest生成をActionとして構成する
-- 環境全体を後続build / testの入力として使う
-- 環境ArtifactTreeやmanifestの内容を動的graph拡張に使う場合に、不変条件を守ることを確認する
+- Build the environment ArtifactTree from `pyproject.toml + uv.lock`
+- Compose validation and manifest generation as Actions
+- Use the whole environment as input to subsequent builds / tests
+- When the contents of the environment ArtifactTree or manifest are used for dynamic graph expansion, confirm that the invariants are kept
 
-## 大規模化と測定
+## Scaling up and measurement
 
-1万〜10万targetまで、機能だけでなくI/Oを含めて測る。
+Measure up to 10,000 to 100,000 targets, including I/O, not only functionality.
 
-- package / module単位のindependent compile cache
-- source更新からparse / typecheckまでの時間
-- 型定義の補填と依存補填時間
-- target instantiation、動的graph拡張、IR生成の時間
-- 新規process / daemon、interpreter / JITの比較
-- discovery cache、instantiation cache、Action Cacheのhit時時間
-- 無関係定義変更時の再処理量と、無関係subtreeをloadしないこと
-- 独立rule module間のProvider互換性とerror表示
-- 多数の小fileに対するR2 / local storeの操作回数、latency、throughput
-- object / 型定義 / cacheのGCとretention
-- 評価と実行のpipeline化
+- Independent compile cache per package / module
+- Time from source update to parse / typecheck
+- Type definition completion and dependency completion time
+- Time for target instantiation, dynamic graph expansion, and IR generation
+- Comparison of new process / daemon and interpreter / JIT
+- Time on hits of the discovery cache, instantiation cache, and Action Cache
+- Amount of reprocessing on unrelated definition changes, and not loading unrelated subtrees
+- Provider compatibility and error display between independent rule modules
+- Operation count, latency, and throughput of R2 / local store for many small files
+- GC and retention of objects / type definitions / caches
+- Pipelining evaluation and execution
 
-## Hermit実験
+## Hermit experiments
 
-- 同一workerでstdout、stderr、exit status、artifact digestを比較する
-- 異なるworker / kernel / CPUで比較する
-- 非対応syscallや実行形態がfail closedになるか確認する
-- 実行overheadを測る
-- chaos seedで発見した問題の再現を確認する
+- Compare stdout, stderr, exit status, and artifact digest on the same worker
+- Compare across different workers / kernels / CPUs
+- Confirm that unsupported syscalls and execution forms fail closed
+- Measure execution overhead
+- Confirm reproduction of problems found with chaos seeds

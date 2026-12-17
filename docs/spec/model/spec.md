@@ -1,26 +1,26 @@
-# build model
+# Build model
 
-## 目的と scope
+## Purpose and scope
 
-この領域では、build plan を構成する共通語彙と、言語非依存 core が扱う表現を定義する。個別言語の attribute や compiler の意味は言語 rule / adapter に委ね、core の共通表現には持ち込まない。
+This area defines the common vocabulary that composes a build plan and the representations handled by the language-independent core. The attributes of individual languages and the semantics of compilers are left to language rules / adapters and are not brought into the common representation of the core.
 
-## 共通語彙
+## Common vocabulary
 
-| 語彙 | 責務 |
+| Term | Responsibility |
 | --- | --- |
-| Target | 依存解決の単位。core では `TargetSpec` として表し、Unison製 typed rule では公開情報 `P` を持つ `Target<P>` として扱う。 |
-| Provider | target が consumer に公開する情報。`Target<P>` の `P` として構成され、宣言時に確定する値と Artifact への参照を含められる。 |
-| 標準の公開情報 | engine core が解釈する公開情報。`P` とは別に `TargetSpec` が持つ。既定の出力と test 情報。 |
-| Artifact | Action の入力・出力となる file または file 群への参照。directory 全体は `ArtifactTree` として扱える。出力内容が未実行でも、宣言された Artifact を build plan で参照できる。 |
-| configuration | build の対象 platform と、利用者が渡す設定値。一つの build は単一の configuration を使う([configuration](../execution/platform.md))。 |
-| Action | command、入力 Artifact、宣言された出力などを `ActionSpec` で記述する処理の単位。graph 構築時に定義し、言語 rule から直接起動しない。 |
+| Target | The unit of dependency resolution. In the core it is represented as `TargetSpec`, and in Unison typed rules it is handled as `Target<P>` with public information `P`. |
+| Provider | The information a target exposes to consumers. It is composed as the `P` of `Target<P>` and can include values frozen at declaration time and references to Artifacts. |
+| Standard public information | Public information interpreted by the engine core. Held by `TargetSpec` separately from `P`. The default output and test information. |
+| Artifact | A reference to a file or group of files that is an input or output of an Action. A whole directory can be handled as an `ArtifactTree`. Even if the output content has not been produced, a declared Artifact can be referenced in the build plan. |
+| configuration | The target platform of a build and the setting values the user passes. One build uses a single configuration ([configuration](../execution/platform.md)). |
+| Action | The unit of processing described by an `ActionSpec` with a command, input Artifacts, declared outputs, and so on. It is defined at graph construction time and is not started directly from a language rule. |
 
-`Target<P>` は言語依存 rule の型付き表現であり、core は `P` を解釈しない。typed rule と外部 rule adapter は、それぞれ core 向けの共通表現と `ActionSpec` へ接続する。core が解釈する情報は、標準の公開情報に限られる。個々の要素と変換時の保証は子 spec で定義する。
+`Target<P>` is the typed representation of a language-dependent rule, and the core does not interpret `P`. The typed rule and the external rule adapter connect to the core's common representation and `ActionSpec`, respectively. The information the core interprets is limited to the standard public information. The individual elements and the guarantees at conversion are defined in child specs.
 
-## 小 spec
+## Small specs
 
-- [Target とその共通表現](target.md): `Target<P>` と `TargetSpec`、標準の公開情報、target identity、宣言時の attributes / dependencies の責務を示す。
-- [汎用 Action と Provider](provider-and-action.md): 任意の汎用 Action に型付きの公開情報を付け、通常の関数として rule を構成する方法を示す。
-- [metadata の3段階](metadata.md): plan 構築時、graph query、Action 実行で得られる情報を分け、plan へ戻せる情報の境界を示す。
+- [Target and its common representation](target.md): shows `Target<P>` and `TargetSpec`, the standard public information, target identity, and the responsibilities of attributes / dependencies at declaration time.
+- [Generic Action and Provider](provider-and-action.md): shows how to attach typed public information to any generic Action and compose rules as ordinary functions.
+- [The three stages of metadata](metadata.md): separates information obtained at plan construction time, by graph queries, and by Action execution, and shows the boundary of information that can be returned to the plan.
 
-二系統の言語 rule 実装方式と core への接続は、[言語 rule と core の境界](../language-rules/spec.md)を参照する。
+For the two implementation approaches of language rules and their connection to the core, see [language rules and the core boundary](../language-rules/spec.md).

@@ -1,95 +1,95 @@
 # Target discovery
 
-## 目的とscope
+## Purpose and scope
 
-静的に書かれたtarget宣言だけに限定せず、sourceや設定から新しいtargetを発見するための共通契約を定義する。
+This document defines the common contract for discovering new targets from sources and settings, without being limited to statically written target declarations.
 
-discoveryという言葉は、source / configから必要なtarget群をActionの実行前に得る処理を指す。Actionの生成物を入力にする拡張は、[動的graph拡張](dynamic-graph.md)として区別する。両者の分担は[planning](spec.md#discoveryと動的graph拡張の分担)に従う。discoveryの結果は、read-only queryにも反映される。
+The word discovery refers to processing that obtains the necessary group of targets from source / config before Actions run. Expansion that takes the products of Actions as input is distinguished as [dynamic graph expansion](dynamic-graph.md). The division of roles between the two follows [planning](spec.md#division-of-roles-between-discovery-and-dynamic-graph-expansion). The results of discovery are also reflected in read-only queries.
 
-## 許可する入力
+## Permitted inputs
 
-discovery結果は、次のようなbuild Actionの出力以外の情報から決定できなければならない(Actionの出力を使う場合は動的graph拡張に従う)。
+The discovery result must be determinable from information other than the outputs of build Actions (when Action outputs are used, dynamic graph expansion applies).
 
-- 現在のsource tree
-- lockfileと言語固有のpackage metadata
-- 明示的なbuild設定とrepo共通設定
-- 対象configuration
+- The current source tree
+- Lockfiles and language-specific package metadata
+- Explicit build settings and repo-wide settings
+- The target configuration
 
-どのdiscoveryを実行するかは、queryとpackage規則から決定できなければならない。「どこかのtargetを評価した後で初めて、必要になる未知の全repository探索」を通常経路にはしない。
+Which discovery to run must be determinable from the query and the package rules. A search of the whole repository for unknown things that becomes necessary only after evaluating some target is not made a normal path.
 
-個々のtargetに依存関係を記述する代わりにsource / import解析を使う場合も、graph確定前の有限なdiscoveryとして構成できる。解析対象の範囲と終了条件を明確にしなければならない。
+Even when source / import analysis is used instead of writing dependencies on each individual target, it can be structured as finite discovery before graph freezing. The scope of the analysis and its termination condition must be made clear.
 
-## discoveryが読むfileと読み取り集合
+## Files discovery reads and the read set
 
-discoveryは、[source snapshot](../artifacts/source-artifacts.md)の範囲のfileを読む。import解析などのために、BUILD.uで宣言されていないfileを読んでよい。これらはplan構築の入力であり、Actionの入力(Artifact)にはならない。
+Discovery reads files within the scope of the [source snapshot](../artifacts/source-artifacts.md). It may read files not declared in BUILD.u, for example for import analysis. These are inputs to plan construction and do not become inputs (Artifacts) of Actions.
 
-discoveryは、実際に読んだものを**読み取り集合**として記録する。
+Discovery records what it actually read as a **read set**.
 
-- 読んだfileと、その内容digest
-- 列挙したdirectoryと、その列挙結果
-- 存在を確認して、存在しなかったpath
+- The files read, and their content digests
+- The directories enumerated, and the enumeration results
+- The paths whose existence was checked and which did not exist
 
-読み取り集合は、discoveryの結果と対にして保持する。snapshotの外(host全体のfileなど)は読まない。これは[入力隔離](../hermeticity/input-isolation.md)の規約による。記録の実現方法(engineが読み取りを仲介するか、discovery processが申告するか)は[design](../../design/README.md)で決める。
+The read set is kept paired with the discovery result. Discovery does not read outside the snapshot (such as arbitrary files on the host). This follows the convention of [input isolation](../hermeticity/input-isolation.md). How the recording is realized (whether the engine mediates reads or the discovery process reports them) is decided in the [design](../../design/README.md).
 
-## 実装方式
+## Implementation
 
-言語依存のdiscovery処理は、次のどちらでも実現できる。
-
-```text
-Unison製rule
-  現在のsource / build definitionの評価からtargetを構成
-
-外部discovery process
-  source / configを読み、version付きJSON等のTargetSpecを返す
-```
-
-外部processが返すJSONの検証は[外部rule process](../language-rules/external-rule-process.md)で定義する。engine coreには言語固有のtarget kindの意味を持ち込まない。
-
-どちらの方式でも、coreへ到達した後のgraph確定手順と実行規則を共通にする。Unison製ruleを選んだ場合は外部JSON protocolを必須にしない。
-
-## discoveryのtoolの入手と実行環境
-
-外部discoveryのtoolは、[toolchainの入手](../hermeticity/network-fetch.md#toolchainの入手)の規則(版の固定、checksumの検証)で入手する。入手は、discoveryの前に行う必要がある。
-
-- toolの入手は、graphを変えず、cacheへtoolを置くだけである。そのため、[read-only query](graph-validation.md)でも行ってよい。read-only queryが行わないのは、buildのActionの実行である。
-- discoveryのprocessは、**build toolと同じmachineのlocalで動かす**。remoteのworkerには任せない。discoveryは、読むfileを事前に宣言せずsnapshotの任意のfileを読む(読み取り集合として記録する)ため、Actionのように入力を宣言して送ることができない。
-- repositoryのsnapshotは、実行環境へ読み取り専用で提供する。通常のActionと同じ隔離の規約に従う。
-- [configuration](../execution/platform.md)の対象platformが、build toolのplatformと異なる場合は、対象platformに対応するlocalの実行環境(たとえば、macOS arm64のbuild toolからLinux x86_64向けのconfigurationを使う場合は、localのcontainer)で動かす。localで動かせないplatformの組み合わせは、errorとする。
-- graphに入るActionとしては扱わない。
-
-## 実行と通常Actionの区別
-
-外部discovery processも外部実行だが、compilerやgeneratorによる通常のbuild Actionとは別に扱う。ただし、toolchainのpin、environmentのallowlist、入力の宣言、network取得の禁止などの[入力隔離の規約](../hermeticity/input-isolation.md)は、通常のbuild Actionと同様に適用する。
+Language-dependent discovery processing can be realized in either of the following ways.
 
 ```text
-初期実装での確認:
+Unison rule
+  Construct targets from the evaluation of the current source / build definitions
 
-queryに必要なdiscovery
-  ↓
-TargetSpec / 依存の取得
-  ↓
-不足packageの再帰的なdiscovery
-  ↓
-必要な依存closureを確定
-  ↓
-通常Actionの実行
+External discovery process
+  Read source / config and return a versioned TargetSpec such as JSON
 ```
 
-将来の部分graph単位の実行を含む確定条件は[graph freezing](graph-freezing.md)に従う。
+Validation of the JSON returned by an external process is defined in [external rule process](../language-rules/external-rule-process.md). The meaning of language-specific target kinds is not brought into the engine core.
 
-discovery結果はcacheできる。cache入力には、discovery tool digest、argument、対象環境、protocol version等を含める。読んだsource / configは、上の読み取り集合で照合する。詳細は[discovery cache](../caching/discovery-cache.md)で定義する。
+With either approach, the graph freezing procedure and execution rules after reaching the core are common. When a Unison rule is chosen, an external JSON protocol is not required.
 
-## Action出力の利用
+## Obtaining and execution environment of discovery tools
 
-generator / compilerのActionを実行し、生成されたfileやmanifestを読んでtarget / graph edge / Providerを追加する処理は、[動的graph拡張](dynamic-graph.md)として許可する。discoveryとは別の経路であり、追加のみ・決定性・検証などの不変条件に従う。出力Artifactの内容digestが実行前には分からないことは問題ではない。
+External discovery tools are obtained under the rules of [obtaining toolchains](../hermeticity/network-fetch.md#obtaining-toolchains) (pinning versions, verifying checksums). They must be obtained before discovery.
 
-## 失敗の扱い
+- Obtaining a tool does not change the graph and only places the tool in the cache. Therefore it may also be done in a [read-only query](graph-validation.md). What a read-only query does not do is run build Actions.
+- The discovery process **runs locally on the same machine as the build tool**. It is not delegated to a remote worker. Discovery reads arbitrary files in the snapshot without declaring the files to be read in advance (recording them as the read set), so unlike an Action it cannot declare inputs and send them.
+- The repository snapshot is provided to the execution environment read-only. It follows the same isolation convention as normal Actions.
+- When the target platform of the [configuration](../execution/platform.md) differs from the platform of the build tool, discovery runs in a local execution environment corresponding to the target platform (for example, a local container when a macOS arm64 build tool uses a configuration for Linux x86_64). A combination of platforms that cannot be run locally is an error.
+- It is not treated as an Action that enters the graph.
 
-discoveryが入力を解釈できない、未定義targetを返す、labelを重複させる場合、その結果を確定済みgraphに含めてはならない。初期実装で必要な依存closureを決定できない場合には通常Actionを開始しない。複数のdiscoveryが同じlabelを返した場合、探索順で暗黙に一方を選ばない。graphの検証は[graph validation](graph-validation.md)にも従う。
+## Execution and the distinction from normal Actions
 
-## 未決事項
+An external discovery process is also external execution, but it is handled separately from normal build Actions by compilers or generators. However, the [input isolation conventions](../hermeticity/input-isolation.md), such as toolchain pinning, environment allowlists, declaring inputs, and prohibiting network fetches, apply as for normal build Actions.
 
-- import解析をどこまでdiscoveryの標準経路にするか
-- 新しいtargetがさらにdiscoveryを生む場合の反復の制限と終了検出
-- packageごとの複数discovery recipeの順序と重複扱い
-- localの実行環境(containerなど)の作り方と、snapshotの提供方法(designで決める。入力隔離の規約と、対象platformの規則を満たす)
+```text
+Confirmation in the initial implementation:
+
+Discovery needed for the query
+  ↓
+Obtain TargetSpec / dependencies
+  ↓
+Recursive discovery of missing packages
+  ↓
+Freeze the necessary dependency closure
+  ↓
+Run normal Actions
+```
+
+The freezing conditions, including future execution per partial graph, follow [graph freezing](graph-freezing.md).
+
+Discovery results can be cached. The cache inputs include the discovery tool digest, arguments, target environment, protocol version, and so on. The sources / config that were read are checked against the read set above. Details are defined in the [discovery cache](../caching/discovery-cache.md).
+
+## Use of Action outputs
+
+Processing that runs generator / compiler Actions, reads the generated files and manifests, and adds targets / graph edges / Providers is permitted as [dynamic graph expansion](dynamic-graph.md). It is a separate path from discovery and follows the invariants such as addition only, determinism, and validation. It is not a problem that the content digest of an output Artifact is not known before execution.
+
+## Handling failure
+
+When discovery cannot interpret its input, returns an undefined target, or duplicates a label, that result must not be included in the frozen graph. When the necessary dependency closure cannot be determined in the initial implementation, normal Actions are not started. When multiple discoveries return the same label, one is not implicitly chosen by search order. Graph validation also follows [graph validation](graph-validation.md).
+
+## Open questions
+
+- How far import analysis is made the standard path of discovery
+- The limit on iteration and termination detection when new targets in turn produce discovery
+- The order and duplicate handling of multiple discovery recipes per package
+- How to build the local execution environment (such as a container) and how to provide the snapshot (decided by the design; it satisfies the input isolation convention and the rules of the target platform)

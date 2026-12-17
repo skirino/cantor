@@ -1,43 +1,43 @@
-# 実装の現状
+# Implementation status
 
-非規範的な記録。specは、意図された振る舞いの正本であり、実装の状態は、ここと、bdのissueで追跡する。更新は、区切りごとに行う。
+A non-normative record. The spec is the authoritative source of the intended behavior; the state of the implementation is tracked here and in bd issues. It is updated at each milestone.
 
-## 動くもの(`scripts/ci.sh`で確認)
+## What works (checked by `scripts/ci.sh`)
 
-| 領域 | 内容 | 主な実装 |
+| Area | Content | Main implementation |
 | --- | --- | --- |
-| build / test / query | `cantor build|test|query`。複数のtarget、`-k`、`--cache=rw|ro|off`、`--show-output`、`--platform`、`--env`、`-j` | `src/99_cli.u` |
-| `BUILD.u` | `TargetSpec`を直接組み立てる。`targets : Configuration -> [TargetSpec]`。UCMがcompileし、bundleとして読み込む(`Code.cache_`)。bundleはcacheされる | `src/85_frontend.u` |
-| 設定 | `cantor.toml`、`cantor.user.toml`(TOMLの部分集合)。repoのroot探索、相対label | `src/45_settings.u`、`src/86_platform.u` |
-| engine | 依存の順の並行実行、同じAction keyは一回、進行は依存の順、fail-fast / keep-going | `src/80_engine.u` |
-| Action key / cache | 正規の符号化、成功だけをcache、先勝ち、出力が欠けたentryはmiss | `src/30_actionkey.u`、`src/50_store.u` |
-| 実行 | broker(TCP)、worker(platform idで登録)、local pool、sandbox(macOS: sandbox-exec、Linux: bubblewrap)。macOS上のcontainerでLinux arm64のworker。workerの喪失で再実行(最大3回)、lease、中断でActionを止める | `src/60_worker.u`、`src/62_broker.u` |
-| test | test情報、cache、log、終了状態3 | `src/82_testrun.u` |
-| file mode | 実行bitを、入力、出力、Action keyで保つ | `src/20_digest.u`、`src/60_worker.u` |
-| network取得とtoolchain | networkを許可した取得Action(checksum検証)。Rustのtoolchainを取得して、hello worldをbuildして実行する(遅いe2e) | `src/88_fetch.u`、`e2e/rust-hello/` |
-| ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く。tree内の相対symlinkを保つ。部分path(`OutputRef l "out/sub"`)を入力にできる | `src/52_tree.u`、`src/54_acache.u` |
-| query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
-| source snapshot | build中のsource、`BUILD.u`、`cantor.toml`の編集を、終了時に検出して失敗にする。repositoryの外を指すsymlinkはerror | `src/80_engine.u`、`src/99_cli.u`、[設計](../design/build-sources/source-snapshot.md) |
-| rule libraryの固定 | `cantor.toml`の`[libs]`(Shareのrelease → namespaceのhash)。compileの前に、installと照合 | `src/45_settings.u`、`src/85_frontend.u`、[設計](../design/build-sources/rule-libraries.md) |
-| discovery | `BUILD.u`は、`cantor.Build`(`readFile`、`listDir`)で、repoのfileとdirectoryを読める。読み取り集合を記録し、変化でinstantiationを無効にする | `src/11_build.u`、`src/46_buildrun.u` |
-| 動的graph拡張 | `BUILD.u`の任意の`expansions`。anchorのoutputの内容から、targetを追加する(追加のみ、一段、同じpackage) | `src/81_expand.u`、[設計](../design/language-rules/dynamic-expansion.md) |
+| build / test / query | `cantor build|test|query`. Multiple targets, `-k`, `--cache=rw|ro|off`, `--show-output`, `--platform`, `--env`, `-j` | `src/99_cli.u` |
+| `BUILD.u` | Builds `TargetSpec` directly. `targets : Configuration -> [TargetSpec]`. UCM compiles it and it is loaded as a bundle (`Code.cache_`). The bundle is cached | `src/85_frontend.u` |
+| Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
+| engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
+| Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
+| Execution | broker (TCP), worker (registered by platform id), local pool, sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action | `src/60_worker.u`, `src/62_broker.u` |
+| test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
+| file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
+| Network fetch and toolchain | A fetch Action with network allowed (checksum verified). Fetches the Rust toolchain, then builds and runs hello world (slow e2e) | `src/88_fetch.u`, `e2e/rust-hello/` |
+| ArtifactTree | Directory outputs and inputs (including source directories). The manifest is placed in the CAS. Relative symlinks inside a tree are preserved. A partial path (`OutputRef l "out/sub"`) can be an input | `src/52_tree.u`, `src/54_acache.u` |
+| query | `targets`, `deps`, `rdeps`, `show`, `validate` (read-only) | `src/87_query.u` |
+| source snapshot | Edits to sources, `BUILD.u`, and `cantor.toml` during a build are detected at the end and make the build fail. A symlink pointing outside the repository is an error | `src/80_engine.u`, `src/99_cli.u`, [design](../design/build-sources/source-snapshot.md) |
+| rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
+| discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation | `src/11_build.u`, `src/46_buildrun.u` |
+| dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
 
-## 未実装(specにあるが、まだ無い)
+## Not implemented (in the spec but not yet present)
 
-優先度の高い順。bdのissueに対応する。
+In priority order. Each corresponds to a bd issue.
 
-- **組み込みの取得Action、mise**: 取得は、curlとshasumのActionで実現した。workerが検証する形と、miseの調査は、残っている。
-- 動的graph拡張の制限: 静的に宣言したtargetは、追加されたtargetに依存できない。拡張結果の個別cacheは無い。
-- Linux x86_64のhostでの確認。`scripts/ci.sh`でのLinuxのtest(dockerとimageが前提のため、手動)。
-- **target pattern**(`//...`)、label文法の確定(cantor-ya4)。
+- **Built-in fetch Action, mise**: Fetching was realized with curl and shasum Actions. A form where the worker verifies, and the investigation of mise, remain.
+- Limitations of dynamic graph expansion: a statically declared target cannot depend on an added target. There is no separate cache for expansion results.
+- Verification on a Linux x86_64 host. Linux tests in `scripts/ci.sh` (manual, because docker and the image are prerequisites).
+- **Target patterns** (`//...`), finalizing the label grammar (cantor-ya4).
 
-## 簡略化していること
+## Simplifications
 
-- `BUILD.u`のbundleは、定義のclosureのhashではなく、`BUILD.u`とlibraryのsourceの内容で、cacheのkeyを作る。
-- frontendのcodebaseは、開発用のcodebaseを流用する(利用者の環境での用意の仕方は未決)。
-- sandboxは、macOSの`sandbox-exec`と、Linuxのbubblewrap(macOS上のcontainerの中だけで確認)である。`TMPDIR`のpathは、workerごとに異なる。
-- brokerの認証とremote endpointは、無い。workerの能力は、platform id(platform + 基盤の環境)とprotocol versionだけを申告する。
+- The `BUILD.u` bundle builds its cache key from the contents of `BUILD.u` and the library sources, not from the hash of the definition closure.
+- The frontend codebase reuses the development codebase (how it is prepared in a user's environment is undecided).
+- The sandbox is macOS `sandbox-exec` and Linux bubblewrap (verified only inside a container on macOS). The `TMPDIR` path differs per worker.
+- There is no broker authentication or remote endpoint. A worker declares only its platform id (platform + base environment) and protocol version as its capability.
 
-## 開発の勘所
+## Development essentials
 
-[開発の手順](dev-workflow.md)を参照する。Unisonの落とし穴(structural typeの衝突、UCMが読み込んだfileを書き換える、bufferingとdeadlock、構文の制約)は、`bd remember`の`unison-pitfalls`に記録してある。
+See [development workflow](dev-workflow.md). Unison pitfalls (structural type collisions, UCM rewriting loaded files, buffering and deadlock, syntax restrictions) are recorded in `bd remember` under `unison-pitfalls`.

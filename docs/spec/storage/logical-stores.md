@@ -1,46 +1,46 @@
-# 論理storeとobject保存責務
+# Logical stores and object storage responsibilities
 
-## 目的とscope
+## Purpose and scope
 
-用途とidentityが異なるobjectを、同じobject storage基盤上でどう分け、どのprocessが保存するかを定義する。
+This defines how objects with different purposes and identities are separated on the same object storage foundation, and which process stores them.
 
-## 論理store
+## Logical stores
 
-少なくとも次のprefix / storeを区別する。
+At least the following prefixes / stores are distinguished.
 
-| 論理store | 保存するもの | identity / 参照 |
+| Logical store | What is stored | Identity / reference |
 | --- | --- | --- |
-| `cas/` | 通常file、ArtifactTree manifest、Action output等の不変bytes | 内容digestと、ActionResult等からのreference |
-| `unison-objects/` | serialized value、データ型の定義のopaque bytes | definition hash、object reference、codec / runtime compatibility |
-| `action-cache/` | Action keyからAction Resultへの対応 | 安定したcanonical ActionSpecに基づくAction identity |
-| `plan-cache/` | plan側のcache: [compile cache](../caching/compile-cache.md)、[discovery cache](../caching/discovery-cache.md)、[instantiation cache](../caching/instantiation-cache.md)、動的graph拡張の結果のcache | 各cacheのspecが定めるkey(source / config、読み取り集合、cantor-buildの版など) |
+| `cas/` | Immutable bytes such as ordinary files, ArtifactTree manifests, and Action outputs | Content digest, and references from ActionResult and so on |
+| `unison-objects/` | Opaque bytes of serialized values and data type definitions | definition hash, object reference, codec / runtime compatibility |
+| `action-cache/` | Mapping from an Action key to an Action Result | Action identity based on a stable canonical ActionSpec |
+| `plan-cache/` | Plan-side caches: the [compile cache](../caching/compile-cache.md), the [discovery cache](../caching/discovery-cache.md), the [instantiation cache](../caching/instantiation-cache.md), and the cache of dynamic graph expansion results | The key defined by each cache's spec (source / config, read set, cantor-build version, etc.) |
 
-`plan-cache/`は、他の三つのstoreとは別のstoreとする。identityが異なり(上の表)、性質も異なるためである。
+`plan-cache/` is a separate store from the other three stores. This is because its identity differs (the table above) and its nature also differs.
 
-- **再生成できる**: 中身は、source / config から計算し直せる最適化であり、失っても、結果は変わらない(遅くなるだけ)。再利用の正しさは、keyと読み取り集合で保つ([instantiation cache](../caching/instantiation-cache.md))。
-- **他のstoreを参照しない**: entryは、`cas/`や`unison-objects/`のobjectを参照しない。そのため、entryの削除は、他のstoreの到達可能性に影響せず、どのentryも、いつでも削除してよい。
-- **cacheの選択の対象外**: [cacheの使い方](../caching/cache-usage.md)の読み書き / 読み取り専用 / 使わない、は、このstoreには及ばない。
-- **共有しない(初期)**: 利用者(または、build tool)ごとのlocalなstoreに置く。keyには、cantor-buildの版が入っている([cache の責務分離](../caching/spec.md#plan側のcacheとcantor-buildの版))ため、将来、共有しても、版の違いで取り違えない。
+- **Can be regenerated**: its content is an optimization that can be recomputed from source / config, and even if lost, the result does not change (it only becomes slower). The correctness of reuse is maintained by the key and the read set ([instantiation cache](../caching/instantiation-cache.md)).
+- **Does not reference other stores**: entries do not reference objects in `cas/` or `unison-objects/`. Therefore, deleting an entry does not affect the reachability of other stores, and any entry may be deleted at any time.
+- **Outside the cache choice**: the read-write / read-only / do not use choice of [cache usage](../caching/cache-usage.md) does not extend to this store.
+- **Not shared (initially)**: it is placed in a local store for each user (or build tool). Since the key includes the cantor-build version ([separation of cache responsibilities](../caching/spec.md#plan-side-caches-and-the-cantor-build-version)), even if shared in the future, entries are not mixed up across version differences.
 
-論理分離は、必ず別bucket /別accountにすることを意味しない。一方、同じbucketに置けることは、四つのidentityやretentionを一つにしてよい理由にはならない。
+Logical separation does not mean always using separate buckets / separate accounts. On the other hand, being able to place them in the same bucket is not a reason to merge the four identities or retentions into one.
 
-`unison-objects/`のopaque bytesはUnisonの高級な値transportに使う。長期保存のAction keyは[Action Cache identity](../caching/action-cache-identity.md)を正本とし、serialize formatやdefinition transportと混同しない。各storeのowner / root / retentionは[retention and GC](retention-and-gc.md)で定義する。
+The opaque bytes of `unison-objects/` are used for Unison's higher-level value transport. The long-term Action key has [Action Cache identity](../caching/action-cache-identity.md) as its authoritative source, and is not confused with the serialize format or definition transport. The owner / root / retention of each store is defined in [retention and GC](retention-and-gc.md).
 
-## 保存経路
+## Storage paths
 
 ```text
 build tool / worker
   ├─ Artifact / output bytes ───────────→ cas/
-  ├─ root値・型定義・cache値 ───→ unison-objects/
-  └─ Action key / Resultの対応 ─────────→ action-cache/
+  ├─ root values, type definitions, cache values ───→ unison-objects/
+  └─ Action key / Result mapping ─────────→ action-cache/
          │
-         └─ referenceをprotocolで受け渡す ─→ broker / 他process
+         └─ pass references via the protocol ─→ broker / other processes
 ```
 
-- workerが実行に必要な入力実体と依存定義を取得でき、実行output / resultを対応するstoreへ保存できるようにする。
-- build tool側はroot値だけでなく、依存closureを含めてpublishする。rootだけで全環境が自動生成されるとは仮定しない。
-- brokerはjob状態とreferenceを扱い、opaque payloadや全参照関係を解釈しない。
-- client側で内容digestを計算・検証し、ETagを汎用CAS digestと同一視しない。
-- object referenceにdigest、size、codec、必要なruntime compatibilityを関連付ける。必要情報は[object references](../distribution/object-references.md)に従う。
+- Workers are made able to fetch the input content and dependent definitions needed for execution, and to store execution outputs / results into the corresponding stores.
+- The build tool side publishes not only the root value but also the dependency closure. It is not assumed that the root alone automatically creates the whole environment.
+- The broker handles job state and references, and does not interpret opaque payloads or the whole reference graph.
+- The content digest is computed and verified on the client side, and the ETag is not treated as identical to the generic CAS digest.
+- The digest, size, codec, and necessary runtime compatibility are associated with the object reference. The necessary information follows [object references](../distribution/object-references.md).
 
-多数の小fileを一つずつupload / downloadするcostを減らすため、ArtifactTree manifest、archive、bulk uploadを検証する。bulk化は実体配置と操作回数の最適化であり、CAS digestと個々の実体の検証を曖昧にしない。対象と測定項目は[CAS](cas.md)を正本とする。
+To reduce the cost of uploading / downloading many small files one by one, ArtifactTree manifests, archives, and bulk upload are verified. Bulking is an optimization of content placement and operation count, and does not blur the CAS digest and the verification of individual content. The targets and measurement items have [CAS](cas.md) as their authoritative source.

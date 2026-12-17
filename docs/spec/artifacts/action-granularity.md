@@ -1,13 +1,13 @@
-# Actionの分割粒度
+# Action granularity
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、rule 作者がActionを分割する際の判断基準を定める。個々のActionのschedulerや実行protocolは[execution](../execution/spec.md)に委ねる。
+This spec defines the criteria a rule author uses when splitting Actions. The scheduler and execution protocol of individual Actions are left to [execution](../execution/spec.md).
 
-## 分割の判断
+## Deciding the split
 
-Action の分割は rule 作者が選ぶ。小さな Action を多数 remote 実行する overhead と、大きな Action 全体を再実行する cost の双方を考慮する。build plan 上で完結する小さな純粋計算まで、無理に remote Action にしない。
+The rule author chooses how to split Actions. Consider both the overhead of remotely executing many small Actions and the cost of re-running a large Action as a whole. Do not force small, pure computations that complete within the build plan to become remote Actions.
 
-分割によってreuse / cache /並列実行の単位が変わる一方、object transferやworker起動の回数も変わるため、実workloadで比較する。
+Splitting changes the unit of reuse, cache, and parallel execution, but it also changes the number of object transfers and worker startups, so compare on real workloads.
 
-出力内容に応じた target や graph edge の追加は[動的 graph 拡張](../planning/dynamic-graph.md)の規則に従い、Action の分割粒度とは独立である。分割は executor と cache の粒度の調整である。ただし、拡張点となる出力を持つ Action の分割は、拡張が評価される時点を変える。
+Adding targets or graph edges according to output content follows the rules of [dynamic graph expansion](../planning/dynamic-graph.md) and is independent of Action granularity. Splitting is an adjustment of the granularity of the executor and the cache. However, splitting an Action that has an output serving as an expansion point changes the time at which the expansion is evaluated.

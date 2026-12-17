@@ -1,60 +1,60 @@
-# Query解決
+# Query resolution
 
-## 目的とscope
+## Purpose and scope
 
-queryまたはtarget patternを、評価すべきtargetと必要なpackageへ解決する手順を定義する。
+This document defines the procedure for resolving a query or target pattern into the targets to be evaluated and the packages needed.
 
-ここでは`//app:test`のような外部labelを扱う。各labelをどの`.u`ファイル、Unison definition、外部discovery recipeへ対応させるかは、[source layout](../build-sources/source-layout.md)で定義する。
+It deals with external labels such as `//app:test`. Which `.u` file, Unison definition, or external discovery recipe each label maps to is defined in [source layout](../build-sources/source-layout.md).
 
-## repositoryのrootとlabel
+## Repository root and labels
 
-- repositoryのrootは、[repo設定](../build-sources/settings.md)のfileがある、最も近い祖先のdirectoryである。コマンドは、rootの中のどのdirectoryからでも実行できる。rootが見つからなければ、errorとする。
-- labelは、`//`で始まる場合は、rootからの形である。`:`で始まる場合は、コマンドを実行した場所のpackageを基準にする。
-- labelの文法は次のとおり。
+- The repository root is the nearest ancestor directory that has the [repo settings](../build-sources/settings.md) file. Commands can be run from any directory inside the root. If the root is not found, it is an error.
+- A label that starts with `//` is relative to the root. A label that starts with `:` is relative to the package of the place where the command is run.
+- The label grammar is as follows.
 
 ```text
 label   = "//" package ":" name
-package = ""  |  segment ("/" segment)*       "" はrepositoryのroot(`//:name`)
-segment = 先頭が英数字か`_`、続きが英数字、`_`、`.`、`-`。ただし`cantor-out`は不可
-name    = 先頭が英数字か`_`、続きが英数字、`_`、`.`、`+`、`-`
+package = ""  |  segment ("/" segment)*       "" is the repository root (`//:name`)
+segment = starts with an alphanumeric or `_`, continues with alphanumerics, `_`, `.`, `-`. However `cantor-out` is not allowed
+name    = starts with an alphanumeric or `_`, continues with alphanumerics, `_`, `.`, `+`, `-`
 ```
 
-  空のsegment、`.`、`..`、先頭が`.`のsegment、空のname、空白、`*`は、errorとする。`:`で始まる相対labelは、コマンドを実行したpackageを基準にする(rootで実行すれば`//:name`)。
-- packageは、repositoryのrootからの相対pathで識別する。packageは入れ子にできる(`//a`と`//a/b`は別のpackage)。入れ子のpackageは、外側のpackageに属するsourceを妨げない。
-- **target pattern**は、build / testの引数に書ける。
-  - `//...`は、すべてのpackageのtargetである。`//a/b/...`は、package `a/b`とその下のすべてのpackageのtargetである。`//a/b:all`は、package `a/b`のすべてのtargetである(`:all`は、現在のpackageの`:all`)。
-  - `build`は、patternに合うtargetをすべてbuildする。`test`は、そのうちtestを持つものだけを実行する。patternに合うtargetがなければ、使い方のerrorとする。
-  - `all`は、patternのために予約された名前であり、target名にできない。
-  - patternは、明示的に全域(またはsubtree)を対象とするqueryであり、対象のpackageをすべてloadしてよい。
-- 文法に反するlabelは、build / test / queryを始める前に、使い方のerrorとする。
+  An empty segment, `.`, `..`, a segment starting with `.`, an empty name, whitespace, and `*` are errors. A relative label starting with `:` is relative to the package where the command is run (`//:name` when run at the root).
+- A package is identified by its path relative to the repository root. Packages can be nested (`//a` and `//a/b` are different packages). A nested package does not prevent sources belonging to the outer package.
+- A **target pattern** can be written in the arguments of build / test.
+  - `//...` is the targets of all packages. `//a/b/...` is the targets of package `a/b` and all packages below it. `//a/b:all` is all targets of package `a/b` (`:all` is the `:all` of the current package).
+  - `build` builds all targets matching the pattern. `test` runs only those that have a test. If no target matches the pattern, it is a usage error.
+  - `all` is a name reserved for patterns and cannot be a target name.
+  - A pattern is a query that explicitly targets the whole scope (or a subtree), and may load all the target packages.
+- A label that violates the grammar is a usage error, before build / test / query starts.
 
-## 要求
+## Requirements
 
-通常のquery解決を、repository全域のtarget registryを先に作る処理へ依存させてはならない。repo共通設定([設定file](../build-sources/settings.md))は必要な範囲で読めるが、rootの設定ファイルが全packageをimportする構造は通常のbuildの必須経路にしない。
+Normal query resolution must not depend on first building a repository-wide target registry. Repo-wide settings ([settings file](../build-sources/settings.md)) can be read to the extent necessary, but a structure in which the root settings file imports all packages is not made a required path of a normal build.
 
-queryで指定されたtargetを特定した後、その評価やdiscoveryから得た明示的な依存を再帰的にたどる。依存先が別のsubtreeにある場合にはそのpackageも必要であり、lazy evaluationとは一つの物理directoryだけを読むことを意味しない。
+After identifying the target specified by the query, the explicit dependencies obtained from its evaluation or discovery are followed recursively. When a dependency is in a different subtree, that package is also needed; lazy evaluation does not mean reading only one physical directory.
 
 ```text
 query //app:test
   ↓
-repo共通設定と外部labelを解決
+Resolve repo-wide settings and the external label
   ↓
-対象package / build definition / discovery recipeを特定
+Identify the target package / build definition / discovery recipe
   ↓
-必要なtargetをinstantiation
+Instantiate the necessary targets
   ↓
-評価結果から次に必要な依存を発見
+Discover the next necessary dependencies from the evaluation result
 ```
 
-`build //...`、repository全体の検査など、明示的に全域を対象とするqueryでは、対象範囲全域のload / discovery / 評価を行ってよい。これは通常のsingle target buildの動作を変更する理由にはならない。
+A query that explicitly targets the whole scope, such as `build //...` or an inspection of the whole repository, may load / discover / evaluate the whole target scope. This is not a reason to change the behavior of a normal single target build.
 
-## 実装上の選択
+## Implementation choices
 
-小規模PoCでは、中央のUnison source群を事前に一つのUCM projectへ取り込み、labelを定義名へ変換して選択評価できる。この方式はgraphのlazy評価を検証できるが、初回のsource取り込みまで必要packageだけに限定する仕組みとは別である。
+In a small PoC, the central Unison sources can be loaded into one UCM project in advance, and labels can be converted into definition names for selective evaluation. This approach can verify lazy evaluation of the graph, but it is distinct from a mechanism that limits even the initial source loading to the necessary packages.
 
-## 未決事項
+## Open questions
 
-- 外部labelからUnison definitionへのmapping(designが定める`BUILD.u`方式は、[ucm-runtime](../../design/build-sources/ucm-runtime.md))。`query`でのtarget pattern
-- packageごとのmultiple source / discovery recipeを許可する場合の探索順
-- 明示的なdiscoveryを含むqueryにおいて、全target列挙を遅延させるAPI
-- `select`、cross compilation、configurationをqueryとtarget instantiationのどこに表現するか。初期は、利用者が明示した、または既定で決まる単一のconfigurationに限定する([configurationの選択](../execution/platform.md))。platformごとにtargetの定義を分岐する`select`は初期は設けない。configurationは対象platformを含み、クロスコンパイルは扱わない([対応platform](../execution/platform.md))。
+- The mapping from external labels to Unison definitions (the `BUILD.u` approach defined by the design is in [ucm-runtime](../../design/build-sources/ucm-runtime.md)). Target patterns in `query`
+- The search order when multiple sources / discovery recipes per package are allowed
+- An API that defers enumerating all targets in a query that includes explicit discovery
+- Where to express `select`, cross compilation, and the configuration in the query and target instantiation. Initially this is limited to a single configuration that the user specified explicitly or that is determined by default ([choosing the configuration](../execution/platform.md)). A `select` that branches target definitions per platform is not provided initially. The configuration includes the target platform, and cross compilation is not handled ([supported platforms](../execution/platform.md)).

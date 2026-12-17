@@ -1,48 +1,48 @@
-# 言語 rule と core の境界
+# Boundary between language rules and the core
 
-## 目的と scope
+## Purpose and scope
 
-この領域では、言語非依存 engine core と言語依存 rule / adapter の責務を分けつつ、二つの rule 実装方式を共通表現へ接続する方法を定義する。論理的な責務境界と、別 process にするかどうかの物理的な境界は別に扱う。
+This area separates the responsibilities of the language-independent engine core from those of language-dependent rules / adapters, and defines how two rule implementation methods connect to the common representation. The logical boundary of responsibilities and the physical boundary of whether to use a separate process are treated separately.
 
-## 論理境界と process 境界
+## Logical boundary and process boundary
 
-言語非依存 core と言語依存 rule の分離は必須だが、言語依存処理を必ず別 process にすることは求めない。
+Separating the language-independent core from language-dependent rules is mandatory, but language-dependent processing is not required to be a separate process.
 
-言語非依存 core の責務:
+Responsibilities of the language-independent core:
 
-- label / DAG / dependency 解決
-- Artifact / Action の共通表現
-- graph 評価 / cache / scheduling
-- Action 出力を入力にする[動的 graph 拡張](../planning/dynamic-graph.md)の評価(拡張の入力と結果の検証は core が行い、拡張で target を作る関数は rule が与える)
-- 標準の公開情報(既定の出力、test 情報)の解釈([標準の公開情報](../model/target.md#標準の公開情報))
+- label / DAG / dependency resolution
+- Common representation of Artifacts / Actions
+- graph evaluation / cache / scheduling
+- Evaluation of [dynamic graph expansion](../planning/dynamic-graph.md), whose input is Action output (the core validates the input and result of an expansion, and the rule supplies the function that creates targets in an expansion)
+- Interpretation of standard public information (default outputs, test information) ([standard public information](../model/target.md#standard-public-information))
 - object storage / broker protocol
 - local / remote execution
 
-言語依存 rule / adapter の責務:
+Responsibilities of language-dependent rules / adapters:
 
-- `PythonLibraryInfo` 等の固有の型
-- 固有 attributes の意味と検証
-- source / import / package metadata の解析
-- target discovery の規則
-- 言語固有の Action への変換
-- 標準の公開情報(既定の出力、test 情報)の構成
-- compiler 出力や生成物の解釈
+- Specific types such as `PythonLibraryInfo`
+- Meaning and validation of specific attributes
+- Analysis of source / import / package metadata
+- Rules of target discovery
+- Conversion to language-specific Actions
+- Construction of standard public information (default outputs, test information)
+- Interpretation of compiler output and generated products
 
-core が `python.library` 等の固有 attributes を直接解釈することは避ける。Target と共通表現の語彙は[build model](../model/spec.md)を参照する。
+The core avoids directly interpreting specific attributes such as `python.library`. For the vocabulary of Target and the common representation, see the [build model](../model/spec.md).
 
-## 共通 IR への接続
+## Connection to the common IR
 
 ```text
-Unison製 typed rule ──┐
-                      ├─→ 共通 TargetSpec / ActionSpec ─→ engine core
-外部 process + JSON ──┘
+Unison-based typed rule ──┐
+                          ├─→ common TargetSpec / ActionSpec ─→ engine core
+external process + JSON ──┘
 ```
 
-Unison製 typed rule は `Target<PythonLibraryInfo>` 等の型付き API を保ちながら、core 向けの共通表現を作る。外部 process + JSON では、言語依存 adapter が JSON の decode / 検証を行い、検証済みの `TargetSpec` / `ActionSpec` へ正規化する。
+A Unison-based typed rule builds the common representation for the core while keeping typed APIs such as `Target<PythonLibraryInfo>`. In an external process + JSON, a language-dependent adapter decodes and validates the JSON and normalizes it into validated `TargetSpec` / `ActionSpec`.
 
-外部 process + JSON には、実行時 schema 検証と versioned protocol が必要である。この protocol は外部 plugin 的な境界のために必要なものであり、Unison だけで rule を実装する場合にも必須ということではない。どちらを選んでも core の共通表現と責務を変えない。
+An external process + JSON needs runtime schema validation and a versioned protocol. This protocol is needed for the boundary of an external plugin and is not required when rules are implemented in Unison alone. Whichever is chosen, the common representation and responsibilities of the core do not change.
 
-## 小 spec
+## Small specs
 
-- [Unison製 typed rule](typed-unison-rules.md): `Target<P>` を返す通常の library 関数と、plan 構築を制限する `Build` 相当 ability の責務を示す。
-- [外部 rule process と versioned JSON](external-rule-process.md): 外部 discovery の JSON 境界、kind 別 schema の検証、core への正規化を示す。
+- [Unison-based typed rule](typed-unison-rules.md): the responsibilities of ordinary library functions that return `Target<P>` and of a `Build`-equivalent ability that restricts plan construction.
+- [External rule process and versioned JSON](external-rule-process.md): the JSON boundary of external discovery, validation of kind-specific schemas, and normalization to the core.

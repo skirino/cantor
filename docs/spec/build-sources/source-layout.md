@@ -1,31 +1,31 @@
-# source layout と discovery の解決
+# Source layout and discovery resolution
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、query label から必要な Unison source または外部 discovery recipe を特定し、package metadata と対応付けるための要件を定める。package ごとの `BUILD.u` と中央集約方式のどちらを採用するかは決めず、cold 時を含む lazy load の制約を明確にする。
+This spec defines the requirements for identifying, from a query label, the necessary Unison source or external discovery recipe and associating it with package metadata. It does not decide between per-package `BUILD.u` and a centralized approach, and it makes clear the constraints on lazy loading, including the cold case.
 
-## モデル
+## Model
 
-検討対象は次の二つである。
+There are two candidates under consideration.
 
-package ごとの方式では、各 directory に `BUILD.u` 相当を置き、package label から対応する source を load する。外部 process による discovery を使う package では、同じ解決位置から discovery recipe を特定する。
+In the per-package approach, a `BUILD.u` equivalent is placed in each directory, and the corresponding source is loaded from the package label. For a package that uses discovery by an external process, the discovery recipe is identified from the same resolution location.
 
-中央集約方式では、任意の `.u` 群を事前に UCM project へ取り込み、query と definition の対応に基づいて対象 definition を選択評価する。この方式は小規模 PoC では扱いやすいが、definition 名による選択だけでは source load の範囲は絞られない。
+In the centralized approach, an arbitrary set of `.u` files is imported into a UCM project in advance, and the target definitions are selectively evaluated based on the correspondence between queries and definitions. This approach is easy to handle in a small PoC, but selection by definition name alone does not narrow the scope of source loading.
 
-どちらの方式でも、source tree、package metadata、label の対応を loader 側で管理する必要がある。Unison の definition / hash model を通常の file import model とみなし、source を取り込むまで package 依存が自動的に決まるとは仮定しない。
+In either approach, the loader must manage the correspondence among the source tree, the package metadata and the labels. The Unison definition / hash model is not regarded as an ordinary file import model, and it is not assumed that package dependencies are determined automatically until the source is imported.
 
-## 要件・制約
+## Requirements and constraints
 
-package label から適切な `.u` / external discovery recipe を一意に特定できなければならない。`BUILD.u` 相当の lazy load では、query label から source file と、その typecheck に必要な package 依存を一意に決める。依存先が別 subtree にある場合は、その package 定義も要求 target の依存 closure に含まれる。
+The appropriate `.u` / external discovery recipe must be uniquely identifiable from a package label. In lazy loading of a `BUILD.u` equivalent, the source file and the package dependencies needed for its typecheck are uniquely determined from the query label. If a dependency lies in a different subtree, that package definition is also included in the dependency closure of the requested target.
 
-cold 時に repository 内の全 build source を load / parse / typecheck する構成を通常の build の必須経路にしない。root が全 package を import する構造、全 target を集めた global registry の必須入力、通常 build からの repository 全体検索も同様である。
+A configuration that loads / parses / typechecks all build sources in the repository when cold must not be a required path of a normal build. The same applies to a structure in which the root imports all packages, a required input of a global registry that collects all targets, and a repository-wide search from a normal build.
 
-正規の依存方向は、各 target 定義から必要な rule library や dependency への参照である。必要な definition を選択的に評価しても、事前の中央集約 load が全域に及ぶなら lazy load の要件を満たさない。一方、`build //...` や repository 全体の検査など、明示的に全域を対象とする query では全域の評価が必要になる。
+The canonical direction of dependency is the reference from each target definition to the rule libraries and dependencies it needs. Even if the necessary definitions are evaluated selectively, the lazy-load requirement is not met if prior centralized loading covers the whole scope. On the other hand, a query that explicitly targets the whole scope, such as `build //...` or a repository-wide check, requires evaluation of the whole scope.
 
-source / config に基づく外部 discovery の入力・実行規則と反復範囲は[target discovery](../planning/target-discovery.md)を正本とする。Action 出力を label 解決や package metadata の構築に使う場合は、[動的 graph 拡張](../planning/dynamic-graph.md)の規則に従う。
+The input and execution rules and the iteration scope of external discovery based on source / config are defined by [target discovery](../planning/target-discovery.md), which is the authoritative source. When Action output is used for label resolution or for building package metadata, the rules of [dynamic graph expansion](../planning/dynamic-graph.md) apply.
 
-## 未決事項
+## Open questions
 
-`BUILD.u` 方式と中央集約方式のどちらを採用するか、または query と definition mapping を揃えて併用するかは未決である。package label、source file、package metadata、discovery recipe の具体的な対応表も定まっていない。
+Whether to adopt the `BUILD.u` approach or the centralized approach, or to use both with the query and the definition mapping aligned, is undecided. The concrete correspondence table among package labels, source files, package metadata and discovery recipes has not been determined either.
 
-rule library、repo 共通設定、package / discovery 定義の cache key と更新範囲は、選択した layout と lazy load の双方を満たすか確認する必要がある。
+It must be checked whether the cache keys and update scopes of rule libraries, repo-wide settings, and package / discovery definitions satisfy both the chosen layout and lazy loading.

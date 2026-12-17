@@ -1,73 +1,73 @@
 # Cloudflare: R2 / Workers / Durable Objects / Containers
 
-## 目的と scope
+## Purpose and scope
 
-object storage と remote execution の有力な backend 候補として Cloudflare 構成を定義する。各 service の役割、R2 conditional write、Durable Object の shard、placement、container の ephemeral disk、local 開発の限界を明確にする。実現性と性能は検証対象であり、最終採用を前提にしない。
+Defines the Cloudflare configuration as a leading backend candidate for object storage and remote execution. Clarifies the role of each service, R2 conditional write, Durable Object shards, placement, the ephemeral disk of containers, and the limits of local development. Feasibility and performance are subjects of verification, and final adoption is not presupposed.
 
-## 役割
+## Roles
 
-| 役割 | 候補 |
+| Role | Candidate |
 | --- | --- |
-| CAS、blob、Action Cache の永続 storage | R2 |
-| 認証、routing、submission、結果取得 API | Cloudflare Workers |
-| job 状態、dedup、lease、worker coordination | Durable Objects |
-| 実際の Action 実行 | Unison worker を動かす container / host。Cloudflare Containers も候補 |
+| Persistent storage for the CAS, blobs, and the Action Cache | R2 |
+| Authentication, routing, submission, and result retrieval API | Cloudflare Workers |
+| Job state, dedup, lease, worker coordination | Durable Objects |
+| Actual execution of Actions | Containers / hosts that run Unison workers. Cloudflare Containers is also a candidate |
 
-Cloudflare Workers という名称と、build system の remote execution worker は区別する。通常の Workers は broker / API に向き、compiler 等を実行する Unison worker は別の実行 process として扱う。
+The name Cloudflare Workers is distinguished from the build system's remote execution worker. Ordinary Workers are suited to the broker / API, and the Unison worker that runs compilers and the like is treated as a separate execution process.
 
-R2 上でも `cas/`、`unison-objects/`、`action-cache/` の論理分離を維持する。巨大な bytes を Durable Object や broker message に置かず、object storage 上の実体への reference だけを制御側で扱う。
+On R2 as well, the logical separation of `cas/`, `unison-objects/`, and `action-cache/` is maintained. Huge bytes are not placed in Durable Objects or broker messages; the control side handles only references to the entities on object storage.
 
-## R2 と conditional write
+## R2 and conditional write
 
-R2 は S3 API の conditional write をサポートし、CAS の create-only put 等への利用を検討できる。ただし、これは R2 が提供する backend capability であり、内容 digest や ETag の代替ではない。CAS 原則は [CAS](../../spec/storage/cas.md) を正本とする。
+R2 supports S3 API conditional writes, and their use for create-only puts of the CAS and the like can be considered. However, this is a backend capability that R2 provides, and it is not a substitute for content digests or ETags. The CAS principles are defined by [CAS](../../spec/storage/cas.md), the authoritative source.
 
-client 側の digest 検証、object storage 上の実体への参照、broker の opaque payload 原則は維持する。`Value.load` 等の Unison 機能だけで R2 へ自動接続されるわけではなく、定義同期 protocol と storage adapter が必要である。
+Client-side digest verification, references to entities on object storage, and the broker's opaque-payload principle are maintained. Unison features such as `Value.load` alone do not automatically connect to R2; a definition synchronization protocol and a storage adapter are needed.
 
-参考: [R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/)。
+Reference: [R2 conditional operations](https://developers.cloudflare.com/r2/api/s3/conditional-operations/).
 
-## Durable Object の shard
+## Durable Object shards
 
-Durable Objects は job 状態、dedup、lease、worker coordination に使い、Action payload を解釈する場所にはしない。全 build を単一の global Durable Object へ集中させ、bottleneck を作らない。
+Durable Objects are used for job state, dedup, lease, and worker coordination, and are not made a place that interprets Action payloads. All builds are not concentrated into a single global Durable Object, to avoid creating a bottleneck.
 
-初期は build 単位等の shard を選び、後から分割できるようにする。これは初期候補であり、lease 粒度や異常時の結果整合性を確定する記述ではない。broker protocol の未決事項と併せて設計する。
+Initially, shards such as per-build are chosen, so that they can be split later. This is an initial candidate and is not a description that finalizes lease granularity or eventual consistency during failures. It is designed together with the open questions of the broker protocol.
 
-参考: [Durable Objects](https://developers.cloudflare.com/durable-objects/what-are-durable-objects)。
+Reference: [Durable Objects](https://developers.cloudflare.com/durable-objects/what-are-durable-objects).
 
-## container / host と ephemeral disk
+## Containers / hosts and ephemeral disk
 
-Cloudflare Containers は任意言語・runtime、full filesystem を扱えるため、Unison worker の実行先として検証する。実際の採用可否、cold start、資源制約、broker との接続は実験で確認する。
+Cloudflare Containers can handle arbitrary languages and runtimes and a full filesystem, so they are verified as a place to run the Unison worker. Whether they can actually be adopted, cold start, resource constraints, and the connection to the broker are confirmed by experiments.
 
-container disk は原則 ephemeral なので、次を区別する。
+A container disk is ephemeral in principle, so the following are distinguished.
 
-- worker local definition / code cache の warmness
-- container 再起動・cache 失効による再取得
-- R2 等にある shared object の永続性
-- CAS / Action Cache の retention / GC
+- The warmness of the worker-local definition / code cache
+- Re-fetching due to container restart or cache expiry
+- The persistence of shared objects on R2 and the like
+- Retention / GC of the CAS / Action Cache
 
-local cache の消失を remote object の消失と同一視しない。worker cache warmness と cold start が実行時間に与える影響を測る。
+The loss of a local cache is not treated as identical to the loss of a remote object. The effect of worker cache warmness and cold start on execution time is measured.
 
-参考: [Cloudflare Containers](https://developers.cloudflare.com/containers/)。
+Reference: [Cloudflare Containers](https://developers.cloudflare.com/containers/).
 
-## bucket placement と実測
+## Bucket placement and measurement
 
-単一の R2 bucket が単一 region にあるわけではない。bucket の data placement / jurisdiction と、worker と storage の距離・latency は運用と実測で確認する。
+A single R2 bucket does not live in a single region. The bucket's data placement / jurisdiction and the distance and latency between worker and storage are confirmed through operation and measurement.
 
-1万〜10万 target の大規模化・測定も含め、少なくとも次を測る。
+Including scaling up to 10,000 to 100,000 targets and measuring it, at least the following are measured.
 
-- 多数の小 file に対する操作回数、latency、throughput
-- object / code / cache の取得と cache locality
-- worker cold start と ephemeral disk の影響
-- cloud 側の資源 limit、障害、認証を含む動作
+- The number of operations, latency, and throughput for many small files
+- Fetching of objects / code / caches and cache locality
+- The effect of worker cold start and ephemeral disk
+- Behavior including cloud-side resource limits, failures, and authentication
 
-## local 開発の限界
+## Limits of local development
 
-local 開発では Miniflare / workerd と local resource を使えるが、cloud 側の latency、cold start、cache locality、資源 limit、障害、認証を完全には再現しない。機能確認と、性能・障害の評価を分け、後者は deploy 後にも測る。
+Local development can use Miniflare / workerd and local resources, but it does not completely reproduce the cloud side's latency, cold start, cache locality, resource limits, failures, and authentication. Functional verification is separated from performance and failure evaluation, and the latter is also measured after deployment.
 
-参考: [Workers local development](https://developers.cloudflare.com/workers/local-development/)。
+Reference: [Workers local development](https://developers.cloudflare.com/workers/local-development/).
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- Cloudflare Containers 上で Unison worker と動的 definition loading が成立するか。
-- Durable Object の shard、dedup / lease と結果整合性の詳細。
-- R2 の実効 latency、bulk 化効果、bucket placement / jurisdiction の運用。
-- 障害・retry の semantics は [scheduling](../../spec/execution/scheduling.md)、[broker protocol](../../spec/distribution/broker-protocol.md) の未決事項とする。
+- Whether the Unison worker and dynamic definition loading work on Cloudflare Containers.
+- The details of Durable Object shards, dedup / lease, and eventual consistency.
+- R2's effective latency, the effect of bulking, and the operation of bucket placement / jurisdiction.
+- The semantics of failures and retries are treated as open questions of [scheduling](../../spec/execution/scheduling.md) and [broker protocol](../../spec/distribution/broker-protocol.md).

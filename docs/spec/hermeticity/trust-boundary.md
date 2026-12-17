@@ -1,27 +1,27 @@
-# opaqueなUnison objectとOS sandboxの信頼境界
+# Trust boundary between opaque Unison objects and the OS sandbox
 
-## 目的とscope
+## Purpose and scope
 
-Unison objectをdeserializeするworkerと、compiler / test等の外部processそれぞれに必要な信頼境界を区別する。workerはcodeを配布・実行せず、deserializeするのはデータ(Action object)とその型定義である。
+Distinguishes the trust boundaries needed for a worker that deserializes Unison objects and for external processes such as compilers and tests. The worker does not distribute or execute code; what it deserializes is data (Action objects) and their type definitions.
 
-## 脅威モデル
+## Threat model
 
-防ぐ対象は意図しない副作用であり、悪意のあるcodeやActionが入り込むことの防止は別のレイヤーの責務とする([hermeticity](spec.md))。この前提で、以下の信頼境界を区別する。
+What is to be prevented is unintended side effects; preventing malicious code or Actions from getting in is the responsibility of another layer ([hermeticity](spec.md)). On this premise, the following trust boundaries are distinguished.
 
-## モデル
+## Model
 
-`Target<P>`やopaque Unison objectの型が復元できることは、Actionが読むfile、環境変数、network、host pathを制限したことにはならない。Unisonの`Build`相当abilityによるplan構築の構造化も言語内の制約であり、OS security sandboxではない。
+That the type of `Target<P>` or an opaque Unison object can be restored does not mean that the files, environment variables, network and host paths an Action reads have been restricted. Structuring plan construction with a Unison `Build`-equivalent ability is also a constraint within the language, and is not an OS security sandbox.
 
-workerはobject storageから取得したopaqueなデータをdeserializeし、自身のcodeで実行する。一方、compiler / test等の外部processにはfilesystem、実行権限、network等のOS側の制御が必要である。これらは異なる信頼境界である。
+The worker deserializes opaque data fetched from the object storage and executes it with its own code. External processes such as compilers and tests, on the other hand, need OS-side controls over the filesystem, execution permissions, network, etc. These are different trust boundaries.
 
-typed transportやreferenceのdigest検証だけで、deserializeするデータや補填する型定義の安全性、全ての副作用は保証されない。逆に、Hermit等の実行policyによる時刻・乱数・thread schedule等の制御も、security boundaryやhost file / networkの隔離を単独で実現しない。
+Typed transport and digest verification of references alone do not guarantee the safety of the data being deserialized or of the type definitions being filled in, nor all side effects. Conversely, control of time, randomness, thread schedules, etc. by an execution policy such as Hermit does not by itself provide a security boundary or isolation of host files / network.
 
-## 未検証事項
+## Unverified items
 
-- workerが取得・deserialize時に、破損や取り違え(意図しない不整合)を検出するために何を検証するか。
-- 意図しない副作用を防ぐという水準で、worker processと外部processの実行に、それぞれどの隔離機構を適用するか。
-- broker / storageの認証・権限と、Actionが要求する資源制限をどう結び付けるか。
-- sandbox非対応のsyscall /実行形態をどう扱うか、性能とcoverageが実workloadに十分か。
-- deterministic / chaos executionの対応範囲と性能。
+- What the worker verifies at fetch and deserialization time to detect corruption or mix-ups (unintended inconsistencies).
+- At the level of preventing unintended side effects, which isolation mechanism is applied to the execution of the worker process and of external processes, respectively.
+- How to connect the authentication / permissions of the broker / storage with the resource limits that an Action requests.
+- How to handle syscalls / execution forms not supported by the sandbox, and whether performance and coverage are sufficient for real workloads.
+- The supported range and performance of deterministic / chaos execution.
 
-具体的な隔離機構の選択、deserialize時の検証手順、失敗時の挙動は未決である。
+The choice of concrete isolation mechanisms, the verification procedure at deserialization time, and the behavior on failure are undecided.

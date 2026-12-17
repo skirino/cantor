@@ -1,76 +1,76 @@
 # Graph freezing
 
-## 目的とscope
+## Purpose and scope
 
-各Actionの実行前に、そのActionに必要なgraphを確定するための要件を定義する。確定は一度に行うとは限らず、[動的graph拡張](dynamic-graph.md)により段階的に追加される。
+This document defines the requirements for freezing, before each Action runs, the graph that the Action needs. Freezing is not necessarily done all at once; additions are made incrementally by [dynamic graph expansion](dynamic-graph.md).
 
-確定済みであるとは、repository全体を一括materializeすることでも、targetを静的な宣言fileだけで書くことでもない。**そのActionと推移的な依存関係が確定・検証済みであり、以後変更されないこと**を意味する。
+Being frozen does not mean materializing the whole repository at once, nor writing targets only in static declaration files. It means that **the Action and its transitive dependencies are frozen and validated, and are not changed afterwards**.
 
-## Repository graphとbuild graph
-
-```text
-repository全体
-  必要に応じて評価・発見可能な仮想的なgraph
-
-今回のbuild
-  queryに応じて評価・発見し、確定した部分graphの集合
-```
-
-確定する範囲は、要求targetから明示された依存をたどり、必要なdiscoveryを適用した依存closureである。graph全体を対象とする明示queryは、source / definition / discoveryの対象全域を評価する。ただしqueryはActionを実行しないため、動的拡張は評価しない([read-only query](graph-validation.md))。buildでは、動的拡張がある場合、closureは拡張の評価によって広がる。
-
-一つのbuildは単一のconfigurationを使う。graphは、そのconfigurationに対して確定する([configurationの選択](../execution/platform.md#configurationの選択))。
-
-## 確定の単位と実行順
-
-通常Actionは、そのActionと推移的な依存関係が確定・検証された時点で開始できる。
+## Repository graph and build graph
 
 ```text
-queryに必要な依存closureの評価 / discovery
-  ↓
-部分graphの確定 / 検証
-  ↓
-準備できたActionの実行
-  ↓
-(拡張点の入力Artifactが確定したとき)
-動的拡張の評価 → 追加分の検証 → 部分graphへ追加
-  ↓
-追加されたActionの実行 …
+The whole repository
+  A virtual graph that can be evaluated and discovered as needed
+
+This build
+  The set of partial graphs evaluated, discovered and frozen according to the query
 ```
 
-動的拡張を使わないbuildでは、依存closure全体を確定・検証してからいずれのActionも開始する実装でもよい。これは最適化の選択であり、確定済み部分以外の評価 / discoveryとAction実行を重ねる場合も、次の不変条件に従う。実装順序と並行化は[execution scheduling](../execution/scheduling.md)にも従う。
+The scope to freeze is the dependency closure obtained by following the explicit dependencies from the requested targets and applying the necessary discovery. An explicit query over the whole graph evaluates the whole scope of sources / definitions / discovery. However, since a query does not run Actions, it does not evaluate dynamic expansion ([read-only query](graph-validation.md)). In a build, when there is dynamic expansion, the closure grows through the evaluation of expansions.
 
-## 確定する情報
+One build uses a single configuration. The graph is frozen for that configuration ([choosing the configuration](../execution/platform.md#selecting-the-configuration)).
 
-開始するActionとその依存関係に必要な次の情報が得られていなければならない。
+## Unit of freezing and execution order
 
-- 必要なtargetの集合とlabel
-- target間の依存edge
-- Provider(拡張待ちの部分があれば、その旨)
-- 必要なActionの入力Artifact / input root
-- 宣言された出力pathまたはArtifactTree
-- command、環境、platform、execution policyを含むActionSpec(入力はArtifact参照で、内容digestは持たない)
-- 対象configurationとtoolchainなど、Action keyの材料のうちplan時に決まるもの
+A normal Action can start once the Action and its transitive dependencies are frozen and validated.
 
-生成Artifactの内容digest(したがってAction key)、生成file一覧、manifestの内容、test結果は、生成するActionの完了までは不明でよい。これらは後続Actionへ渡す情報であり、拡張の入力にもなる。
+```text
+Evaluation / discovery of the dependency closure needed for the query
+  ↓
+Freeze / validate the partial graph
+  ↓
+Run the Actions that are ready
+  ↓
+(When the input Artifact of an expansion point is frozen)
+Evaluate the dynamic expansion → validate the addition → add to the partial graph
+  ↓
+Run the added Actions ...
+```
 
-## Freeze後の不変条件
+For a build that does not use dynamic expansion, an implementation may freeze and validate the whole dependency closure before starting any Action. This is an optimization choice, and even when evaluation / discovery outside the frozen part overlaps with Action execution, the following invariants apply. The implementation order and parallelization also follow [execution scheduling](../execution/scheduling.md).
 
-確定済みの部分について、Actionの正常終了・異常終了・出力内容、および動的拡張のいずれによっても、次を変更・削除してはならない。
+## Information that is frozen
 
-- targetの定義や対応付けられたProvider
-- 確定済みのdependency edge
-- Actionの入力や宣言された出力
-- 確定済みのAction間の依存関係
+The following information needed for the Action to start and for its dependencies must be available.
 
-許されるのは、[動的graph拡張](dynamic-graph.md)の規則に従う**追加**だけである。source / config由来のdiscoveryで、確定済み部分と無関係なtargetを追加・確定することも許される。
+- The set of necessary targets and their labels
+- The dependency edges between targets
+- Providers (if some parts await expansion, that fact)
+- The input Artifacts / input roots of the necessary Actions
+- The declared output paths or ArtifactTrees
+- The ActionSpec including command, environment, platform, and execution policy (inputs are Artifact references and carry no content digest)
+- Among the ingredients of the Action key, those determined at plan time, such as the target configuration and toolchain
 
-## Providerとの関係
+The content digest of a generated Artifact (and therefore the Action key), the list of generated files, the content of manifests, and test results may be unknown until the generating Action completes. These are information passed to subsequent Actions and are also inputs to expansion.
 
-Providerは、宣言済みのtarget、入力・出力、静的な値、および動的拡張で得た情報から構成する。拡張を経ずに、Action後のfile contentsを読んでProviderやtarget依存を再計算してはならない。
+## Invariants after freezing
 
-metadataの段階的な区別は[metadata](../model/metadata.md)で定義する。
+For the frozen part, none of the following may be changed or deleted by the normal or abnormal termination of an Action, by its output contents, or by dynamic expansion.
 
-## 未決事項
+- The definition of a target and the Provider associated with it
+- Frozen dependency edges
+- The inputs and declared outputs of an Action
+- Frozen dependencies between Actions
 
-- 部分graphを確定・検証する具体的な粒度と、巨大graphで安全に早期実行開始する方法
-- 部分的に確定したgraphを永続instantiation cacheとして再利用する境界
+Only **addition** under the rules of [dynamic graph expansion](dynamic-graph.md) is permitted. Adding and freezing, through discovery derived from source / config, targets unrelated to the frozen part is also permitted.
+
+## Relationship with Providers
+
+A Provider is constructed from declared targets, inputs and outputs, static values, and information obtained by dynamic expansion. Without going through an expansion, Providers and target dependencies must not be recomputed by reading file contents after an Action.
+
+The staged distinction of metadata is defined in [metadata](../model/metadata.md).
+
+## Open questions
+
+- The concrete granularity for freezing and validating a partial graph, and how to start execution early safely for a huge graph
+- The boundary for reusing a partially frozen graph as a persistent instantiation cache

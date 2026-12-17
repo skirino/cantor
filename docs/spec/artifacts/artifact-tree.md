@@ -1,36 +1,36 @@
-# ArtifactTreeによる入出力
+# Input and output via ArtifactTree
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、Action の入力・出力を表す Artifact / ArtifactTree と、file 名が実行前には分からない出力の扱いを定める。
+This spec defines Artifact / ArtifactTree, which represent the inputs and outputs of an Action, and the handling of outputs whose file names are not known before execution.
 
 ## ArtifactTree
 
-Artifact は、Action の入力・出力となる file または file 群への参照である。directory 全体を一つの ArtifactTree として扱えるようにし、出力 file 名が実行前には分からない generator や package 展開を、個々の file path を全て事前列挙せずに宣言する。
+An Artifact is a reference to a file or a group of files that serve as the input or output of an Action. A whole directory can be treated as a single ArtifactTree, so that generators and package extraction whose output file names are not known before execution can be declared without enumerating every individual file path in advance.
 
-出力内容や内容 digest が実行前には分からないこと自体は問題ではない。出力 path / ArtifactTree と、その内容を使って graph を拡張する場合の拡張点は事前に宣言する。生成物の内容から target、graph edge、Provider を得る手順は[動的 graph 拡張](../planning/dynamic-graph.md)に従う。
+It is not a problem in itself that the output content or content digest is unknown before execution. The output path / ArtifactTree, and the expansion point when the graph is expanded using its content, are declared in advance. The procedure for obtaining targets, graph edges, and Providers from the content of generated products follows [dynamic graph expansion](../planning/dynamic-graph.md).
 
-言語固有の source 型も必ずしも静的な file list に限定しない。「この ArtifactTree を Python source として扱う」のような意味を持たせ、手書き source、generator、外部 package の生成物を言語 rule から利用できるようにする。
+Language-specific source types are not necessarily limited to a static file list either. By giving a meaning such as "treat this ArtifactTree as Python source", hand-written sources, generators, and products of external packages can be used from language rules.
 
-## ArtifactTreeの部分path
+## Subpaths of an ArtifactTree
 
-ArtifactTreeの中の特定のpath(fileまたは部分directory)を、Artifactとして参照できる。
+A specific path inside an ArtifactTree (a file or a partial directory) can be referenced as an Artifact.
 
-- 部分pathは、tree全体のArtifactと、treeの中のpathの組で表す。Actionの入力にも、Providerに含めるArtifactの参照にも使える。
-- Actionの実行時に、部分pathの内容だけをdigestに解決する。[Action key](../caching/action-cache-identity.md)には、tree全体のdigestではなく、その部分pathのdigestが入る。treeの中の無関係なfileが変わっても、部分pathを入力にするActionのkeyは変わらない。
-- 部分pathを指す時点では、その存在は確認できない場合がある(treeを作るActionが未完了、あるいはtreeの内容が事前に分からない)。tree確定後に、指したpathが存在しなければ、その部分pathを入力にするActionは失敗とし、cacheしない。
-- 部分pathの参照は、tree全体の生成Actionへの実行時依存を持つ。tree全体を入力にする場合と同じである。
+- A subpath is represented as a pair of the Artifact of the whole tree and a path inside the tree. It can be used both as an Action input and as a reference to an Artifact included in a Provider.
+- When the Action is executed, only the content of the subpath is resolved to a digest. The [Action key](../caching/action-cache-identity.md) contains the digest of the subpath, not the digest of the whole tree. Even if an unrelated file in the tree changes, the key of an Action that takes the subpath as input does not change.
+- At the time the subpath is referenced, its existence may not be verifiable (the Action that creates the tree has not completed, or the content of the tree is not known in advance). If the referenced path does not exist after the tree is frozen, the Action that takes that subpath as input fails and is not cached.
+- A reference to a subpath has an execution-time dependency on the Action that generates the whole tree. This is the same as when the whole tree is the input.
 
-## source / Artifactの読み取り規約
+## Reading conventions for sources and Artifacts
 
-source / config を入力にする[target discovery](../planning/target-discovery.md)と、Action の生成 Artifact を区別する。生成 Artifact は後続 Action の入力として渡せる。また、その内容(生成 file 一覧、manifest の内容、生成物の内容)は[動的 graph 拡張](../planning/dynamic-graph.md)の入力として、target や Provider の構築に使える。拡張を経ずに graph へ戻すことはしない。metadata の参照と Artifact の実行依存の違いは[汎用 Action と Provider](../model/provider-and-action.md)に従う。
+[Target discovery](../planning/target-discovery.md), whose input is source / config, is distinguished from the generated Artifacts of Actions. A generated Artifact can be passed as an input to a subsequent Action. Its content (the list of generated files, the content of a manifest, the content of a product) can also be used as input to [dynamic graph expansion](../planning/dynamic-graph.md) to build targets and Providers. Content is not fed back into the graph without going through expansion. The difference between referencing metadata and the execution dependency of an Artifact follows [Generic Actions and Providers](../model/provider-and-action.md).
 
-ArtifactTree を言語別 source として検証・解析した結果も、動的 graph 拡張の規則に従って graph に反映する。
+The result of validating and analyzing an ArtifactTree as language-specific source is also reflected in the graph according to the rules of dynamic graph expansion.
 
-## 適用例
+## Application examples
 
-外部Python環境への適用例は[外部Python環境のArtifactTree](external-dependencies.md)に記す。
+An application example for an external Python environment is described in [ArtifactTree of an external Python environment](external-dependencies.md).
 
-## 未決事項
+## Open questions
 
-ArtifactTree から言語別 source を解釈する検証規約(import 解析を含む)は未決である。具体的な source 型への対応と検証方法を定める場合も、graph への反映は動的 graph 拡張の不変条件に従う。
+The validation conventions for interpreting language-specific source from an ArtifactTree (including import analysis) are undecided. Even when support for concrete source types and validation methods is defined, reflection into the graph follows the invariants of dynamic graph expansion.

@@ -1,59 +1,59 @@
-# e2e: 実際にbuildさせるtest
+# e2e: tests that actually run builds
 
-実際の実行形式(`cantor`、`cantor-worker`)を、通常のfileとして置いたfileの木に対して実行し、結果を照合する。`scripts/e2e.sh`で実行する。
-
-```text
-scripts/e2e.sh              すべてのcaseを実行する
-scripts/e2e.sh hello-basic  指定したcaseだけを実行する
-UPDATE=1 scripts/e2e.sh     expect.outを、実際の出力で書き直す(差分を必ず確認する)
-```
-
-## 構成
+The real executables (`cantor`, `cantor-worker`) are run against a tree of files placed as ordinary files, and the results are checked. Run with `scripts/e2e.sh`.
 
 ```text
-e2e/<case>/                      1つのcase。実行ごとに、空のwork directoryを作る
-  env                            任意。caseの全stepで設定する環境変数(`NAME=VALUE`を1行に1つ。`$HOME`と`$RUN_ID`は展開する)。`CANTOR_STORE`を設定したときは、caseの後に、その場所を削除する
-  requires                       任意。必要なもの(1行に1つ)。満たさなければ、caseを飛ばす。command名、`env:NAME`(環境変数が設定されている)、`url:URL`(到達できる)
-  <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
-    remove                       任意。stepの前に、work directoryから削除するpath(1行に1つ、相対path)。`tree/`のcopyより先に行う
-    tree/...                     stepの前に、work directoryへ重ねてcopyするfile(追加と上書き)
-    command                      `cantor`に渡す引数(1行)
-    cwd                          任意。実行するdirectory(work directoryからの相対path。既定は`.`)
-    expect.out                   期待するstdout(完全一致)
-    expect.err                   任意。stderrに含まれなければならない行(部分一致)
-    expect.err-not               任意。stderrに含まれてはならない行(部分一致)
-    expect.absent                任意。work directoryに存在してはならないpath(1行に1つ)
-    expect.exit                  任意。期待する終了状態(既定は0)
-    expect.files/...             任意。work directoryに、同じpathで、同じ内容で存在しなければならないfile
+scripts/e2e.sh              run all cases
+scripts/e2e.sh hello-basic  run only the specified case
+UPDATE=1 scripts/e2e.sh     rewrite expect.out with the actual output (always review the diff)
 ```
 
-- `expect.out`の`$WORK`は、work directoryを表す(実行ごとに変わる値を、固定するため)。
-- stepで、`tree/`に置いたfileは、前のstepのfileを上書きする。これで、「入力を編集して、もう一度buildする」を表す。fileの削除は、`remove`に書く。
-- gitは空のdirectoryを管理しない。空のfileが必要なら、内容のあるfileにする。
+## Layout
 
-## caseの追加
+```text
+e2e/<case>/                      one case. An empty work directory is created for each run
+  env                            optional. Environment variables set in all steps of the case (`NAME=VALUE`, one per line. `$HOME` and `$RUN_ID` are expanded). When `CANTOR_STORE` is set, that location is deleted after the case
+  requires                       optional. What is required (one per line). If not satisfied, the case is skipped. A command name, `env:NAME` (the environment variable is set), `url:URL` (reachable)
+  <NN-step>/                     a step. Run in name order. The same work directory continues to be used
+    remove                       optional. Paths to delete from the work directory before the step (one per line, relative paths). Done before copying `tree/`
+    tree/...                     files copied over the work directory before the step (additions and overwrites)
+    command                      the arguments passed to `cantor` (one line)
+    cwd                          optional. The directory to run in (relative to the work directory; default `.`)
+    expect.out                   the expected stdout (exact match)
+    expect.err                   optional. Lines that must be contained in stderr (partial match)
+    expect.err-not               optional. Lines that must not be contained in stderr (partial match)
+    expect.absent                optional. Paths that must not exist in the work directory (one per line)
+    expect.exit                  optional. The expected exit status (default 0)
+    expect.files/...             optional. Files that must exist in the work directory at the same path with the same content
+```
 
-1. `e2e/<新しいcase>/01-<名前>/`を作り、`tree/`と`command`を置く。
-2. `UPDATE=1 scripts/e2e.sh <新しいcase>`で、`expect.out`を作る。
-3. 作られた`expect.out`が、意図した結果であることを、目で確認してから、commitする。
+- `$WORK` in `expect.out` stands for the work directory (to fix a value that changes with each run).
+- In a step, files placed in `tree/` overwrite files from the previous step. This expresses "edit an input and build again". To delete a file, write it in `remove`.
+- Git does not track empty directories. If an empty file is needed, make it a file with content.
 
-## caseの一覧
+## Adding a case
 
-| case | 内容 |
+1. Create `e2e/<new case>/01-<name>/` and place `tree/` and `command` in it.
+2. Create `expect.out` with `UPDATE=1 scripts/e2e.sh <new case>`.
+3. Check by eye that the created `expect.out` is the intended result, then commit.
+
+## List of cases
+
+| case | Content |
 | --- | --- |
-| `hello-basic` | 最初のbuild(`BUILD.u`をUCMでcompile)、cache hit(bundleのcacheも)、入力の編集で再実行、無関係なsourceの編集で再実行なし、未定義のtarget |
-| `hello-edit-build` | `BUILD.u`の編集: 無関係なtargetの定義を変えても、他のtargetは再実行されない。targetの定義を変えると、そのtargetだけが再実行される |
-| `hello-cross-package` | package(`BUILD.u`)をまたぐ依存。依存先のpackageも読み込まれ、sourceの編集で両方が再実行される |
-| `hello-trees` | directoryの出力(tree)、treeと、sourceのdirectoryを入力にする、directory内のfileの編集 |
-| `hello-packages` | 入れ子のpackage、rootのpackage(`//:name`)、入れ子のpackageからの相対label、不正なlabel |
-| `hello-patterns` | `//...`、`//pkg/...`、`:all`。testはtestを持つtargetだけを実行する。合うtargetがなければerror |
-| `hello-symlinks` | tree内の相対symlinkが保たれる。treeの外へ出るsymlinkと、symlinkの出力はerror |
-| `hello-subpaths` | treeの一部(file)を入力にする。treeの無関係な部分の変更では、消費側がcachedのまま。無い部分pathはerror |
-| `hello-snapshot` | repository内のsymlinkは辿る。repositoryの外を指すsymlinkはerror |
-| `libs-pin` | `cantor.toml`の`[libs]`(Shareのreleaseとnamespaceのhash)。hashの不一致と、releaseでない指定は、compileの前にerror(Shareへのnetworkが必要) |
-| `hello-linux` | `--platform linux-arm64`で、macOS上のcontainerのworkerが実行する。OSは読み取り専用、worker自身のfileは見えない、networkはloopbackだけ(`CANTOR_E2E_LINUX`と、`scripts/linux-worker/build.sh`で作ったimageが必要) |
-| `hello-discovery` | BUILD.uが`cantor.Build`でdirectoryを読み、targetを生成する。入力の追加、編集、削除(`remove`)で、instantiationが無効になる |
-| `hello-expansion` | 生成されたfileの内容から、拡張点がtargetを追加する。定義されていないlabelの要求は、拡張後に判定される |
-| `hello-modes` | 実行bit(sourceの実行bit、toolが作った実行形式、modeの変更でkeyが変わる) |
-| `rust-hello` | (遅い。`CANTOR_E2E_SLOW=1`と、network)Rustのtoolchainを取得して、hello worldをbuildして実行する |
-| `hello-build-errors` | `BUILD.u`が無い、`BUILD.u`の型エラー(UCMのerror)、別のpackageのtargetを定義している、未定義のtarget |
+| `hello-basic` | The first build (compile `BUILD.u` with UCM), cache hit (including the bundle cache), re-run on an input edit, no re-run on an edit of an unrelated source, an undefined target |
+| `hello-edit-build` | Editing `BUILD.u`: changing the definition of an unrelated target does not re-run other targets. Changing a target's definition re-runs only that target |
+| `hello-cross-package` | Dependencies across packages (`BUILD.u`). The depended-on package is also loaded, and a source edit re-runs both |
+| `hello-trees` | Directory outputs (tree), a tree and a source directory as inputs, editing a file in a directory |
+| `hello-packages` | Nested packages, the root package (`//:name`), relative labels from a nested package, invalid labels |
+| `hello-patterns` | `//...`, `//pkg/...`, `:all`. A test runs only targets that have tests. It is an error if no target matches |
+| `hello-symlinks` | Relative symlinks inside a tree are kept. A symlink leading outside the tree, and a symlink as an output, are errors |
+| `hello-subpaths` | Part of a tree (a file) as an input. A change to an unrelated part of the tree leaves the consumer cached. A missing subpath is an error |
+| `hello-snapshot` | A symlink inside the repository is followed. A symlink pointing outside the repository is an error |
+| `libs-pin` | `[libs]` in `cantor.toml` (a Share release and the namespace hash). A hash mismatch, and a specification that is not a release, are errors before compile (needs network access to Share) |
+| `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `scripts/linux-worker/build.sh`) |
+| `hello-discovery` | BUILD.u reads a directory with `cantor.Build` and generates targets. Adding, editing, and deleting (`remove`) an input invalidates instantiation |
+| `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |
+| `hello-modes` | Executable bits (the executable bit of a source, an executable created by a tool, a mode change alters the key) |
+| `rust-hello` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) Fetches the Rust toolchain, builds hello world, and runs it |
+| `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |

@@ -1,53 +1,53 @@
-# 設定file
+# Settings file
 
-## 目的とscope
+## Purpose and scope
 
-「repo共通設定」と、利用者・machineごとの設定を、どのfileから読み、どの順で合わせるかを定義する。
+Defines which files the "repo-wide settings" and the per-user and per-machine settings are read from, and in what order they are combined.
 
-## 二種類のfile
+## Two kinds of file
 
-- **repo設定**: repositoryのrootに置き、commitする。repositoryを使う全員で共有する。このfileがあるdirectoryが、[repositoryのroot](../planning/query-resolution.md#repositoryのrootとlabel)である。
-- **利用者・machine設定**: 存在すれば読む。commitしない。利用者やmachineごとの値を置く。
+- **Repo settings**: placed at the root of the repository and committed. Shared by everyone who uses the repository. The directory containing this file is the [repository root](../planning/query-resolution.md#repository-root-and-labels).
+- **User and machine settings**: read if present. Not committed. They hold values specific to a user or a machine.
 
-二種類だけとし、設定を「結果に影響するもの」と「しないもの」に分ける区別は設けない。どちらのfileにも、同じ種類の設定を書ける。
+There are only these two kinds, and there is no distinction that divides settings into those that affect results and those that do not. Either file can hold the same kinds of settings.
 
-## 設定の内容
+## Contents of settings
 
-設定の例は次のとおり。
+Examples of settings:
 
-- [configurationの設定値](../execution/platform.md#configurationの構成)の既定(Actionへ渡す環境変数の指定など)
-- remote実行のbroker、object storageのendpoint
-- cacheの置き場所、並列度などのmachine固有の値
-- [cacheの使い方](../caching/cache-usage.md)(読み書き / 読み取り専用 / 使わない)、workerを待つ時間、remote実行を使うかどうか
+- Defaults for [configuration setting values](../execution/platform.md#structure-of-the-configuration) (such as the specification of environment variables passed to Actions)
+- The remote-execution broker and the object storage endpoint
+- Machine-specific values such as the cache location and the degree of parallelism
+- [How the cache is used](../caching/cache-usage.md) (read-write / read-only / not used), the time to wait for workers, and whether to use remote execution
 
-## cantor-buildの版の固定
+## Pinning the cantor-build version
 
-repo設定には、必要なcantor-buildの版を記録する。実行したbuild toolの版が、記録と異なる場合は、errorとする。cantor-buildが使うUCMの版は、cantor-buildの版に紐づけて固定し、利用者がUCMの版を意識しなくて済むようにする。
+The repo settings record the required version of cantor-build. If the version of the build tool that was run differs from the record, it is an error. The version of UCM used by cantor-build is pinned together with the cantor-build version, so that users need not be aware of the UCM version.
 
-正しい版を自動で入手して実行する仕組み(Bazelのbazeliskのようなもの)は、[design](../../design/build-sources/settings.md)で検討する。
+A mechanism that automatically obtains and runs the correct version (like Bazel's bazelisk) is considered in the [design](../../design/build-sources/settings.md).
 
-## 優先順位
+## Precedence
 
-後のものが前のものを上書きする。
+Later entries override earlier ones.
 
-1. repo設定
-2. 利用者・machine設定
-3. 実行ごとの指定(command line)
+1. Repo settings
+2. User and machine settings
+3. Per-run specification (command line)
 
-## 結果への影響
+## Effect on results
 
-設定が結果に影響するかどうかを、あらかじめ区別しない。結果は、設定がActionの内容へ反映されるかどうかで決まる。
+Settings are not distinguished in advance by whether they affect results. The result is determined by whether a setting is reflected in the content of an Action.
 
-- 設定値がruleを通じてActionのcommandや環境を変える場合、その内容は通常の規則で[Action key](../caching/action-cache-identity.md)に入る。
-- endpointやcacheの置き場所のように、Actionの内容に入らない設定は、keyに入らない。
+- If a setting value changes the command or environment of an Action through a rule, that content enters the [Action key](../caching/action-cache-identity.md) under the normal rules.
+- Settings that do not enter the content of an Action, such as endpoints and the cache location, do not enter the key.
 
-## 読み込み
+## Loading
 
-- build toolが、buildの開始時に、設定fileを一度読む。build中にfileが編集されても、そのbuildには反映しない。
-- ruleからは、設定fileそのものを読めない。設定は、configurationの設定値として、ruleに渡される。
-- 設定値の変更が、どのinstantiationの結果を無効にするかは、[instantiation cache](../caching/instantiation-cache.md)の依存追跡の課題とする。設定の一部の変更が、全packageの再評価を招く構造にしてはならない([lazy evaluation](../planning/lazy-evaluation.md))。
+- The build tool reads the settings files once at the start of the build. Edits to the files during the build are not reflected in that build.
+- Rules cannot read the settings files themselves. Settings are passed to rules as configuration setting values.
+- Which instantiation results are invalidated by a change to a setting value is an issue for dependency tracking in the [instantiation cache](../caching/instantiation-cache.md). The structure must not cause a change to part of the settings to trigger re-evaluation of all packages ([lazy evaluation](../planning/lazy-evaluation.md)).
 
-## 未決事項
+## Open questions
 
-- fileの名前、形式、置き場所。具体形は[design](../../design/build-sources/settings.md)で決める。
-- 認証情報(private registryなど)を設定fileに置いてよいか。置く場合の保護([network取得](../hermeticity/network-fetch.md)の未決事項)。
+- The file names, format and location. The concrete form is decided in the [design](../../design/build-sources/settings.md).
+- Whether credentials (such as for a private registry) may be placed in the settings files. If they are, how they are protected (an open question in [network fetch](../hermeticity/network-fetch.md)).

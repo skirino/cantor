@@ -1,58 +1,58 @@
 # Lazy evaluation
 
-## 目的とscope
+## Purpose and scope
 
-build / testの初期化コストを、repository全体ではなく、要求targetの依存closureと必要な設定・rule libraryに比例させるための要件を定義する。
+This document defines the requirements for making the initialization cost of build / test proportional to the dependency closure of the requested targets and the settings and rule libraries they need, rather than to the whole repository.
 
-lazy evaluationとは、必要な処理を後回しにすることであり、無関係な処理を特殊な順序で全て実行することではない。
+Lazy evaluation means deferring the work that is needed; it does not mean running all unrelated work in some special order.
 
-## 評価コストの原則
+## Principle of evaluation cost
 
-概念的には次の形を目指す。
-
-```text
-Cost(build target)
-  = repo共通設定の必要な処理
-  + 必要なpackage discovery
-  + 依存closure内の未cache moduleのcompile
-  + 依存closure内の必要なtarget instantiation
-  + 必要なActionの実行
-```
-
-次の形を通常のbuild条件にしてはならない。
+Conceptually, the aim is the following shape.
 
 ```text
 Cost(build target)
-  = repository内の全BUILDのcompile / link / 評価
-  + 必要なActionの実行
+  = the necessary processing of repo-wide settings
+  + the necessary package discovery
+  + compiling the uncached modules in the dependency closure
+  + the necessary target instantiation in the dependency closure
+  + running the necessary Actions
 ```
 
-cacheとprocess起動のcostがあるため、これは実時間の厳密な等式ではない。必要な処理の対象範囲を表す。
+The following shape must not be the normal build condition.
 
-## Targetの選択的なinstantiation
+```text
+Cost(build target)
+  = compiling / linking / evaluating every BUILD in the repository
+  + running the necessary Actions
+```
 
-無関係なtargetを含む全target listをstrictに構築して、最後に選択するAPIを中心にしてはならない。全targetを生成・収集してから評価する構造では、この要件を満たせないため、中心APIをquery起点のtarget instantiationにする。
+Because of the cost of caching and process startup, this is not a strict equation of wall-clock time. It expresses the scope of the necessary work.
 
-Unisonはstrict評価が基本であり、明示的なthunkで遅延する。したがって、target function / definitionを必要時にだけ評価し、その結果を保存する経路を明示する。言語全体のlazy評価を前提にしない。
+## Selective instantiation of targets
 
-対象targetだけでなく、対象packageに含まれる別targetまでどこまでparse / typecheck / evaluateするかは区別する。Unison製build定義の場合、source fileの取り込み粒度とdefinition評価粒度は同じではない。
+The central API must not be one that strictly builds the list of all targets, including unrelated ones, and selects at the end. A structure that generates and collects all targets before evaluating cannot satisfy this requirement, so the central API is query-driven target instantiation.
+
+Unison is strictly evaluated by default and defers with explicit thunks. Therefore, the path that evaluates a target function / definition only when needed and stores the result must be made explicit. Lazy evaluation of the whole language is not assumed.
+
+A distinction is made between the target itself and how far other targets in the same package are parsed / typechecked / evaluated. For build definitions written in Unison, the granularity of source file loading and the granularity of definition evaluation are not the same.
 
 ## Memoization
 
-同一build / configuration内で同じtarget IDのinstantiationを繰り返さない。同じtargetが複数の依存から参照された場合も、論理的なinstantiationは一度にする。
+The instantiation of the same target ID is not repeated within the same build / configuration. Even when the same target is referenced from multiple dependencies, the logical instantiation happens once.
 
-discoveryについても、対象packageとdiscovery key等を単位としてmemoizeする。複数のquery targetが同じdiscovery結果を必要とする場合、単純に同一processを繰り返さないようにする。ただし、target IDだけで永続cacheを共有する設計にはしない。長期cacheの入力は[instantiation cache](../caching/instantiation-cache.md)で定義する。
+Discovery is also memoized, with the target package and the discovery key etc. as the unit. When multiple query targets need the same discovery result, the same process is not simply repeated. However, the design does not share a persistent cache by target ID alone. The inputs of the long-lived cache are defined in the [instantiation cache](../caching/instantiation-cache.md).
 
-## 制限
+## Limitations
 
-- 全targetを集めたglobal registryを必須入力にしない。
-- 通常のbuildからrepository全体の自由検索を行わない。
-- 評価途中の他targetの結果を無制限に読むmacroを提供しない。
-- repo共通設定への全変更が全packageの無条件再compileを招く構造に依存しない。
-- 単一の巨大build executableを毎回compile / linkすることを実行の前提にしない。
+- A global registry that collects all targets is not a required input.
+- A normal build does not perform free search of the whole repository.
+- No macro is provided that can read the results of other targets in the middle of evaluation without limit.
+- The design does not rely on a structure in which every change to repo-wide settings causes unconditional recompilation of all packages.
+- Compiling / linking a single huge build executable each time is not a precondition of execution.
 
-## 未決事項
+## Open questions
 
-- code bundleの起点の粒度(targetごとか、packageごとか)([UCM](../build-sources/ucm.md))
-- 長寿命evaluatorのprocess形態と、短命CLIから使う場合のcache共有
-- repo共通設定、rule library、package定義のcache keyと更新範囲
+- The granularity of the starting point of a code bundle (per target or per package) ([UCM](../build-sources/ucm.md))
+- The process form of a long-lived evaluator, and cache sharing when used from a short-lived CLI
+- The cache keys and update scope of repo-wide settings, rule libraries, and package definitions

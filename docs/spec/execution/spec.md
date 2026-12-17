@@ -1,69 +1,69 @@
-# execution: engine と Action 実行
+# execution: engine and Action execution
 
-## 目的と scope
+## Purpose and scope
 
-queryから確定したgraph IRのActionを、local / remoteで共通の意味論とprocess境界を使って実行する構成を定義する。
+Defines a configuration that executes the Actions of the graph IR frozen from a query, locally / remotely, using common semantics and process boundaries.
 
-## 全体構成
+## Overall structure
 
-build tool / engine、broker、execution workerは別processとする。build toolとexecution workerはUnisonで実装する。brokerはpayloadの型や言語に依存せず、実装言語や実行基盤は要件としない。Action objectやArtifactの実体はobject storageに置き、brokerへ渡すのは実体への参照と制御情報である。
+The build tool / engine, the broker, and the execution worker are separate processes. The build tool and the execution worker are implemented in Unison. The broker does not depend on the payload's types or language, and its implementation language and execution platform are not requirements. The entities of Action objects and Artifacts are placed in object storage, and what is passed to the broker is references to the entities and control information.
 
 ```text
-query起点のbuild definition / target discovery
-  ↓ lazy load / 必要な評価
-Target / Provider / Artifact / 必要範囲のgraph IR(動的拡張で追加される)
+query-driven build definition / target discovery
+  ↓ lazy load / necessary evaluation
+Target / Provider / Artifact / graph IR of the necessary range (added by dynamic expansion)
   ↓
-build tool process: Unison製engine / scheduler
-  ↓ Action object referenceを含む依頼
-broker process（実装は任意、payloadはopaque）
-  job状態 / lease / cancellation / routing
+build tool process: Unison-based engine / scheduler
+  ↓ request containing an Action object reference
+broker process (implementation arbitrary, payload is opaque)
+  job state / lease / cancellation / routing
   ↓
-execution worker process（Unison製）
-  不足した型定義をobject storageから補填
+execution worker process (Unison-based)
+  complete missing type definitions from object storage
   deserialize
   ↓
-command / compiler / test等の実行process
+execution process of command / compiler / test, etc.
   ↓
-ActionResult参照 / CAS artifacts / serialized object参照
+ActionResult reference / CAS artifacts / serialized object reference
 
 build tool process ─────↔ object storage
 execution worker process ─↔ object storage
   cas/ / unison-objects/ / action-cache/
 ```
 
-brokerはpayloadをdeserializeしない。巨大な値をbase64等でbroker messageへ埋め込んで中継する構成は取らない。localでもbuild tool、broker、workerを別processとし、各processから同じstorage adapter / protocol経路でobject storeを使う。
+The broker does not deserialize payloads. A configuration that embeds huge values into broker messages with base64 or the like and relays them is not adopted. Even locally, the build tool, broker, and worker are separate processes, and each process uses the object store through the same storage adapter / protocol path.
 
-## engineの責務
+## Responsibilities of the engine
 
-言語非依存のengine coreは次を担当する。
+The language-independent engine core is responsible for the following.
 
-- queryに必要な依存closureのlazyな評価、discovery、graph IRの確定
-- Action出力を入力にする[動的graph拡張](../planning/dynamic-graph.md)の評価(Build abilityの範囲で行う)
-- label、DAG、dependency解決と、cycle・未定義参照・出力衝突等の検査
-- 言語依存rule / adapterが作った共通表現からAction IRを生成する
-- 確定したgraph上で、依存outputの準備できたActionをexecutorへ渡す
-- Action Cacheの照会、Action Resultと出力Artifactの回収、要求されたtargetの[既定の出力の取り出しと結果の報告](build-results.md)
-- broker / object storageのadapterを通じたlocal / remote実行
+- Lazy evaluation of the dependency closure required by a query, discovery, and freezing of the graph IR
+- Evaluation of [dynamic graph expansion](../planning/dynamic-graph.md) that takes Action outputs as input (performed within the scope of the Build ability)
+- Label, DAG, and dependency resolution, and checks for cycles, undefined references, output collisions, etc.
+- Generating Action IR from the common representation created by language-dependent rules / adapters
+- On the frozen graph, handing Actions whose dependency outputs are ready to the executor
+- Querying the Action Cache, collecting Action Results and output Artifacts, and [retrieving the default outputs of the requested targets and reporting results](build-results.md)
+- Local / remote execution through the broker / object storage adapters
 
-反対に、`Target<P>`の`P`、言語固有attributes、compilerやpackage managerの意味はengine coreで解釈しない。言語依存処理を別processにするかどうかとは別に、core / ruleの責務境界は維持する。
+Conversely, the `P` of `Target<P>`, language-specific attributes, and the meaning of compilers and package managers are not interpreted by the engine core. Separately from whether language-dependent processing is made a separate process, the responsibility boundary between core and rules is maintained.
 
-## local / remote共通原則
+## Principles common to local / remote
 
-- Actionの宣言、参照方式、serialization、実行政策を実行先で変えない。
-- build tool、broker、workerを別processとし、localをin-process function callに省略しない。
-- workerはbuild toolのmemoryやUCM codebaseへの暗黙のaccessを前提にしない。
-- 実体への参照をprotocolで受け渡し、payloadの実体はobject storageから取得する。
-- local / remoteの切替は、brokerとobject storeのendpoint / adapter差替を基本とする。
-- remote executionや型付きtransportだけによってhermeticになるとは扱わない。
+- The declaration, reference scheme, serialization, and execution policy of Actions are not changed by the execution destination.
+- The build tool, broker, and worker are separate processes, and local execution is not reduced to in-process function calls.
+- The worker does not assume implicit access to the build tool's memory or the UCM codebase.
+- References to entities are passed in the protocol, and the payload entities are fetched from object storage.
+- Switching between local / remote is basically done by replacing the endpoint / adapter of the broker and the object store.
+- Hermeticity is not assumed to result from remote execution or typed transport alone.
 
-## 子spec
+## Child specs
 
-- [Action semantics](action-semantics.md): ActionSpec / ActionResultと、REAPIを必須としない場合にも必要な実行上の意味論。
-- [対応platform](platform.md): 初期にtargetとするplatformと、platformごとの制約。
-- [利用者向けのコマンド](commands.md): 初期のコマンド(`build` / `test` / `query`)と範囲外。
-- [buildの成果物と結果の報告](build-results.md): 既定の出力、localへの取り出し、build / testの結果と終了状態。
-- [local execution](local-execution.md): localでも使用する別process群と、local disk storeの最適化範囲。
-- [scheduling](scheduling.md): graph確定前後のAction開始、将来のpipeline化、未決の異常系。
-- [distribution](../distribution/spec.md): opaque payload、broker protocol、定義補填、runtime互換性。
-- [storage](../storage/spec.md): CAS、Unison object、Action Cacheの保存責務。
-- [hermeticity](../hermeticity/spec.md): 実行環境を再現可能にするための規約と未検証の信頼境界。
+- [Action semantics](action-semantics.md): ActionSpec / ActionResult, and the execution semantics needed even when REAPI is not required.
+- [Supported platforms](platform.md): the platforms initially targeted, and constraints per platform.
+- [Commands for users](commands.md): the initial commands (`build` / `test` / `query`) and what is out of scope.
+- [Build outputs and result reporting for build / test](build-results.md): default outputs, retrieval to local, results and exit status of build / test.
+- [local execution](local-execution.md): the separate processes also used locally, and the scope of local disk store optimization.
+- [scheduling](scheduling.md): starting Actions before and after graph freezing, future pipelining, and undecided abnormal cases.
+- [distribution](../distribution/spec.md): opaque payload, broker protocol, definition completion, runtime compatibility.
+- [storage](../storage/spec.md): storage responsibilities for the CAS, Unison objects, and the Action Cache.
+- [hermeticity](../hermeticity/spec.md): conventions for making the execution environment reproducible, and unverified trust boundaries.

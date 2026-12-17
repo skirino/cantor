@@ -1,25 +1,25 @@
-# cacheの使い方
+# Cache usage
 
-## 目的とscope
+## Purpose and scope
 
-buildの実行ごとに、cacheをどう使うかを切り替える方法を定義する。Actionごとのcache policyではなく、build全体の指定である。Action keyの意味([Action Cache identity](action-cache-identity.md))は変えない。
+This defines how to switch how the cache is used for each build run. It is a build-wide setting, not a per-Action cache policy. It does not change the meaning of the Action key ([Action Cache identity](action-cache-identity.md)).
 
-## 使い方の選択肢
+## Options
 
-実行ごとの指定、または[設定file](../build-sources/settings.md)で、次の三つから選べる。
+Per run, or in the [settings file](../build-sources/settings.md), one of the following three can be chosen.
 
-- **読み書き(既定)**: cacheを読み、結果を書く。
-- **読み取り専用**: cacheを読むが、書かない。たとえば、開発者のmachineは読むだけにして、CIだけが書く運用に使う。隔離が弱いplatform(macOS)で、未宣言のhost状態に依存した結果が、共有のcacheに書かれることを避けられる。
-- **使わない**: cacheを**読まず、書かない**。すべてのActionを再実行し、既存のcacheを変えない。再現性の確認や、cacheの汚染が疑われる場合に使う。
+- **Read-write (default)**: reads the cache and writes results.
+- **Read-only**: reads the cache but does not write. For example, it is used when developers' machines only read and only CI writes. On platforms with weak isolation (macOS), this avoids writing results that depend on undeclared host state into the shared cache.
+- **Do not use**: **does not read and does not write** the cache. All Actions are re-run and the existing cache is not changed. It is used to check reproducibility or when cache pollution is suspected.
 
-localのcacheとremoteのcacheは、それぞれ別に選べる。たとえば、localだけを使い、remoteを使わない、という指定ができる。
+The local cache and the remote cache can each be chosen separately. For example, it is possible to specify using only the local cache and not the remote one.
 
-## 対象
+## Target
 
-この選択の対象は、**Action Cache**と、それが指すCASの出力である。discovery cache、instantiation cache、compile cacheは、plan側のcacheであり、再利用の正しさが読み取り集合やhashで保たれるため、この選択の対象にしない。plan側のcacheも無効にしたい場合は、別の指定として、必要になった時点で加える。
+This choice applies to the **Action Cache** and the CAS outputs it points to. The discovery cache, instantiation cache, and compile cache are plan-side caches, and the correctness of their reuse is maintained by the read set and hashes, so they are not covered by this choice. If disabling the plan-side caches is also wanted, it will be added as a separate option when it becomes necessary.
 
-## 要件
+## Requirements
 
-- この選択は、Action keyに影響しない。同じActionは、選択によらず同じkeyを持つ。
-- 「読み書き」で書く場合は、[先勝ち](action-cache-identity.md#entryの意味)の規則に従う。
-- 具体的な名前と形は[design](../../design/README.md)で決める。
+- This choice does not affect the Action key. The same Action has the same key regardless of the choice.
+- When writing in "read-write", the [first write wins](action-cache-identity.md#meaning-of-an-entry) rule is followed.
+- The concrete names and shape are decided in the [design](../../design/README.md).

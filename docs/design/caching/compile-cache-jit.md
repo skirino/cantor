@@ -1,8 +1,7 @@
-# compile cache と JIT の検討メモ
+# Notes on compile cache and JIT
 
-対応する spec: [compile cache](../../spec/caching/compile-cache.md)
+Corresponding spec: [compile cache](../../spec/caching/compile-cache.md)
 
-調査時点の Unison 2.0.2 では、LLVM JIT は experimental・default off であり、通常 mode では 100 回呼出後に compile する。disk cache もないため、短命 query では恩恵が小さい可能性がある。典型的な code について interpreter 比 5〜10 倍という説明は、build workload での実測値ではない。
+In Unison 2.0.2 at the time of investigation, the LLVM JIT is experimental and off by default, and in normal mode it compiles after 100 calls. There is also no disk cache, so the benefit for short-lived queries may be small. The claim of 5 to 10 times the speed of the interpreter for typical code is not a measured value for a build workload.
 
-affine ability handler は JIT 対象だが、非 affine continuation、`IO`、`Code` / `Value` 等では interpreter へ戻る。このため Build / graph handler は単純な設計を先に試し、JIT の効果を前提とせず測定する。
-
+Affine ability handlers are JIT targets, but non-affine continuations, `IO`, `Code` / `Value`, etc. fall back to the interpreter. For this reason, the Build / graph handler tries a simple design first, and the effect of the JIT is measured rather than assumed.

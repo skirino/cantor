@@ -1,43 +1,43 @@
-# distribution: opaque payloadとreference protocol
+# distribution: opaque payload and reference protocol
 
-## 目的とscope
+## Purpose and scope
 
-Unison製build toolとexecution workerの間へ、言語非依存のbrokerを挟んでvalueを配布するmodelを定義する。
+This defines the model of distributing values between the build tool written in Unison and execution workers through a language-independent broker.
 
-## モデル
+## Model
 
 ```text
-build tool（Unison）
-  ActionSpec / serialized Unison value / 依存定義
-    │ 実体をpublish
+build tool (Unison)
+  ActionSpec / serialized Unison value / dependent definitions
+    │ publish the content
     ▼
 object storage
-  unison-objects/、cas/、action-cache/
+  unison-objects/, cas/, action-cache/
     ▲                         │
-    │ referenceを解釈せず中継   │ 実体を取得・保存
-    │                         ▼
-broker（実装は任意） ──→ execution worker（Unison）
-  job / lease / routing        依存補填 / deserialize / process実行
+    │ relay references         │ fetch / store the content
+    │ without interpreting     ▼
+broker (any implementation) ──→ execution worker (Unison)
+  job / lease / routing        fill in dependencies / deserialize / run process
 ```
 
-build tool / engineとexecution workerはUnisonで実装する。brokerの実装言語や実行基盤は要件ではなく、payloadに依存しなければ何で実装してもよい。serialized Unison payloadはbrokerにとってopaqueであり、`Target<P>`、Provider、Build DSL、言語metadataを解釈しない。Action object、Artifact、stdout / stderr等の実体はobject storageに置き、巨大payloadをbroker messageへbase64等でinline埋め込みしない。
+The build tool / engine and the execution worker are implemented in Unison. The implementation language and execution platform of the broker are not requirements, and it may be implemented in anything as long as it does not depend on the payload. The serialized Unison payload is opaque to the broker, which does not interpret `Target<P>`, Providers, the Build DSL, or language metadata. The content of Action objects, Artifacts, stdout / stderr, and so on is placed in object storage, and huge payloads are not embedded inline in broker messages by base64 or the like.
 
-Action objectは関数やcodeを含まないデータであり、workerは自身のcodeでそれを解釈・実行する。workerへ配布・補填するのはdeserializeに必要なデータ型の定義だけで、言語ruleやtermは配布しない。言語ruleの評価はbuild tool側で行う。型定義のpublishと補填は[definition loading](definition-loading.md)で定義する。
+An Action object is data that contains no functions or code, and the worker interprets and runs it with its own code. What is distributed to and filled in on the worker is only the data type definitions needed for deserialization; language rules and terms are not distributed. Evaluation of language rules is done on the build tool side. Publishing and filling in type definitions are defined in [definition loading](definition-loading.md).
 
-## 共通原則
+## Common principles
 
-- local / remoteで同一のreference-based protocolとserializationを使う。
-- workerはbuild toolのmemory、UCM project / codebaseへ暗黙にaccessしない。
-- root serialized objectだけでexecution環境が自動的にできるとは仮定しない。
-- runtime / codecの互換性と、長期保存するAction identityを区別する。
-- protocol versioning、認証・権限、runtime compatibilityはpayload schema evolutionとは別に管理する。
-- REAPI互換を必須としないが、必要な[Action semantics](../execution/action-semantics.md)を省略する理由にはしない。
+- The same reference-based protocol and serialization are used for local / remote.
+- The worker does not implicitly access the build tool's memory or the UCM project / codebase.
+- It is not assumed that the root serialized object alone automatically creates the execution environment.
+- Runtime / codec compatibility is distinguished from the long-term Action identity.
+- Protocol versioning, authentication / permissions, and runtime compatibility are managed separately from payload schema evolution.
+- REAPI compatibility is not required, but this is not a reason to omit the necessary [Action semantics](../execution/action-semantics.md).
 
-## 小 spec
+## Child specs
 
-- [broker protocol](broker-protocol.md): BrokerEnvelopeと制御情報の責務、未設計のwire format。
-- [object references](object-references.md): digest / size / codec / runtime compatibilityとinline転送の制約。
-- [definition loading](definition-loading.md): Action objectのデータ型定義のpublish、fresh workerでの再帰補填。
-- [runtime compatibility](runtime-compatibility.md): `.uc` / unisonrt / bundle、runtime / codec、Provider型と性能検証。
+- [broker protocol](broker-protocol.md): the responsibilities of BrokerEnvelope and control information, and the undesigned wire format.
+- [object references](object-references.md): digest / size / codec / runtime compatibility and the constraints on inline transfer.
+- [definition loading](definition-loading.md): publishing the data type definitions of Action objects, and recursive filling in on a fresh worker.
+- [runtime compatibility](runtime-compatibility.md): `.uc` / unisonrt / bundle, runtime / codec, Provider types, and performance verification.
 
-個々の制御field、reference、型定義の補填、runtimeの未検証前提は子specを正本とする。workerと外部processの信頼境界は[hermeticity](../hermeticity/spec.md)、実体の保存は[storage](../storage/spec.md)に委ねる。
+The child specs are the authoritative source for individual control fields, references, filling in type definitions, and the unverified assumptions about the runtime. The trust boundary between workers and external processes is left to [hermeticity](../hermeticity/spec.md), and storage of content to [storage](../storage/spec.md).

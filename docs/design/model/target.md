@@ -1,10 +1,10 @@
-# Target の表現
+# Representation of Target
 
-対応する spec: [Target とその共通表現](../../spec/model/target.md)
+Corresponding spec: [Target and its common representation](../../spec/model/target.md)
 
-満たす要件: typed rule は型付きの公開情報を持つ `Target<P>` を扱い、core は `P` を解釈しない共通表現 `TargetSpec` を扱う。
+Requirement satisfied: typed rules handle `Target<P>`, which has typed public information, and the core handles the common representation `TargetSpec`, which does not interpret `P`.
 
-以下は型の形を説明する**概念的な Haskell 表記**であり、確定した Unison API ではない。
+The following is a **conceptual Haskell notation** explaining the shape of the types; it is not a final Unison API.
 
 ```haskell
 data Target p = Target
@@ -13,7 +13,7 @@ data Target p = Target
   }
 ```
 
-core の `TargetSpec` の構成要素:
+Components of the core `TargetSpec`:
 
 ```text
 TargetSpec
@@ -25,4 +25,4 @@ TargetSpec
   actions
 ```
 
-未決: `TargetSpec` に `TargetId` を持たせるか、それとも label と configuration から導出するか。spec では `TargetId = label + configuration` で、結果の identity とは別とする。
+Undecided: whether `TargetSpec` holds a `TargetId`, or derives it from the label and configuration. In the spec, `TargetId = label + configuration`, which is distinct from the identity of the result.

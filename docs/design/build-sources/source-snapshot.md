@@ -1,18 +1,18 @@
-# source snapshot の実現: design
+# Implementation of the source snapshot: design
 
-対応する spec: [source artifact](../../spec/artifacts/source-artifacts.md#source-snapshot)
+Corresponding spec: [source artifact](../../spec/artifacts/source-artifacts.md#source-snapshot)
 
-満たす要件: 一回のbuildが観測する source / config の内容が、一貫していること。repository の全域の走査や複製を必要としないこと。
+Requirements satisfied: the content of sources / config observed by one build is consistent. A scan or copy of the whole repository is not required.
 
-## 実装形(`src/80_engine.u`、`src/99_cli.u`)
+## Implementation (`src/80_engine.u`, `src/99_cli.u`)
 
-- **source の入力**: engine は、Action の入力を解決するとき(`resolveRecording`)、`SourceRef` のたびに、取った digest を、(path, digest)として記録する。buildの終了時に、記録した各 path の内容の digest を取り直して、違うもの(または、無くなったもの)があれば、`source changed during the build: <path> (build again)`で失敗する。
-- **build 定義と設定**: CLI は、build が読み込んだ`BUILD.u`と`cantor.toml`の digest を、読み込みの直後に記録し、終了時に取り直す。違えば、`error: <path> changed during the build (build again)`を出して、終了状態を失敗にする。
-- **`BUILD.u`の読み取り**(`Build` ability): 読み取り集合に記録され、instantiation の cache の再利用の判定に使う([R11](../../development/status.md))。build の途中の編集は、次の build で検出される。
-- **repository の外を指す symlink**: `cantor.repo.requireInside`が、`readlink -f`で、実体の path を求め、repository の root の下かを調べる。`SourceRef`の入力、`readFile`、`listDir`で行う。
-- **列挙**: `.`で始まる名前と`cantor-out`を除き、byte 順に整列する(`cantor.build.listing`)。`.gitignore`は解釈しない。
+- **Source inputs**: when the engine resolves the inputs of an Action (`resolveRecording`), it records the digest it obtained as (path, digest) for each `SourceRef`. At the end of the build, it recomputes the digest of the content of each recorded path, and if any differs (or is gone), the build fails with `source changed during the build: <path> (build again)`.
+- **Build definitions and settings**: the CLI records the digests of the `BUILD.u` and `cantor.toml` that the build loaded immediately after loading, and recomputes them at the end. If they differ, it prints `error: <path> changed during the build (build again)` and sets the exit status to failure.
+- **Reading `BUILD.u`** (`Build` ability): recorded in the read set and used to decide reuse of the instantiation cache ([R11](../../development/status.md)). An edit in the middle of a build is detected in the next build.
+- **Symlinks pointing outside the repository**: `cantor.repo.requireInside` obtains the real path with `readlink -f` and checks whether it is under the repository root. This is done for `SourceRef` inputs, `readFile`, and `listDir`.
+- **Listing**: names starting with `.` and `cantor-out` are excluded, and the entries are sorted in byte order (`cantor.build.listing`). `.gitignore` is not interpreted.
 
-## 限界
+## Limitations
 
-- 検出は、build の終了時である。編集された後の内容で作った Action の結果が、cache に入ることはある(入力の digest が、その時点の内容を表すため、cache の正しさは保たれる)。失敗した build の後の再実行は、cache を使う。
-- `BUILD.u`が、`readFile`で読んだ内容の、build 中の編集の検出は、読み取り集合の確認ではなく、`BUILD.u`の内容の確認だけである。
+- Detection happens at the end of the build. The result of an Action built from content after an edit may enter the cache (the cache remains correct because the input digest represents the content at that time). A re-run after a failed build uses the cache.
+- Detecting an edit during the build of content that `BUILD.u` read with `readFile` is only a check of the content of `BUILD.u`, not a check of the read set.

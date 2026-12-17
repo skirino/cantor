@@ -1,51 +1,51 @@
-# Graph検証とread-only query
+# Graph validation and read-only queries
 
-## 目的とscope
+## Purpose and scope
 
-確定したgraphに対する検証と、graph情報を活用するqueryの扱いを定義する。
+This document defines how validation of a frozen graph and queries that use graph information are handled.
 
-targetを新たに追加するdiscoveryと[動的graph拡張](dynamic-graph.md)は、それぞれの追加分が検証を通ってから確定する。ここで扱う検査は、確定済みのbuild graphを書き換える処理ではない。
+Discovery that adds new targets and [dynamic graph expansion](dynamic-graph.md) are each frozen only after their additions pass validation. The checks handled here are not processing that rewrites an already frozen build graph.
 
-## 検証対象
+## What is validated
 
-開始するActionに必要な確定済み部分と、discovery / 動的拡張で追加された部分を検証する。依存closure全体を確定してから実行する実装では、そのclosure全体を検証する。必要に応じて、次を検査する。
+The frozen part needed for the Actions about to start, and the parts added by discovery / dynamic expansion, are validated. In an implementation that freezes the whole dependency closure before running, the whole closure is validated. As needed, the following are checked.
 
-- 未定義の依存targetがないこと
-- 同じlabelを複数targetが衝突なく占有していること
-- 依存関係にcycleがないこと
-- 複数Actionが矛盾する出力を宣言していないこと(同じpathに異なるArtifactを置く場合を含む。[sandbox内のpath](../execution/action-semantics.md#sandbox内の入力と出力のpath))
-- 言語依存adapterの検証を通過した共通表現になっていること
+- There is no undefined dependency target.
+- Each label is occupied by multiple targets without conflict.
+- There is no cycle in the dependencies.
+- No multiple Actions declare conflicting outputs (including the case of placing different Artifacts at the same path; [paths inside the sandbox](../execution/action-semantics.md#input-and-output-paths-inside-the-sandbox)).
+- The common representation has passed the validation of the language-dependent adapter.
 
-repository全体のunused targetやcycle、graph-wide集計は、明示的な全域queryとして扱う。通常のsingle target buildのために全域を暗黙に評価しない。
+Unused targets, cycles, and graph-wide aggregation over the whole repository are handled as explicit whole-scope queries. They are not evaluated implicitly for a normal single target build.
 
-全targetを毎回列挙しなくても出力衝突を管理できるよう、label / package由来のoutput namespaceやcontent-addressed artifactを利用する。ただし、content addressingという性質だけでtarget labelの一意性を保証されたものとはみなさない。
+To manage output conflicts without enumerating all targets every time, output namespaces derived from labels / packages and content-addressed artifacts are used. However, the property of content addressing alone is not regarded as guaranteeing the uniqueness of target labels.
 
-## Read-only query
+## Read-only queries
 
-graphが確定した後の検査・集計は、原則としてread-onlyにする。
+Inspection and aggregation after the graph is frozen are, in principle, read-only.
 
-例:
+Examples:
 
-- 依存関係の表示
-- graph-wideな統計
-- 出力の重複の検査
-- cycleの検出
-- unused targetの検査
+- Showing dependencies
+- Graph-wide statistics
+- Checking for duplicate outputs
+- Detecting cycles
+- Checking for unused targets
 
-これらのqueryは新しいActionをgraphへ追加せず、Providerを再計算しない。buildのActionも実行しない。ただし、discoveryに必要なtoolの[入手](target-discovery.md#discoveryのtoolの入手と実行環境)は、graphを変えないため、行ってよい。対象範囲を広げる場合は、その範囲のsource / definition / discoveryを明示的に評価して別のgraphを得る。
+These queries do not add new Actions to the graph and do not recompute Providers. They also do not run build Actions. However, [obtaining](target-discovery.md#obtaining-and-execution-environment-of-discovery-tools) the tools needed for discovery does not change the graph, so it may be done. To widen the scope, the sources / definitions / discovery of that scope are explicitly evaluated to obtain a separate graph.
 
-### 動的拡張とquery
+### Dynamic expansion and queries
 
-read-only queryはActionを実行しない。したがって、[動的graph拡張](dynamic-graph.md)のgenerator Actionも実行せず、拡張の評価もしない。
+A read-only query does not run Actions. Therefore it does not run the generator Actions of [dynamic graph expansion](dynamic-graph.md) either, and does not evaluate expansions.
 
-- 拡張点を含むtargetは、拡張前の状態で扱う。拡張で追加されるtarget / edge / Providerは、queryの結果に含まれない。
-- 拡張が未評価のため結果が部分的になりうる場合、queryの出力でそれを明示する。たとえば、どのtargetが未展開の拡張点を持つかを示す。cycleやunused targetなどの「無い」ことを示す結果は、拡張前のgraphについてのものである。
-- 拡張が既に確定済み(結果が利用可能)の場合にそれをqueryへ反映するかは、設計で決める。反映する場合も、queryのためにgenerator Actionを新たに実行しない。
+- A target that has an expansion point is handled in its pre-expansion state. The targets / edges / Providers added by the expansion are not included in the query result.
+- When the result may be partial because expansions are unevaluated, the query output states this explicitly. For example, it shows which targets have unexpanded expansion points. A result that shows the absence of something, such as cycles or unused targets, concerns the pre-expansion graph.
+- Whether to reflect an expansion that is already frozen (its result is available) in the query is decided by the design. Even when it is reflected, no generator Action is newly run for the query.
 
-拡張後のgraphを対象に検査したい場合は、通常のbuildで拡張を確定させる。
+To inspect the graph after expansion, freeze the expansion with a normal build.
 
 ## Failure semantics
 
-必要なgraphの検証に失敗した状態で通常Actionを開始してはならない。errorには、該当targetと、可能であればその生成元となったpackage / definition / discovery recipeを含める。
+A normal Action must not be started in a state where validation of the required graph has failed. The error includes the target concerned and, where possible, the package / definition / discovery recipe it was generated from.
 
-後続buildで無関係なtargetの定義が変化した場合に、このquery結果をどこまで再利用できるかは[instantiation cache](../caching/instantiation-cache.md)の課題とする。
+How far this query result can be reused when the definition of an unrelated target changes in a later build is an issue for the [instantiation cache](../caching/instantiation-cache.md).

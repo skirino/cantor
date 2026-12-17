@@ -1,51 +1,51 @@
-# UCM と実行 runtime
+# UCM and the execution runtime
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、Unison source の parse / typecheck / compile に必要な frontend(UCM)と、compile 済み program の実行に必要な runtime の責務を分け、どの実行主体が UCM を必要とするかを定める。dynamic な Unison source load と、worker への既存の definition transport を同一の仕組みとみなさないことも要件とする。
+This spec separates the responsibilities of the frontend (UCM) needed to parse / typecheck / compile Unison source from those of the runtime needed to execute a compiled program, and defines which executing parties need UCM. It also requires that dynamic loading of Unison source not be treated as the same mechanism as the existing definition transport to workers.
 
-## モデル
+## Model
 
-Unison source の parse / typecheck / compile には UCM 相当の frontend が必要である。この spec では、UCM を **source をコードにするコンパイラ**として位置付ける。Unison 製の build 定義(`BUILD.u` 相当、Unison 製 rule library)は、UCM が compile して[code bundle](#rule-codeの読み込みcode-bundle)にし、build tool が自身の process に読み込んで評価する。
+A UCM-equivalent frontend is needed to parse / typecheck / compile Unison source. In this spec, UCM is positioned as the **compiler that turns source into code**. UCM compiles Unison build definitions (the `BUILD.u` equivalent, Unison rule libraries) into a [code bundle](#loading-rule-code-code-bundle), which the build tool loads into its own process and evaluates.
 
-| 実行主体 | UCM |
+| Executing party | UCM |
 | --- | --- |
-| build tool(Unison source の build 定義を compile する場合。code bundle の cache が無い、または source が変わった場合) | 必須。別 process のコンパイラとして使う |
-| build tool(cache 済みの code bundle を評価する場合) | 不要 |
-| build tool(外部 discovery の JSON だけで target を得る場合) | 不要 |
-| execution worker | 不要 |
-| compile 済み program の実行 | 不要 |
+| Build tool (when compiling Unison-source build definitions; when there is no code bundle cache, or the source has changed) | Required. Used as a compiler in a separate process |
+| Build tool (when evaluating a cached code bundle) | Not needed |
+| Build tool (when targets are obtained only from external discovery JSON) | Not needed |
+| Execution worker | Not needed |
+| Execution of a compiled program | Not needed |
 
-UCM は build tool の明示的な component であり、build tool は frontend へ明示的な interface(adapter)を通じて access する。評価のたびに UCM を起動したり、UCM の codebase に問い合わせたりはしない。
+UCM is an explicit component of the build tool, and the build tool accesses the frontend through an explicit interface (adapter). It does not start UCM for each evaluation or query the UCM codebase.
 
-実行形式と frontend 接続の具体的な方式は [design: UCM と実行 runtime の実現方式](../../design/build-sources/ucm-runtime.md) を参照する。
+For the concrete execution format and the way of connecting to the frontend, see [design: how UCM and the execution runtime are realized](../../design/build-sources/ucm-runtime.md).
 
-## 要件・制約
+## Requirements and constraints
 
-- worker は UCM や UCM codebase へ暗黙に access してはならず、UCM なしで動作できなければならない。この制約は worker に対するものであり、build tool が frontend として UCM を使うことを禁じない。
-- build tool が使う UCM の起動、project / codebase の準備、source の取り込みは build tool が管理し、利用者に UCM の操作や存在を意識させないことが望ましい。ただし利用者が UCM を直接使えること(rule library の開発、debug)は妨げない。この望ましさを理由に、frontend との明示的な境界を曖昧にしない。
-- 必要な `BUILD.u` 等の source を選び、parse / typecheck / compile して code bundle にする処理は、source frontend(UCM)の責務である。これに対し、serialized root 値と参照される型定義の依存 closure を storage から取得し、worker が deserialize する処理は definition transport の責務である。後者を利用しても、未処理の Unison source の package 解決や typecheck が自動的に行われるとは仮定しない。definition transport の詳細は [definition loading](../distribution/definition-loading.md) に委ねる。
-- 実行形式の選択肢は検証対象であり、確定した実行基盤とは扱わない。
+- A worker must not access UCM or the UCM codebase implicitly, and must be able to operate without UCM. This constraint applies to workers; it does not forbid the build tool from using UCM as a frontend.
+- It is preferable that the build tool manages starting the UCM it uses, preparing the project / codebase, and importing the source, so that users are not made aware of UCM operations or of its existence. However, this does not prevent users from using UCM directly (for rule library development and debugging). This preference must not be used as a reason to blur the explicit boundary with the frontend.
+- Selecting the necessary source such as `BUILD.u`, and parsing / typechecking / compiling it into a code bundle, is the responsibility of the source frontend (UCM). In contrast, fetching from storage the dependency closure of the serialized root value and the type definitions it refers to, and deserializing it in the worker, is the responsibility of the definition transport. Even when the latter is used, it is not assumed that package resolution or typechecking of unprocessed Unison source is performed automatically. The details of the definition transport are left to [definition loading](../distribution/definition-loading.md).
+- The choices of execution format are subject to verification and are not treated as a settled execution base.
 
-## rule codeの読み込み(code bundle)
+## Loading rule code (code bundle)
 
-- UCM は、要求された target の定義と、それが依存する定義(rule library を含む)の closure を、**code bundle**にする。code bundle は、build tool が自身の process に読み込める、直列化された code である。
-- build tool は、code bundle を自身の process に読み込み、その中で target を評価する。評価は、別の process には分けない。そのため、Provider の値は、型付きのまま、target の間で受け渡せる。
-- code bundle の単位は、要求された target の定義の closure に限る。無関係な定義を含めない([lazy evaluation](../planning/lazy-evaluation.md))。
-- code bundle は、定義の closure の hash と UCM の版を key として cache する([compile cache](../caching/compile-cache.md))。無関係な定義の変更では、無効にならない。
-- code bundle を読み込むときは、期待する型を宣言する。実際の型と一致することを、**読み込む前に照合しなければならない**。型が一致しない場合は error とする。型の取り違えは、実行時に自動では検出されないためである。
-- 読み込んだ code が実行できる操作は、型により、[`Build` ability](../language-rules/typed-unison-rules.md)に限られる。これは言語内の制約であり、OS sandbox ではない。
-- worker は、code bundle を読み込まない。worker が受け取るのは、data だけである([definition loading](../distribution/definition-loading.md))。
+- UCM turns the definitions of the requested target, and the closure of the definitions it depends on (including rule libraries), into a **code bundle**. A code bundle is serialized code that the build tool can load into its own process.
+- The build tool loads the code bundle into its own process and evaluates the target in it. Evaluation is not split off into a separate process. Therefore Provider values can be passed between targets while remaining typed.
+- The unit of a code bundle is limited to the closure of the definitions of the requested target. Unrelated definitions are not included ([lazy evaluation](../planning/lazy-evaluation.md)).
+- A code bundle is cached with the hash of the definition closure and the UCM version as the key ([compile cache](../caching/compile-cache.md)). It is not invalidated by changes to unrelated definitions.
+- When loading a code bundle, the expected type is declared. It **must be checked, before loading**, that it matches the actual type. If the types do not match, it is an error. This is because a type mix-up is not detected automatically at execution time.
+- The operations that the loaded code can perform are limited by its type to the [`Build` ability](../language-rules/typed-unison-rules.md). This is a constraint within the language, not an OS sandbox.
+- A worker does not load code bundles. What a worker receives is only data ([definition loading](../distribution/definition-loading.md)).
 
-具体的な形式、型の照合の方法は[design](../../design/build-sources/ucm-runtime.md)で決める。
+The concrete format and the method of type checking are decided in the [design](../../design/build-sources/ucm-runtime.md).
 
-## UCMの版
+## UCM version
 
-build toolが使うUCMの版は、cantor-buildの版に紐づけて固定する。版の違いで、同じ`BUILD.u`の評価結果が変わることを避けるためである。repositoryが記録する版は、[cantor-buildの版](settings.md#cantor-buildの版の固定)だけとし、利用者がUCMの版を別に管理する必要はない。
+The UCM version used by the build tool is pinned together with the cantor-build version. This is to avoid the evaluation result of the same `BUILD.u` changing because of a version difference. The only version the repository records is the [cantor-build version](settings.md#pinning-the-cantor-build-version), and users need not manage the UCM version separately.
 
-## 未決事項
+## Open questions
 
-- code bundle の起点(target ごとか、package ごとか)。source layout と lazy load の要件とあわせて決める。
-- 数千個の定義を含む code bundle の、大きさ、読み込みの時間、メモリ。
-- 主版をまたぐ、code bundle の互換性(同じ UCM の版の中では、cache の key が分かれるため、問題にならない)。
-- UCM なしで unknown definition の補填と deserialize をどこまで通常の Unison library で構成できるかは、definition transport 側の未検証前提であり、source frontend の結論から代用しない。
+- The starting point of a code bundle (per target or per package). To be decided together with the requirements for source layout and lazy loading.
+- The size, loading time and memory of a code bundle containing thousands of definitions.
+- Compatibility of code bundles across major versions (within the same UCM version the cache keys are separate, so this is not a problem).
+- How far completion of unknown definitions and deserialization without UCM can be built from ordinary Unison libraries is an unverified assumption on the definition transport side, and is not to be substituted by the conclusions about the source frontend.

@@ -1,38 +1,38 @@
-# toolchainの入手の実現方式
+# Approach to obtaining toolchains
 
-対応するspec: [network取得とtoolchainの入手](../../spec/hermeticity/network-fetch.md)、[基盤の環境](../../spec/execution/platform.md#基盤の環境)。
-満たす要件: 版の固定、複数platformでの同一性、checksumによる完全性の検証、ArtifactTreeとしてのcache。
+Corresponding specs: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md), [base environment](../../spec/execution/platform.md#base-environment).
+Requirements satisfied: version pinning, identity across multiple platforms, integrity verification by checksum, caching as an ArtifactTree.
 
-## 第一候補: mise
+## First candidate: mise
 
-[mise](https://mise.jdx.dev/)を、toolchainの入手の仕組みの第一候補とする。cantorがmiseを前提にすると決めたわけではなく、試して評価する。
+[mise](https://mise.jdx.dev/) is the first candidate for the mechanism for obtaining toolchains. It has not been decided that cantor presupposes mise; it will be tried and evaluated.
 
-### 使い方
+### Usage
 
-- network取得を許可した汎用command(specの(b))として、fetch Actionの中で`mise install`を実行する。
-- 結果は、installされたtoolのArtifactTreeとして出力し、Action Cacheに保存する。後続のActionには、宣言した入力として渡す。
-- keyには、miseの版、toolの版、platform、lockfileの該当部分が入る。
-- 版の固定には、miseのlockfile(`mise.lock`)を使う。
+- Run `mise install` inside a fetch Action, as a generic command with network fetching allowed (form (b) of the spec).
+- The result is output as an ArtifactTree of the installed tools and stored in the Action Cache. It is passed to subsequent Actions as a declared input.
+- The key includes the mise version, the tool version, the platform, and the relevant part of the lockfile.
+- Versions are pinned with mise's lockfile (`mise.lock`).
 
-### 制限
+### Constraints
 
-- lockfileに、URLとchecksumを記録できる入手元だけを使う。調査した範囲では、aqua、github、gitlab、forgejo、http、s3のbackendが、platformごとのURLを記録し、checksumを記録する(取得元が提供するか、miseが計算する)。cargo、go、gem、asdfのbackendは、版だけを記録するため、使わない。
-- 対応するすべてのplatform(macOS arm64、Linux x86_64)の分を、lockfileに記録する(`mise lock --platform`)。
-- 厳密なモード(`--locked`)で実行し、lockfileに無いtoolの入手を許さない。
-- ソースからのbuildや、任意のscriptを実行する入手元(asdfのpluginなど)は使わない。
+- Use only sources whose URL and checksum can be recorded in the lockfile. In the range investigated, the aqua, github, gitlab, forgejo, http, and s3 backends record per-platform URLs and checksums (provided by the source, or computed by mise). The cargo, go, gem, and asdf backends record only versions, so they are not used.
+- Record the entries for all supported platforms (macOS arm64, Linux x86_64) in the lockfile (`mise lock --platform`).
+- Run in strict mode (`--locked`), and do not allow obtaining tools that are not in the lockfile.
+- Do not use sources that build from source or run arbitrary scripts (such as asdf plugins).
 
-### 入手の仕組み自体の入手
+### Obtaining the mechanism itself
 
-mise本体は、GitHubのreleaseに、platformごとのbinaryが公開されている。単一のbinaryと、tar.gz / tar.zstのarchiveがある。Linuxには、glibcを必要としない静的なmusl版がある。単一のbinaryなら、展開を必要とせず、built-inの取得Action(checksumを指定して取得)で入手できる。musl版を使えば、Linuxの基盤の環境のglibcの版に依存しない。
+mise itself is published on GitHub releases as per-platform binaries. There are single binaries and tar.gz / tar.zst archives. For Linux, there is a static musl build that does not need glibc. A single binary needs no unpacking and can be obtained with the built-in fetch Action (fetching with a specified checksum). Using the musl build avoids dependence on the glibc version of the Linux base environment.
 
-### 確認が必要な点
+### Points that need confirmation
 
-調査で分かった注意点を含む。
+This includes cautions found in the investigation.
 
-- 厳密なモードでも、aquaのbackendは、release情報のためにGitHubのAPIを呼ぶという報告がある。fetch Actionがnetworkを使えること、および、APIの呼び出しが結果に影響しないことを確認する。
-- lockfileのchecksumに、実際にfileをdownloadせずに、外部のserviceから得たものがあるという報告がある。そのchecksumは、download後に検証される。この動作で、完全性の検証が足りるか確認する。
-- lockfileの更新で、古いplatformのURLとchecksumが残る問題の報告がある(調査した版)。lockfileの更新手順で、すべてのplatformの記録が、新しい版に合っていることを確認する。
-- installしたtoolが、sandbox内の任意のpathに置いても動くか(relocatableか)。入手元によっては、絶対pathを埋め込むtoolがある。sandbox内のpathの決め方と合わせて確認する。
-- macOSの基盤の環境の識別子の表し方。
+- There is a report that even in strict mode, the aqua backend calls the GitHub API for release information. Confirm that the fetch Action can use the network and that the API calls do not affect the result.
+- There is a report that some checksums in the lockfile were obtained from an external service without actually downloading the file. Those checksums are verified after download. Confirm whether this behavior is sufficient for integrity verification.
+- There is a report (in the version investigated) of a problem where updating the lockfile leaves stale URLs and checksums for old platforms. In the lockfile update procedure, confirm that the records for all platforms match the new version.
+- Whether an installed tool works when placed at an arbitrary path inside the sandbox (whether it is relocatable). Depending on the source, some tools embed absolute paths. Confirm together with how paths inside the sandbox are decided.
+- How to represent the identifier of the macOS base environment.
 
-参考: [Lockfile (mise.lock)](https://mise.jdx.dev/dev-tools/mise-lock.html)、[Installing mise](https://mise.jdx.dev/installing-mise.html)。
+References: [Lockfile (mise.lock)](https://mise.jdx.dev/dev-tools/mise-lock.html), [Installing mise](https://mise.jdx.dev/installing-mise.html).

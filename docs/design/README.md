@@ -1,11 +1,11 @@
 # design
 
-spec(what)を実現するための方法(how)を置く。API の形、型・field 構成、実行形式、backend 候補、実装上の選択肢など。
+Holds the methods (how) for realizing the spec (what): API shapes, type / field structure, execution forms, backend candidates, implementation options, and so on.
 
-## 運用ルール
+## Operating rules
 
-- spec は what だけを書く。実現手段が必要になったら design に書く。
-- 依存は design → spec の一方向。spec から design へはリンクしない(例外: spec 側の「実現方式は design を参照」という案内のみ)。
-- `design/` は `spec/` と同じ領域ディレクトリ構成にし、各文書の冒頭に対応する spec と満たす要件を書く。
-- design は spec の確定後に議論・精査する。それまでは仮置きの記述を許容する。
-- bd の `--spec-id` は spec を指す。design は spec の根拠にならない。
+- The spec writes only what. When a means of realization is needed, write it in design.
+- Dependencies are one-way, from design to spec. There are no links from spec to design (exception: only a pointer on the spec side saying "see design for the implementation").
+- `design/` has the same area directory structure as `spec/`, and each document states at its beginning the corresponding spec and the requirements it satisfies.
+- Design is discussed and examined after the spec is finalized. Until then, provisional descriptions are allowed.
+- The `--spec-id` of bd points to a spec. A design is not a basis for a spec.

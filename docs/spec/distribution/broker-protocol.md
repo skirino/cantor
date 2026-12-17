@@ -1,12 +1,12 @@
 # broker protocol: BrokerEnvelope
 
-## 目的と scope
+## Purpose and scope
 
-broker が routing と job 調整を行うために必要な制御情報を、opaque な Unison payload から切り離して定義する。ActionSpec の意味や JSON schema の正本をここで新設せず、現時点の概念 model と未設計部分を区別する。
+This defines the control information the broker needs for routing and job coordination, separated from the opaque Unison payload. It does not newly establish an authoritative source for the meaning of ActionSpec or for a JSON schema, and distinguishes the current conceptual model from the parts not yet designed.
 
-## モデル
+## Model
 
-概念上の envelope は次の情報を持つ。
+Conceptually, the envelope holds the following information.
 
 ```text
 BrokerEnvelope
@@ -16,42 +16,42 @@ BrokerEnvelope
   lease / deadline / cancellation
 ```
 
-`Action object reference` は object storage に保存された serialized Action object を指す。Action object は関数や code を含まないデータであり、worker はその実体を取得し、必要な型定義を補填して deserialize し、自身の code で実行する。command、入力 tree、宣言 output 等は ActionSpec 側の概念であり、broker が編集・検査する field として複製しない。
+The `Action object reference` points to a serialized Action object stored in object storage. The Action object is data that contains no functions or code; the worker fetches its content, fills in the necessary type definitions, deserializes it, and runs it with its own code. The command, input tree, declared outputs, and so on are concepts on the ActionSpec side, and are not duplicated as fields that the broker edits or inspects.
 
 ```text
 build tool                         broker                         worker
-    │ Action objectをstorageへpublish │                              │
-    │──── reference + 制御情報 ──────→│──── reference + 制御情報 ───→│
+    │ publish Action object to storage │                              │
+    │──── reference + control info ───→│──── reference + control info →│
     │                                │                              │
-    │                                │       object storageから実体と依存を取得・deserialize
+    │                                │       fetch content and dependencies from object storage, deserialize
 ```
 
-大きな値、Artifact、stdout / stderr、ActionResult の実体を envelope に inline 格納しない。broker は reference を扱うが、serialized bytes の型や意味を解釈しない。
+Large values, Artifacts, stdout / stderr, and the content of ActionResult are not stored inline in the envelope. The broker handles references but does not interpret the type or meaning of serialized bytes.
 
-## 要件・制約
+## Requirements and constraints
 
-- job ID / attempt は同じ job の制御と観測に必要な概念として扱う。ここで retry 条件や完結条件を定めない。
-- worker pool / scheduling requirements は routing に必要な要件を表す。platform(configuration の対象 platform)もこれに含まれ、broker は適合する worker にだけ dispatch する。言語 rule や Provider の解釈には使わない。一つの broker は、configuration の異なる複数の client と worker からの接続を受け付ける([対応platform](../execution/platform.md))。
-- lease / deadline / cancel は必要な制御項目である。workerの喪失時の再実行、lease、中断時の取り消しは、[scheduling](../execution/scheduling.md#異常系)に従う。複数clientにまたがる重複実行と、結果公開時点の semantics は未決とする。
-- payload の schema evolution は broker に持ち込まない。
-- broker protocol versioning、認証、権限、runtime / codec compatibility は別途管理する。Unison definition hash がこれら全ての運用 version を代替するとは扱わない。
-- object reference の digest / size / codec 等は [object references](object-references.md) に従う。
+- The job ID / attempt are treated as concepts necessary for controlling and observing the same job. Retry conditions and completion conditions are not defined here.
+- The worker pool / scheduling requirements express the requirements needed for routing. The platform (the target platform of the configuration) is included, and the broker dispatches only to matching workers. It is not used to interpret language rules or Providers. One broker accepts connections from multiple clients and workers with different configurations ([supported platforms](../execution/platform.md)).
+- lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate execution across multiple clients and the semantics at the time of result publication are undecided.
+- Schema evolution of the payload is not brought into the broker.
+- Broker protocol versioning, authentication, permissions, and runtime / codec compatibility are managed separately. A Unison definition hash is not treated as replacing all of these operational versions.
+- The digest / size / codec and so on of an object reference follow [object references](object-references.md).
 
-## schema と version の現時点の位置付け
+## Current status of schema and version
 
-本 spec の field 列は必要な概念を示すものであり、確定した JSON schema ではない。現時点では wire format、field の必須 / optional、例外的な状態表現を設計していないため、**JSON schema だけを protocol の正本にはしない**。
+The field list in this spec shows the necessary concepts and is not a finalized JSON schema. At present, the wire format, which fields are required / optional, and the representation of exceptional states have not been designed, so **a JSON schema alone is not made the authoritative source of the protocol**.
 
-実装時には外部 process 境界であることを踏まえて、明示的な protocol versioning と runtime 検証を設ける。一方で、Unison object の schema version、broker envelope の protocol version、runtime / codec version を一つの番号に混同しない。
+At implementation time, given that this is an external process boundary, explicit protocol versioning and runtime validation are provided. On the other hand, the schema version of Unison objects, the protocol version of the broker envelope, and the runtime / codec version are not conflated into a single number.
 
-認証・権限についても reference の所有や Action の意味から自動的に解決されると仮定せず、broker / storage の運用設計として別に管理する。
+Authentication and permissions are likewise not assumed to be resolved automatically from ownership of references or the meaning of Actions, and are managed separately as operational design of the broker / storage.
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- job ID の採番、attempt の扱い、duplicate Action の dedup 範囲。
-- worker crash、missing object、deserialize 失敗の結果整合性。
-- 上記を表す具体的な message / error schema、wire encoding。
-- protocol version の交換、認証・権限の具体的な運用方式。
+- Assignment of job IDs, handling of attempts, and the scope of dedup of duplicate Actions.
+- Result consistency on worker crash, missing object, and deserialize failure.
+- The concrete message / error schema and wire encoding that express the above.
+- Concrete operational methods for exchanging protocol versions and for authentication and permissions.
 
-異常系を未設計のまま留めるため、この spec では特定の異常を「常に再実行可能」「常に失敗」とは定義しない。
+Because failure cases are left undesigned, this spec does not define any particular failure as "always re-runnable" or "always a failure".
 
-関連: [execution scheduling](../execution/scheduling.md)、[definition loading](definition-loading.md)、[runtime compatibility](runtime-compatibility.md)。
+Related: [execution scheduling](../execution/scheduling.md), [definition loading](definition-loading.md), [runtime compatibility](runtime-compatibility.md).

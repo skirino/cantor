@@ -1,8 +1,8 @@
-# コマンドと終了状態(実装形)
+# Commands and exit status (implementation)
 
-対応するspec: [利用者向けのコマンド](../../spec/execution/commands.md)、[buildの成果物と結果の報告](../../spec/execution/build-results.md)。実装: `src/99_cli.u`、`scripts/cantor-launcher.sh`。仮置きであり、確定ではない。
+Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `src/99_cli.u`, `scripts/cantor-launcher.sh`. This is provisional (not final).
 
-## コマンド
+## Commands
 
 ```text
 cantor build [-k|--keep-going] <//package:name>...
@@ -11,84 +11,84 @@ cantor query targets [//package] | deps <label> | rdeps <label> | show <label> |
 cantor version
 ```
 
-- 複数のtargetを指定できる。依存のclosureを、まとめて、依存の順に作る。
-- 既定では、最初の失敗で止まる。`-k`(`--keep-going`)では、依存しない部分を続行し、失敗したtargetに依存するtargetは`[skipped]`にする。
-- 進行は、targetごとに、`[ran]`、`[cached]`、`[failed]`、`[skipped]`で、標準出力へ出す。失敗の内容(command、exit status、stdout、stderr)は、標準エラー出力へ`error: ...`で出す。
+- Multiple targets can be specified. The closure of their dependencies is built together, in dependency order.
+- By default, the build stops at the first failure. With `-k` (`--keep-going`), parts that do not depend on the failure continue, and targets that depend on a failed target become `[skipped]`.
+- Progress is printed to standard output per target as `[ran]`, `[cached]`, `[failed]`, `[skipped]`. The details of a failure (command, exit status, stdout, stderr) are printed to standard error as `error: ...`.
 
 ## query
 
-[read-only query](../../spec/planning/graph-validation.md)である。Actionを実行せず、workerも起動しない。`BUILD.u`は、通常と同じ経路でcompile・読み込みする(plan側のcacheは使う)。frontendの状態行は、標準エラー出力へ出す。
+This is a [read-only query](../../spec/planning/graph-validation.md). It does not run Actions and does not start workers. `BUILD.u` is compiled and loaded through the same path as in a normal build (the plan-side cache is used). The frontend status lines are printed to standard error.
 
-| query | 内容 |
+| query | Content |
 | --- | --- |
-| `targets [//package]` | repository全体(または、そのpackage)のtargetのlabelを、並べる |
-| `deps <label>` | 推移的な依存のlabel(そのtarget自身を除く) |
-| `rdeps <label>` | repository全体で、そのtargetに(推移的に)依存するtarget |
-| `show <label>` | target(依存、command、入力、出力、既定の出力、testの有無)の内容 |
-| `validate` | repository全体の静的な検証。問題があれば、終了状態1 |
+| `targets [//package]` | List the labels of the targets in the whole repository (or in that package) |
+| `deps <label>` | Labels of the transitive dependencies (excluding the target itself) |
+| `rdeps <label>` | Targets in the whole repository that (transitively) depend on the target |
+| `show <label>` | The content of the target (dependencies, command, inputs, outputs, default output, whether it has a test) |
+| `validate` | Static validation of the whole repository. Exit status 1 if there is a problem |
 
-`validate`が検出する問題: 未定義の依存、依存ではないtargetの出力を入力にしている、存在しない出力の参照、同じ入力のpathに異なるArtifactを置く、sandboxの外へ出るpath、同じ出力の二重の宣言、依存のcycle。`BUILD.u`の読み込みに失敗したpackage(型error、package違いのtarget、重複したlabel)も、報告する(他のpackageは続行する)。全域のqueryは、`BUILD.u`のあるdirectoryを走査して、packageを見つける(`.`で始まるdirectoryと`cantor-out`は除く)。
+Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, placing different Artifacts at the same input path, paths that leave the sandbox, duplicate declarations of the same output, dependency cycles. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). A whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded).
 
-動的拡張は、まだ無いため、queryの結果が部分的になる場合の表示は、未実装である。
+Dynamic expansion does not exist yet, so the display for the case where a query result is partial is not implemented.
 
-## 並行実行
+## Concurrent execution
 
-- targetごとに、taskを作る。taskは、依存するtargetの完了を待ち、完了したら、Actionを実行する(cache hitなら、実行しない)。依存のないtargetは、同時に実行される。同時に動くActionの数は、worker(`-j N`)の数で決まる(brokerのqueueで、待つ)。
-- 進行の行は、**完了した順ではなく、依存の順**(closureの順)に出す。終わった先頭の部分から、順に出す。そのため、出力は、実行の速さによらず、決まった順になる。
-- 既定(最初の失敗で止まる)では、最初の失敗の後、新しいActionを開始しない。すでに実行中のActionは、終わるまで待つ。開始されなかったtargetは、報告しない(`NotStarted`)。
-- 同じbuildの中では、**同じAction keyのActionは、一回だけ**実行する。先に要求したtargetが実行し、他のtargetは、その結果を待って、`[cached]`として報告する。失敗も共有する。
+- A task is created per target. A task waits for the completion of the targets it depends on, and then runs the Action (it does not run it on a cache hit). Targets without dependencies run concurrently. The number of Actions running at the same time is determined by the number of workers (`-j N`) (the rest wait in the broker's queue).
+- Progress lines are printed **in dependency order (closure order), not in completion order**. They are printed in order from the finished leading part. The output therefore has a fixed order regardless of execution speed.
+- By default (stop at the first failure), no new Action is started after the first failure. Actions that are already running are waited for until they finish. Targets that were not started are not reported (`NotStarted`).
+- Within the same build, **Actions with the same Action key run only once**. The target that requested it first runs it, and the other targets wait for its result and report it as `[cached]`. Failures are shared as well.
 
-## オプション
+## Options
 
-- `-k`、`--keep-going`: 上記。
-- `--cache=rw|ro|off`: Action Cacheの使い方。`rw`(既定)は、読み書き。`ro`は、読むだけで、Action Cacheへ書かない。`off`は、読まず、書かない。`off`では、使い捨てのscratchのstore(`<store>/scratch/`の下)を使い、終了時に削除するため、既存のcacheを、読まず、変えない。plan側のcache(`BUILD.u`のbundle)は、対象外である。`ro`でも、出力のblobは、CASへ書く(Action間の受け渡しに要るため)。[cacheの使い方](../../spec/caching/cache-usage.md)
-- `-j N`、`--jobs N`: 起動するworkerの数(既定は1)。brokerとworkerは、子processとして起動する([broker](../distribution/broker.md))。
-- `--platform <platform>`: 対象platform(`macos-arm64`、`linux-x86_64`)。既定は、設定fileの`platform`、なければ、このmachineのplatform。対応しないplatform、または、そのplatformのworkerが無い場合(今は、このmachineのplatform以外)は、利用者の指定の誤りである。
-- `--env NAME=VALUE`: configurationの設定値(`[env]`)を、実行ごとに指定する。
-- `--show-output`: buildしたtargetのActionの、stdoutとstderrを、標準エラー出力へ出す(cache hitの場合も同じ)。既定では、成功したActionの出力は、表示しない。
+- `-k`, `--keep-going`: As described above.
+- `--cache=rw|ro|off`: How the Action Cache is used. `rw` (default) reads and writes. `ro` only reads and does not write to the Action Cache. `off` neither reads nor writes. With `off`, a throwaway scratch store (under `<store>/scratch/`) is used and deleted at exit, so the existing cache is neither read nor changed. The plan-side cache (the `BUILD.u` bundle) is not affected. Even with `ro`, output blobs are written to the CAS (they are needed to pass data between Actions). [Cache usage](../../spec/caching/cache-usage.md)
+- `-j N`, `--jobs N`: The number of workers to start (default 1). The broker and the workers are started as child processes ([broker](../distribution/broker.md)).
+- `--platform <platform>`: The target platform (`macos-arm64`, `linux-x86_64`). The default is the `platform` in the settings file, or, if absent, this machine's platform. An unsupported platform, or a platform for which there is no worker (currently, any platform other than this machine's), is a user error.
+- `--env NAME=VALUE`: Specifies a configuration setting (`[env]`) per run.
+- `--show-output`: Prints the stdout and stderr of the Actions of the built targets to standard error (the same on a cache hit). By default, the output of successful Actions is not shown.
 
-## 設定fileとrepositoryのroot
+## Settings files and the repository root
 
-- repositoryのrootは、`cantor.toml`があるdirectoryのうち、現在のdirectoryに最も近い祖先(自身を含む)である。無ければ、利用者の指定の誤りである。commandは、rootの中のどのdirectoryからでも実行できる。`:name`のlabelは、現在のdirectoryのpackage(rootからの相対path)を基準にする。
-- `cantor.toml`(repo設定)と`cantor.user.toml`(利用者・machine設定。任意、commitしない)を読む。形式は、TOMLの小さな部分集合である: 注釈(`#`)、`platform = "..."`、`cache = "rw|ro|off"`、`[env]`の表(`NAME = "value"`)。優先順位は、repo設定、利用者設定、command lineの順に、後のものが上書きする。
-- 設定値は、`cantor.Configuration`として、`BUILD.u`の`targets`に渡される。`BUILD.u`は、`targets : cantor.Configuration -> [cantor.TargetSpec]`を定義し、`cantor.Configuration.platform`と`cantor.Configuration.setting`で読む。ActionのplatformはConfigurationから決まる(`BUILD.u`に書いたplatformは、上書きされる)。
-- `BUILD.u`のbundleは、関数(`targets`)と、その依存するcodeを含む。build toolは、`Code.cache_`で読み込み、configurationを適用する。bundleのcache keyに、configurationは入らない(configurationごとに作り直さない)。
+- The repository root is the ancestor directory (including the current directory itself) that contains `cantor.toml` and is closest to the current directory. If there is none, it is a user error. Commands can be run from any directory inside the root. A `:name` label is resolved relative to the package of the current directory (the path relative to the root).
+- `cantor.toml` (repository settings) and `cantor.user.toml` (user/machine settings; optional, not committed) are read. The format is a small subset of TOML: comments (`#`), `platform = "..."`, `cache = "rw|ro|off"`, and the `[env]` table (`NAME = "value"`). The precedence is repository settings, user settings, command line, in that order, with later ones overriding earlier ones.
+- The settings are passed to the `targets` of `BUILD.u` as `cantor.Configuration`. `BUILD.u` defines `targets : cantor.Configuration -> [cantor.TargetSpec]` and reads them with `cantor.Configuration.platform` and `cantor.Configuration.setting`. The platform of an Action is determined from the Configuration (a platform written in `BUILD.u` is overridden).
+- The `BUILD.u` bundle contains the function (`targets`) and the code it depends on. The build tool loads it with `Code.cache_` and applies the configuration. The configuration is not part of the bundle's cache key (the bundle is not rebuilt per configuration).
 
-## ActionのlogとtestのLog
+## Action logs and test logs
 
-- buildしたtargetごとに、Actionのstdoutとstderrを、`cantor-out/<package>/<name>/action.log`へ書く(成功したAction、cache hitの場合も)。失敗したActionの出力は、常に、`error:`に含めて出す。
+- For each built target, the stdout and stderr of the Action are written to `cantor-out/<package>/<name>/action.log` (also for successful Actions and cache hits). The output of a failed Action is always included in `error:`.
 
 ## test
 
-- `TargetSpec`の5番目の欄(`Optional TestInfo`)が、test情報である。`TestInfo`は、testを実行するActionの宣言(`ActionSpec`)を持つ。exit statusが0なら、成功とする。入力に、そのtarget自身の出力(`OutputRef`)を使える。
-- `cantor test <label>...`は、指定したtargetをbuildした後、testのActionを実行する。test情報の無いtargetを指定すると、利用者の指定の誤り(終了状態2)になる。
-- 指定したtestは、1つが失敗しても、すべて実行する。buildは、既定では最初の失敗で止まる。`-k`では、buildに失敗したtargetのtestは、`[not run]`になる。
-- testのActionは、他のActionと同じ規則で、成功したものだけがcacheされる。cache hitは、`[passed]  <label> (cached)`と示す。
-- 結果の行: `[passed]`、`[FAILED]`、`[not run]`。logは、`cantor-out/<package>/<name>/test.log`に書き、失敗したtestは、そのlogを、標準エラー出力にも出す。
-- 終了状態: buildの失敗があれば1、そうでなくtestの失敗があれば3、すべて成功なら0。
+- The fifth field of `TargetSpec` (`Optional TestInfo`) is the test information. `TestInfo` holds the declaration (`ActionSpec`) of the Action that runs the test. Exit status 0 means success. The target's own output (`OutputRef`) can be used as an input.
+- `cantor test <label>...` builds the specified targets and then runs the test Actions. Specifying a target without test information is a user error (exit status 2).
+- All specified tests are run even if one fails. The build stops at the first failure by default. With `-k`, the tests of targets whose build failed become `[not run]`.
+- A test Action follows the same rule as other Actions: only successful ones are cached. A cache hit is shown as `[passed]  <label> (cached)`.
+- Result lines: `[passed]`, `[FAILED]`, `[not run]`. The log is written to `cantor-out/<package>/<name>/test.log`, and the log of a failed test is also printed to standard error.
+- Exit status: 1 if there is a build failure, otherwise 3 if there is a test failure, and 0 if everything succeeded.
 
-## 終了状態
+## Exit status
 
-| 値 | 意味 |
+| Value | Meaning |
 | --- | --- |
-| 0 | 成功 |
-| 1 | build失敗(Actionの失敗、`BUILD.u`のerrorなどのplan構築中のerror) |
-| 2 | 利用者の指定の誤り(引数、未知のoption、不正なlabel、未定義のtarget、`BUILD.u`が無いpackage) |
-| 3 | testの失敗(buildは成功し、testが失敗した) |
-| 4 | 中断(signalで終了した場合) |
+| 0 | Success |
+| 1 | Build failure (an Action failure, or an error during plan construction such as a `BUILD.u` error) |
+| 2 | User error (arguments, unknown option, invalid label, undefined target, a package without `BUILD.u`) |
+| 3 | Test failure (the build succeeded and a test failed) |
+| 4 | Interruption (terminated by a signal) |
 
-- 利用者の指定の誤りは、`cantor.UserError`の型のfailureで表す(`cantor.failUser`)。それ以外の失敗は、build失敗として扱う。
+- A user error is represented by a failure of type `cantor.UserError` (`cantor.failUser`). Any other failure is treated as a build failure.
 
 ## launcher
 
-Unisonのruntimeは、processの終了状態を指定できない(未捕捉の例外は、常に1で終わる)。そのため、`cantor`は、薄いshellのlauncher(`scripts/cantor-launcher.sh`)で、本体(`cantor-bin`)を包む。
+The Unison runtime cannot specify the exit status of a process (an uncaught exception always ends with 1). Therefore `cantor` wraps the main program (`cantor-bin`) in a thin shell launcher (`scripts/cantor-launcher.sh`).
 
-- 本体は、終了状態を、環境変数`CANTOR_EXIT_FILE`が指すfileへ書く。launcherは、そのfileを読み、同じ値で終了する。
-- fileが書かれなかった場合(signalでの終了、または異常終了)は、signalによる終了(128より大きい状態)なら4、それ以外は、本体の終了状態をそのまま返す。
-- 開発では、`scripts/dev.sh build`が、`.cantor-dev/bin/cantor`(launcher)と`cantor-bin`を作る。
+- The main program writes the exit status to the file pointed to by the environment variable `CANTOR_EXIT_FILE`. The launcher reads that file and exits with the same value.
+- If the file was not written (termination by a signal, or abnormal termination), the launcher returns 4 for termination by a signal (a status greater than 128), and otherwise returns the main program's exit status as it is.
+- In development, `scripts/dev.sh build` creates `.cantor-dev/bin/cantor` (the launcher) and `cantor-bin`.
 
-## 未実装
+## Not implemented
 
-- 中断(Ctrl-C)のときに、実行中のActionの取り消しを試みること。
-- `//...`のようなtargetの集合の指定(`test //...`で、test情報を持つtargetだけを選ぶ)。patternの解釈が要る。
-- testごとのtimeoutの上書きや、sharding。
+- Attempting to cancel running Actions on interruption (Ctrl-C).
+- Specifying a set of targets such as `//...` (`test //...` selecting only targets with test information). This requires interpreting patterns.
+- Per-test timeout overrides, and sharding.

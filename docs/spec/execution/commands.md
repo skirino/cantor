@@ -1,23 +1,23 @@
-# 利用者向けのコマンド
+# Commands for users
 
-## 目的とscope
+## Purpose and scope
 
-cantor-buildが利用者へ提供するコマンドの、初期の範囲を定義する。名前やoptionの具体形は[design](../../design/README.md)で決める。
+Defines the initial scope of the commands that cantor-build provides to users. The concrete names and options are decided in the [design](../../design/README.md).
 
-## 初期のコマンド
+## Initial commands
 
-初期は、次の三つに限る。
+Initially, the commands are limited to the following three.
 
-- **`build`**: 指定したtargetの既定の出力を作る。結果の返し方は[buildの成果物と結果の報告](build-results.md)に従う。
-- **`test`**: 指定したtargetのtestを、必要な出力を作った上で実行する。結果の報告は同じspecに従う。
-- **`query`**: graphに関する情報を得る。[read-only query](../planning/graph-validation.md)であり、buildのActionは実行しない。
+- **`build`**: Builds the default outputs of the specified targets. How results are returned follows [Build outputs and result reporting for build / test](build-results.md).
+- **`test`**: Runs the tests of the specified targets after building the necessary outputs. Result reporting follows the same spec.
+- **`query`**: Obtains information about the graph. It is a [read-only query](../planning/graph-validation.md) and does not run build Actions.
 
-## 範囲外
+## Out of scope
 
-次は、初期のコマンドに含めない。必要になった時点で追加する。
+The following are not included in the initial commands. They are added when they become necessary.
 
-- `run`(buildした実行可能fileを実行する)
-- `clean`(localの出力やcacheの削除)
-- toolchainなどの事前取得
+- `run` (runs a built executable file)
+- `clean` (deletes local outputs and caches)
+- Prefetching of toolchains and the like
 
-他のspecは、上の三つを前提にしてよい。範囲外のコマンドを前提にする記述を、新たに加えない。
+Other specs may assume the three commands above. Do not newly add descriptions that assume out-of-scope commands.

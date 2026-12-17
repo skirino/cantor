@@ -1,41 +1,41 @@
-# cache の責務分離
+# Separation of cache responsibilities
 
-## 目的と scope
+## Purpose and scope
 
-この領域は、build の各処理と、その結果を保持する cache の purpose を対応付ける。source frontend、target discovery、target instantiation、Action 実行、worker への 型定義の配布を単一の cache identity で扱わない。
+This area maps each processing step of the build to the purpose of the cache that holds its result. The source frontend, target discovery, target instantiation, Action execution, and distribution of type definitions to workers are not handled with a single cache identity.
 
-## 処理と cache
+## Processing and caches
 
-| 処理 | 内容 | 対応する cache |
+| Processing | Content | Corresponding cache |
 | --- | --- | --- |
-| 定義の compile | BUILD 相当の module や rule library を、build tool が読み込める code bundle にする | [compile cache](compile-cache.md) |
-| target discovery | 必要な source / config から target 群と依存を発見する | [discovery cache](discovery-cache.md) |
-| target instantiation | 指定された target と依存を計算して `Target<P>` / `TargetSpec` を得る | [instantiation cache](instantiation-cache.md) |
-| 動的 graph 拡張 | 生成 Artifact の内容から target / Provider を追加する | [instantiation cache](instantiation-cache.md)(拡張結果の cache も同 spec で扱う) |
-| IR 生成 | 必要な node / edge を graph IR に出して確定する | ここでは独立した cache を定めない |
-| Action 実行 | Action IR を executor に渡して結果を得る | [Action Cache の identity](action-cache-identity.md) |
-| worker への定義配布 | serialized definition とその依存を worker へ提供する | [definition cache](../distribution/definition-loading.md) |
+| Definition compile | Turns BUILD-equivalent modules and rule libraries into a code bundle the build tool can load | [compile cache](compile-cache.md) |
+| target discovery | Discovers the set of targets and dependencies from the necessary source / config | [discovery cache](discovery-cache.md) |
+| target instantiation | Computes the specified targets and dependencies to obtain `Target<P>` / `TargetSpec` | [instantiation cache](instantiation-cache.md) |
+| Dynamic graph expansion | Adds targets / Providers from the content of generated Artifacts | [instantiation cache](instantiation-cache.md) (the cache of expansion results is also handled in that spec) |
+| IR generation | Emits the necessary nodes / edges into the graph IR and freezes | No independent cache is defined here |
+| Action execution | Passes the Action IR to the executor and obtains the result | [Action Cache identity](action-cache-identity.md) |
+| Definition distribution to workers | Provides serialized definitions and their dependencies to workers | [definition cache](../distribution/definition-loading.md) |
 
-## 共通原則
+## Common principles
 
-それぞれの cache key は、その処理が依存する入力から作り、他の cache の保存形式や worker local の状態に安易に従属させない。特に worker への 型定義の配布 cache と長期保存する Action Cache の identity を混同しない。
+Each cache key is built from the inputs that its processing depends on, and is not casually made subordinate to the storage format of other caches or to worker-local state. In particular, the distribution cache of type definitions to workers and the identity of the long-term Action Cache must not be confused.
 
-build 定義と rule library の incremental compile / cache は query 起点の lazy 評価と組み合わせる。repository 全体を単一 executable に compile / link することを実行の前提にせず、無関係な subtree の load や再 compile を要求しない。
+Incremental compile / caching of build definitions and rule libraries is combined with query-driven lazy evaluation. Compiling / linking the whole repository into a single executable is not a precondition for execution, and loading or recompiling unrelated subtrees is not required.
 
-小さな build CLI と長寿命の evaluator / compiler を分離してもよいが、これは実装形態の選択である。短命 CLI、daemon、Unison の interpreter / JIT の性能は確定済みの利点ではなく、測定して比較する。
+A small build CLI and a long-lived evaluator / compiler may be separated, but this is a choice of implementation form. The performance of a short-lived CLI, a daemon, and Unison's interpreter / JIT is not an established advantage; it is measured and compared.
 
-## plan側のcacheとcantor-buildの版
+## Plan-side caches and the cantor-build version
 
-plan側のcache(compile cache、discovery cache、instantiation cache)の**keyには、cantor-buildの版を入れる**(UCMの版を含む。UCMの版は[cantor-buildの版に紐づく](../build-sources/ucm.md#ucmの版))。版が変わると、これらのcacheは再利用されない。評価の意味が、版によって変わりうるためである。保守的な規則であり、版の違いで再利用できる範囲を広げる最適化は、必要になってから検討する。
+The **key of the plan-side caches (compile cache, discovery cache, instantiation cache) includes the cantor-build version** (including the UCM version; the UCM version is [tied to the cantor-build version](../build-sources/ucm.md#ucm-version)). When the version changes, these caches are not reused. This is because the meaning of evaluation may change with the version. This is a conservative rule, and optimizations that widen the range reusable across version differences will be considered when they become necessary.
 
-Action Cacheのkeyには、cantor-buildの版を入れない。Action protocol versionを使う。build toolの版を上げても、Actionのcacheを捨てないためである([Action Cache identity](action-cache-identity.md))。
+The key of the Action Cache does not include the cantor-build version. The Action protocol version is used. This is so that raising the build tool version does not discard the Action cache ([Action Cache identity](action-cache-identity.md)).
 
-## 子 spec
+## Child specs
 
-- [compile cache](compile-cache.md): module単位の再利用、cache identity、実装形態と性能の検証。
-- [discovery cache](discovery-cache.md): graph確定前discoveryの入力と通常Actionとの境界。
-- [instantiation cache](instantiation-cache.md): target instantiation と動的 graph 拡張の結果に対する依存追跡。保存先は`plan-cache/`([logical stores](../storage/logical-stores.md))。
-- [cacheの使い方](cache-usage.md): 実行ごとの、読み書き / 読み取り専用 / 使わない、の選択。
-- [Action Cache identity](action-cache-identity.md): 長期Action keyの正規化とtransportからの分離。
+- [compile cache](compile-cache.md): reuse per module, cache identity, and verification of implementation form and performance.
+- [discovery cache](discovery-cache.md): inputs of discovery before graph freezing and the boundary with normal Actions.
+- [instantiation cache](instantiation-cache.md): dependency tracking for the results of target instantiation and dynamic graph expansion. The storage location is `plan-cache/` ([logical stores](../storage/logical-stores.md)).
+- [Cache usage](cache-usage.md): the per-run choice of read-write / read-only / do not use.
+- [Action Cache identity](action-cache-identity.md): normalization of the long-term Action key and its separation from transport.
 
-各cacheの具体的な入力、正規化、invalidationは子specを正本とする。
+The child specs are the authoritative source for the concrete inputs, normalization, and invalidation of each cache.

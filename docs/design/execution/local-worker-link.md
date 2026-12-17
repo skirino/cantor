@@ -1,34 +1,34 @@
-> **この文書は、過去の記録である。** brokerを入れていない最初の接続(pipe)は、brokerを使う構成に置き換えた。現在の構成は、[brokerの実装](../distribution/broker.md)を参照する。以下の「実装で分かったこと」(bufferingとdeadlock、環境変数とcwdの指定、timeout)は、今も有効である。
+> **This document is a historical record.** The first connection (a pipe) without a broker has been replaced by a configuration that uses the broker. For the current configuration, see [broker implementation](../distribution/broker.md). The "Findings from the implementation" below (buffering and deadlock, specifying environment variables and cwd, timeout) are still valid.
 
-# build toolとworkerの接続(最初の縦の一本)
+# Connection between the build tool and the worker (first vertical slice)
 
-対応するspec: [local execution](../../spec/execution/local-execution.md)、[broker protocol](../../spec/distribution/broker-protocol.md)。実装: `src/60_worker.u`。仮置きであり、確定ではない。
+Corresponding specs: [local execution](../../spec/execution/local-execution.md), [broker protocol](../../spec/distribution/broker-protocol.md). Implementation: `src/60_worker.u`. This is provisional (not final).
 
-## 一時的な逸脱
+## Temporary deviation
 
-最初の縦の一本では、**brokerを入れず**、build toolが、workerを子processとして起動し、標準入出力(pipe)で、直接つなぐ。workerが1つだけなので、routingも、leaseも、要らない。specは、localでもbrokerを使うとしているため、これは**一時的な逸脱**である。brokerは、次の段階で足す。
+In the first vertical slice, **there is no broker**: the build tool starts the worker as a child process and connects to it directly through standard input and output (pipes). With only one worker, neither routing nor leases are needed. The spec says that the broker is used even locally, so this is a **temporary deviation**. The broker is added in the next stage.
 
-逸脱を小さくするため、次の点は、specどおりにしている。
+To keep the deviation small, the following points follow the spec.
 
-- build toolとworkerは、別processである。workerの実行形式(`cantor-worker`)は、`ucm bundle`で作る。
-- 送るのは、Action objectの**参照**(CAS上のdigest)だけである。workerが、CASから、Action objectと、入力を取得する。出力も、CASへ保存し、ActionResultの参照(digest)を返す。
-- workerは、build toolのmemoryを参照しない。
+- The build tool and the worker are separate processes. The worker's executable (`cantor-worker`) is created with `ucm bundle`.
+- Only a **reference** to the Action object (a digest on the CAS) is sent. The worker obtains the Action object and the inputs from the CAS. It also stores outputs in the CAS and returns a reference (digest) to the ActionResult.
+- The worker does not refer to the build tool's memory.
 
-## 通信
+## Communication
 
-- **framing**: 8 byteのbig-endianの長さ + 本体。
-- **request**: 種類の印(`cantor-run-v1`)と、Action objectのdigest。
-- **response**: `ok` + ActionResult、または、`error` + メッセージ。
-- workerは、request-responseを順に処理し、stdinが閉じられたら終了する。起動の引数は、storeのroot。
+- **framing**: an 8-byte big-endian length + the body.
+- **request**: a kind marker (`cantor-run-v1`) and the digest of the Action object.
+- **response**: `ok` + ActionResult, or `error` + a message.
+- The worker processes request-response pairs in order and exits when stdin is closed. The startup argument is the store root.
 
-## 実装で分かったこと
+## Findings from the implementation
 
-- **buffering**: 標準出力と、子processのstdinは、既定では、bufferされる。`Handle.setBuffering ... NoBuffering`を設定しないと、相手が、応答を待ち続ける。
-- **deadlock**: 大きなframeを、すべて書いてから読むと、pipeのbufferが埋まり、両方が止まる。書き込みと読み取りを、別の線で行う必要がある(testで確認)。現在のprotocolは、小さいframeだけなので、問題にならない。
-- **子processへの環境変数とcwd**: `IO.Process.start`は、指定できない。`/usr/bin/env -i K=V ... /bin/sh -c 'cd "$1"; shift; exec "$@"' sh <dir> <argv>`で指定する。`argv[0]`は、絶対pathにする(`PATH`を設定しないため)。
-- **timeout**: 別の線が、50msごとに終了を確認し、時間を超えたら`kill`する。exit statusは、124とする。
+- **buffering**: Standard output and the child process's stdin are buffered by default. Unless `Handle.setBuffering ... NoBuffering` is set, the other side keeps waiting for a response.
+- **deadlock**: If a large frame is written entirely before reading, the pipe buffer fills up and both sides stop. Writing and reading must be done in separate threads (confirmed by a test). The current protocol uses only small frames, so this is not a problem.
+- **Environment variables and cwd for the child process**: `IO.Process.start` cannot specify them. They are specified with `/usr/bin/env -i K=V ... /bin/sh -c 'cd "$1"; shift; exec "$@"' sh <dir> <argv>`. `argv[0]` is an absolute path (because `PATH` is not set).
+- **timeout**: A separate thread checks for termination every 50 ms and `kill`s the process when the time is exceeded. The exit status is 124.
 
-## 未実装
+## Not implemented
 
-- sandbox(入力の読み取り専用、network遮断、host fileの遮断)。
-- 一時領域の位置(`<store root>/sandbox/`)と、後始末(`rm -rf`をprocessとして起動)。
+- The sandbox (read-only inputs, network blocking, blocking of host files).
+- The location of the temporary area (`<store root>/sandbox/`) and cleanup (running `rm -rf` as a process).

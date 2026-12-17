@@ -1,81 +1,81 @@
-# 対応platform
+# Supported platforms
 
-## 目的とscope
+## Purpose and scope
 
-build tool、execution worker、Actionの実行が対象とするplatformと、platformごとの制約を定義する。
+Defines the platforms targeted by the build tool, execution workers, and Action execution, and the constraints for each platform.
 
-## 初期のtarget
+## Initial targets
 
-初期に動作をtargetとするplatformは次の三つである。
+The platforms initially targeted for operation are the following three.
 
 - macOS arm64
 - Linux arm64
 - Linux x86_64
 
-macOS arm64上のcontainerやVMで動くworkerは、nativeに動くLinux arm64のplatformで参加する。Linux x86_64は、x86_64のhost(またはVM)で動くworkerのplatformであり、macOS arm64上のemulationで動くworkerを、Linux x86_64として扱わない(下の「workerの実行形態」)。
+A worker running in a container or VM on macOS arm64 participates as the natively running Linux arm64 platform. Linux x86_64 is the platform of workers running on an x86_64 host (or VM), and a worker running under emulation on macOS arm64 is not treated as Linux x86_64 (see "Worker execution forms" below).
 
-対応platformは広いほうが望ましいが、上記以外は初期の要件にしない。
+Broader platform support is preferable, but platforms other than the above are not initial requirements.
 
-## 要件・制約
+## Requirements and constraints
 
-- build toolとexecution workerは、それぞれ上記のplatformで動作できなければならない。
-- build toolのplatformと、Actionを実行するworkerのplatformは異なってよい(例: macOS arm64のbuild toolからLinux x86_64のworkerへ依頼する)。
+- The build tool and the execution worker must each be able to run on the platforms above.
+- The platform of the build tool and the platform of the worker that runs an Action may differ (for example, requesting a Linux x86_64 worker from a macOS arm64 build tool).
 
-## configurationとplatform
+## Configuration and platform
 
-configurationは、**どのplatform向けのbuildか**を含む。初期はクロスコンパイルを扱わないため、configurationの対象platformと、そのbuildのActionを実行するworkerのplatformは一致していなければならない。Actionの`platform / worker requirements`は、configurationから決まる。
+The configuration includes **which platform the build is for**. Since cross-compilation is not handled initially, the target platform of the configuration and the platform of the worker that runs that build's Actions must match. The `platform / worker requirements` of an Action are determined from the configuration.
 
-- 対象platformのbuildを実行できないworkerに、そのplatformのActionを割り当ててはならない(例: Linux向けのbuildができないmacOSのworkerに、Linux向けActionを渡さない)。
-- brokerは、Actionの`platform / worker requirements`と、workerが申告するplatform等の能力を照合し、適合するworkerにだけdispatchする。この照合には、言語ruleやProviderの解釈を必要としない。
-- 一つのbrokerは、configurationの異なる複数のclient(build tool)とworkerからの接続を同時に受け付ける。各clientのActionは、そのconfigurationに適合するworkerだけに割り当てられる。
-- 一つのbuildが対象とするconfigurationは、初期は一つに限る。クロスコンパイルや、一つのbuild内での複数configurationは初期の要件にしない([query解決](../planning/query-resolution.md)の未決事項)。
+- An Action for a target platform must not be assigned to a worker that cannot run builds for that platform (for example, Linux Actions are not given to a macOS worker that cannot build for Linux).
+- The broker matches the Action's `platform / worker requirements` against the capabilities, such as platform, declared by workers, and dispatches only to matching workers. This matching does not require interpreting language rules or Providers.
+- A single broker accepts connections from multiple clients (build tools) with different configurations and from workers at the same time. Each client's Actions are assigned only to workers that match its configuration.
+- The configurations targeted by one build are limited to one initially. Cross-compilation and multiple configurations within one build are not initial requirements (an open question in [query resolution](../planning/query-resolution.md)).
 
-## 基盤の環境
+## Base environment
 
-Actionのsandboxには、宣言した入力のほかに、workerが提供する**基盤の環境**が暗黙に含まれる。基盤の環境は最小限とし、OSが提供するもの(libc、動的loader、OSのsystem library)を中心とする。それ以外のtool(compiler、interpreter、build tool、展開toolなど)は、基盤に含めず、[toolchain](../hermeticity/network-fetch.md#toolchainの入手)として宣言した入力で渡す。
+The Action sandbox implicitly includes, in addition to the declared inputs, a **base environment** provided by the worker. The base environment is kept minimal and consists mainly of what the OS provides (libc, the dynamic loader, OS system libraries). Other tools (compilers, interpreters, build tools, extraction tools, etc.) are not included in the base and are passed as inputs declared as a [toolchain](../hermeticity/network-fetch.md#obtaining-toolchains).
 
-- 基盤の環境には識別子を持たせる。識別子は、platformの一部として扱い、[Action key](../caching/action-cache-identity.md)に入る。基盤の違いは結果を変えうるためである。
-  - Linux: containerのimageをdigestで固定して識別する。
-  - macOS: OSの版を識別子の一部とする。macOS上で、どの隔離の手段を使うかは未決事項に従う。
-- 同じplatformで動く複数のworkerは、同じ基盤の環境の識別子を持たなければならない。brokerは、識別子が一致するworkerにだけdispatchする。
-- 基盤の環境を更新すると識別子が変わり、cacheは共有されなくなる。基盤の環境の更新は、意図して行う操作とする。
+- The base environment has an identifier. The identifier is treated as part of the platform and enters the [Action key](../caching/action-cache-identity.md), because differences in the base can change the result.
+  - Linux: identified by pinning the container image by digest.
+  - macOS: the OS version is part of the identifier. Which isolation means is used on macOS follows the open questions.
+- Multiple workers running on the same platform must have the same base environment identifier. The broker dispatches only to workers whose identifiers match.
+- Updating the base environment changes the identifier, and the cache is no longer shared. Updating the base environment is an operation performed intentionally.
 
-## configurationの構成
+## Structure of the configuration
 
-configurationは、次で構成する。
+The configuration consists of the following.
 
-- 対象platform(必須)
-- 利用者が渡す設定値(Actionへ渡す環境変数の明示的な指定など)。[設定file](../build-sources/settings.md)と、実行ごとの指定から決まる
+- The target platform (required)
+- Settings passed by the user (such as explicit specification of environment variables passed to Actions). Determined from the [settings file](../build-sources/settings.md) and per-run specifications
 
-ruleは、configurationを読んで、Actionの内容(command、環境)を変えられる。変わった内容は、通常の規則で[Action key](../caching/action-cache-identity.md)に反映される。configurationそのものは、Action keyに直接は入らない。
+A rule can read the configuration and change the contents of an Action (command, environment). The changed contents are reflected in the [Action key](../caching/action-cache-identity.md) by the usual rules. The configuration itself does not directly enter the Action key.
 
-- 環境変数は、configurationの設定値として明示的に指定されたものだけを、Actionへ渡す。host / brokerの環境変数をそのまま渡さない([入力隔離](../hermeticity/input-isolation.md))。
-- buildの種類(debug / release、最適化)や、target固有のオプション(Bazelの`--define`相当)は、初期は必須としない。必要になった時点で、configurationの設定値として加える。
-- testの引数やフィルタ(特定のtestだけを実行する、など)は、configurationではなく、testのActionを作るときの**実行時の指定**とする。指定された引数は、そのtestのActionの内容(command、環境)に反映され、Action keyに入る。
+- Environment variables are passed to Actions only if they are explicitly specified as configuration settings. The host / broker environment variables are not passed as they are ([input isolation](../hermeticity/input-isolation.md)).
+- The kind of build (debug / release, optimization) and target-specific options (equivalent to Bazel's `--define`) are not required initially. They are added as configuration settings when they become necessary.
+- Test arguments and filters (such as running only specific tests) are not part of the configuration but **execution-time specifications** applied when creating the test Action. The specified arguments are reflected in the contents (command, environment) of that test's Action and enter the Action key.
 
-## configurationの選択
+## Selecting the configuration
 
-- 利用者は、`build` / `test`の指定で、対象platformを明示してconfigurationを選べる。たとえばmacOS arm64のbuild toolから、Linux x86_64向けにbuildできる。
-- 指定がなければ、build tool自身のplatformを対象とするconfigurationを既定とする。したがって、一つのbuildのconfigurationは、指定の有無によらず、暗黙ではなく一つに定まる。
-- 指定されたplatformが対応platformでない場合や、そのplatformのActionを実行できるworkerが無い場合は、errorとする。
-- 初期は、platformごとにtargetの定義を変える仕組み(`select`など)を設けない。同じtargetの定義が、どのconfigurationでも使われる。ruleが、configurationの対象platformに応じて、Actionの内容を変えることはできる。
-- 指定の具体的な綴りは[design](../../design/README.md)で決める。
+- The user can select the configuration by explicitly specifying the target platform in the `build` / `test` invocation. For example, a macOS arm64 build tool can build for Linux x86_64.
+- If nothing is specified, the default is the configuration targeting the build tool's own platform. Therefore the configuration of one build is determined as one, not implicitly, regardless of whether it is specified.
+- If the specified platform is not a supported platform, or there is no worker that can run Actions of that platform, it is an error.
+- Initially, no mechanism (such as `select`) is provided to vary target definitions per platform. The same target definition is used in any configuration. A rule can change the contents of an Action according to the configuration's target platform.
+- The concrete spelling of the specification is decided in the [design](../../design/README.md).
 
-## platformごとの隔離の制限
+## Isolation limits per platform
 
-- macOS arm64では、Actionごとにnetwork空間を隔離できない。loopbackのportが、同時に動くActionの間で共有され、衝突しうる。この制限は[network取得](../hermeticity/network-fetch.md)の規則(loopbackは使える)の下で受け入れる。Linuxでは、Actionごとに隔離する。
+- On macOS arm64, the network namespace cannot be isolated per Action. Loopback ports are shared among concurrently running Actions and may collide. This limit is accepted under the rules of [network fetching](../hermeticity/network-fetch.md) (loopback is usable). On Linux, it is isolated per Action.
 
-## workerの実行形態
+## Worker execution forms
 
-workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。
+As long as a worker meets the requirements of the same platform, the execution form (physical host, container, VM) does not matter. For example, a Linux worker may be run in a container or VM on macOS and join the worker fleet. The intended use is to make use of spare CPU time.
 
-- workerが名乗るplatformは、そのworkerが**nativeに**動くplatformに限る。emulation(たとえばApple siliconの上で、x86_64のcontainerをQEMUで動かす)で動くworkerを、nativeなplatform(Linux x86_64)として登録してはならない。emulationは、性能、命令や、時刻・並行性の挙動、Hermitの可否が、nativeと違い、結果の同一視の前提(同じplatformは同じ結果)を弱めるためである。
-- そのため、Apple siliconのmacOSでは、Linux向けのActionは、Linux arm64として実行する。Linux x86_64向けのActionは、x86_64のhostのworkerが必要である。
-- platformはAction keyに反映する。異なるplatformの出力を同一視しない。
-- [Hermitによるdeterministic / chaos実行](../determinism/hermit.md)は、Hermitの制約によりLinux x86_64のworkerでのみ使える。macOS arm64では`Normal`のみとする。ActionのplatformがLinux x86_64以外であるのに`Deterministic` / `Chaos`が指定された場合は、errorとする([ExecutionPolicyとplatform](../determinism/execution-policy.md#executionpolicyとplatform))。
+- The platform a worker declares is limited to the platform on which that worker runs **natively**. A worker running under emulation (for example, an x86_64 container run with QEMU on Apple silicon) must not be registered as a native platform (Linux x86_64). This is because emulation differs from native in performance, instructions, time and concurrency behavior, and whether Hermit is available, weakening the premise for treating results as identical (the same platform gives the same result).
+- Therefore, on Apple silicon macOS, Actions for Linux are run as Linux arm64. Actions for Linux x86_64 require a worker on an x86_64 host.
+- The platform is reflected in the Action key. Outputs of different platforms are not treated as identical.
+- [Deterministic / chaos execution with Hermit](../determinism/hermit.md) can be used only on Linux x86_64 workers because of Hermit's constraints. On macOS arm64, only `Normal` is allowed. If `Deterministic` / `Chaos` is specified while the Action's platform is other than Linux x86_64, it is an error ([ExecutionPolicy and platform](../determinism/execution-policy.md#executionpolicy-and-platform)).
 
-## 未決事項
+## Open questions
 
-- Unison runtime(`unisonrt`、bundle)が上記platformで利用できる範囲の確認。
-- [入力隔離](../hermeticity/input-isolation.md)の手段(container、OS sandbox)のplatformごとの違い。特にmacOS arm64上のworkerで、どの手段で隔離するか。求める水準は[脅威モデル](../hermeticity/spec.md)に示す、意図しない副作用の防止である。
-- local executionをmacOS arm64で行う場合の、Linux向けcontainer image(digest固定)の扱い。
+- Confirming the extent to which the Unison runtime (`unisonrt`, bundle) is available on the platforms above.
+- Differences per platform in the means of [input isolation](../hermeticity/input-isolation.md) (container, OS sandbox). In particular, which means to use for isolation on workers on macOS arm64. The required level is the prevention of unintended side effects, as given in the [threat model](../hermeticity/spec.md).
+- How to handle the Linux container image (pinned by digest) when local execution is done on macOS arm64.

@@ -1,43 +1,43 @@
-# runtime compatibility: compile / runtime / Provider 型
+# runtime compatibility: compile / runtime / Provider types
 
-## 目的と scope
+## Purpose and scope
 
-Unison source の compile 環境と、UCM なしで動作する worker の実行環境を区別し、value / 定義の transport に必要な互換性情報を整理する。独立した rule library 間の Provider 型互換性と、runtime 性能の検証項目もここにまとめる。
+This distinguishes the compile environment of Unison source from the execution environment of workers that run without UCM, and organizes the compatibility information needed for transporting values / definitions. It also collects here the Provider type compatibility between independent rule libraries and the verification items for runtime performance.
 
-`BUILD.u` 相当の lazy load、UCM frontend、compile cache の詳細は [build sources / UCM](../build-sources/ucm.md) を正本とする。
+The authoritative source for the details of `BUILD.u`-equivalent lazy loading, the UCM frontend, and the compile cache is [build sources / UCM](../build-sources/ucm.md).
 
-## compileとruntimeの分離
+## Separation of compile and runtime
 
-Unison sourceのparse / typecheck / compileにはUCM相当のfrontendが必要だが、compile済みprogramの実行にUCMは不要である(Unison製build定義は、UCMがcompileしてcode bundleにし、build toolが読み込んで評価する。評価にUCMは要らない。[build sources / UCM](../build-sources/ucm.md)を参照)。実行形式には`.uc`を`unisonrt`で実行する方式と、self-contained bundleを使う方式がある。現状bundleはexperimentalなので、利用前に動作確認する。
+Parse / typecheck / compile of Unison source needs a UCM-equivalent frontend, but running a compiled program does not need UCM (a build definition written in Unison is compiled by UCM into a code bundle, which the build tool loads and evaluates. UCM is not needed for evaluation. See [build sources / UCM](../build-sources/ucm.md)). For the execution form, there are the approach of running `.uc` with `unisonrt` and the approach of using a self-contained bundle. Bundles are currently experimental, so their operation is checked before use.
 
-この分離から、queryのたびに全build sourceをUCMへ投入する必要は導かれない。source frontendとlazy loadの要件は[build sources / UCM](../build-sources/ucm.md)に委ねる。
+From this separation, it does not follow that all build sources must be fed into UCM at every query. The requirements for the source frontend and lazy loading are left to [build sources / UCM](../build-sources/ucm.md).
 
-## transport に必要な互換性
+## Compatibility needed for transport
 
-定義と serialized value を worker へ配布するには、少なくとも次を区別する。
+To distribute definitions and serialized values to workers, at least the following are distinguished.
 
-- runtime の version / 実行形式（`unisonrt`、bundle）
-- serialize format / codec の version
-- definition hash と、それを取得・保存・decode できる範囲
-- build tool / worker 更新時の互換性
+- The runtime version / execution form (`unisonrt`, bundle)
+- The serialize format / codec version
+- The definition hash, and the range in which it can be fetched, stored, and decoded
+- Compatibility when the build tool / worker is updated
 
-content-addressed definition hash は定義の同一性に有用だが、runtime / codec 互換性や broker protocol version、認証・権限を全て代替しない。object reference に必要な runtime compatibility を関連付ける一方、長期保存の Action identity とは分ける。
+A content-addressed definition hash is useful for the identity of definitions, but does not fully replace runtime / codec compatibility, the broker protocol version, authentication, and permissions. The runtime compatibility needed for an object reference is associated with it, while it is kept separate from the long-term Action identity.
 
-## Provider型の互換性
+## Provider type compatibility
 
-Unisonは名前ではなくdefinition hashによる同一性を基本とするため、別libraryが同名・同形に見える`Target<P>`やProvider型を持っていても、それだけで型互換になるとは限らない。言語非依存coreは`P`を解釈せず、runtimeへ型名だけを渡して任意の`P`を持つ`Target<P>`を自動復元できるとも仮定しない。
+Unison bases identity on definition hashes rather than names, so even if different libraries have `Target<P>` or Provider types that look identical in name and shape, they are not necessarily type-compatible by that alone. The language-independent core does not interpret `P`, and it is not assumed that `Target<P>` with an arbitrary `P` can be automatically restored by passing only a type name to the runtime.
 
-独立したrule module間の`Target<P>` / Provider互換性、必要な変換、error表示の検証は[compile cache](../caching/compile-cache.md)と[汎用ActionとProvider](../model/provider-and-action.md)に従う。
+Verification of `Target<P>` / Provider compatibility between independent rule modules, the necessary conversions, and error display follows the [compile cache](../caching/compile-cache.md) and [generic Actions and Providers](../model/provider-and-action.md).
 
-## 性能の実測項目
+## Performance measurement items
 
-build toolとworkerのruntime選択では、定義load /依存補填 / deserializeの時間とcache効果、workerの実行overheadを測る。短命CLI / daemon、interpreter / JIT、graph評価の性能比較とJITに関する調査時点の注記は[compile cache](../caching/compile-cache.md)を正本とし、ここで性能を保証しない。
+In choosing the runtime for the build tool and workers, the time and cache effect of definition load / dependency filling / deserialize, and the execution overhead of workers are measured. The comparison of short-lived CLI / daemon, interpreter / JIT, and graph evaluation performance, together with the notes on the JIT as of the time of investigation, have the [compile cache](../caching/compile-cache.md) as the authoritative source, and performance is not guaranteed here.
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- `.uc` / `unisonrt` / bundle のどの組合せで、未知定義補填と deserialize が成立するか。
-- runtime / codec version をどう表示し、更新時にどこまで互換運用できるか。
-- 独立 library 間の Provider 型互換性とerror表示。
-- 短命 query と長寿命 daemon、interpreter / JIT で十分な性能が出るか。
+- With which combinations of `.uc` / `unisonrt` / bundle do filling in unknown definitions and deserialization work.
+- How to display the runtime / codec version, and how far compatible operation is possible on update.
+- Provider type compatibility between independent libraries and error display.
+- Whether sufficient performance is achieved with short-lived queries and long-lived daemons, and interpreter / JIT.
 
-関連: [definition loading](definition-loading.md)、[object references](object-references.md)、[build sources / UCM](../build-sources/ucm.md)。
+Related: [definition loading](definition-loading.md), [object references](object-references.md), [build sources / UCM](../build-sources/ucm.md).

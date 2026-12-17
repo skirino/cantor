@@ -1,62 +1,62 @@
-# 開発の手順
+# Development workflow
 
-cantor-build自身のUnison codeを、開発するときの手順。非規範的な資料。
+The procedure for developing cantor-build's own Unison code. A non-normative document.
 
-## 構成
+## Layout
 
-- `src/*.u`: Unisonのsource。**sourceの正本**は、このfileである。file名の順(`00_`、`10_`など)に、読み込まれる。
-- `.cantor-dev/`(gitの対象外): 開発用のcodebase(UCMのproject)と、生成物。`src/*.u`から、いつでも作り直せる。
-- `scripts/dev.sh`: 開発用のscript。
+- `src/*.u`: Unison sources. These files are the **authoritative source**. They are loaded in file name order (`00_`, `10_`, and so on).
+- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` at any time.
+- `scripts/dev.sh`: the development script.
 
-## コマンド
+## Commands
 
-| コマンド | 内容 |
+| Command | Content |
 | --- | --- |
-| `scripts/dev.sh setup` | 開発用のcodebaseを作る(`@unison/base`をinstallする)。 |
-| `scripts/dev.sh sync` | `src/*.u`を、codebaseに読み込む。 |
-| `scripts/dev.sh test` | `sync`した後、`cantor.tests.*`のtestを、すべて実行する。失敗があれば、終了状態が1になる。 |
-| `scripts/dev.sh build` | `sync`した後、`ucm bundle`で、実行形式(`.cantor-dev/bin/cantor`、worker)を作る。 |
-| `scripts/dev.sh reset` | codebaseを削除して、作り直す。`@unison/base`を入れた雛形(`~/.cache/cantor-build/template-<ucmの版>`、worktree間で共有)をcopyするため、1秒未満で終わる(雛形の初回の作成だけ、networkが必要で、30秒ほどかかる)。雛形を消すと、新しい`@unison/base`を取り直す。 |
-| `scripts/ci.sh` | **commitの前に実行する**。untrackedなfileが`src/`と`scripts/`に無いことを確認し、codebaseを`src/*.u`だけから作り直して、testと、e2eを実行する。 |
-| `scripts/launcher_test.sh` | launcherの終了状態の対応を、偽の本体で確認する。 |
-| `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | 遅いe2e(networkで、約80MBを取得する)。toolchainを取得して、Rustのhello worldをbuildして実行する。 |
-| `scripts/e2e.sh` | 実行形式(`cantor`、`cantor-worker`)で、`e2e/`の下のcaseを、実際にbuildして照合する。caseは、通常のfileとして置く([e2e/README.md](../../e2e/README.md))。 |
+| `scripts/dev.sh setup` | Creates the development codebase (installs `@unison/base`). |
+| `scripts/dev.sh sync` | Loads `src/*.u` into the codebase. |
+| `scripts/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*`. If any fail, the exit status is 1. |
+| `scripts/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. |
+| `scripts/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Deleting the template fetches a new `@unison/base` again. |
+| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/` and `scripts/`, recreates the codebase from `src/*.u` only, and runs the tests and the e2e. |
+| `scripts/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
+| `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
+| `scripts/e2e.sh` | Actually builds and checks the cases under `e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([e2e/README.md](../../e2e/README.md)). |
 
-- UCMは、`mise.toml`で版を固定している。`ucm`が`PATH`に無ければ、`mise exec -- ucm`を使う。
-- 環境変数`CANTOR_DEV`で、`.cantor-dev/`の場所を変えられる。
+- UCM's version is pinned in `mise.toml`. If `ucm` is not on `PATH`, use `mise exec -- ucm`.
+- The environment variable `CANTOR_DEV` changes the location of `.cantor-dev/`.
 
-## 規則
+## Rules
 
-- testは、`cantor.tests.<名前> : '{IO, Exception} [Result]`の形で書く。名前が`cantor.tests.`で始まる定義が、自動で実行される。
-- entry pointは、`cantor.main`(build tool)と、`cantor.worker.main`(worker)とする。
-- codebaseから、削除された定義は、`sync`では消えない。きれいな状態にしたいときは、`reset`する(すぐ終わる)。`sync`が失敗して、エラーが、`src/`にない定義や、曖昧な名前(`ambiguous`)に触れているときは、`reset`してから、やり直す。
-- `scripts/dev.sh sync`は、`src/*.u`の**複製**を、UCMに読み込ませる。UCMは、読み込んだfileが、codebaseの定義を再定義すると、そのfileを書き換える(消すこともある)ため、`src/`を直接は読み込ませない。
-- `structural type`は、構造が同じなら同じ型になる。区別したい型は`unique type`にする([ActionSpecの構成](../design/execution/action-spec.md))。
-- **commitの前に、`scripts/ci.sh`を実行する**。codebaseに、以前に読み込んだ定義が残っていると、`src/`からfileが欠けても、testが通ってしまうためである。
+- Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Definitions whose names start with `cantor.tests.` are run automatically.
+- The entry points are `cantor.main` (the build tool) and `cantor.worker.main` (the worker).
+- Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in `src/` or an ambiguous name (`ambiguous`), run `reset` and retry.
+- `scripts/dev.sh sync` makes UCM load a **copy** of `src/*.u`. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so `src/` is not loaded directly.
+- A `structural type` is the same type if its structure is the same. Make a type you want to distinguish a `unique type` ([ActionSpec composition](../design/execution/action-spec.md)).
+- **Run `scripts/ci.sh` before committing**. If previously loaded definitions remain in the codebase, tests can pass even when a file is missing from `src/`.
 
-## 最初の縦の一本の使い方
+## How to use the first vertical slice
 
 ```text
 export CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker
-export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # cantorの定義を持つUCMのcodebase
-export CANTOR_LIB_DIR=src                              # cantorのlibraryのsource(bundleのcacheのkeyに使う)
-.cantor-dev/bin/cantor build //hello:shout   # launcher。本体は cantor-bin。終了状態は design/execution/cli.md
+export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # UCM codebase holding cantor's definitions
+export CANTOR_LIB_DIR=src                              # sources of cantor's library (used for the bundle cache key)
+.cantor-dev/bin/cantor build //hello:shout   # launcher. The main binary is cantor-bin. Exit status: design/execution/cli.md
 ```
 
-- targetは、各packageの`BUILD.u`に、`TargetSpec`の値を**直接組み立てて**書く。`targets : cantor.Configuration -> [cantor.TargetSpec]`を定義する(configurationの設定を読んで、Actionの内容を変えられる)。repositoryのrootに`cantor.toml`が要る。genruleのようなruleのAPIは、提供しない。例は、`e2e/hello-basic/01-first-build/tree/hello/BUILD.u`。
-- `BUILD.u`は、UCMがcompileし、build toolが、bundleとして読み込む。bundleは、`BUILD.u`の内容と、libraryの指紋(`CANTOR_LIB_DIR`のsourceと版)から決まるkeyで、`<store>/frontend/`にcacheされる。
-- 実行したdirectoryが、repositoryのrootになる。sourceは、`hello/input.txt`など、そのrootからの相対pathで読む。
-- 出力は`cantor-out/<package>/<name>/`、storeは`.cantor/store/`(環境変数`CANTOR_STORE`で変更できる)に置かれる。
-- UCMは、`CANTOR_UCM`(既定は`ucm`)で指定する。
+- A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. No rule API such as genrule is provided. For an example, see `e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
+- `BUILD.u` is compiled by UCM, and the build tool loads it as a bundle. The bundle is cached in `<store>/frontend/` under a key determined by the contents of `BUILD.u` and the fingerprint of the library (the source and version of `CANTOR_LIB_DIR`).
+- The directory where it is run becomes the repository root. Sources are read by paths relative to that root, such as `hello/input.txt`.
+- Outputs are placed in `cantor-out/<package>/<name>/` and the store in `.cantor/store/` (changeable with the environment variable `CANTOR_STORE`).
+- UCM is specified with `CANTOR_UCM` (default `ucm`).
 
-## Linuxのworker(macOS上のcontainer)
+## Linux worker (container on macOS)
 
-Apple siliconのmacOSでは、Linux arm64のworkerを、colima(docker)のcontainerで動かせる([sandbox](../design/hermeticity/sandbox.md#macosの上のlinux-workercontainer))。
+On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) container ([sandbox](../design/hermeticity/sandbox.md#linux-worker-on-macos-container)).
 
-| 操作 | 内容 |
+| Operation | Content |
 | --- | --- |
-| `scripts/linux-worker/build.sh` | baseのimageと、workerのimageを作る。`src/`を変えたら、もう一度行う。 |
-| `scripts/linux-worker/test.sh` | tree、mode、worker、sandboxのunit testを、Linuxのcontainerで実行する。 |
-| `CANTOR_E2E_LINUX=1 scripts/e2e.sh hello-linux` | `--platform linux-arm64`でのe2e。storeは、home directoryの下に作る(`e2e/hello-linux/env`)。 |
+| `scripts/linux-worker/build.sh` | Builds the base image and the worker image. Run again after changing `src/`. |
+| `scripts/linux-worker/test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
+| `CANTOR_E2E_LINUX=1 scripts/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`e2e/hello-linux/env`). |
 
-containerは、使い捨て(`docker run --rm`)で、これらの実行中だけ、`docker ps`に見える。`scripts/ci.sh`は、これらを実行しない(dockerとimageが前提のため)。
+The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` does not run them (because docker and the image are prerequisites).

@@ -1,33 +1,33 @@
-# network取得とtoolchainの実装形
+# Network fetching and toolchain implementation
 
-対応するspec: [network取得とtoolchainの入手](../../spec/hermeticity/network-fetch.md)。実装: `src/88_fetch.u`、`e2e/rust-hello/`。仮置きであり、確定ではない。
+Corresponding spec: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md). Implementation: `src/88_fetch.u`, `e2e/rust-hello/`. This is provisional (not final).
 
-## 取得のAction
+## The fetch Action
 
-`cantor.fetch.spec url sha256 file platform`は、network policyを許可した`ActionSpec`を作る。commandは、`curl`でfileを取得し、`shasum -a 256 -c`で、固定したchecksumを検証する。checksumが一致しなければ、Actionは失敗し、そのfileは、入力にならない。
+`cantor.fetch.spec url sha256 file platform` creates an `ActionSpec` with the network policy allowed. The command fetches the file with `curl` and verifies the pinned checksum with `shasum -a 256 -c`. If the checksum does not match, the Action fails and that file does not become an input.
 
-- specの(b)(networkを許可した汎用command)の形である。specの(a)(workerが取得とchecksumの検証をする、組み込みの取得Action)は、実装していない。checksumの検証は、Actionの中の`shasum`が行う。
-- 結果は、他のActionと同じAction Cacheに入る。cache hitなら、取得元が消えても、使える。
-- url、checksum、file名に、英数字と`:/._-+`以外が含まれる場合は、shellへ渡さず、明確なmessageで失敗するActionにする(`BUILD.u`の評価は純粋で、error出力ができないため)。
-- networkは、このActionにだけ許可する(sandboxは、network policyが真のときだけ、外部への接続を許す)。
+- This is the form (b) of the spec (a generic command with the network allowed). Form (a) of the spec (a built-in fetch Action in which the worker fetches and verifies the checksum) is not implemented. The checksum verification is done by `shasum` inside the Action.
+- The result goes into the same Action Cache as other Actions. On a cache hit, it can be used even if the source has disappeared.
+- If the url, checksum, or file name contains characters other than alphanumerics and `:/._-+`, it is not passed to the shell and instead becomes an Action that fails with a clear message (because the evaluation of `BUILD.u` is pure and cannot emit errors).
+- The network is allowed only for this Action (the sandbox allows outside connections only when the network policy is true).
 
-## toolchain(Rust)
+## toolchain (Rust)
 
-`e2e/rust-hello/`が、Rust 1.100.1(aarch64-apple-darwin)の、toolchainの取得から、hello worldの実行までを、通しで確認する。
+`e2e/rust-hello/` checks end to end, from fetching the toolchain for Rust 1.100.1 (aarch64-apple-darwin) to running hello world.
 
 ```text
 //rust:rustc-archive   fetch(url + sha256)         → rustc.tar.xz
 //rust:std-archive     fetch(url + sha256)         → std.tar.xz
 //rust:toolchain       tar xf + install.sh          → toolchain/ (tree)
-//rust:hello           ./toolchain/bin/rustc main.rs → hello (実行形式)。testは、実行して出力を確認する
+//rust:hello           ./toolchain/bin/rustc main.rs → hello (executable). The test runs it and checks the output
 ```
 
-- 版とchecksumは、`BUILD.u`に固定する(`channel-rust-stable.toml`から得た値)。
-- `rustc`のlinkに使う`cc`などは、OSのもの(基盤の環境)で、`PATH=/usr/bin:/bin`を、Actionの環境変数として宣言して渡す。
-- 取得するarchiveは、約80MBである。この確認は、遅く、networkが要るため、既定のe2eでは飛ばす(`CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello`で実行する)。
+- The version and checksums are pinned in `BUILD.u` (values obtained from `channel-rust-stable.toml`).
+- `cc` and similar tools used for linking `rustc` are the OS's (the base environment), and `PATH=/usr/bin:/bin` is declared and passed as an environment variable of the Action.
+- The archives to fetch are about 80 MB. This check is slow and needs the network, so the default e2e skips it (run it with `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello`).
 
-## 未実装
+## Not implemented
 
-- workerが検証する、組み込みの取得Action(specの(a))。archiveの展開を、取得Actionとは別のActionで行う規則は、使っている(`//rust:toolchain`)。
-- mise(designの候補)による、toolchainの取得。直接のarchiveの固定で、足りた。miseのrelocatableの確認(cantor-5a3)は、別に残る。
-- Linuxのplatform。認証情報が要る取得。
+- A built-in fetch Action verified by the worker (form (a) of the spec). The rule that unpacks the archive in an Action separate from the fetch Action is used (`//rust:toolchain`).
+- Obtaining toolchains with mise (a design candidate). Pinning the archives directly was sufficient. The check of mise's relocatability (cantor-5a3) remains separately.
+- The Linux platform. Fetching that requires credentials.

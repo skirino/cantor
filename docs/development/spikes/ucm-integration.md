@@ -1,75 +1,75 @@
-# Spike: UCM frontendの統合の方式
+# Spike: approach to integrating the UCM frontend
 
-非規範的な調査記録。環境は[Unisonの機能の調査](unison-capabilities.md)と同じ(UCM `release/2.0.2`、macOS arm64)。Unisonのprogram(build tool)が、`BUILD.u`などのUnisonのsourceを評価する方法を比較する。
+A non-normative investigation record. The environment is the same as [Investigation of Unison capabilities](unison-capabilities.md) (UCM `release/2.0.2`, macOS arm64). Compares methods by which a Unison program (the build tool) evaluates Unison sources such as `BUILD.u`.
 
-## 結論
+## Conclusion
 
-- Unisonのprogramが、実行時に、自分のcodebaseを操作する(sourceのparse、typecheck、codebaseの編集)APIは、**ない**。`@unison/base`に、parse、typecheck、codebaseを扱うAPIは見つからなかった。source frontendは、UCMだけにある。
-- 実行時に使えるreflectionのAPIは、**コンパイル済みのcode**を扱う(`Code.lookup`、`Code.cache_`、`Code.serialize`、`Value.dependencies`、`Value.load`など)。
-- したがって、UCMを使う形になる。方式は、次の表のとおり。UCMは、sourceをcodeにするコンパイラとして使う。実規模の測定(下記)では、**codeをbuild toolのprocessへ読み込む方式(D)**が、評価の時間と、Providerの値の受け渡しの点で有利だった。
+- There is **no** API by which a Unison program, at run time, operates on its own codebase (parse sources, typecheck, edit the codebase). No API for parse, typecheck, or the codebase was found in `@unison/base`. The source frontend exists only in UCM.
+- The reflection APIs usable at run time handle **compiled code** (`Code.lookup`, `Code.cache_`, `Code.serialize`, `Value.dependencies`, `Value.load`, and so on).
+- Therefore the form uses UCM. The approaches are as in the table below. UCM is used as a compiler that turns sources into code. In the real-scale measurement (below), the **approach of loading code into the build tool's process (D)** was advantageous in evaluation time and in passing Provider values.
 
-## 方式の比較
+## Comparison of approaches
 
-| 方式 | 内容 | 評価1回あたりの時間 | 評価 |
+| Approach | Content | Time per evaluation | Assessment |
 | --- | --- | --- | --- |
-| A. 評価ごとにUCMを起動 | `ucm run.file <file> <symbol>`を、子processで起動する。 | 約1秒 | 単純だが遅い。 |
-| B. UCMを使い回す | `ucm mcp`(stdin / stdoutのJSON-RPC)を、常駐させ、`transcript-io`で評価する。 | 約0.6秒 | 使い回しの効果は限定的。結果はtranscript(markdown)から取り出す必要がある。 |
-| C. UCMをコンパイラとして使う | `ucm compile`で`.uc`を作り、cacheする。評価ごとに`unisonrt`(`ucm run.compiled`)で起動する。 | compileは約0.5秒(source変更時のみ)。評価は約0.07秒 | **推奨**。任意のbuiltinを使える。 |
-| D. codeを直接loadする | UCMが作った`Code`を`Code.serialize 4`で直列化し、build toolのprocessが、`Code.cache_`で読み込んで、process内で実行する。 | processの内で実行(測定は未実施) | 動作を確認した。UCMは、codeを作るときだけ必要。 |
-| E. codebase serverとLSP | `ucm headless`のHTTP APIや、LSPを使う。 | 未測定 | 定義の参照と、typecheckの診断が中心。評価は未確認。 |
+| A. Start UCM for each evaluation | Start `ucm run.file <file> <symbol>` as a child process. | about 1 second | Simple but slow. |
+| B. Reuse UCM | Keep `ucm mcp` (JSON-RPC over stdin / stdout) resident and evaluate with `transcript-io`. | about 0.6 seconds | The effect of reuse is limited. The result must be extracted from the transcript (markdown). |
+| C. Use UCM as a compiler | Create a `.uc` with `ucm compile` and cache it. Start it with `unisonrt` (`ucm run.compiled`) for each evaluation. | Compile is about 0.5 seconds (only when the source changes). Evaluation is about 0.07 seconds | **Recommended**. Any builtin can be used. |
+| D. Load code directly | Serialize the `Code` that UCM created with `Code.serialize 4`, and the build tool's process loads it with `Code.cache_` and executes it in the process. | Executes inside the process (measurement not done) | Operation confirmed. UCM is needed only when creating code. |
+| E. Codebase server and LSP | Use the HTTP API of `ucm headless` or LSP. | Unmeasured | Centered on definition lookup and typecheck diagnostics. Evaluation unconfirmed. |
 
-## 確認したこと
+## Confirmed findings
 
-- **D: codeの運搬は動く**。UCMで動くprogramが、関数の値(`Text -> Spec3`)と、依存するcode(3個の定義)を直列化した。別のcodebase(その関数の定義を持たない)で、`Value.load`は、最初は足りない定義を1つ返し、`Code.cache_`でcodeを読み込んだ後は、その関数を実行できた。コンパイル済みの`.uc`として実行しても同じで、UCMのcodebaseは不要だった(約0.05秒)。
-- **D: 直列化の版に注意**。`Code.serialize_v3`は、依存するcodeに一部のbuiltin(foreign operation。確認した例は`Char_Class_not`(`Text.split`)、`Text_toUtf8`、`Bytes_toBase16`)が含まれると、`could not serialize foreign operation`で失敗する。**`Code.serialize 4`(版を指定する形)では成功する**。`Text.split`、`toUtf8`、`toBase16`、hash、`Map`を使う、83個の定義(約36KB)を直列化し、定義を持たない別のcodebaseで、読み込んで実行できた(結果のSHA-256は`shasum`と一致)。`.uc`にcompileした消費側も、UCMなしで動いた(約0.07秒)。
-- **C: compileは任意のbuiltinを扱える**。上と同じ`Text.split`、`toUtf8`、`toBase16`、hash、`Map`を使ったprogramを、`compile`でき、`.uc`(約133KB)を約0.07秒で実行できた。compile自体は約0.5秒。
-- **UCMのprocessの起動**: Unisonのprogramが、UCMを子processとして起動し、stdoutを読むことは、動作を確認した。
+- **D: transporting code works**. A program running in UCM serialized a function value (`Text -> Spec3`) and the code it depends on (3 definitions). In another codebase (without that function's definition), `Value.load` first returned one missing definition, and after loading the code with `Code.cache_`, the function could be executed. The same held when executed as a compiled `.uc`, and the UCM codebase was not needed (about 0.05 seconds).
+- **D: beware of the serialization version**. `Code.serialize_v3` fails with `could not serialize foreign operation` when the dependent code contains some builtins (foreign operations; confirmed examples are `Char_Class_not` (`Text.split`), `Text_toUtf8`, `Bytes_toBase16`). **`Code.serialize 4` (the form that specifies the version) succeeds**. 83 definitions (about 36KB) using `Text.split`, `toUtf8`, `toBase16`, hash, and `Map` were serialized, and loaded and executed in another codebase without the definitions (the result's SHA-256 matched `shasum`). The consumer compiled to `.uc` also worked without UCM (about 0.07 seconds).
+- **C: compile can handle any builtin**. A program using the same `Text.split`, `toUtf8`, `toBase16`, hash, and `Map` as above could be `compile`d, and the `.uc` (about 133KB) ran in about 0.07 seconds. The compile itself is about 0.5 seconds.
+- **Starting the UCM process**: That a Unison program starts UCM as a child process and reads stdout was confirmed to work.
 
-## DとCの比較(実規模の測定)
+## Comparison of D and C (real-scale measurement)
 
-評価する関数は、`@unison/json`(parseと`Decoder`)と`@unison/http`(`HttpRequest`と`Headers`)を使う。依存するcodeは289個の定義である。macOS arm64、UCM `release/2.0.2`。
+The function to evaluate uses `@unison/json` (parse and `Decoder`) and `@unison/http` (`HttpRequest` and `Headers`). The dependent code is 289 definitions. macOS arm64, UCM `release/2.0.2`.
 
-| 項目 | D(codeを読み込む) | C(`.uc`をcompile) |
+| Item | D (load code) | C (compile `.uc`) |
 | --- | --- | --- |
-| UCMでの準備(typecheckとcodeの作成) | 約3.0秒(closureの収集と直列化を含む) | compileで約1.6秒 |
-| 成果物の大きさ | bundle 約140KB(消費側のprogramは約44KB) | `.uc` 約660KB |
-| 評価の起動 | 0.11秒(bundleの読み込みと1回の評価。processの起動を含む) | 0.13秒(1回の評価。processごと) |
-| 評価を1000回 | 0.15秒(1回あたり約40μs。同じprocess内) | 0.16秒(同じprocess内。processを分けると、0.13秒×1000) |
-| 型の検査 | 読み込む型は、呼び出し側が宣言し、実行時に検査されない(下記) | programの全体をtypecheckする |
-| UCMの版をまたぐ | 2.0.2が作ったbundleを、2.0.1が読み込み、実行できた | 2.0.2の`.uc`は、2.0.1では実行できない(版が違うと拒否される) |
+| Preparation in UCM (typecheck and code creation) | about 3.0 seconds (including closure collection and serialization) | about 1.6 seconds for compile |
+| Artifact size | bundle about 140KB (consumer program about 44KB) | `.uc` about 660KB |
+| Evaluation startup | 0.11 seconds (loading the bundle and one evaluation. Including process start) | 0.13 seconds (one evaluation. Per process) |
+| 1000 evaluations | 0.15 seconds (about 40 μs each. Within the same process) | 0.16 seconds (within the same process. If processes are separated, 0.13 seconds × 1000) |
+| Type checking | The type to load is declared by the caller and is not checked at run time (below) | The whole program is typechecked |
+| Across UCM versions | A bundle made by 2.0.2 could be loaded and run by 2.0.1 | A 2.0.2 `.uc` cannot be run by 2.0.1 (rejected if the version differs) |
 
-- 定義の数が増えると、bundleは、ほぼ線形に大きくなる(83個で約36KB、289個で約140KB。1定義あたり約0.5KB)。数千個の定義での時間は、測定していない。
-- Cでは、processごとの起動(約0.13秒)が、targetの数だけかかる。1つのprocessで、複数のtargetをまとめて評価する(batch)必要がある。Dでは、読み込みが1回で、評価ごとの費用は小さい。
-- **Dの型の安全性**: 読み込む型を、実際と異なる型で宣言しても、`Value.load`は成功し、誤った値を返した(`Nat`と宣言して、`TSpec`を読み、`18446744073709551615`が返った)。型の取り違えは、実行時に検出されない。対策として、bundleに、期待する型のhashや版の印を含め、読み込む前に照合する必要がある。
-- **Cの版の固定**: `.uc`は、compileしたUCMの版でしか実行できない。UCMの版を固定する方針([cantor-buildの版の固定](../../spec/build-sources/settings.md#cantor-buildの版の固定))と合う。
-- **Dの版の互換**: 2.0.1と2.0.2の間では、直列化(`Code.serialize 4`)が互換だった。主版をまたぐ互換は、未確認である。
+- As the number of definitions grows, the bundle grows roughly linearly (about 36KB for 83, about 140KB for 289; about 0.5KB per definition). The time for thousands of definitions has not been measured.
+- With C, the per-process startup (about 0.13 seconds) is incurred once per target. Multiple targets must be evaluated together in one process (batch). With D, loading happens once and the per-evaluation cost is small.
+- **Type safety of D**: Even when the type to load was declared as a type different from the actual one, `Value.load` succeeded and returned a wrong value (declared as `Nat`, read a `TSpec`, and `18446744073709551615` was returned). A type mix-up is not detected at run time. As a countermeasure, the bundle must include a hash or version mark of the expected type and it must be checked before loading.
+- **Version pinning for C**: A `.uc` can be run only by the UCM version that compiled it. This fits the policy of pinning the UCM version ([pinning the cantor-build version](../../spec/build-sources/settings.md#pinning-the-cantor-build-version)).
+- **Version compatibility for D**: Serialization (`Code.serialize 4`) was compatible between 2.0.1 and 2.0.2. Compatibility across major versions is unconfirmed.
 
-## 推奨する構成
+## Recommended structure
 
-**方式D(codeを読み込む)を主とし、UCMはcodeを作るコンパイラとして使う**。方式Cは、Dに問題が見つかった場合の代替にする。
+**Make D (load code) the main approach, and use UCM as a compiler that creates code**. C is the alternative if a problem is found with D.
 
 ```text
-source(BUILD.u、rule library)
-  ↓ UCMでtypecheckし、定義のclosureのcodeを直列化(定義のhashとUCMの版でcache)
-code bundle(Code.serialize 4)
-  ↓ build toolのprocessが、Code.cache_で読み込む(UCMなし)
-process内で評価(Providerの値は、型付きのまま、targetの間で受け渡す)
+sources (BUILD.u, rule libraries)
+  ↓ typecheck with UCM, serialize the code of the definition closure (cached by definition hash and UCM version)
+code bundle (Code.serialize 4)
+  ↓ the build tool's process loads it with Code.cache_ (no UCM)
+evaluate in the process (Provider values are passed between targets, still typed)
 ```
 
-- 評価は、build toolのprocessの中で行う。別のprocessに分けない。そのため、spec([`Build` ability](../../spec/language-rules/typed-unison-rules.md))の暗黙の前提(plan構築は、build toolの中)と合う。
-- UCMは、sourceが変わったときの、bundleの作成にだけ使う(約3秒、cache可能)。評価のたびには、使わない。
-- bundleは、定義のhashで作るため、cacheのkeyを、「そのtargetの定義のclosureのhash」にできる。無関係な定義の変更で、cacheが無効にならない。
-- `Build` abilityのhandlerは、build toolの側に持つ。読み取り集合の記録は、handlerが行う。
-- 動的拡張は、拡張の関数をbundleにして、同じように読み込む。
-- 型の取り違えを避けるため、bundleに、期待する型の印を含め、読み込む前に照合する。
+- Evaluation is done inside the build tool's process. It is not split into a separate process. This matches the implicit assumption of the spec ([`Build` ability](../../spec/language-rules/typed-unison-rules.md)) that plan construction is inside the build tool.
+- UCM is used only to create the bundle when the sources change (about 3 seconds, cacheable). It is not used for each evaluation.
+- Because the bundle is made by definition hash, the cache key can be "the hash of that target's definition closure". Changes to unrelated definitions do not invalidate the cache.
+- The `Build` ability handler is held on the build tool side. Recording the read set is done by the handler.
+- Dynamic expansion makes the expansion function a bundle and loads it in the same way.
+- To avoid type mix-ups, the bundle includes a mark of the expected type, which is checked before loading.
 
-## 未確認の項目と懸念
+## Unconfirmed items and concerns
 
-- **Dの規模**: 数千個の定義での、bundleの大きさと、`Code.cache_`の時間とメモリは、未測定(289個で約0.05秒)。
-- **Dの型の印**: bundleに期待する型の印を含め、読み込む前に照合する方法は、未実装(型の取り違えの実証のみ)。
-- **Dの版の互換**: 主版をまたぐ直列化の互換は、未確認(2.0.1と2.0.2は互換)。
-- **Cを代替にする場合の単位**: `.uc`はprogram全体である。packageごとにcompileすると、rule libraryのcodeが重複する。
-- **codebaseの管理**: bundleの作成には、rule libraryを入れたcodebase(project)が要る。置き場所と、版の固定(Unison Shareとの関係)は、[rule libraryの入手](../../spec/build-sources/rule-libraries.md)の未決に関わる。
-- **評価の入力の渡し方**: target名、configuration、読む対象のfileの内容の渡し方。Dでは、関数の引数として渡せる。
-- **bundleの作成の入力**: UCMが、`BUILD.u`のsourceから、どの定義を、bundleの起点にするか(targetごとか、packageごとか)。
-- **方式Eと、`ucm mcp`の評価の詳細**: 未測定。
+- **Scale of D**: The bundle size, and the time and memory of `Code.cache_`, for thousands of definitions are unmeasured (about 0.05 seconds for 289).
+- **Type mark for D**: The method of including a mark of the expected type in the bundle and checking it before loading is not implemented (only the demonstration of the type mix-up).
+- **Version compatibility for D**: Serialization compatibility across major versions is unconfirmed (2.0.1 and 2.0.2 are compatible).
+- **Unit when C is the alternative**: A `.uc` is a whole program. Compiling per package would duplicate the rule library code.
+- **Codebase management**: Creating a bundle needs a codebase (project) containing the rule libraries. The location and version pinning (the relation to Unison Share) relate to the open questions in [obtaining rule libraries](../../spec/build-sources/rule-libraries.md).
+- **How to pass evaluation inputs**: How to pass the target name, the configuration, and the contents of files to be read. With D, they can be passed as function arguments.
+- **Inputs to bundle creation**: Which definitions UCM takes as the bundle's starting points from the `BUILD.u` source (per target or per package).
+- **Details of approach E and `ucm mcp` evaluation**: Unmeasured.

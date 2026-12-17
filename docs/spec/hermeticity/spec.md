@@ -1,37 +1,37 @@
-# hermeticity: remote / typed transport以外に必要な規約
+# Hermeticity: conventions needed beyond remote / typed transport
 
-## 目的とscope
+## Purpose and scope
 
-この領域は、実行環境・入力をbuild system側で制御するための規約と、opaqueなUnison objectの信頼境界を定義する。
+This area defines the conventions for controlling the execution environment and inputs on the build system side, and the trust boundary of opaque Unison objects.
 
-## 脅威モデル
+## Threat model
 
-防ぐ対象は、**意図しない副作用と未宣言の入力**である。たとえば、Actionが宣言していないhost fileや環境変数、networkを暗黙に使うこと、worker固有のpath(一時領域、cacheの位置)がActionに見えることである。hostnameや時刻などの混入は、build systemは防がず、rule作者の責務とする([入力隔離](input-isolation.md))。
+What is to be prevented is **unintended side effects and undeclared inputs**. For example, an Action implicitly using host files, environment variables or the network that it has not declared, or worker-specific paths (temporary areas, cache locations) being visible to the Action. The build system does not prevent hostnames, time, etc. from leaking in; this is the responsibility of the rule author ([input isolation](input-isolation.md)).
 
-**悪意のあるActionの実行を防ぐことは、この領域のscopeに含めない。** 悪意のあるrule、tool、Actionがbuildに入り込むことを防ぐのは別のレイヤー(code review、dependencyやtoolchainの供給元の管理、アクセス制御など)の責務である。Bazel等の一般的なbuild systemと同じ位置づけをとる。
+**Preventing the execution of malicious Actions is outside the scope of this area.** Preventing malicious rules, tools or Actions from getting into the build is the responsibility of other layers (code review, management of the sources of dependencies and toolchains, access control, etc.). The same position is taken as in general build systems such as Bazel.
 
-このため、OS sandbox / containerに求める強度は、悪意のあるprocessの封じ込めではなく、宣言外の入力へのアクセスを遮断または検出できることである。具体的な機構はplatformごとに選んでよい([対応platform](../execution/platform.md))。
+For this reason, the strength required of the OS sandbox / container is not containment of malicious processes, but the ability to block or detect access to undeclared inputs. The concrete mechanism may be chosen per platform ([supported platforms](../execution/platform.md)).
 
-## 共通原則
+## Common principles
 
-Actionをremoteで実行し、Unisonの型付きobject transportを使っても、それだけではhermeticにならない。次の責務を区別する。
+Executing Actions remotely and using Unison's typed object transport does not by itself make a build hermetic. The following responsibilities are distinguished.
 
 ```text
 reference protocol / remote worker
-  = 値・Artifactの受け渡しと実行場所の仕組み
+  = mechanism for passing values and Artifacts, and for where execution happens
 
 hermeticity
-  = 宣言したtoolchain / inputs / environment等から
-    実行へ入る情報を制御するbuild system側の規約
+  = build-system-side conventions that control the information entering
+    execution from the declared toolchain / inputs / environment, etc.
 
 OS sandbox / container
-  = worker内部のprocessが触れられるfilesystem・network等の境界
+  = boundary for the filesystem, network, etc. that processes inside the worker can touch
 ```
 
-これらは関連するが互いに代替しない。[deterministic / chaos実行](../determinism/spec.md)もhermeticityやOS sandboxの代替にはしない。
+These are related but do not substitute for one another. [Deterministic / chaos execution](../determinism/spec.md) is likewise not a substitute for hermeticity or the OS sandbox.
 
-## 子spec
+## Child specs
 
-- [network取得とtoolchainの入手](network-fetch.md): networkなしが既定のsandboxと、checksum指定の取得Action、network許可のAction key反映。
-- [Action入力と実行環境の隔離](input-isolation.md): toolchain、container、environment、入力tree、network、worker固有状態の制御。
-- [opaqueなUnison objectとOS sandboxの信頼境界](trust-boundary.md): Unison objectのdeserializeと外部processの制御に関する未検証事項。
+- [Network fetch and obtaining toolchains](network-fetch.md): the sandbox where no network is the default, checksum-specified fetch Actions, and reflecting network permission in the Action key.
+- [Isolation of Action inputs and the execution environment](input-isolation.md): control of toolchains, containers, environment, input trees, network, and worker-specific state.
+- [Trust boundary between opaque Unison objects and the OS sandbox](trust-boundary.md): unverified items concerning deserialization of Unison objects and control of external processes.

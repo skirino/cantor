@@ -1,29 +1,29 @@
-# 外部 Python 環境の ArtifactTree
+# ArtifactTree of an external Python environment
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、外部 Python 環境を一つの ArtifactTree として構築し、後続 Action から利用する基本形を示す。環境全体を一つの ArtifactTree として扱う基本形を保ち、環境内の file や manifest から build graph を拡張する場合は動的 graph 拡張の規則に従うことを要件とする。
+This spec shows the basic form of building an external Python environment as a single ArtifactTree and using it from subsequent Actions. It requires keeping the basic form of treating the whole environment as a single ArtifactTree, and following the rules of dynamic graph expansion when the build graph is expanded from files or manifests in the environment.
 
-## モデル
+## Model
 
-外部 Python 環境は、`pyproject.toml + uv.lock + 固定 toolchain` から一括して作る例を基本形とする。
+The basic form is an example in which an external Python environment is built in one go from `pyproject.toml + uv.lock + pinned toolchain`.
 
 ```text
-環境生成 Action
+Environment generation Action
   ↓
 PythonEnvironment ArtifactTree
   ↓
-検証・manifest 生成 Action
+Validation / manifest generation Action
   ↓
-後続 build / test Action への入力
+Input to subsequent build / test Actions
 ```
 
-`pyproject.toml`、`uv.lock`、固定 toolchain は環境生成 Action の入力とし、環境全体を `PythonEnvironment ArtifactTree` として宣言する。取得後の個々の file 名や内容を事前に確定する必要はない。
+`pyproject.toml`, `uv.lock`, and the pinned toolchain are inputs to the environment generation Action, and the whole environment is declared as a `PythonEnvironment ArtifactTree`. The individual file names and contents after retrieval do not need to be determined in advance.
 
-## 要件・制約
+## Requirements and constraints
 
-環境全体を必要とする build / test では、その ArtifactTree を通常の Action input として扱う。実行時に得た manifest は、後続 Action の入力として使用できる。
+A build / test that needs the whole environment treats that ArtifactTree as an ordinary Action input. A manifest obtained at execution time can be used as an input to subsequent Actions.
 
-取得後の個々の file や manifest の内容から package target や dependency を追加する場合は、[動的 graph 拡張](../planning/dynamic-graph.md)として行う。拡張を経ずに、環境生成 Action の結果から Provider を再計算したり、target や dependency を追加したりしない。
+Adding package targets or dependencies from the contents of individual files or manifests after retrieval is done as [dynamic graph expansion](../planning/dynamic-graph.md). Without going through expansion, Providers are not recomputed from the result of the environment generation Action, and targets or dependencies are not added.
 
-この構成は、出力 file 名が未知でも ArtifactTree と graph edge を事前に宣言できるという Artifact model の適用例である。拡張を使う場合も、拡張点は事前に宣言する。
+This structure is an application example of the Artifact model in which the ArtifactTree and graph edges can be declared in advance even when the output file names are unknown. When expansion is used, the expansion point is also declared in advance.

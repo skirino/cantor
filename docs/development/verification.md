@@ -1,122 +1,122 @@
-# 検証計画
+# Verification plan
 
-この文書は、設計上の重要な仮定をどの順序で検証し、何を記録するかをまとめる非規範的な資料である。個々の要件は[spec](../spec/model/spec.md)、実装の順序は[開発計画](plan.md)を正本とする。
+This non-normative document summarizes the order in which key design assumptions are verified and what is recorded. Individual requirements are authoritatively defined in the [spec](../spec/model/spec.md), and the implementation order in the [development plan](plan.md).
 
-「設計に記載されている」「実装された」「実workloadで有効と確認された」は区別する。特に、Unisonの公式modelに近い構成を採ること自体は、必要なruntime操作や性能が実現できることの証拠にはしない。
+"Described in the design", "implemented", and "confirmed effective on a real workload" are distinguished. In particular, adopting a structure close to Unison's official model is not in itself evidence that the necessary runtime operations or performance can be achieved.
 
-## 優先する実証
+## Priority demonstrations
 
-### 1. query起点の評価とgraphの境界
+### 1. Query-driven evaluation and the graph boundary
 
-対象:
+Targets:
 
 - [lazy evaluation](../spec/planning/lazy-evaluation.md)
 - [target discovery](../spec/planning/target-discovery.md)
 - [graph freezing](../spec/planning/graph-freezing.md)
-- [動的graph拡張](../spec/planning/dynamic-graph.md)
+- [dynamic graph expansion](../spec/planning/dynamic-graph.md)
 
-無関係なsubtreeやtargetを追加し、single target buildでそれらをload / evaluateしないことを確認する。共有dependencyの評価回数、source / config変更時の再評価範囲、discoveryと通常Actionの開始順を記録する。
+Add unrelated subtrees and targets, and confirm that a single target build does not load / evaluate them. Record the number of evaluations of shared dependencies, the re-evaluation range on source / config changes, and the start order of discovery and ordinary Actions.
 
-Actionが新しいtargetやProviderを動的graph拡張を経ずに返そうとする場合は、graphを変更せず規約違反として扱えることを確認する。拡張を経る場合は、追加のみ・検証・有限性の不変条件が守られることを確認する。sourceや明示設定からのdiscoveryは別に確認する。
+When an Action tries to return a new target or Provider without going through dynamic graph expansion, confirm that it can be treated as a violation of the convention without changing the graph. When going through expansion, confirm that the invariants of additions only, validation, and finiteness are kept. Discovery from sources or explicit settings is confirmed separately.
 
-### 2. 二つのrule実装方式
+### 2. Two rule implementation approaches
 
-対象:
+Targets:
 
-- [Unison製typed rule](../spec/language-rules/typed-unison-rules.md)
-- [外部rule process](../spec/language-rules/external-rule-process.md)
+- [typed Unison rule](../spec/language-rules/typed-unison-rules.md)
+- [external rule process](../spec/language-rules/external-rule-process.md)
 
-同じtargetを両方式で定義し、core側のgraph / Action IRと実行結果を比較する。言語固有の属性検証がadapterに留まっていること、Unison製ruleでgenerator Actionへ言語別Providerを付けられることを確認する。
+Define the same target with both approaches, and compare the core-side graph / Action IR and execution results. Confirm that language-specific attribute validation stays in the adapter and that a Unison rule can attach language-specific Providers to a generator Action.
 
-別々のrule libraryが同名・同形に見えるProvider型を使う場合も試し、hashの違い、変換の必要性、error表示を記録する。型名だけで互換と判断しない。
+Also try the case where separate rule libraries use Provider types that look like the same name and shape, and record the hash differences, the need for conversion, and the error display. Do not judge compatibility by type name alone.
 
-### 3. fresh workerへの定義補填
+### 3. Definition completion for a fresh worker
 
-対象:
+Targets:
 
-- [定義のload / cache](../spec/distribution/definition-loading.md)
-- [runtime互換性](../spec/distribution/runtime-compatibility.md)
+- [definition load / cache](../spec/distribution/definition-loading.md)
+- [runtime compatibility](../spec/distribution/runtime-compatibility.md)
 
-共通bootstrapだけを持ち、UCM / codebaseを持たないworkerを使う。build tool側で新しく定義したデータ型を含むAction objectを送り、未知の型hashの検出、依存の再帰取得、保存、deserialize、workerの自前codeによる実行までを確認する。
+Use a worker that has only the common bootstrap and no UCM / codebase. Send an Action object containing data types newly defined on the build tool side, and confirm everything through detection of unknown type hashes, recursive fetching of dependencies, storage, deserialization, and execution by the worker's own code.
 
-少なくとも次を別々に記録する。
+Record at least the following separately.
 
-- root値と依存closureのpublish手順
-- 不足hashの列挙方法
-- runtime / codec versionの違いに対する挙動
-- 二回目の実行で減少したdefinition transfer
-- 取得失敗、依存不足、deserialize失敗のerror内容
+- The publish procedure for the root value and the dependency closure
+- How to enumerate missing hashes
+- Behavior on differences in runtime / codec version
+- The decrease in definition transfer on the second run
+- The error content of fetch failure, missing dependencies, and deserialization failure
 
-`Value.load`等の既存APIだけでstorage連携が完了する前提は置かない。既存の`Remote`等で実現できるか、薄い独自実装が必要かもここで判断する。
+Do not assume that storage integration is complete with existing APIs such as `Value.load` alone. Whether it can be realized with the existing `Remote` and the like, or a thin custom implementation is needed, is also decided here.
 
-### 4. local / remote共通の実行経路
+### 4. Execution path shared by local and remote
 
-対象:
+Targets:
 
 - [local execution](../spec/execution/local-execution.md)
 - [broker protocol](../spec/distribution/broker-protocol.md)
 - [hermeticity](../spec/hermeticity/spec.md)
 
-localでbuild tool / broker / workerを別processにし、workerがbuild toolのmemoryやUCMを参照しないことを確認する。その後、endpointとstorage adapterを変えてremoteで同じActionを実行し、Action意味論が変わらないことを比較する。
+Run the build tool / broker / worker as separate processes locally, and confirm that the worker does not refer to the build tool's memory or UCM. Then change the endpoint and storage adapter, run the same Action remotely, and compare that the Action semantics do not change.
 
-worker crash、missing object、cancel、timeout、重複依頼を発生させ、観測した挙動を記録する。詳細なretry / dedup / lease semanticsが未決の間は、検証結果を勝手に要件へ格上げしない。
+Cause worker crash, missing object, cancel, timeout, and duplicate requests, and record the observed behavior. While the detailed retry / dedup / lease semantics are undecided, do not promote verification results to requirements on one's own.
 
-### 5. cache identityと保存
+### 5. Cache identity and storage
 
-対象:
+Targets:
 
 - [Action Cache identity](../spec/caching/action-cache-identity.md)
 - [CAS](../spec/storage/cas.md)
 - [retention / GC](../spec/storage/retention-and-gc.md)
 
-同じAction内容がruntimeや定義cacheの状態に左右されず同じkeyになるか、逆にcommand / input / toolchainなどの差がkeyへ現れるかを確認する。serialized Unison objectのcodec変更と長期Action Cache identityを混同しない。
+Confirm that the same Action content yields the same key regardless of the state of the runtime or the definition cache, and conversely that differences in command / input / toolchain and the like appear in the key. Do not confuse codec changes of serialized Unison objects with long-term Action Cache identity.
 
-CASではclient側の内容digest、小fileのtree / archive、action-cacheとの分離を検証する。ETagを内容digestとして扱わない。多数小fileについては、総bytesだけでなくrequest数、latency、throughputを記録する。
+For the CAS, verify the client-side content digest, the tree / archive of small files, and the separation from the action-cache. Do not treat an ETag as a content digest. For many small files, record the number of requests, latency, and throughput, not only total bytes.
 
-### 6. 外部Python環境
+### 6. External Python environment
 
-対象:
+Targets:
 
-- [外部依存](../spec/artifacts/external-dependencies.md)
+- [external dependencies](../spec/artifacts/external-dependencies.md)
 
-`pyproject.toml + uv.lock + 固定toolchain`から環境ArtifactTreeを作り、検証 / manifest Actionと後続build / testへ渡す。環境に含まれるfile名やmanifest内容をtarget / graph edgeへ反映する場合に、動的graph拡張の不変条件が守られることを確認する。
+Build the environment ArtifactTree from `pyproject.toml + uv.lock + pinned toolchain`, and pass it to the validation / manifest Actions and subsequent builds / tests. When file names or manifest contents in the environment are reflected in targets / graph edges, confirm that the invariants of dynamic graph expansion are kept.
 
-### 7. deterministic / chaos実行
+### 7. Deterministic / chaos execution
 
-対象:
+Targets:
 
 - [Hermit](../spec/determinism/hermit.md)
 
-同一workerと異なるworkerで、stdout、stderr、exit status、artifact digestを比較する。非対応syscallや実行形態が失敗として検出できるか、overhead、chaos seedによる再現を記録する。
+Compare stdout, stderr, exit status, and artifact digest on the same worker and on different workers. Record whether unsupported syscalls and execution forms can be detected as failures, the overhead, and reproduction with chaos seeds.
 
-native、deterministic、chaosの結果を区別し、固定scheduleでの成功をrace不在の証拠にしない。
+Distinguish the results of native, deterministic, and chaos, and do not take success under a fixed schedule as evidence of the absence of races.
 
-### 8. 最近の決定の検証項目
+### 8. Verification items for recent decisions
 
-次の項目を、該当する実証とあわせて確認する。
+Confirm the following items together with the relevant demonstrations.
 
-- mise(design候補)でinstallしたtoolが、sandbox内の任意のpathで動くか(relocatableか)。lockfileの完全性の検証と、GitHub APIの利用の影響([toolchainの入手](../design/hermeticity/toolchain.md))。
-- macOSで、大文字・小文字だけが異なるpathの衝突と、Unicodeの正規化の形式の違いが、検出・吸収されるか([pathとlabelの規則](../spec/artifacts/paths.md))。
-- macOS arm64のbuild toolからLinux x86_64向けにbuildするとき、localのcontainerでdiscoveryが動くか([target discovery](../spec/planning/target-discovery.md))。
-- 基盤の環境(libcの版)が異なるworkerの間で、Action keyが分かれ、brokerが適合するworkerだけにdispatchするか([対応platform](../spec/execution/platform.md))。
-- cacheの使い方(読み取り専用、使わない)で、Action Cacheへの書き込みが起きないこと([cacheの使い方](../spec/caching/cache-usage.md))。
-- 読み取り集合による、discovery cacheとinstantiation cacheの再利用の判定(無関係なfileの変更で無効にならず、読んだfileの変更で無効になること)。
-- 同じbuildの中で、同じAction keyのActionが一回だけ実行されること([scheduling](../spec/execution/scheduling.md))。
+- Whether tools installed with mise (a design candidate) run at an arbitrary path inside the sandbox (whether they are relocatable). Verification of lockfile completeness, and the effect of using the GitHub API ([toolchain acquisition](../design/hermeticity/toolchain.md)).
+- On macOS, whether collisions of paths differing only in case and differences in Unicode normalization form are detected or absorbed ([path and label rules](../spec/artifacts/paths.md)).
+- When building for Linux x86_64 from a macOS arm64 build tool, whether discovery runs in a local container ([target discovery](../spec/planning/target-discovery.md)).
+- Whether, among workers with different base environments (libc versions), the Action keys differ and the broker dispatches only to compatible workers ([supported platforms](../spec/execution/platform.md)).
+- Whether no writes to the Action Cache happen with the cache usage modes (read-only, off) ([cache usage](../spec/caching/cache-usage.md)).
+- The decision of reuse of the discovery cache and instantiation cache by the read set (it is not invalidated by changes to unrelated files and is invalidated by changes to files that were read).
+- Whether Actions with the same Action key are executed only once within the same build ([scheduling](../spec/execution/scheduling.md)).
 
-## 規模と性能の記録
+## Recording scale and performance
 
-1万〜10万targetまで段階的に増やし、次を機能検証と分けて測定する。
+Increase step by step up to 10,000 to 100,000 targets, and measure the following separately from functional verification.
 
-| 領域 | 主な測定対象 |
+| Area | Main measurement targets |
 | --- | --- |
-| Source / compile | 取込対象、parse / typecheck時間、独立compile cacheの効果 |
-| Target instantiation | graph / IR生成、動的graph拡張、無関係な変更時の再処理、cache hit時間 |
-| Runtime | 短命CLI / daemon、interpreter / JIT、definition load時間 |
-| Execution | cache hit、worker cold start、並列度、Action分割の影響 |
-| Storage | object数、request数、bulk化、latency、cache locality |
+| Source / compile | Ingestion targets, parse / typecheck time, effect of the independent compile cache |
+| Target instantiation | Graph / IR generation, dynamic graph expansion, reprocessing on unrelated changes, time on cache hit |
+| Runtime | Short-lived CLI / daemon, interpreter / JIT, definition load time |
+| Execution | Cache hit, worker cold start, parallelism, effect of Action splitting |
+| Storage | Object count, request count, bulking, latency, cache locality |
 
-測定にはrepository構成、target数、cacheの状態、worker / runtime version、使用backendを添える。初期の小規模PoCが動くことだけをもって、大規模repositoryでのscalesの保証とはしない。
+Attach the repository layout, target count, cache state, worker / runtime version, and backend used to each measurement. The fact that an initial small PoC works must not be taken as a guarantee that it scales for large repositories.
 
-## 検証後の反映
+## Reflecting after verification
 
-検証で仕様との差異や未検証前提の否定が判明した場合は、計画文書だけを成功扱いに更新せず、該当specの要件・前提・未決事項を見直す。実行手順や測定値など時点依存の記録はspecへ大量に持ち込まず、この領域または実験記録側へ残す。
+When verification reveals a difference from the spec or refutes an unverified assumption, do not update only the plan document as a success; review the requirements, assumptions, and open questions of the relevant spec. Time-dependent records such as execution procedures and measured values are not brought into the spec in bulk, and are left in this area or on the experiment record side.

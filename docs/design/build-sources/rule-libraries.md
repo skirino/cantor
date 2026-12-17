@@ -1,37 +1,37 @@
-# rule library の固定と取得: design
+# Pinning and obtaining rule libraries: design
 
-対応する spec: [rule libraryの入手](../../spec/build-sources/rule-libraries.md)
+Corresponding spec: [Obtaining rule libraries](../../spec/build-sources/rule-libraries.md)
 
-満たす要件: rule library を Unison Share から入手し、固定した版だけを使う。固定した内容と違うものは使わない。
-調査の結果は、[spike](../../development/spikes/rule-library-pinning.md)。
+Requirement satisfied: rule libraries are obtained from Unison Share, and only pinned versions are used. Anything that differs from the pinned content is not used.
+The result of the investigation is in the [spike](../../development/spikes/rule-library-pinning.md).
 
-## 決定
+## Decisions
 
-- **固定の単位**は、Share の release(`@unison/base/releases/3.0.0`)である。`latest`や branch 名では固定しない。
-- **記録の場所**は、リポジトリの設定 file `cantor.toml` の`[libs]`表である。UCM の codebase(repository の外の SQLite)は、派生物として扱い、記録からいつでも作り直せる。
-- 記録は、(release の path, namespace の hash)の組である。hash は、`history lib.<name>`が出す、library の namespace の hash で、内容から決まる。
+- The **unit of pinning** is a Share release (`@unison/base/releases/3.0.0`). Pinning is not done by `latest` or a branch name.
+- The **place of the record** is the `[libs]` table of the repository's settings file `cantor.toml`. The UCM codebase (SQLite outside the repository) is treated as a derived artifact and can be recreated from the record at any time.
+- A record is a pair (release path, namespace hash). The hash is the hash of the library's namespace, printed by `history lib.<name>`, and is determined by the content.
 
 ```toml
 [libs]
 "@unison/base/releases/3.0.0" = "#ugkffbq8v0"
 ```
 
-## 動き(frontend が、`BUILD.u`を compile する前)
+## Behavior (in the frontend, before compiling `BUILD.u`)
 
-1. `[libs]`の各項目について、codebase に`lib.<user>_<project>_<version>`があるか調べる。無ければ、`lib.install <release>`する(取得は、plan 側の処理であり、Action ではない)。`lib.install`は、入っていれば何もしないため、毎回行ってよい。
-2. 入っている library の namespace hash を、`history`で読み、記録と照合する。違えば、使い方の error とする(`library <release> in the codebase has hash X, cantor.toml pins Y`)。
-3. 照合を通らない限り、compile しない。UCM は、不一致を検出しない(spike)ため、これが唯一の検査になる。
-4. 版を更新するときは、利用者が、`cantor.toml`の項目を書き換える(新しい hash は、初回の`lib.install`の後に、error 文が示す)。
+1. For each entry of `[libs]`, check whether `lib.<user>_<project>_<version>` exists in the codebase. If not, run `lib.install <release>` (obtaining is plan-side processing, not an Action). `lib.install` does nothing if the library is already installed, so it may be run every time.
+2. Read the namespace hash of the installed library with `history` and compare it with the record. If they differ, it is a usage error (`library <release> in the codebase has hash X, cantor.toml pins Y`).
+3. Do not compile unless the comparison passes. UCM does not detect a mismatch (spike), so this is the only check.
+4. To update a version, the user rewrites the entry in `cantor.toml` (the new hash is shown by the error message after the first `lib.install`).
 
-## 実装(`src/45_settings.u`、`src/85_frontend.u`)
+## Implementation (`src/45_settings.u`, `src/85_frontend.u`)
 
-- `cantor.toml`(と`cantor.user.toml`)の`[libs]`を読む。利用者の項目が、repoの項目を、keyごとに上書きする。releaseは、`@user/project/releases/version`の形だけを受け付ける(branchや`latest`は、使い方のerror)。
-- `BUILD.u`の compile の直前(bundleのcacheが無いときだけ)に、`lib.install`と`history lib.<name>`を、UCMの transcript で実行し、hash を照合する(`cantor.frontend.ensureLib`)。名前は、`@unison/base/releases/3.0.0`なら`lib.unison_base_3_0_0`である。
-- 固定の項目は、bundleの cache の key(libraryの指紋)に入る。項目を変えると、bundleが作り直され、その時に照合される。bundleの cache があるとき、codebaseのlibraryを、改めて照合はしない。
-- 前提: libraryは、frontendのcodebaseの`cantor/main`に入る(今の、開発用のcodebaseを流用する形)。
+- Read `[libs]` of `cantor.toml` (and `cantor.user.toml`). The user's entries override the repo's entries key by key. Only releases of the form `@user/project/releases/version` are accepted (a branch or `latest` is a usage error).
+- Immediately before compiling `BUILD.u` (only when there is no bundle cache), run `lib.install` and `history lib.<name>` in a UCM transcript and compare the hash (`cantor.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
+- The pinned entries go into the bundle cache key (the library fingerprint). Changing an entry causes the bundle to be rebuilt, and the comparison is done then. When a bundle cache exists, the library in the codebase is not compared again.
+- Assumption: the library goes into `cantor/main` of the frontend's codebase (reusing the current development codebase).
 
-## 未決・今後
+## Open questions and future work
 
-- 記録された hash を、利用者が手で調べずに済む操作(`cantor lib add <release>`のような)。
-- frontend の codebase と project/branch の決め方(今は、開発用の codebase の`cantor/main`を流用している)。
-- Share 以外の置き場、認証。
+- An operation (such as `cantor lib add <release>`) that saves the user from looking up the recorded hash by hand.
+- How to decide the frontend's codebase and project/branch (currently the `cantor/main` of the development codebase is reused).
+- Locations other than Share, and authentication.

@@ -1,105 +1,105 @@
-# build / test の成果物と結果の報告
+# Build outputs and result reporting for build / test
 
-## 目的とscope
+## Purpose and scope
 
-利用者が`build` / `test`を実行したときに、何が成果物になり、結果が利用者へどう返るかを定義する。基本はBazelと同じ振る舞いとする。cache hit / missやlocal / remoteの区別は、ここで定める結果の意味を変えない。
+Defines what becomes the output when a user runs `build` / `test`, and how the result is returned to the user. The basic behavior is the same as Bazel. Cache hit / miss and the local / remote distinction do not change the meaning of the results defined here.
 
-コマンドの綴りやoptionの名前、出力先のdirectory構成などの具体形は[design](../../design/README.md)で決める。
+Concrete forms such as command spelling, option names, and the output directory layout are decided in the [design](../../design/README.md).
 
-## 既定の出力
+## Default outputs
 
-targetは、利用者が`build`で要求したときに得たい**既定の出力**(Artifact / ArtifactTree)を宣言できる。
+A target can declare the **default outputs** (Artifact / ArtifactTree) that the user wants to obtain when requesting it with `build`.
 
-- 既定の出力は、engine coreが解釈する[標準の公開情報](../model/target.md#標準の公開情報)の一つである。何を既定にするかはrule / adapterが決める。
-- `build <target>`は、そのtargetの既定の出力を作る。target配下のすべての出力やtransitiveな依存の出力を、利用者へ返す対象にはしない。
-- 既定の出力以外の出力を選んで要求する仕組み(Bazelのoutput group相当)は、必要になった時点で追加する。現時点では既定の出力のみを扱う。
+- The default outputs are one of the [standard published information](../model/target.md#standard-public-information) interpreted by the engine core. What is made the default is decided by the rule / adapter.
+- `build <target>` produces the default outputs of that target. It does not make all outputs under the target, or the outputs of transitive dependencies, subject to being returned to the user.
+- A mechanism for selecting and requesting outputs other than the default outputs (equivalent to Bazel's output groups) is added when it becomes necessary. For now, only the default outputs are handled.
 
-## 出力の取り出し(materialize)
+## Retrieving outputs (materialize)
 
-remote実行では、出力はCASにある。
+With remote execution, outputs are in the CAS.
 
-- 要求されたtargetの既定の出力は、利用者がlocalで使えるよう、build toolがCASからlocalへ取り出す。これを既定とする。
-- 要求されたtargetの依存先の出力(中間成果物)は、取り出さない。必要な場合はActionの入力として、実行するworkerがCASから取得する。
-- 取り出しを省略し、digestだけを報告するモードを持てる。その場合、結果にはlocalに無いことと、各出力のdigestを示す。
-- 取り出した出力の配置先と、その内容がbuild間で変わらないことの扱いは設計で決める。
-- local実行でも、既定の出力が利用者から見える状態になるという結果は同じである。
+- The build tool retrieves the default outputs of the requested targets from the CAS to local so that the user can use them locally. This is the default.
+- Outputs of the dependencies of the requested targets (intermediate artifacts) are not retrieved. When needed, the executing worker fetches them from the CAS as inputs of an Action.
+- A mode may be provided that skips retrieval and reports only digests. In that case, the result indicates that the outputs are not present locally, together with the digest of each output.
+- Where the retrieved outputs are placed, and how it is ensured that their contents do not change between builds, is decided in the design.
+- With local execution too, the result is the same: the default outputs become visible to the user.
 
-## buildの結果
+## Build result
 
-- 要求した全targetの既定の出力が揃った場合、成功とする。
-- いずれかのActionが失敗した場合、失敗とする。失敗したActionの、target / Action、exit status、stdout / stderrを報告する。
-- 既定では、失敗を検出した時点で新しいActionの開始を止める。実行中のActionの扱い(完了を待つか、取り消すか)は[scheduling](scheduling.md)の異常系の課題とする。
-- 依存関係のない部分をできるだけ続行し、失敗をすべて集める**keep-going**モードを持てる。keep-goingでは、失敗したActionに依存するtargetは作れず、その旨を報告する。
+- If the default outputs of all requested targets are available, the build succeeds.
+- If any Action fails, the build fails. The target / Action, exit status, and stdout / stderr of the failed Action are reported.
+- By default, starting new Actions is stopped when a failure is detected. How running Actions are handled (wait for completion or cancel) is left as an abnormal-case issue in [scheduling](scheduling.md).
+- A **keep-going** mode may be provided that continues the parts without dependency relationships as far as possible and collects all failures. With keep-going, targets that depend on a failed Action cannot be built, and this is reported.
 
-## plan構築中のエラー
+## Errors during plan construction
 
-Actionの前に起きるエラー(`BUILD.u`のtypecheck、target instantiation、graphの検証、discoveryや動的拡張が返した不正な結果)も、Actionの失敗と同じ規則で扱う。
+Errors that occur before Actions (typecheck of `BUILD.u`, target instantiation, graph validation, invalid results returned by discovery or dynamic expansion) are handled under the same rules as Action failures.
 
-- エラーが出たtargetは、buildできない。それに依存するtargetも、buildできない。
-- 既定では、エラーを検出した時点で、新しいActionの開始を止める。keep-goingでは、エラーのない独立した部分を続行する。
-- 報告には、該当のtargetと、可能なら生成元(package、定義、discoveryのrecipe)を含める([Graph検証](../planning/graph-validation.md)の規則)。
-- 終了状態は、build失敗に含める。
+- A target that produced an error cannot be built. Targets that depend on it cannot be built either.
+- By default, starting new Actions is stopped when an error is detected. With keep-going, independent parts without errors are continued.
+- The report includes the relevant target and, where possible, its origin (package, definition, discovery recipe) (the rules of [Graph validation](../planning/graph-validation.md)).
+- The exit status is included in build failure.
 
 ## stdout / stderr
 
-Actionのstdout / stderrは、ActionResultが参照として保持する。
+The stdout / stderr of an Action are held by the ActionResult as references.
 
-- 失敗したActionのstdout / stderrは、常に報告する。
-- 成功したActionのstdout / stderrは、既定では表示しない。保存された内容は、logへの参照として、利用者が参照できる。
-- cache hitの場合も、保存された内容を同じように参照できる。実行したときと、cacheから得たときで、報告の形は変わらない。
-- stdout / stderrは、[Action key](../caching/action-cache-identity.md)にも、出力のdigestにも入らない。内容が実行ごとに変わっても(時刻の表示など)、cacheの再利用を妨げない。
-- 成功したActionのstdout / stderr(compilerの警告など)を表示するかは、利用者が指定できる。具体的な指定は[design](../../design/README.md)で決める。
+- The stdout / stderr of a failed Action are always reported.
+- The stdout / stderr of a successful Action are not shown by default. The stored content can be viewed by the user as a reference to the log.
+- In the case of a cache hit, the stored content can be viewed in the same way. The form of the report does not change between when the Action was run and when the result was obtained from the cache.
+- stdout / stderr are included neither in the [Action key](../caching/action-cache-identity.md) nor in the output digest. Even if the content changes from run to run (for example, a displayed timestamp), it does not prevent cache reuse.
+- Whether to show the stdout / stderr of a successful Action (such as compiler warnings) can be specified by the user. The concrete specification is decided in the [design](../../design/README.md).
 
-## testの宣言
+## Test declaration
 
-`test <target>`は、testを表すtargetの出力を作った上で、そのtestを実行する。
+`test <target>` produces the outputs of the target representing the test, and then runs that test.
 
-targetがtestであることは、[標準の公開情報](../model/target.md#標準の公開情報)の一つである**test情報**を持つことで宣言する。Bazelの`test = True`のruleに相当する。engine coreは言語固有のruleの種類を解釈せず、test情報の有無だけでtestを判断する。
+That a target is a test is declared by having **test information**, one of the [standard published information](../model/target.md#standard-public-information). This corresponds to Bazel's `test = True` rules. The engine core does not interpret language-specific rule kinds and determines whether something is a test only by the presence of test information.
 
-- test情報は、最低限、次の情報を持つ。
-  - testとして実行するcommandと引数
-  - 実行に必要な入力(data、実行時の依存)。通常のActionと同じくArtifactの参照で表す。
-  - 環境変数
+- The test information holds, at a minimum, the following.
+  - The command and arguments to run as the test
+  - The inputs required for execution (data, runtime dependencies). As with ordinary Actions, they are expressed as Artifact references.
+  - Environment variables
   - timeout
-- `test <target>`は、test情報を持つtargetを選び、その情報からtestのActionを作る。Actionは通常のActionと同じ規則(入力隔離、Action key、cache)に従う。
-- `test //...`のようにtargetの集合を指定した場合は、その範囲でtest情報を持つtargetだけをtestとして実行する。それ以外のtargetは、buildだけを行う。
-- test情報を持たないtargetを`test`で明示的に指定した場合は、errorとする。
-- 標準の公開情報の有無は静的に決まるため、どのtargetがtestかは、[動的拡張](../planning/dynamic-graph.md)の評価前でも判断できる。動的拡張で追加されたtargetのtest情報は、拡張の後で確定する。
+- `test <target>` selects targets that have test information and creates the test Action from that information. The Action follows the same rules as ordinary Actions (input isolation, Action key, cache).
+- When a set of targets is specified, such as `test //...`, only the targets that have test information within that range are run as tests. The other targets are only built.
+- If a target without test information is explicitly specified with `test`, it is an error.
+- Since the presence of standard published information is determined statically, which targets are tests can be determined even before the evaluation of [dynamic expansion](../planning/dynamic-graph.md). The test information of targets added by dynamic expansion is determined after the expansion.
 
-test情報の型の形、環境変数の名前、結果fileの扱いは[design](../../design/model/provider-and-action.md)で決める。
+The shape of the test information type, the names of environment variables, and the handling of result files are decided in the [design](../../design/model/provider-and-action.md).
 
-## testの実行と結果
+## Test execution and results
 
-- testの成否はBazelと同じく、exit statusが0なら成功、0以外なら失敗とする。
-- testの実行はActionであり、cacheの対象とする。その結果は、実行したときと、cacheから得たときで同じ形で報告する。cache hitだったことは結果に示す。
-- testごとに、成功 / 失敗 / 実行できなかった(buildの失敗)などの状態と、log(stdout / stderr)への参照を報告する。
-- 要求された範囲のtestがすべて成功した場合だけ、全体を成功とする。
-- 失敗したtestのlogは利用者が参照できる状態にする。どこに取り出すかは設計で決める。
-- 失敗したAction / testの結果はcacheされず、次のbuildで再実行される([cacheする結果](../caching/action-cache-identity.md))。
+- As with Bazel, a test succeeds if the exit status is 0 and fails otherwise.
+- Test execution is an Action and is subject to caching. Its result is reported in the same form whether it was run or obtained from the cache. A cache hit is indicated in the result.
+- For each test, a state such as success / failure / could not be run (build failure) and a reference to the log (stdout / stderr) are reported.
+- The whole is a success only if all tests in the requested range succeed.
+- The logs of failed tests are made available to the user. Where they are retrieved to is decided in the design.
+- The results of failed Actions / tests are not cached and are run again in the next build ([results that are cached](../caching/action-cache-identity.md)).
 
-## 利用者による中断
+## Interruption by the user
 
-利用者が`build` / `test`を中断した場合(Ctrl-Cなど)の振る舞いは、次のとおりとする。
+When the user interrupts `build` / `test` (Ctrl-C, etc.), the behavior is as follows.
 
-- 新しいActionの開始を止め、実行中のActionの取り消しを試みる。取り消しに失敗しても、待たずに終了してよい。
-- 取り消されたActionの結果は、[cacheされない](../caching/action-cache-identity.md)。すでに完了してcacheされた結果は、そのまま残る。
-- 終了状態は、「中断」とし、build失敗やtestの失敗と区別する。
-- 取り消しの手順(実行中のcommandを止める、結果を捨てる)は、[scheduling](scheduling.md#異常系)に従う。
+- Starting new Actions is stopped, and cancellation of running Actions is attempted. Even if cancellation fails, it may exit without waiting.
+- The results of cancelled Actions are [not cached](../caching/action-cache-identity.md). Results that have already completed and been cached remain as they are.
+- The exit status is "interruption" and is distinguished from build failure and test failure.
+- The cancellation procedure (stopping the running command, discarding the result) follows [scheduling](scheduling.md#abnormal-cases).
 
-## 終了状態
+## Exit status
 
-コマンドの終了状態は、少なくとも次を区別する。
+The exit status of a command distinguishes at least the following.
 
-- 成功
-- build失敗(Actionの失敗、graphの検証失敗など)
-- testの失敗(buildは成功し、testが失敗した)
-- 要求したtargetが無い、引数が不正など、利用者の指定の誤り
-- 利用者による中断
+- Success
+- Build failure (Action failure, graph validation failure, etc.)
+- Test failure (the build succeeded and a test failed)
+- A user specification error, such as a requested target that does not exist or invalid arguments
+- Interruption by the user
 
-具体的な値は設計で決める。
+The concrete values are decided in the design.
 
-## 未決
+## Open questions
 
-- output groupなど、既定以外の出力を選ぶ仕組み。
-- 取り出しの省略(digestのみ)の既定にするかどうか。
-- 「cacheしない」「常に再実行」のpolicy、flaky testの検出・再試行(現時点では持たない)。
+- A mechanism for selecting outputs other than the default, such as output groups.
+- Whether to make skipping retrieval (digest only) the default.
+- Policies such as "do not cache" and "always re-run", and flaky test detection and retry (not provided for now).

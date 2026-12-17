@@ -1,19 +1,19 @@
-# Artifact と ArtifactTree
+# Artifact and ArtifactTree
 
-## 目的と scope
+## Purpose and scope
 
-この領域は、source、生成file、directory、外部環境をbuild planとActionの入出力として表す規則を定義する。
+This area defines the rules for representing sources, generated files, directories, and external environments as the inputs and outputs of the build plan and of Actions.
 
-## 共通原則
+## Common principles
 
-Artifact / ArtifactTree は、内容や個々の生成file名が実行前に不明でも、build plan上で参照できる入出力の単位である。宣言されたArtifactを後続Actionへ渡せる。また、生成されたArtifactの内容は、[動的graph拡張](../planning/dynamic-graph.md)を経てtarget / graph edge / Providerの追加に使える([metadataの区分](../model/metadata.md)も参照)。
+Artifact / ArtifactTree is a unit of input and output that can be referenced in the build plan even when the content or the names of individual generated files are unknown before execution. A declared Artifact can be passed to subsequent Actions. In addition, the content of a generated Artifact can be used, via [dynamic graph expansion](../planning/dynamic-graph.md), to add targets / graph edges / Providers (see also [classification of metadata](../model/metadata.md)).
 
-言語別sourceとしての解釈と、Artifactの保存・digest計算は分ける。後者は[storage](../storage/spec.md)の責務である。
+Interpretation as language-specific source is kept separate from storing and computing digests of Artifacts. The latter is the responsibility of [storage](../storage/spec.md).
 
-## 子 spec
+## Child specs
 
-- [ArtifactTreeによる入出力](artifact-tree.md): file名が未確定の生成物とdirectoryの宣言、言語別sourceとの境界。
-- [外部Python環境のArtifactTree](external-dependencies.md): lockfileと固定toolchainから環境を作る具体例。
-- [pathとlabelの規則](paths.md): 大文字・小文字とUnicodeの扱い。
-- [sourceのArtifact化とsource snapshot](source-artifacts.md): どのsource fileがArtifactになるか、build中の一貫性。
-- [Actionの分割粒度](action-granularity.md): cache /再実行とremote overheadのtradeoff。
+- [Input and output via ArtifactTree](artifact-tree.md): declaring generated products and directories whose file names are not fixed, and the boundary with language-specific source.
+- [ArtifactTree of an external Python environment](external-dependencies.md): a concrete example of building an environment from a lockfile and a pinned toolchain.
+- [Rules for paths and labels](paths.md): handling of case and Unicode.
+- [Source Artifacts and the source snapshot](source-artifacts.md): which source files become Artifacts, and consistency during a build.
+- [Action granularity](action-granularity.md): the tradeoff between cache / re-run and remote overhead.

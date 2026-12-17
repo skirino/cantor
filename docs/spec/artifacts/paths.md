@@ -1,13 +1,13 @@
-# pathとlabelの規則
+# Rules for paths and labels
 
-## 目的とscope
+## Purpose and scope
 
-path(source file、出力、ArtifactTreeの中のfile)とlabelの、大文字・小文字とUnicodeの扱いを定義する。対応platformのmacOS arm64とLinux x86_64で、file systemの性質が異なるためである(macOSの既定のfile systemは、大文字・小文字を区別せず、Unicodeの正規化の形式もLinuxと異なる)。
+This spec defines the handling of case and Unicode for paths (source files, outputs, files in an ArtifactTree) and labels. The reason is that the file systems differ between the supported platforms macOS arm64 and Linux x86_64 (the default file system of macOS is case-insensitive, and its Unicode normalization form also differs from Linux).
 
-## 規則
+## Rules
 
-- pathとlabelは、**大文字・小文字を区別する、UTF-8の文字列**とする。
-- 大文字・小文字だけが異なるpathが、同じ入力のtreeや、同じ出力にある場合は、**どのplatformでもerror**とする。macOSで動かない構成が、Linuxだけで通ることを避けるためである。
-  - repositoryのsourceで、大文字・小文字だけが異なるfileがある場合も、同じ規則に従う([source snapshot](source-artifacts.md))。
-- Unicodeの正規化は、modelの中ではしない(byte列のまま扱う)。file systemが正規化の形式を変えて返す場合(macOS)は、読み取り時に、元の形へ戻して扱う。
-- 具体的な方法は[design](../../design/execution/action-spec.md)で決める。
+- A path and a label are **case-sensitive UTF-8 strings**.
+- If paths that differ only in case are in the same input tree or the same output, it is an **error on every platform**. This avoids a configuration that does not work on macOS passing only on Linux.
+  - The same rule applies when the repository's sources contain files that differ only in case ([source snapshot](source-artifacts.md)).
+- Unicode normalization is not performed inside the model (the bytes are handled as they are). When the file system returns names in a different normalization form (macOS), they are restored to the original form at read time.
+- The concrete method is decided in the [design](../../design/execution/action-spec.md).

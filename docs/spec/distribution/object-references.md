@@ -1,63 +1,63 @@
-# object references: 実体の所在と transport identity
+# object references: location of content and transport identity
 
-## 目的と scope
+## Purpose and scope
 
-opaque な Unison object、Action object、Artifact、ActionResult 等の実体を object storage に置き、broker protocol ではその参照を受け渡すための要件を定義する。社内 transport のための object identity と、長期保存する stable Action identity を混同しない。
+This defines the requirements for placing the content of opaque Unison objects, Action objects, Artifacts, ActionResult, and so on in object storage and passing their references in the broker protocol. Object identity for internal transport is not confused with the stable Action identity for long-term storage.
 
-## モデル
+## Model
 
-object reference は、少なくとも参照先の特定と検証、decode の可否判断に必要な情報を持つ。
+An object reference holds at least the information needed to identify and verify the referent and to judge whether it can be decoded.
 
 ```text
 ObjectReference
   digest
   size
   codec
-  runtime compatibility情報（必要なもの）
+  runtime compatibility information (as needed)
 ```
 
-broker が解釈するのはこの参照と制御情報であり、参照先の serialized payload ではない。実体の取得と必要な digest 検証は build tool / worker、storage adapter 側で行う。
+What the broker interprets is this reference and the control information, not the serialized payload of the referent. Fetching the content and the necessary digest verification are done on the build tool / worker and storage adapter side.
 
 ```text
 Action object / serialized value / Artifact bytes
-  ↓ object storageへ保存
+  ↓ store in object storage
 object reference
-  ↓ brokerを通して受け渡し
-workerが実体を取得
-  ↓ codec / runtime compatibilityを確認
-依存定義を補い、deserialize / 実行
+  ↓ pass through the broker
+worker fetches the content
+  ↓ check codec / runtime compatibility
+fill in dependent definitions, deserialize / run
 ```
 
-## 要件・制約
+## Requirements and constraints
 
-- digest は内容を特定・検証するために使い、size は実体の大きさを扱うために保持する。
-- codec には serialized bytes を decode するために必要な識別情報を持たせる。未設計の具体 schema は確定しない。
-- Unison value では、必要に応じて runtime / serialize format の compatibility 情報を参照に関連付ける。
-- 巨大 payload を base64 等で JSON / broker message へ埋め込まない。object storage からの直接 download、stream、bulk 処理を使う。
-- reference を受け渡すことは、参照先や依存 closure が既に存在することの証明ではない。publish と補填は別の責務として実装する。
-- CAS の content digest と ETag を同一視しない。CAS 固有の検証は [CAS](../storage/cas.md) を正本とする。
+- The digest is used to identify and verify the content, and the size is kept to handle the size of the content.
+- The codec holds the identification information needed to decode the serialized bytes. The concrete schema, which is not yet designed, is not fixed.
+- For Unison values, compatibility information of the runtime / serialize format is associated with the reference as needed.
+- Huge payloads are not embedded in JSON / broker messages by base64 or the like. Direct download from object storage, streaming, and bulk processing are used.
+- Passing a reference is not proof that the referent or its dependency closure already exists. Publishing and filling in are implemented as separate responsibilities.
+- The CAS content digest and the ETag are not treated as identical. The authoritative source for CAS-specific verification is [CAS](../storage/cas.md).
 
-## transport identity と Action identity の分離
+## Separation of transport identity and Action identity
 
-object reference と definition hash は、今回の value / 定義の transport や definition cache に有用である。一方、stable Action identity は、実行内容を長期的に比較・cache するための別の規約である。
+Object references and definition hashes are useful for transporting values / definitions and for the definition cache here. Stable Action identity, on the other hand, is a separate convention for comparing and caching execution content over the long term.
 
-Unison の serialize format、codec、runtime、配布方法が変わっても、それだけで無関係な Action Cache invalidation が起こらないようにする。反対に、同じ stable ActionSpec だからといって、異なる codec / runtime の serialized bytes が常に decode できることにもならない。
+Even if Unison's serialize format, codec, runtime, or distribution method changes, that alone must not cause unrelated Action Cache invalidation. Conversely, having the same stable ActionSpec does not mean that serialized bytes of a different codec / runtime can always be decoded.
 
 ```text
-社内 opaque transport
+Internal opaque transport
   object reference / definition hash / codec / runtime compatibility
 
 Action Cache
-  安定したcanonical ActionSpecに基づくAction identity
+  Action identity based on a stable canonical ActionSpec
 ```
 
-Action Cache key の定義は [Action Cache identity](../caching/action-cache-identity.md) を正本とし、ここでは新しい key 構成を定めない。
+The definition of the Action Cache key has [Action Cache identity](../caching/action-cache-identity.md) as its authoritative source, and no new key structure is defined here.
 
-## 未検証前提・未決事項
+## Unverified assumptions and open questions
 
-- digest、size、codec、runtime compatibility を表す具体的な reference schema。
-- serialized bytes と definition hash、依存 closure を storage 上でどう対応付けるか。
-- runtime 間で利用可能な codec と、互換性を判定する実装。
-- 多数の小 file に対する object 操作回数は実測し、bulk 化の対象と効果を決める。
+- The concrete reference schema expressing digest, size, codec, and runtime compatibility.
+- How to map serialized bytes, definition hashes, and dependency closures on the storage.
+- The codecs usable across runtimes and the implementation that judges compatibility.
+- The number of object operations for many small files is measured, and the targets and effects of bulking are decided.
 
-関連: [broker protocol](broker-protocol.md)、[runtime compatibility](runtime-compatibility.md)、[definition loading](definition-loading.md)。
+Related: [broker protocol](broker-protocol.md), [runtime compatibility](runtime-compatibility.md), [definition loading](definition-loading.md).

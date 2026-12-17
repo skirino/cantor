@@ -1,58 +1,58 @@
 # Planning
 
-## 目的とscope
+## Purpose and scope
 
-この領域は、queryから必要なbuild定義やtargetを評価・発見し、今回のbuildに必要なgraphを得るまで(動的な拡張を含む)を定義する。
+This area defines everything from evaluating and discovering, from a query, the build definitions and targets needed, to obtaining the graph needed for this build (including dynamic expansion).
 
-外部labelからbuild sourceを特定する具体的な規則は[build sources](../build-sources/spec.md)に、Actionをworkerへ割り当ててからの実行は[execution](../execution/spec.md)に属する。
+The concrete rules for identifying the build source from an external label belong to [build sources](../build-sources/spec.md), and execution after an Action is assigned to a worker belongs to [execution](../execution/spec.md).
 
-## 基本原則
+## Basic principles
 
-repository全体を評価した仮想的なgraphを事前にmaterializeする必要はない。graphは、queryに応じたlazyな評価・discoveryと、Action出力を入力にする[動的graph拡張](dynamic-graph.md)によって、確定済みの部分への追加として広がる。確定済みの部分は変更しない。
+There is no need to materialize in advance a virtual graph obtained by evaluating the whole repository. The graph grows as additions to the frozen part, through lazy evaluation and discovery according to the query and through [dynamic graph expansion](dynamic-graph.md), which takes Action outputs as input. The frozen part is not changed.
 
 ```text
-query解決
+Query resolution
   ↓
-必要な定義のload / target instantiation / discovery
+Load the necessary definitions / target instantiation / discovery
   ↓
-部分graphの確定 / 検証
+Freeze / validate the partial graph
   ↓
-Action実行 ⇄ 動的graph拡張(追加分を検証して確定)
+Run Actions ⇄ dynamic graph expansion (validate and freeze the additions)
 ```
 
-詳細は[graph freezing](graph-freezing.md)と[動的graph拡張](dynamic-graph.md)に従う。
+Details follow [graph freezing](graph-freezing.md) and [dynamic graph expansion](dynamic-graph.md).
 
-## discoveryと動的graph拡張の分担
+## Division of roles between discovery and dynamic graph expansion
 
-graphにtargetやedgeを追加する経路は、二つある。どちらも残し、入力で使い分ける。
+There are two paths for adding targets and edges to the graph. Both are kept, and they are used according to the input.
 
-- **discovery**: source / configだけから決まる情報を、Actionを実行する前に得る。
-- **動的graph拡張**: Actionの出力に依存する情報を、そのActionの完了後に得る。
+- **Discovery**: obtains, before running Actions, information determined only by source / config.
+- **Dynamic graph expansion**: obtains, after an Action completes, information that depends on the output of that Action.
 
-| | discovery | 動的graph拡張 |
+| | Discovery | Dynamic graph expansion |
 | --- | --- | --- |
-| 入力 | source / config(Action出力は使わない) | 確定したArtifactの内容(基本はJSON) |
-| 評価する時点 | Actionの実行前 | 入力のArtifactを作るActionの完了後 |
-| 実行の形 | plan側の処理。Unison製ruleまたは外部process | plan側の処理(Build abilityの範囲)。Actionではない |
-| read-only queryへの反映 | する | しない(拡張前のgraphとして扱う) |
-| 読めるfile | source snapshotの範囲。読んだものを読み取り集合として記録する | 宣言したArtifactだけ |
-| 連鎖 | 反復の範囲と終了検出は未決 | しない(既存のtargetにだけ付ける) |
-| cache | [discovery cache](../caching/discovery-cache.md) | [instantiation cache](../caching/instantiation-cache.md) |
+| Input | source / config (Action outputs are not used) | The content of frozen Artifacts (basically JSON) |
+| When evaluated | Before the Action runs | After the Action that produces the input Artifact completes |
+| Form of execution | Plan-side processing. A Unison rule or an external process | Plan-side processing (within the scope of the Build ability). Not an Action |
+| Reflected in read-only queries | Yes | No (treated as the pre-expansion graph) |
+| Files that can be read | The scope of the source snapshot. What was read is recorded as the read set | Only declared Artifacts |
+| Chaining | The scope of iteration and termination detection are undecided | No (attached only to existing targets) |
+| Cache | [discovery cache](../caching/discovery-cache.md) | [instantiation cache](../caching/instantiation-cache.md) |
 
-使い分けの規則:
+Rules for choosing:
 
-- 結果がsource / configだけで決まり、queryからも見えてほしい情報(import解析による依存、lockfileからのtarget、package規則によるtarget)は、discoveryで得る。graphはActionの実行前に確定・検証できる。
-- 結果がAction出力に依存する情報(generatorが作るtarget、生成物の内容による依存)は、動的graph拡張で得る。
-- source / configだけで決まる情報を、解析Actionと動的graph拡張で得ることも妨げない。ただし、その結果はread-only queryに反映されず、解析Actionの完了まで確定しない。
-- discoveryはAction出力を入力にしない。Action出力を使う処理を、discoveryとして扱わない。
+- Information whose result is determined only by source / config and which should also be visible from queries (dependencies from import analysis, targets from lockfiles, targets from package rules) is obtained by discovery. The graph can be frozen and validated before Actions run.
+- Information whose result depends on Action outputs (targets created by a generator, dependencies depending on the content of generated products) is obtained by dynamic graph expansion.
+- It is not prevented to obtain information determined only by source / config through an analysis Action and dynamic graph expansion. However, the result is not reflected in read-only queries and is not frozen until the analysis Action completes.
+- Discovery does not take Action outputs as input. Processing that uses Action outputs is not treated as discovery.
 
-詳細は[Target discovery](target-discovery.md)と[動的graph拡張](dynamic-graph.md)に従う。
+Details follow [Target discovery](target-discovery.md) and [dynamic graph expansion](dynamic-graph.md).
 
-## Spec一覧
+## Spec list
 
-- [Query解決](query-resolution.md)
+- [Query resolution](query-resolution.md)
 - [Lazy evaluation](lazy-evaluation.md)
 - [Target discovery](target-discovery.md)
 - [Graph freezing](graph-freezing.md)
-- [動的graph拡張](dynamic-graph.md)
-- [Graph検証とread-only query](graph-validation.md)
+- [Dynamic graph expansion](dynamic-graph.md)
+- [Graph validation and read-only queries](graph-validation.md)

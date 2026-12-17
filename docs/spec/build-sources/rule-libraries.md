@@ -1,23 +1,23 @@
-# rule libraryの入手
+# Obtaining rule libraries
 
-## 目的とscope
+## Purpose and scope
 
-BUILD.uが依存するUnison製のrule libraryを、どこから、どのように入手して固定するかを定義する。Actionが使うtoolchainや外部依存の入手は、[network取得とtoolchainの入手](../hermeticity/network-fetch.md)に従う。
+Defines where and how the Unison rule libraries that BUILD.u depends on are obtained and pinned. Obtaining the toolchains and external dependencies that Actions use follows [network fetch and obtaining toolchains](../hermeticity/network-fetch.md).
 
-## 方針
+## Policy
 
-rule libraryは、**Unison Share**から入手することを標準とする。取得、版の固定、依存の解決は、Unison(UCM)の仕組みに任せる。cantor-build独自のpackage managerや、`rules_*`のような別のversion管理の仕組みを持たない。
+Rule libraries are obtained from **Unison Share** as the standard. Fetching, pinning of versions and resolution of dependencies are left to Unison (UCM) mechanisms. cantor-build has no package manager of its own, and no separate version management mechanism such as `rules_*`.
 
-- Unisonのcodeは内容のhashで同一性が決まる。そのため、libraryの版の違いを、名前やversion番号の解決ではなく、definitionのhashで扱える。
-- 使うlibraryの版は、**repositoryの中に記録する**。UCMのcodebaseは、repositoryの外にある派生物であり、記録から作り直せる。buildは、記録された版のlibraryだけを使う。
-- 記録は、libraryの版(Shareのrelease)と、その内容から決まるhashを含み、build toolは、codebaseのlibraryがhashと一致することを確認してから使う。UCMは、この不一致を検出しないため、build toolが検査する。一致しなければ、buildを始めずに、errorとする。
-- 利用者がrule libraryを入手・更新する操作は、UCMの仕組みを通じて行う。[UCM](ucm.md)と同様に、利用者がUCMの存在を意識しなくて済むことが望ましいが、UCMを直接使うことは妨げない。
+- The identity of Unison code is determined by the hash of its content. Therefore a difference in library versions can be handled by the hash of the definitions rather than by resolving names or version numbers.
+- The versions of the libraries used are **recorded inside the repository**. The UCM codebase is a derived artifact outside the repository and can be rebuilt from the record. A build uses only the libraries of the recorded versions.
+- The record contains the library version (a Share release) and the hash determined from its content, and the build tool checks that the library in the codebase matches the hash before using it. UCM does not detect this mismatch, so the build tool checks it. If they do not match, it is an error, and the build is not started.
+- Operations by which a user obtains or updates a rule library go through UCM mechanisms. As with [UCM](ucm.md), it is preferable that users need not be aware of the existence of UCM, but using UCM directly is not prevented.
 
-## 取得の位置付け
+## Position of fetching
 
-rule libraryの取得は、plan側の処理であり、Actionではない。取得したlibraryは、固定された版のhashで検証できなければならない。固定された版と異なる内容は使わない。取得済みのlibraryがlocalにあれば、取得元が失われていてもbuildできる([network取得](../hermeticity/network-fetch.md)の方針と同じ)。
+Fetching a rule library is processing on the plan side and is not an Action. A fetched library must be verifiable by the hash of the pinned version. Content that differs from the pinned version is not used. If an already-fetched library is available locally, the build can proceed even if the source is lost (the same policy as [network fetch](../hermeticity/network-fetch.md)).
 
-## 未決事項
+## Open questions
 
-- Unison Share以外の置き場(社内のregistry、他のrepository)を使う場合の扱い。必要になるまで後回しとする。
-- plan側のnetwork accessの方針と、認証が必要なlibraryの扱い。
+- How to handle locations other than Unison Share (an in-house registry, another repository). Deferred until needed.
+- The policy for network access on the plan side, and the handling of libraries that require authentication.

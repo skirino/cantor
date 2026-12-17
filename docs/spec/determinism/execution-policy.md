@@ -1,12 +1,12 @@
-# ExecutionPolicyとtestの区別
+# ExecutionPolicy and distinguishing tests
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、必要な Action / test にだけ deterministic / chaos 実行を選択するための実行 policy と、native testとの違いを定める。deterministic executorをbuild system全体の成立条件や必須backendにはしない。
+This spec defines the execution policy for selecting deterministic / chaos execution only for the Actions / tests that need it, and the difference from native tests. The deterministic executor is not made a precondition of the whole build system or a required backend.
 
 ## ExecutionPolicy
 
-Linux x86_64 では、Hermit を選択的な実行 policy として実験する。
+On Linux x86_64, Hermit is tried as a selective execution policy.
 
 ```text
 ExecutionPolicy
@@ -15,31 +15,31 @@ ExecutionPolicy
   | Chaos HermitConfig Seed
 ```
 
-全 Action に deterministic executor を一律適用しない。初期は codegen、flaky test、reproducibility 確認、故障実行の debug 等へ限定し、対応範囲と performance を実 workload で検証する。
+A deterministic executor is not applied uniformly to all Actions. Initially it is limited to codegen, flaky tests, reproducibility checks, debugging of failing runs, etc., and the supported range and performance are verified on real workloads.
 
-Action 内の大規模並列 build を一つの deterministic Action にするより、独立した Action を外側の engine で並列実行する構成を優先する。Hermitに適用する詳細な設定とAction keyは[Hermitによるselective execution](hermit.md)を正本とする。
+Rather than making a large parallel build inside an Action into one deterministic Action, a configuration that runs independent Actions in parallel with an outer engine is preferred. The detailed settings applied to Hermit and the Action key are defined by [selective execution with Hermit](hermit.md), which is the authoritative source.
 
-## ExecutionPolicyとplatform
+## ExecutionPolicy and platform
 
-`Deterministic` / `Chaos`は、Actionのplatform(configurationに対応する)がLinux x86_64の場合だけ使える。対応していないplatformのActionに指定された場合は、**errorとする**。
+`Deterministic` / `Chaos` can be used only when the platform of the Action (corresponding to the configuration) is Linux x86_64. If it is specified for an Action on an unsupported platform, **it is an error**.
 
-- `Normal`へのfallbackや、別platformのworkerへの黙った切替はしない。policyはAction keyに入る意味の違いであり、configuration / platformの対応も変えないためである。
-- errorは、graphの検証時に、要求されたActionのplatformとpolicyの組から検出する。実行を始めてから失敗する形にはしない。
-- errorには、該当のtarget / Action、指定されたpolicy、そのplatform、対応しているplatformを含める。
-- 対応platformが増えた場合は、この規則の対象platformを更新する。
+- There is no fallback to `Normal` and no silent switch to a worker of another platform. This is because the policy is a difference in meaning that enters the Action key, and also does not change the correspondence of configuration / platform.
+- The error is detected at graph validation time, from the combination of the platform and the policy of the requested Action. It does not take the form of failing after execution has started.
+- The error includes the relevant target / Action, the specified policy, its platform, and the supported platforms.
+- When supported platforms are added, the target platforms of this rule are updated.
 
-policyを誰が選ぶか(rule作者がActionに固定するか、利用者がbuild / testの指定で選ぶか)は未決である。どちらの場合も、上のerror規則は変わらない。
+Who selects the policy (whether the rule author fixes it in the Action, or the user selects it in the build / test invocation) is undecided. In either case, the error rule above does not change.
 
-## testの区別
+## Distinguishing tests
 
-| test 実行 | 確認する対象 |
+| Test execution | What it checks |
 | --- | --- |
-| native | 実際の並列性・performance |
-| deterministic | 固定 seed / schedule による再現性 |
-| chaos | 複数の再現可能な schedule の探索 |
+| native | Actual parallelism and performance |
+| deterministic | Reproducibility with a fixed seed / schedule |
+| chaos | Exploration of multiple reproducible schedules |
 
-`test + seed` を独立 Action にすれば、chaos 探索も cache・並列実行できる。固定 schedule で毎回成功することは race がないことの証明ではないため、deterministic test と探索用 test を混同しない。
+If `test + seed` is made an independent Action, chaos exploration can also be cached and run in parallel. Passing every time with a fixed schedule is not a proof that there is no race, so deterministic tests and exploratory tests must not be confused.
 
-## 非標準executorの位置付け
+## Position of non-standard executors
 
-DeCl は deterministic な machine code と専用 runtime API の基盤であり、通常の Linux build / test をそのまま包む代替 executor ではない。rr は record 後の replay には有用だが、初回実行の determinism を保証しない。DetTrace、Antithesis を含め、これらは標準 Action executor とせず、将来の研究・debug 統合の参考とする。
+DeCl is a base for deterministic machine code and a dedicated runtime API, and is not an alternative executor that wraps ordinary Linux builds / tests as they are. rr is useful for replay after recording, but does not guarantee determinism of the first run. Including DetTrace and Antithesis, these are not made standard Action executors and serve as a reference for future research and debugging integration.

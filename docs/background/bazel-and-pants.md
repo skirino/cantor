@@ -1,37 +1,37 @@
-# Bazel / Pantsに感じたpain points
+# Pain points felt with Bazel / Pants
 
-この文書は、cantor-buildの設計動機を記録する背景資料であり、Bazel / Pantsとの完全な機能比較ではない。規約の正本は各[spec](../spec/planning/spec.md)とする。
+This document is background material recording the design motivation of cantor-build, and is not a complete feature comparison with Bazel / Pants. The authoritative source of conventions is each [spec](../spec/planning/spec.md).
 
-中心となる不満は、「生成されたsource fileを一切利用できない」ことではない。**汎用Actionの生成物に必要なProviderを直接付けて、その公開情報を通常の値として後続のbuild定義へ渡しにくい**ことである。
+The central complaint is not that "generated source files cannot be used at all". It is that **it is hard to attach the necessary Provider directly to the output of a generic Action and pass its public information as an ordinary value to later build definitions**.
 
-## 汎用Actionと言語別Providerの間の段差
+## The gap between generic Actions and language-specific Providers
 
-- Bazelの標準`genrule`では、生成物をfile群としてconsumerに渡せる一方、`PyInfo`のような言語別Providerを自由に構成して返すには、Action登録とProvider返却を行う独自Starlark ruleが必要になる。
-- Pants 2.33の標準`shell_command`は出力を`FileSourceField`として生成する。Python sourceとして消費するには`experimental_wrap_as_python_sources`などを挟み、用途に合うwrapperがなければplugin側での対応が必要になる。
-- その結果、「generatorは汎用Actionで十分なのに、言語ruleのconsumerに合わせるためだけに独自ruleやwrapperを追加する」というboilerplateが生じる。問題は処理の実行速度より、targetとProviderを構成するための抽象化・表現力である。
+- With Bazel's standard `genrule`, the outputs can be passed to consumers as a group of files, but to freely construct and return a language-specific Provider such as `PyInfo`, a custom Starlark rule that registers Actions and returns the Provider is needed.
+- Pants 2.33's standard `shell_command` generates its output as a `FileSourceField`. To consume it as Python sources, something like `experimental_wrap_as_python_sources` has to be inserted, and if no wrapper fits the use, a plugin-side change is needed.
+- As a result, boilerplate arises: "a generic Action is enough for the generator, but a custom rule or wrapper has to be added just to match the consumer of the language rule". The problem is not the execution speed of the processing but the abstraction and expressiveness for constructing targets and Providers.
 
-## Macro / build定義から参照できるmetadataの制限
+## Limits of the metadata that macros / build definitions can refer to
 
-- Bazelのmacroはtargetを宣言できるが、analysis後のdependencyのProviderを読めない。`native.existing_rule()`等は主に同一package内の宣言時attributeを読む仕組みであり、arbitraryな他packageの分析結果を通常の値として受け渡す仕組みではない。
-- PantsのBUILD macroはtarget宣言のための軽量な仕組みで、複雑なmetadata処理はengineのtyped rules APIを使うplugin側に回す設計になっている。
-- いずれも、build定義側で欲しいmetadataが見つかっても、そこから任意のActionや言語別Providerを同じ世界の関数として組み立てにくい。
+- A Bazel macro can declare targets, but cannot read the Providers of dependencies after analysis. `native.existing_rule()` and the like are mainly a mechanism for reading attributes at declaration time within the same package, and are not a mechanism for passing the analysis results of arbitrary other packages as ordinary values.
+- Pants BUILD macros are a lightweight mechanism for declaring targets, and the design leaves complex metadata processing to plugins that use the engine's typed rules API.
+- In either case, even if the build definition side finds the metadata it wants, it is hard to assemble arbitrary Actions or language-specific Providers from it as functions in the same world.
 
-## Rule作者とbuild記述者の世界の分離
+## Separation of the worlds of rule authors and build writers
 
-Bazelはmacroとruleの双方をStarlarkで書けるが、loading / analysis / executionで利用できる情報と操作は分かれている。PantsでもBUILD macroとengine pluginは役割が異なる。
+Bazel can write both macros and rules in Starlark, but the information and operations available in loading / analysis / execution are separate. In Pants too, BUILD macros and engine plugins have different roles.
 
-このため、言語ruleとcustom ruleの知識だけでなく、各systemのphase、field、Provider、intrinsic APIに合わせた拡張方法も必要になる。
+For this reason, in addition to knowledge of language rules and custom rules, extension methods that fit each system's phases, fields, Providers, and intrinsic APIs are needed.
 
-今回の構想では、coreへ言語専用の特権機能を持ち込まず、言語依存処理を通常のrule libraryとして分離する。Unison製ruleではbuild定義と同じ言語の通常の関数として書き、外部processが適する場合には、同じcoreに接続するversioned JSON adapterとして扱う。
+In the present concept, no language-specific privileged features are brought into the core, and language-dependent processing is separated as ordinary rule libraries. Unison rules are written as ordinary functions in the same language as the build definitions, and where an external process is suitable, it is handled as a versioned JSON adapter that connects to the same core.
 
-## Pain pointとしない点
+## What is not treated as a pain point
 
-- Bazelでは`py_library.srcs`がgenerated source filesを許容し、静的に指定できる生成fileを`genrule`から渡せる。
-- Pants 2.33では`shell_command -> experimental_wrap_as_python_sources -> python_tests`による生成Python sourceのimportが動作することを確認した。
-- したがって、課題は生成sourceの可否やfileの再生成ではなく、**任意のAction結果に言語別の意味を与え、必要な公開情報を直接構成・参照できるか**である。
-- phase分離やrule APIの責務分割には依存追跡、incremental evaluation、並列化上の利点がある。この構想は、それらを全て否定するのではなく、`Target<P>`と、確定した部分graph(動的拡張で追加される)、query起点のlazy evaluationによって、別の形で両立させることを目指す。
+- In Bazel, `py_library.srcs` accepts generated source files, and files that can be statically specified can be passed from `genrule`.
+- In Pants 2.33, we confirmed that importing generated Python sources via `shell_command -> experimental_wrap_as_python_sources -> python_tests` works.
+- Therefore, the issue is not whether generated sources are possible or regenerating files, but **whether language-specific meaning can be given to the result of an arbitrary Action, and whether the necessary public information can be constructed and referenced directly**.
+- Phase separation and the division of responsibilities of the rule API have advantages for dependency tracking, incremental evaluation, and parallelization. This concept does not deny all of them, but aims to reconcile them in a different form through `Target<P>`, the frozen partial graph (added by dynamic expansion), and query-rooted lazy evaluation.
 
-参考:
+References:
 
 - [Bazel rules](https://bazel.build/extending/rules)
 - [Bazel native module](https://bazel.build/rules/lib/toplevel/native)

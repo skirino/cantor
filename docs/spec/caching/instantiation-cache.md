@@ -1,35 +1,35 @@
 # instantiation cache
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、target ID とその definition から `Target<P>` / `TargetSpec` を計算する target instantiation の結果の再利用を扱う。compile cache、discovery cache、Action Cache とは別に、instantiation が依存する入力を識別する。
+This spec covers reuse of the results of target instantiation, which computes `Target<P>` / `TargetSpec` from a target ID and its definition. Separately from the compile cache, discovery cache, and Action Cache, it identifies the inputs that instantiation depends on.
 
-target instantiation は plan 構築側の計算であり、Action(外部実行)ではない。結果の再利用は最適化であり、必要性は PoC の測定後に判断する。保存先は[`plan-cache/`](../storage/logical-stores.md)である。
+Target instantiation is computation on the plan construction side and is not an Action (external execution). Reusing results is an optimization, and its necessity is judged after PoC measurements. The storage location is [`plan-cache/`](../storage/logical-stores.md).
 
-## モデル
+## Model
 
-instantiation cache は、target ID、定義の version、configuration、依存する discovery 結果等から作る。結果を再利用しても、必要な依存 closure の graph と正規化済みの target 表現は、cache を使わない instantiation と同じでなければならない。
+The instantiation cache is built from the target ID, the version of the definition, the configuration, the discovery results depended on, and so on. Even when a result is reused, the graph of the necessary dependency closure and the normalized target representation must be the same as in instantiation without the cache.
 
-同じ target が複数の dependency から参照されるなら、target ID 等で memoize して一度だけ instantiate する。Unison は strict 評価が基本であり、明示的な thunk によって遅延するため、必要時の instantiation と memoization を cache hit の有無にかかわらず明示する。
+If the same target is referenced from multiple dependencies, it is memoized by target ID and so on and instantiated only once. Unison is basically strictly evaluated and defers by explicit thunks, so instantiation and memoization on demand are made explicit regardless of whether there is a cache hit.
 
-## 読み取り集合による再利用の判定
+## Reuse judgment by read set
 
-target instantiationは、`Build` abilityを通じてsource / configを読める([typed rule](../language-rules/typed-unison-rules.md))。読んだものは、[discoveryと同じ](../planning/target-discovery.md)読み取り集合として記録される。
+Target instantiation can read source / config through the `Build` ability ([typed rule](../language-rules/typed-unison-rules.md)). What is read is recorded as a read set, [the same as in discovery](../planning/target-discovery.md).
 
-- instantiationの結果は、読み取り集合と対にして保持する。
-- 再利用するのは、読み取り集合(読んだfileの内容digest、列挙したdirectoryの結果、存在しなかったpath)が、現在のsnapshotと完全に一致する場合に限る。一つでも異なれば、再度instantiationする。
-- 読み取り集合に含まれないfileの変更は、再利用を妨げない。
-- rule libraryや定義の違いは、Unisonの定義のhashとして、keyに入る。
-- 照合は、要求targetのinstantiationに必要なfileだけを対象にし、repository全域の走査を必要としない。
+- The result of instantiation is kept paired with the read set.
+- Reuse happens only when the read set (the content digests of the files read, the results of the directories listed, and the paths that did not exist) exactly matches the current snapshot. If even one differs, instantiation is run again.
+- A change to a file not included in the read set does not prevent reuse.
+- Differences in the rule library or definitions go into the key as the hash of the Unison definition.
+- Checking covers only the files necessary for instantiation of the requested target, and does not require scanning the whole repository.
 
-## 要件・制約
+## Requirements and constraints
 
-cache によって全 target の eager 登録や全 target list の生成を必要としてはならない。query 起点の target instantiation を維持し、要求 target の依存 closure に必要な target だけを instantiate する。
+The cache must not require eager registration of all targets or generation of a list of all targets. Query-driven target instantiation is maintained, and only the targets necessary for the dependency closure of the requested target are instantiated.
 
-key には、対象定義だけでなく、instantiation が参照する configuration と discovery dependency を反映する。依存する discovery 結果が変わった場合に古い結果をそのまま使わないことが必要だが、その追跡方法は確定していない。
+The key reflects not only the target definition but also the configuration and discovery dependencies that instantiation refers to. It is necessary not to use an old result as is when a depended-on discovery result changes, but how to track this is not settled.
 
-target instantiation の結果を IR 生成や Action Cache と同一の key で扱わない。[動的 graph 拡張](../planning/dynamic-graph.md)の結果は、入力 Artifact の内容 digest と拡張の定義・configuration を鍵に cache できる。ただし、拡張を経ずに Action 出力から Provider や target を再計算する経路を、cache の更新方法として追加しない。
+The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts and the definition and configuration of the expansion. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
 
-## 未決事項
+## Open questions
 
-- instantiation cache の依存追跡と invalidation をどう実装するか。definition、rule library、repo 共通設定、configuration、package / discovery 定義の変更を、どの単位で結果へ伝えるかを決める必要がある。一つの build は単一の configuration を使うため、configuration は key の入力であり、configuration ごとの部分 graph や依存式を持たせる必要はない。
+- How to implement dependency tracking and invalidation of the instantiation cache. It must be decided at what granularity changes to definitions, rule libraries, repo-wide settings, configuration, and package / discovery definitions are propagated to results. Since one build uses a single configuration, the configuration is an input of the key, and there is no need to keep partial graphs or dependency expressions per configuration.

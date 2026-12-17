@@ -1,10 +1,10 @@
-# typed rule の API 形
+# API shape of typed rules
 
-対応する spec: [Unison製 typed rule](../../spec/language-rules/typed-unison-rules.md)
+Corresponding spec: [Typed rules written in Unison](../../spec/language-rules/typed-unison-rules.md)
 
-満たす要件: 言語 rule を通常の library 関数として構成し、plan 構築で許される操作を `Build` 相当の ability に限定する。
+Requirement satisfied: language rules are composed as ordinary library functions, and the operations allowed during plan construction are limited to an ability equivalent to `Build`.
 
-以下は API の形を示す**概念的な Haskell 例**であり、確定した Unison の型や構文ではない。`Plan` は plan 構築の文脈を概念的に表す。
+The following is a **conceptual Haskell example** showing the shape of the API; it is not a final Unison type or syntax. `Plan` conceptually represents the context of plan construction.
 
 ```haskell
 pythonLibrary
@@ -20,11 +20,11 @@ generated <- codeGenerator GeneratorSpec
 
 ## Build ability
 
-Unison 実装では、plan 構築を `Build` 相当の ability に限定し、その handler で graph への追加と memoization だけを許可する構成を試す。この制限は言語内の構造化であり、OS security sandbox ではない。
+In the Unison implementation, we try a structure in which plan construction is limited to an ability equivalent to `Build`, and its handler permits only addition to the graph and memoization. This restriction is structuring within the language, not an OS security sandbox.
 
-## 未決(design で決める)
+## Open questions (to be decided in the design)
 
-- (決定済み: [dynamic-expansion](dynamic-expansion.md)。Artifact の内容は、拡張関数の引数として渡す)確定済み Artifact の JSON を読む操作の型 signature。
-- `Build` ability に追加する、source / config を読む操作(file の読み取り、directory の列挙、存在確認)の型 signature と、handler が読み取り集合を記録する方法。
-- (決定済み: [dynamic-expansion](dynamic-expansion.md))拡張点を宣言する型。
-- 未確定の Artifact を読もうとしたときの待機を、ability handler でどう実現するか(中断と再開)。
+- (Decided: [dynamic-expansion](dynamic-expansion.md). The content of an Artifact is passed as an argument of the expansion function.) The type signature of the operation that reads the JSON of a frozen Artifact.
+- The type signatures of the operations that read sources / config, to be added to the `Build` ability (reading a file, listing a directory, checking existence), and how the handler records the read set.
+- (Decided: [dynamic-expansion](dynamic-expansion.md).) The type that declares an expansion point.
+- How the ability handler implements waiting when it tries to read an Artifact that is not yet frozen (interruption and resumption).

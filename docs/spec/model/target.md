@@ -1,55 +1,55 @@
-# Target とその共通表現
+# Target and its common representation
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、typed rule が扱う `Target<P>` と、engine core が扱う `TargetSpec` の関係を定義する。また、label、attributes、dependencies、target identity がそれぞれ何を表すかを明確にする。個別言語の attribute 意味や、Action の実行方式はここでは定めない。
+This spec defines the relationship between `Target<P>`, handled by typed rules, and `TargetSpec`, handled by the engine core. It also clarifies what label, attributes, dependencies, and target identity each represent. The meaning of attributes of individual languages and the execution method of Actions are not defined here.
 
-## typed rule の `Target<P>`
+## `Target<P>` of typed rules
 
-Unison製の typed rule 層では、target を label と宣言時 attribute の集合だけでなく、`TargetId` と型付きの公開情報 `P` を持つ値 `Target<P>` として扱う。型の形の例は [design: Target の表現](../../design/model/target.md) を参照する。
+In the Unison typed rule layer, a target is handled not just as a label and a set of declaration-time attributes, but as a value `Target<P>` that has a `TargetId` and typed public information `P`. For an example of the shape of the type, see [design: representation of Target](../../design/model/target.md).
 
-`P` は、consumer が必要とする意味ある interface を表す。例えば source を表す Artifact、import paths、dependencies、compile / package artifacts、entry points が含まれうる。これらは生成方法ではなく利用方法に対応する情報なので、手書き source、generator、外部 package のいずれから生成された target でも、同じ型の公開情報を提供できる。
+`P` represents the meaningful interface that consumers need. For example, it can include an Artifact representing a source, import paths, dependencies, compile / package artifacts, and entry points. Since this is information corresponding to how a target is used, not how it is generated, a target generated from handwritten sources, a generator, or an external package can all provide public information of the same type.
 
-利用側は、label から repository を検索して公開情報の辞書を読むのではなく、rule 関数が返した `Target<P>` の値を使う。Provider の構成と汎用 Action への付与は、[汎用 Action と Provider](provider-and-action.md)で定義する。
+The consumer uses the `Target<P>` value returned by the rule function, instead of searching the repository by label and reading a dictionary of public information. The composition of Providers and attaching them to generic Actions are defined in [generic Action and Provider](provider-and-action.md).
 
-## core の `TargetSpec`
+## `TargetSpec` of the core
 
-engine core が依存解決と実行計画の構築に使う共通表現は、label、kind / kind version、attributes、dependencies、declared artifacts、actions を持つ。各要素の責務は次のとおり。
+The common representation the engine core uses for dependency resolution and building the execution plan has label, kind / kind version, attributes, dependencies, declared artifacts, and actions. The responsibility of each element is as follows.
 
-- `label` は target を指定し、依存を解決するための名前である。
-- `kind` と `kind version` は、言語依存 adapter が attributes を解釈・検証する際の種別と version を示す。
-- `attributes` は target の宣言内容を保持する。個別 kind の必須属性や型は core ではなく言語依存 adapter が検証する。
-- `dependencies` は他 target への明示的な依存を表し、必要な依存 closure を解決する入力になる。
-- 標準の公開情報(既定の出力、test情報)は、coreが解釈する公開情報である([標準の公開情報](#標準の公開情報))。
-- `declared artifacts` と `actions` は、target に関連付けられた生成物の宣言と処理の記述を保持する。
+- `label` is the name for specifying a target and resolving dependencies.
+- `kind` and `kind version` indicate the kind and version used when the language-dependent adapter interprets and validates attributes.
+- `attributes` hold the declared content of the target. The required attributes and types of an individual kind are validated by the language-dependent adapter, not by the core.
+- `dependencies` represent explicit dependencies on other targets and are the input for resolving the necessary dependency closure.
+- The standard public information (the default output and test information) is public information interpreted by the core ([standard public information](#standard-public-information)).
+- `declared artifacts` and `actions` hold the declaration of products and the description of processing associated with the target.
 
-core は `Target<P>` の `P` や `python.library` 等の言語固有 attributes の意味を解釈しない。typed rule と外部 rule adapter は、この `TargetSpec` / `ActionSpec` に正規化する。
+The core does not interpret `P` of `Target<P>` or language-specific attributes such as `python.library`. The typed rule and the external rule adapter normalize into this `TargetSpec` / `ActionSpec`.
 
-## 標準の公開情報
+## Standard public information
 
-engine coreは`P`を解釈しない。一方、`build` / `test`など、言語に依存しない操作のために、coreが解釈する**標準の公開情報**を、`P`とは別に持つ。標準の公開情報は`TargetSpec`の一部である。
+The engine core does not interpret `P`. On the other hand, for language-independent operations such as `build` / `test`, it holds **standard public information** interpreted by the core, separately from `P`. The standard public information is part of `TargetSpec`.
 
-- **既定の出力**: `build <target>`が作る出力([既定の出力](../execution/build-results.md))。
-- **test情報**: そのtargetがtestであることと、testの実行に必要な情報([testの宣言](../execution/build-results.md#testの宣言))。
+- **Default output**: the output that `build <target>` creates ([default output](../execution/build-results.md)).
+- **Test information**: that the target is a test, and the information needed to run the test ([declaring a test](../execution/build-results.md#test-declaration)).
 
-ruleは、言語固有の`P`と、標準の公開情報の両方を返す。標準の公開情報を持たないtargetも作れる。標準の公開情報の種類を増やす場合は、engine coreの変更を伴うため、必要性を確認した上で加える。
+A rule returns both the language-specific `P` and the standard public information. A target without standard public information can also be created. Increasing the kinds of standard public information involves a change to the engine core, so it is added after confirming the need.
 
-## 依存の制限(visibility)
+## Restricting dependencies (visibility)
 
-初期は、依存の制限(Bazelの`visibility`のような、どのpackageのtargetが、そのtargetに依存してよいかを制限する仕組み)を持たない。どのtargetも、他の任意のtargetに依存できる。
+Initially there is no restriction on dependencies (a mechanism like Bazel's `visibility` that restricts which packages' targets may depend on a target). Any target can depend on any other target.
 
-後から追加できるよう、未決事項とする。追加する場合は、targetの宣言と依存解決の検証として加え、Actionの実行やcacheの規則は変えない。
+So that it can be added later, it is an open question. If added, it is added as validation of target declarations and dependency resolution, and the rules of Action execution and caching are not changed.
 
-## target identity と依存解決
+## Target identity and dependency resolution
 
-`TargetId` は、instantiation・依存解決において「どの target か」を指す名前であり、label と configuration の組で識別される。初期は一つの build が単一の configuration(利用者の指定、無ければ既定)に限るため、実質的には label で識別される。build / test の対象は label から対象 target を解決し、宣言された dependencies をたどって `TargetId` を特定する。共有された dependency は同じ target として扱い、同一 build 内で評価を一度だけ行う(`TargetId` を単位に memoize できる)。
+`TargetId` is the name that indicates "which target" in instantiation and dependency resolution, and is identified by the pair of label and configuration. Initially a build is limited to a single configuration (the user's specification, or the default if none), so in effect it is identified by label. The target of build / test is resolved from the label, and `TargetId` is identified by following the declared dependencies. A shared dependency is treated as the same target, and evaluation is done only once in the same build (it can be memoized per `TargetId`).
 
-`TargetId` は評価結果や Action の identity ではない。Action の identity(Action Cache key)は[Action Cache の identity](../caching/action-cache-identity.md)に従い、入力や command の内容から決まる。動的 graph 拡張で追加された target も label で識別され、入力 Artifact の digest には依存しない。
+`TargetId` is not the identity of an evaluation result or of an Action. The identity of an Action (the Action Cache key) follows [identity of the Action Cache](../caching/action-cache-identity.md) and is determined from the content of inputs and the command. A target added by dynamic graph expansion is also identified by label and does not depend on the digest of the input Artifact.
 
-label の重複や未定義 dependency は、通常の build Action を開始する前に検証する。本 spec は label の新しい文法や package 構造を追加しない。外部 JSON では依存を依存 label として表現し、adapter が検証して共通表現の依存へ解決する。
+Duplicate labels and undefined dependencies are validated before starting a normal build Action. This spec does not add a new label grammar or package structure. In external JSON, a dependency is expressed as a dependency label, and the adapter validates it and resolves it to a dependency of the common representation.
 
-## 表現の境界
+## Boundary of representations
 
-`Target<P>` と `TargetSpec` は同じ target の異なる側面を担うが、相互に自動変換できるとは限らない。特に、実行時に得た `kind` 名だけから任意の型 `P` を持つ `Target<P>` を復元する仕組みは前提にしない。
+`Target<P>` and `TargetSpec` play different aspects of the same target, but they cannot necessarily be converted into each other automatically. In particular, a mechanism that restores a `Target<P>` with an arbitrary type `P` from only a `kind` name obtained at execution time is not assumed.
 
-外部 rule から target を追加する際の JSON 表現と検証は、[外部 rule process と versioned JSON](../language-rules/external-rule-process.md)を参照する。metadata のうち plan 構築時に公開できる範囲は、[metadata の3段階](metadata.md)を参照する。
+For the JSON representation and validation when adding targets from an external rule, see [external rule process and versioned JSON](../language-rules/external-rule-process.md). For the range of metadata that can be exposed at plan construction time, see [the three stages of metadata](metadata.md).

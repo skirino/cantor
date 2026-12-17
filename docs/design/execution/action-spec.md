@@ -1,8 +1,8 @@
-# ActionSpec / ActionResult の構成
+# Structure of ActionSpec / ActionResult
 
-対応する spec: [Action semanticsとREAPIとの境界](../../spec/execution/action-semantics.md)
+Corresponding spec: [Action semantics and the boundary with REAPI](../../spec/execution/action-semantics.md)
 
-満たす要件: 外部実行と Action Cache のために、local / remote で共通の Action 表現を持つ。
+Requirement satisfied: for external execution and the Action Cache, have a common Action representation for local / remote.
 
 ```text
 ActionSpec
@@ -23,81 +23,81 @@ ActionResult
   execution metadata
 ```
 
-## 未整理の論点
+## Unsorted issues
 
-- spec では、plan 時の `ActionSpec`(入力は Artifact 参照)と、実行時に入力を digest へ解決した値(Action key と Action object の元)を区別する。これらを別の型・名前にするか、同じ型の状態違いにするか決める。
-- [汎用 Action と Provider の API 形](../model/provider-and-action.md)の `ActionSpec` の field 列挙との統合。
-- 「Action IR」「Action object」との関係の整理。
+- The spec distinguishes the `ActionSpec` at plan time (inputs are Artifact references) from the value in which inputs are resolved to digests at execution time (the source of the Action key and the Action object). Decide whether these are separate types or names, or different states of the same type.
+- Integration with the `ActionSpec` field list in [API shape of the generic Action and Provider](../model/provider-and-action.md).
+- Sorting out the relationship with "Action IR" and "Action object".
 
-## 出力の属性とdigest(決定)
+## Output attributes and digest (decided)
 
-digestへ含める属性と、その正規化は、次のとおり。
+The attributes included in the digest and their normalization are as follows.
 
-| 属性 | digestに | 扱い |
+| Attribute | In the digest | Handling |
 | --- | --- | --- |
-| 内容 | 含める | |
-| 実行bit(ownerのx) | 含める | 下の「fileの実行bit」 |
-| symlink(tree内) | 含める | 下の「ArtifactTree」。相対pathで、tree内に留まるものだけ。 |
-| mtime、atime、owner、group | 含めない | 復元時は、復元した時刻になる。 |
-| 実行bit以外のmode | 含めない | 復元時は、fileは`0644`/`0755`相当(umaskに依らない)にしたい(今は実行bitだけを設定する)。 |
-| 空のdirectory、directoryのmode | 含めない | 空のdirectoryは、消える。 |
-| 宣言した出力そのものがsymlink | errorとする | 内容を辿って回収するのではなく、拒否する。 |
+| Content | Included | |
+| Executable bit (owner's x) | Included | See "Executable bit of files" below |
+| Symlink (inside a tree) | Included | See "ArtifactTree" below. Only relative paths that stay inside the tree. |
+| mtime, atime, owner, group | Not included | On restore, they become the restore time. |
+| Mode other than the executable bit | Not included | On restore, we want files to be equivalent to `0644`/`0755` (independent of umask) (currently only the executable bit is set). |
+| Empty directories, directory mode | Not included | Empty directories disappear. |
+| The declared output itself is a symlink | Error | It is rejected, rather than followed to collect its content. |
 
-specは[出力の検証](../../spec/execution/action-semantics.md)で、宣言した出力が無ければ失敗、宣言していない出力は回収しない、とだけ定めている。
+The spec only states, in [Output verification](../../spec/execution/action-semantics.md), that a missing declared output is a failure and that undeclared outputs are not collected.
 
-## ArtifactTreeの部分pathの表現(実装形)
+## Representation of partial paths of an ArtifactTree (implementation)
 
-専用の型は設けず、`OutputRef label path`の`path`を、宣言した出力(tree)の中へ延ばして書く(例: 出力`out`のtreeの中の`lib/a.txt`は`OutputRef l "out/lib/a.txt"`)。
+No dedicated type is introduced. The `path` of `OutputRef label path` is extended into the declared output (tree) (for example, `lib/a.txt` inside the tree of output `out` is `OutputRef l "out/lib/a.txt"`).
 
-- **解決**: 宣言した出力そのものでなければ、treeの出力のうち、`<出力>/`で始まるものを探し、その中のpathとして、manifestから取り出す(`cantor.tree.subpath`、`src/52_tree.u`)。fileなら、そのfileのdigest(実行bitを含む)。directoryなら、その下のfileだけのtree(pathは、そのdirectoryからの相対)のdigest。
-- Action keyには、その部分のdigestだけが入る。treeの中の無関係なfileが変わっても、keyは変わらない(e2e `hello-subpaths`)。
-- 無ければ、そのActionは失敗する(cacheしない)。symlink単体は入力にできない。部分の下のsymlinkが、その部分の外を指すときは、errorとする。
-- 生成Actionへの実行時依存は、tree全体を入力にする場合と同じである(依存は`deps`に宣言する)。
+- **Resolution**: If it is not the declared output itself, look for the tree output that starts with `<output>/`, and extract it from the manifest as a path inside that tree (`cantor.tree.subpath`, `src/52_tree.u`). For a file, it is the digest of that file (including the executable bit). For a directory, it is the digest of a tree consisting only of the files under it (paths relative to that directory).
+- Only the digest of that part goes into the Action key. Even if an unrelated file in the tree changes, the key does not change (e2e `hello-subpaths`).
+- If it does not exist, that Action fails (not cached). A symlink alone cannot be an input. If a symlink under the part points outside that part, it is an error.
+- The execution-time dependency on the generating Action is the same as when the whole tree is the input (the dependency is declared in `deps`).
 
-## sandbox内のpathの表現(未決)
+## Representation of paths inside the sandbox (undecided)
 
-[sandbox内の入力と出力のpath](../../spec/execution/action-semantics.md#sandbox内の入力と出力のpath)の具体形は未決である。生成された出力の名前空間の接頭辞、targetとoutput名からのpathの組み立て、入力を(path, Artifact)の組で宣言する型の形を決める。Bazelでは、生成された出力が`bazel-out/<configuration>/bin/<package>/<name>`に置かれる。toolchainがsandbox内の任意のpathで動くか(relocatable)は[toolchainの入手](../hermeticity/toolchain.md)で確認する。
+The concrete form of [input and output paths inside the sandbox](../../spec/execution/action-semantics.md#input-and-output-paths-inside-the-sandbox) is undecided. Decide the prefix of the namespace of generated outputs, how paths are assembled from the target and output name, and the shape of the type that declares inputs as (path, Artifact) pairs. In Bazel, generated outputs are placed at `bazel-out/<configuration>/bin/<package>/<name>`. Whether a toolchain works at an arbitrary path inside the sandbox (relocatable) is checked in [Obtaining toolchains](../hermeticity/toolchain.md).
 
-## 入力の保護の実現(未決)
+## Realizing input protection (undecided)
 
-[入力の保護](../../spec/execution/action-semantics.md#入力の保護と書き込み可能な場所)の実現方法は未決である。read-onlyのmount、copy-on-write、書き込み時のcopyなどを、platform(Linux、macOS)ごとに比較する。
+How to realize [input protection](../../spec/execution/action-semantics.md#input-protection-and-writable-locations) is undecided. Compare read-only mounts, copy-on-write, copy on write, and so on, for each platform (Linux, macOS).
 
-## 固定する環境変数の一覧(未決)
+## List of pinned environment variables (undecided)
 
-[Actionが見る環境](../../spec/hermeticity/input-isolation.md#actionが見る環境)で固定する変数の一覧(`TMPDIR`、`HOME`など)と、その値を決める。
+Decide the list of variables pinned by [the environment an Action sees](../../spec/hermeticity/input-isolation.md#the-environment-an-action-sees) (`TMPDIR`, `HOME`, etc.) and their values.
 
-## pathの大文字・小文字とUnicode(未決)
+## Case and Unicode of paths (undecided)
 
-[pathとlabelの規則](../../spec/artifacts/paths.md)の実現方法は未決である。大文字・小文字だけが異なるpathの衝突の検出と、macOSでUnicodeの正規化の形式が変わったpathを元の形へ戻す方法を決める。
+How to realize the [rules for paths and labels](../../spec/artifacts/paths.md) is undecided. Decide how to detect collisions between paths that differ only in case, and how to restore, on macOS, paths whose Unicode normalization form was changed to their original form.
 
-## 最初の縦の一本での実装形(`src/10_types.u`、`src/30_actionkey.u`)
+## Implementation in the first vertical slice (`src/10_types.u`, `src/30_actionkey.u`)
 
-最初の縦の一本の実装で、次の形を採った。仮置きであり、確定ではない。
+The first vertical slice adopted the following shapes. They are provisional (not final).
 
-- processやstorageの境界を越える型(`Digest`、`ActionSpec`、`ResolvedAction`、`ActionResult`など)は、`structural type`とする。hashが、構造だけで決まり、別のcodebaseでも同じ宣言でdecodeできる(調査: [Unisonの機能](../../development/spikes/unison-capabilities.md))。1つのprocessの中だけで使う型(`Label`、`Store`など)は、`unique type`とする。
-- **注意**: `structural type`は、構造が同じなら、**名前が違っても同じ型**(同じhash)になる。たとえば、`Text`を1つ包むだけの型は、すべて同じ型である。区別したい型を`structural`にすると、型の取り違えを検出できず、UCMも、2つを区別できない。実際に、`Label`と`Store`が同じ型になり、UCMが、読み込んだ`src/80_engine.u`を書き換えて、消してしまった。
-- `ActionSpec`は、argv、入力(sandbox内のpathと、Artifactの参照)、宣言した出力のpath、環境変数、platform、network、timeoutを持つ。入力の参照は、sourceのpath、または、labelと出力名である。
-- `ResolvedAction`(Action object)は、入力が内容のdigestに解決されたものである。Action protocol versionを持つ。
-- Action keyは、`ResolvedAction`から、timeoutを除いた材料を、正規の形で並べ、SHA-256を取ったものである。正規の形は、固定の順序で並べた、長さ付きの欄である。入力はsandbox内のpath、出力はpath、環境変数は名前で、sortする。natは8 byteのbig-endianとする。
-- `TargetSpec`は、label、依存のlabel、Action、既定の出力のpath(標準の公開情報)を持つ。1つのtargetは、1つのActionを持つ。
+- Types that cross process or storage boundaries (`Digest`, `ActionSpec`, `ResolvedAction`, `ActionResult`, etc.) are `structural type`s. The hash is determined by structure alone, and they can be decoded with the same declaration in a different codebase (investigation: [Unison capabilities](../../development/spikes/unison-capabilities.md)). Types used only inside one process (`Label`, `Store`, etc.) are `unique type`s.
+- **Caution**: a `structural type` with the same structure is **the same type even if the names differ** (the same hash). For example, all types that merely wrap one `Text` are the same type. If a type that should be distinguished is made `structural`, a mix-up of types cannot be detected, and UCM cannot tell the two apart either. In fact, `Label` and `Store` became the same type, and UCM rewrote and deleted the loaded `src/80_engine.u`.
+- `ActionSpec` has argv, inputs (paths inside the sandbox and references to Artifacts), declared output paths, environment variables, platform, network, and timeout. An input reference is a source path, or a label and an output name.
+- `ResolvedAction` (the Action object) is the one in which inputs have been resolved to content digests. It has the Action protocol version.
+- The Action key is the SHA-256 of the material of `ResolvedAction` excluding the timeout, arranged in canonical form. The canonical form is length-prefixed fields arranged in a fixed order. Inputs are sorted by path inside the sandbox, outputs by path, and environment variables by name. A nat is an 8-byte big-endian.
+- `TargetSpec` has a label, dependency labels, an Action, and the path of the default output (standard public information). One target has one Action.
 
-## fileの実行bit(実装形)
+## Executable bit of files (implementation)
 
-fileの属性のうち、**実行bit(ownerのx)**を、digestに入れる。時刻とその他のmodeは入れない(上の表)。
+Of the file attributes, the **executable bit (owner's x)** is included in the digest. Timestamps and other modes are not (table above).
 
-- **fileのdigest**は、内容のdigest(32 byte)に、実行bitがあるときだけ、1 byteの印を足したものである。CASは、内容だけをkeyにする(同じ内容は、modeによらず、1つのblob)。modeは、digestとともに運ばれる(入力、出力、Action key)。そのため、modeを変えると、そのfileを入力にするActionのkeyが変わる。
-- workerは、入力を配置するとき、実行bitのあるdigestなら、実行権限を付ける。出力を回収するとき、実際のfileの実行bitを見て、印を付ける。
-- sourceのfileも、実際の実行bitを見る。利用者の手元へ取り出す出力(`cantor-out/`)にも、実行bitを復元する。
-- `cantor.Digest.executable`、`isExecutable`、`content`が、操作である(`src/20_digest.u`)。
+- The **file digest** is the content digest (32 bytes) with a 1-byte marker added only when the executable bit is set. The CAS is keyed by content only (the same content is one blob regardless of mode). The mode is carried with the digest (inputs, outputs, Action key). Therefore, changing the mode changes the key of the Actions that take that file as an input.
+- When placing inputs, the worker grants execute permission if the digest has the executable bit. When collecting outputs, it looks at the actual executable bit of the file and adds the marker.
+- Source files also have their actual executable bit examined. The executable bit is also restored for outputs extracted to the user's side (`cantor-out/`).
+- `cantor.Digest.executable`, `isExecutable`, and `content` are the operations (`src/20_digest.u`).
 
-## ArtifactTree(directory)の実装形
+## Implementation of ArtifactTree (directory)
 
-仮置きであり、確定ではない。実装: `src/52_tree.u`、`src/54_acache.u`。
+This is provisional (not final). Implementation: `src/52_tree.u`, `src/54_acache.u`.
 
-- **出力**: 宣言した出力のpathが、実行後にdirectoryなら、treeとして回収する。fileなら、これまでどおり。
-- **tree digest**: manifest(相対pathの順に並べた、(path, fileのdigest)の一覧。実行bitを含む)のdigestに、treeの印(`2`)を付けたもの。manifestは、CASに、blobとして保存する。同じfileの集合は、同じdigestになる。fileの内容か、実行bitが違えば、digestも違う。
-- **入力**: 入力のdigestがtreeなら、workerは、manifestからfileを復元して、そのpathに置く。sourceのdirectory(`SourceRef`が指す先がdirectory)も、treeとして扱う。入力のtreeは、読み取り専用である(sandboxが、そのpathへの書き込みを禁止する)。
-- **cache**: 結果が参照するtreeのfileが、1つでもCASに無ければ、cacheの結果は、missになる。
-- **取り出し**: 利用者の手元(`cantor-out/`)には、directoryとして復元する。
-- **symlink**: tree内のsymlinkは、manifestの項目になる。digestは、link先の文字列(CASのblob)に、symlinkの印(`3`)を付けたもの。link先は、相対pathで、tree(のroot)の外へ出てはならない(`..`で、rootより上へ上がるものと、絶対pathは、errorとする)。存在しない先を指してもよい(dangling)。復元は、同じ文字列で`ln -s`する。directoryへのsymlinkは、辿らずに、symlinkとして扱う。toolchainのtree(例: Rustのarchive)が、symlinkを含むことがあるため。
-- **未対応**: 空のdirectoryは、manifestに入らない(消える)。directoryのmodeと時刻は、扱わない。
+- **Output**: If a declared output path is a directory after execution, it is collected as a tree. If it is a file, it is as before.
+- **Tree digest**: The digest of the manifest (a list of (path, file digest) arranged in path order, including the executable bit) with the tree marker (`2`) added. The manifest is stored in the CAS as a blob. The same set of files gives the same digest. If a file's content or executable bit differs, the digest differs too.
+- **Input**: If the input digest is a tree, the worker restores the files from the manifest and places them at that path. A source directory (where the target of a `SourceRef` is a directory) is also treated as a tree. An input tree is read-only (the sandbox forbids writes to that path).
+- **Cache**: If even one file of a tree referenced by a result is missing from the CAS, the cache result is a miss.
+- **Extraction**: It is restored as a directory on the user's side (`cantor-out/`).
+- **Symlink**: A symlink inside a tree becomes an entry of the manifest. Its digest is the link-target string (a CAS blob) with the symlink marker (`3`) added. The link target is a relative path and must not leave the tree (root) (anything that goes above the root with `..`, and absolute paths, are errors). It may point to a nonexistent target (dangling). Restoration runs `ln -s` with the same string. A symlink to a directory is not followed and is treated as a symlink, because toolchain trees (for example, a Rust archive) may contain symlinks.
+- **Unsupported**: Empty directories do not enter the manifest (they disappear). The mode and timestamps of directories are not handled.

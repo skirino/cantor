@@ -1,37 +1,37 @@
-# Unison製 typed rule
+# Unison-based typed rule
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、Unison製の言語 rule を通常の library 関数として構成し、型付きの公開情報を扱う方式を定義する。また、plan 構築で許可する操作を `Build` 相当の ability に限定する原則と、その制限の適用範囲を示す。
+This spec defines a method in which a Unison-based language rule is structured as ordinary library functions and handles typed public information. It also states the principle of limiting the operations permitted in plan construction to a `Build`-equivalent ability, and the scope of application of that restriction.
 
-## `Target<P>` を返す通常の library
+## Ordinary libraries that return `Target<P>`
 
-typed rule は、言語固有の入力から `Target<P>` を構成する通常の関数である。consumer は label から repository 内の target を検索するのではなく、関数が返した `Target<P>` の値を直接使う。API の形の例は [design: typed rule の API 形](../../design/language-rules/typed-unison-rules.md) を参照する。
+A typed rule is an ordinary function that builds a `Target<P>` from language-specific inputs. A consumer does not look up a target in the repository by label but directly uses the `Target<P>` value returned by the function. For an example of the shape of the API, see [design: API shape of typed rules](../../design/language-rules/typed-unison-rules.md).
 
-`PythonLibraryInfo` 等の `P` は言語依存 rule の内部表現であり、core にはそのまま持ち込まない。rule は core 向けに `TargetSpec` / `ActionSpec` を構成する。`Target<P>` と `TargetSpec` の責務は[Target とその共通表現](../model/target.md)を参照する。
+`P`, such as `PythonLibraryInfo`, is an internal representation of the language-dependent rule and is not brought into the core as it is. The rule builds `TargetSpec` / `ActionSpec` for the core. For the responsibilities of `Target<P>` and `TargetSpec`, see [Target and its common representation](../model/target.md).
 
-言語専用 rule も汎用 Action に Provider を付ける処理も、engine の特別な機能ではなく通常の library 関数として定義する。Provider の構成に使える情報は[汎用 Action と Provider](../model/provider-and-action.md)に従う。
+Both language-specific rules and the processing that attaches a Provider to a generic Action are defined as ordinary library functions, not as special features of the engine. The information usable for building a Provider follows [Generic Actions and Providers](../model/provider-and-action.md).
 
-## plan 構築を限定する `Build` 相当 ability
+## `Build`-equivalent ability that restricts plan construction
 
-plan 構築は `Build` 相当の ability に限定する。その handler は、graph への追加と memoization に加えて、source / config の読み取りと、動的拡張のための Artifact 内容の読み取りを扱う。handler は、build tool の側が持つ。rule の code は、[code bundle](../build-sources/ucm.md#rule-codeの読み込みcode-bundle)として build tool の process に読み込まれ、型により `Build` の操作に限られる。handler の構成は [design](../../design/language-rules/typed-unison-rules.md) を参照する。
+Plan construction is restricted to a `Build`-equivalent ability. Its handler handles, in addition to additions to the graph and memoization, the reading of source / config and the reading of Artifact content for dynamic expansion. The handler is held by the build tool. The rule's code is loaded into the build tool's process as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and is limited by types to `Build` operations. For the structure of the handler, see the [design](../../design/language-rules/typed-unison-rules.md).
 
-build 定義と typed rule には次を求める。
+Build definitions and typed rules are required to do the following.
 
-- 必要な target と依存を宣言し、共通表現を構成する。
-- `IO` や raw subprocess を plan 作者へ直接公開しない。
-- build 定義や言語 rule から通常の build Action を直接起動しない。
-- 外部実行が必要な処理は Action として宣言し、実行は engine へ委ねる。
-- 確定済みの Artifact の JSON の内容を読み、target を構築する操作は、`Build` の許可する操作に含める([動的 graph 拡張](../planning/dynamic-graph.md))。読めるのは拡張点の入力として宣言された Artifact に限り、任意の file や storage を読む操作は公開しない。
-- [source snapshot](../artifacts/source-artifacts.md)の範囲の source / config(lockfile、package metadata など)を読む操作は、`Build` の許可する操作に含める。Unison 製 rule による[target discovery](../planning/target-discovery.md)は、この操作で source を読む。
-  - handler は、読んだ file とその内容 digest、列挙した directory とその結果、存在しなかった path を、[読み取り集合](../planning/target-discovery.md)として自動で記録する。plan 作者の申告に頼らない。
-  - directory の列挙は、UTF-8 の byte 順に sort して返す([glob と directory の列挙](../artifacts/source-artifacts.md#globとdirectoryの列挙))。
-  - snapshot の外の file や、任意の file system への access は公開しない。
-  - 読んだ source は plan 構築の入力であり、Action の入力(Artifact)にはならない。
-- target discovery のための外部 process は通常の build Action とは別に扱う。
+- Declare the necessary targets and dependencies and build the common representation.
+- Not expose `IO` or raw subprocesses directly to plan authors.
+- Not directly start ordinary build Actions from build definitions or language rules.
+- Declare processing that requires external execution as an Action and leave its execution to the engine.
+- The operation of reading the JSON content of a frozen Artifact and building targets is included in the operations permitted by `Build` ([dynamic graph expansion](../planning/dynamic-graph.md)). Only Artifacts declared as input of an expansion point can be read, and no operation for reading arbitrary files or storage is exposed.
+- The operation of reading source / config (lockfiles, package metadata, and so on) within the scope of the [source snapshot](../artifacts/source-artifacts.md) is included in the operations permitted by `Build`. [Target discovery](../planning/target-discovery.md) by Unison-based rules reads source through this operation.
+  - The handler automatically records the files read and their content digests, the directories enumerated and their results, and the paths that did not exist, as the [read set](../planning/target-discovery.md). It does not rely on declarations by the plan author.
+  - Directory enumeration is returned sorted in UTF-8 byte order ([glob and directory enumeration](../artifacts/source-artifacts.md#glob-and-directory-enumeration)).
+  - Access to files outside the snapshot or to an arbitrary file system is not exposed.
+  - Source that was read is an input to plan construction and does not become an input (Artifact) of an Action.
+- An external process for target discovery is handled separately from ordinary build Actions.
 
-外部 discovery の反復や Action 出力の扱いを変更するものではなく、純粋な plan 構築と engine による外部実行を分けるための制約である。
+This does not change the iteration of external discovery or the handling of Action output; it is a constraint for separating pure plan construction from external execution by the engine.
 
-## 言語内の制限と OS sandbox の違い
+## Difference between in-language restriction and an OS sandbox
 
-`Build` ability による制限は、Unison のコード内で plan 構築を構造化するためのものであり、**OS security sandbox ではない**。ability を公開範囲の設計に使うことと、process の filesystem、network、実行権限を保護することを混同しない。実行時の hermeticity や worker の信頼境界は、この ability だけでは保証されない。
+The restriction by the `Build` ability is for structuring plan construction within Unison code and is **not an OS security sandbox**. Do not confuse using an ability for designing the exposed scope with protecting a process's filesystem, network, and execution privileges. Runtime hermeticity and the trust boundary of workers are not guaranteed by this ability alone.

@@ -1,68 +1,68 @@
-# retention and GC: root と reference ownership
+# retention and GC: roots and reference ownership
 
-## 目的と scope
+## Purpose and scope
 
-CAS、opaque な Unison definition / value、Action Cache を安全に保持・削除するために必要な owner / root / reference の論点を整理する。GC policy は未決であるため、ここでは対象と制約を定義し、具体的な削除規則は今後の設計対象とする。
+This organizes the issues of owner / root / reference needed to safely retain and delete the CAS, opaque Unison definitions / values, and the Action Cache. GC policy is undecided, so this defines the targets and constraints, and the concrete deletion rules are a subject of future design.
 
-## モデル
+## Model
 
 ```text
-repo / build / evaluation / Action Cache上の有効なentry
-  ├─ ArtifactTree / ActionResult ─→ cas/のobject
-  ├─ serialized root値 ───────────→ unison-objects/の依存closure
-  └─ ActionResult / stdout / stderr等へのreference
+valid entries in repo / build / evaluation / Action Cache
+  ├─ ArtifactTree / ActionResult ─→ objects in cas/
+  ├─ serialized root value ───────→ dependency closure in unison-objects/
+  └─ references to ActionResult / stdout / stderr, etc.
 
-各storeのownerがrootと参照関係を管理
-  brokerは全payloadを解釈しないため、
-  参照関係をbrokerだけへ委譲しない
+the owner of each store manages roots and reference relationships
+  since the broker does not interpret all payloads,
+  reference relationships are not delegated to the broker alone
 ```
 
-root は単に bucket 内の prefix ではなく、どの有効な管理情報から生存 object をたどるかという設計対象である。owner は、その管理情報と参照の整合性、retention を担う責務として設計する。現時点で特定 process / repository / build への owner 割当てを確定しない。
+A root is not merely a prefix in a bucket, but a design subject: from which valid management information are live objects traced. The owner is designed as the responsibility for the consistency of that management information and references, and for retention. At present, the assignment of an owner to a specific process / repository / build is not fixed.
 
-## store ごとの論点
+## Issues per store
 
 ### `cas/`
 
-- 入力 source、ArtifactTree、ActionResult、stdout / stderr 等からの参照を区別する。
-- Action Cache entry から output が参照されている場合と、plan / build 側から直接参照されている場合を考慮する。
-- 同じ content digest が複数の参照元から共有されるため、単一 consumer 都合だけで削除してよいとは仮定しない。
+- References from input sources, ArtifactTree, ActionResult, stdout / stderr, and so on are distinguished.
+- Both the case where an output is referenced from an Action Cache entry and the case where it is referenced directly from the plan / build side are considered.
+- The same content digest is shared by multiple referrers, so it is not assumed that deletion is allowed for the convenience of a single consumer alone.
 
 ### `unison-objects/`
 
-- build tool が publish した root 値から、型定義と依存 closure をたどれるようにする。
-- worker の definition cache は高速化のための複製であり、shared object storage 側の publish / retention を代替しない。
-- serialized value と型定義が同じ prefix でも、owner / retention が同じとは限らない。
-- 未参照 definition の root 判定と GC、runtime / codec 更新時の残存 object の扱いは未決である。
+- Type definitions and the dependency closure can be traced from the root value published by the build tool.
+- The worker's definition cache is a copy for speed, and does not replace publishing / retention on the shared object storage side.
+- Even if serialized values and type definitions are under the same prefix, their owner / retention are not necessarily the same.
+- Root judgment and GC of unreferenced definitions, and the handling of remaining objects on runtime / codec updates, are undecided.
 
 ### `action-cache/`
 
-- Action key から ActionResult、CAS output 等への対応を root として扱う対象に含める。
-- cache entry の削除と、entry から参照される CAS / log / result object の削除を区別する。
-- stable Action identity、保存期間、共有範囲の設計と retention を結び付けるが、本 spec で TTL 等を定めない。
+- The mapping from an Action key to an ActionResult, CAS outputs, and so on is included as a target treated as a root.
+- Deleting a cache entry is distinguished from deleting the CAS / log / result objects referenced by the entry.
+- Stable Action identity, retention period, and sharing scope design are tied to retention, but TTL and so on are not defined in this spec.
 
 ### `plan-cache/`
 
-- 再生成できる最適化であり、他のstoreのobjectを参照しない([logical stores](logical-stores.md))。entryは、いつでも、単独で削除してよい。storeごと消してもよい。
-- 保持の方針は、容量または経過時間による、cacheとしてのevictionに限る。到達可能性の計算(root、参照)は、要らない。
-- 具体的な容量や期間は、実測のあとで決める。
+- It is a regenerable optimization and does not reference objects of other stores ([logical stores](logical-stores.md)). An entry may be deleted alone at any time. The whole store may also be removed.
+- The retention policy is limited to eviction as a cache, by capacity or elapsed time. Computing reachability (roots, references) is not needed.
+- Concrete capacities and periods are decided after measurement.
 
-## worker local cache と remote CAS の分離
+## Separation of worker-local cache and remote CAS
 
-worker local の definition cache、container / host 上の disk cache、remote CAS は別の層である。
+The worker-local definition cache, the disk cache on a container / host, and the remote CAS are separate layers.
 
-- local cache の eviction は、shared CAS や `unison-objects/` の canonical object を削除する操作ではない。
-- ephemeral disk の消失を shared object の消失と混同しない。
-- worker が cache を失っても、必要 object が publish 済みなら再度取得する構成を検証する。
-- 逆に local cache にだけある未定義 / object が実行を成功させる偶然に依存しない。
-- remote worker と worker local definition cache をどの単位で GC するかは、それぞれ別に設計する。
+- Eviction of a local cache is not an operation that deletes canonical objects of the shared CAS or `unison-objects/`.
+- The loss of ephemeral disk is not confused with the loss of shared objects.
+- A configuration is verified in which, even if a worker loses its cache, it fetches the necessary objects again as long as they are published.
+- Conversely, execution must not succeed by chance depending on undefined items / objects present only in a local cache.
+- At what unit to GC remote workers and the worker-local definition cache is designed separately for each.
 
-## 未決事項
+## Open questions
 
-- 各 store の owner、root の具体表現、reference ownership の管理方法。
-- CAS、opaque definition / value、Action Cache の到達可能性と GC。
-- cache entry と参照 object の削除順序、実行中の参照保護、異常終了後の整合性。
-- remote / local cache の retention、cache 単位、更新・ eviction policy。
+- The owner of each store, the concrete representation of roots, and how to manage reference ownership.
+- Reachability and GC of the CAS, opaque definitions / values, and the Action Cache.
+- The deletion order of cache entries and referenced objects, protection of references during execution, and consistency after abnormal termination.
+- Retention of remote / local caches, the cache unit, and update / eviction policy.
 
-現時点では TTL、世代数、mark-and-sweep の詳細、cache hit の有無による存続条件などを決めない。保持政策と実測対象を先に決めず、いずれかの object 群を自動で無期限保存する前提も置かない。
+At present, TTL, number of generations, details of mark-and-sweep, survival conditions depending on whether there was a cache hit, and so on are not decided. The retention policy and measurement targets are not decided first, and no assumption is made that any group of objects is automatically kept indefinitely.
 
-関連: [storage 論理分離](spec.md)、[CAS](cas.md)、[definition loading](../distribution/definition-loading.md)。
+Related: [storage logical separation](spec.md), [CAS](cas.md), [definition loading](../distribution/definition-loading.md).

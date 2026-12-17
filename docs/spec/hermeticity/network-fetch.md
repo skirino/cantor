@@ -1,51 +1,51 @@
-# network取得とtoolchainの入手
+# Network fetch and obtaining toolchains
 
-## 目的とscope
+## Purpose and scope
 
-通常のActionがnetworkにアクセスできない前提で、外部依存(toolchain、package、環境など)を取得するActionの規約を定義する。
+Defines the conventions for Actions that fetch external dependencies (toolchains, packages, environments, etc.), on the premise that ordinary Actions cannot access the network.
 
-## 原則
+## Principles
 
-- Actionの実行環境(sandbox)は、通常はnetworkにアクセスできない。
-- networkへのアクセスを許可するかどうかは、`ActionSpec`の**network access policy**として宣言する。許可するActionでは、network接続を許可した設定のsandboxで実行する。
-- 「networkにアクセスできない」は、外部への接続の遮断を指す。**loopback(同じmachineの中の通信)は、network access policyによらず使える**。testが、同じmachine内でserverとclientを立ち上げられるようにするためである。
-- Actionごとにnetwork空間を隔離できるplatformでは、隔離する。隔離できないplatform(macOS)では、同時に動く複数のActionが同じportを使おうとして衝突しうる。これは既知の制限である([対応platform](../execution/platform.md))。portの衝突を避けること(空きportを選ぶなど)は、rule作者の責務とする。
-- network access policyは**Action keyに含める**。network許可の有無が異なるActionを同一視しない。
-- 外部依存の取得は、network取得を宣言した専用のActionで行う。任意のActionからの未宣言の取得は前提にしない。
+- The execution environment (sandbox) of an Action normally cannot access the network.
+- Whether network access is allowed is declared as the **network access policy** of the `ActionSpec`. An Action that is allowed runs in a sandbox configured to permit network connections.
+- "Cannot access the network" means blocking connections to the outside. **Loopback (communication within the same machine) is available regardless of the network access policy.** This is so that a test can start a server and a client within the same machine.
+- On platforms that can isolate the network space per Action, it is isolated. On platforms that cannot (macOS), multiple concurrently running Actions may collide by trying to use the same port. This is a known limitation ([supported platforms](../execution/platform.md)). Avoiding port collisions (for example by choosing a free port) is the responsibility of the rule author.
+- The network access policy is **included in the Action key**. Actions that differ in whether network access is allowed are not treated as identical.
+- External dependencies are fetched by dedicated Actions that declare network fetching. Undeclared fetching from an arbitrary Action is not assumed.
 
-## 取得Actionの二つの形
+## Two forms of fetch Action
 
-次の二つの形をどちらも認める。
+Both of the following forms are accepted.
 
-**(a) 組み込みの取得Action**
-- URLと、取得するarchiveのchecksumをデータとして指定する。workerが自身のcodeで取得し、checksumを検証する。不一致の場合はActionを失敗させる。
-- checksumの対象は、ダウンロードしたarchiveそのものである。利用者が取得設定を書くために、archiveを事前に展開する必要はない。
-- 取得結果は、archiveをArtifactとして出力する。archiveの展開は、networkを使わない通常のActionで行える。
+**(a) Built-in fetch Action**
+- The URL and the checksum of the archive to fetch are specified as data. The worker fetches it with its own code and verifies the checksum. If they do not match, the Action fails.
+- The checksum covers the downloaded archive itself. A user need not extract the archive in advance in order to write the fetch configuration.
+- The fetch result outputs the archive as an Artifact. Extracting the archive can be done by an ordinary Action that does not use the network.
 
-**(b) networkを許可した汎用command**
-- 外部tool(例: `uv sync`)がnetworkから取得する。完全性は、lockfileのhash等、toolまたはruleの仕組みが保証する。
-- build systemは、出力全体のchecksumを事前には要求せず、出力を検証しない。完全性と再現性は、rule作者の責務とする。外部Python環境([外部Python環境のArtifactTree](../artifacts/external-dependencies.md))がこの形にあたる。
+**(b) General command with network allowed**
+- An external tool (for example `uv sync`) fetches from the network. Integrity is guaranteed by the mechanism of the tool or the rule, such as lockfile hashes.
+- The build system does not require a checksum of the whole output in advance and does not verify the output. Integrity and reproducibility are the responsibility of the rule author. An external Python environment ([ArtifactTree of an external Python environment](../artifacts/external-dependencies.md)) is of this form.
 
-## toolchainの入手
+## Obtaining toolchains
 
-toolchainは、取得Actionの出力(Artifactまたは展開後のArtifactTree)として得て、それを後続Actionの明示的な入力に宣言する。これにより、toolchainのpinが入力のdigestとして表れる。
+A toolchain is obtained as the output of a fetch Action (an Artifact or an extracted ArtifactTree) and is declared as an explicit input of subsequent Actions. This makes the toolchain pin appear as the digest of the input.
 
-toolchainの入手の仕組み(toolの版の管理、取得、展開を担うtool)を使ってよい。その場合、次を満たす。
+A mechanism for obtaining toolchains (a tool responsible for managing tool versions, fetching and extraction) may be used. In that case, the following are satisfied.
 
-- **版の固定**: toolの版を固定できる。固定は、repositoryの再現可能な入力として扱う。
-- **複数platformでの同一性**: 対応platform(macOS arm64、Linux x86_64)の両方で、同じtoolを同じ版で得られる。
-- **完全性の検証**: 取得する各fileのchecksumが固定されており、取得時に検証される。checksumを固定・検証できない入手(版だけを固定する、ソースからのbuildや任意のscriptの実行を伴う、など)は、toolchainの入手には使わない。
-- **cache**: 入手の結果は、ArtifactTreeとして出力し、Action Cacheに保存する。後続のActionには、宣言した入力として渡す。workerに事前にinstallされた状態に依存しない。
-- **入手の仕組み自体の入手**: 入手の仕組みを実行する最初のtoolは、展開を必要としない形式(単一のbinaryなど)、または基盤の環境([対応platform](../execution/platform.md#基盤の環境))が提供するもので得られる。循環してはならない。
+- **Version pinning**: the tool version can be pinned. The pin is treated as a reproducible input of the repository.
+- **Identity across multiple platforms**: on both supported platforms (macOS arm64, Linux x86_64), the same tool can be obtained at the same version.
+- **Integrity verification**: the checksum of each fetched file is pinned and verified at fetch time. Obtaining that cannot pin and verify checksums (such as pinning only the version, or involving a build from source or the execution of an arbitrary script) is not used for obtaining toolchains.
+- **Cache**: the result of obtaining is output as an ArtifactTree and stored in the Action Cache. It is passed to subsequent Actions as a declared input. It does not depend on the state pre-installed on the worker.
+- **Obtaining the obtaining mechanism itself**: the first tool that runs the obtaining mechanism is obtained in a format that does not require extraction (such as a single binary), or is provided by the [base environment](../execution/platform.md#base-environment). It must not be circular.
 
-この入手は、上の(b)の形(networkを許可した汎用command)で行ってよい。上の完全性の検証は、この場合も満たさなければならない。具体的な仕組みの候補は[design](../../design/hermeticity/toolchain.md)を参照する。
+This obtaining may be done in form (b) above (a general command with network allowed). The integrity verification above must be satisfied in this case too. For candidates for the concrete mechanism, see the [design](../../design/hermeticity/toolchain.md).
 
-## cache
+## Cache
 
-取得Actionの結果は、他のActionと同様にAction keyで[Action Cache](../caching/action-cache-identity.md)に保存する。**取得元が消えても、cacheにhitすればその結果を利用できる。**
+The result of a fetch Action is stored in the [Action Cache](../caching/action-cache-identity.md) by Action key, like other Actions. **Even if the source disappears, the result can be used if it hits the cache.**
 
-## 未決事項
+## Open questions
 
-- network許可の粒度(全面許可か、接続先の制限か)。
-- 取得に必要な認証情報(private registryなど)の渡し方。環境変数のallowlistとの関係。現時点では、秘密情報を環境変数の設定値に指定してはならない。環境変数の値は、ActionSpecとAction keyに入り、共有のobject storageに保存されるためである。想定される用途は、private registryの認証や、GitHubのAPIのrate limitを避けるtokenなど、取得Action(network許可)に限る。利用者向けの文書で、秘密情報を入力に含めないよう注意する。仕組みは、必要になった時点で設ける。
-- proxy、mirror、取得の並列数や速度制限の扱い。
+- The granularity of allowing the network (full permission, or restriction of destinations).
+- How to pass credentials needed for fetching (such as for a private registry), and the relationship to the allowlist of environment variables. At present, secrets must not be specified as values of environment variable settings, because environment variable values enter the ActionSpec and the Action key and are stored in the shared object storage. The expected uses are limited to fetch Actions (network allowed), such as authentication to a private registry or a token for avoiding the GitHub API rate limit. User-facing documents warn against including secrets in inputs. A mechanism will be provided when it becomes necessary.
+- Handling of proxies, mirrors, and the parallelism and rate limiting of fetching.

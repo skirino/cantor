@@ -13,8 +13,9 @@
 
 ## Docs layout (spec / design)
 
-- `docs/spec/` は what(意図された振る舞い・要件)の正本。`docs/design/` は how(API 形、型・field 構成、実行形式、backend 候補)で、`spec/` と同じ領域構成を取る。運用ルールは `docs/design/README.md`。
-- spec に実現手段を書かない。design は spec の確定後に精査する。
+- `docs/spec/` is the authoritative source for *what* (intended behaviour and requirements). `docs/design/` is *how* (API shapes, types and field layout, execution forms, backend candidates) and has the same area layout as `spec/`. Operating rules are in `docs/design/README.md`.
+- Do not write the means of realisation in a spec. A design is examined after its spec is settled.
+- Documentation is written in English.
 
 ## Code comments
 

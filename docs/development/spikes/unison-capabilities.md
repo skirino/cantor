@@ -1,83 +1,83 @@
-# Spike: build tool / workerに必要なUnisonの機能
+# Spike: Unison capabilities needed by the build tool / worker
 
-非規範的な調査記録。環境: UCM `release/2.0.2`(2026-11-22 build)、`@unison/base` 8.2.1、macOS arm64。実機で動かして確かめた項目と、存在だけ確認した項目、未確認の項目を区別する。
+A non-normative investigation record. Environment: UCM `release/2.0.2` (built 2026-11-22), `@unison/base` 8.2.1, macOS arm64. Items confirmed by running on a real machine, items whose existence was only confirmed, and unconfirmed items are distinguished.
 
-## 結論
+## Conclusion
 
-build tool、broker、workerをUnisonで実装する方針は、**成立する見込み**がある。必要な機能は、おおむね揃っている。ただし、次の欠落があり、設計で補う必要がある。
+The approach of implementing the build tool, broker, and worker in Unison is **likely to be viable**. The necessary features are mostly present. However, there are the following gaps that the design must cover.
 
-- child processに、環境変数とcwdを直接指定できない。
-- symlink、hardlink、file copy、chmod(mode)、file lockの操作がない。
-- UCMでの`BUILD.u`の評価に、1回あたり約1秒かかる(processを使い回すと約0.6秒。内訳は[UCMでの評価の時間](#ucmでの評価の時間))。
+- Environment variables and cwd cannot be specified directly for a child process.
+- There are no operations for symlink, hardlink, file copy, chmod (mode), or file lock.
+- Evaluating `BUILD.u` in UCM takes about 1 second each time (about 0.6 seconds if the process is reused. For the breakdown, see [UCM evaluation time](#ucm-evaluation-time)).
 
-## 確認した項目
+## Confirmed items
 
-| 項目 | 結果 | 内容 |
+| Item | Result | Content |
 | --- | --- | --- |
-| process起動 | 動作 | `IO.Process.start : Text -> [Text] ->{IO} (Handle, Handle, Handle, Process)`。`wait`、`exitCode`、`kill`がある。stdout、stderr、exit codeを取得できた。 |
-| 環境変数とcwd | 回避が必要 | `start`に、環境変数とcwdの引数がない。`/usr/bin/env -i A=1 ...`と`sh -c 'cd dir && ...'`で指定できた。 |
-| stdoutとstderrの並行読み出し | 動作 | `IO.concurrent.fork`と`Promise`で、stdoutとstderrを並行に読んだ。1MBずつ出力するprocessで、deadlockしなかった。 |
-| fileの入出力 | 動作 | `readFile`、`writeFile`、`appendFile`、`open`(Handle、stream)、`exists`、`isDirectory`、`getSize`、`getTimestamp`。 |
-| directory | 動作 | `createDirectory`、`directoryContents`、`removeDirectory`、`renameDirectory`、`createTempDirectory`。 |
-| file属性 | 部分的 | `getPermissions` / `setPermissions`は、`Permissions`(Booleanの組)。modeの細かい指定はできない。 |
-| SHA-256 | 動作 | `crypto.hashBytes HashAlgorithm.Sha2_256`。200MBのfileの読み込みとhashで、起動を除き約0.5秒。`shasum -a 256`と一致した。 |
-| 値の直列化 | 動作 | `Value.value`、`reflection.Value.serialize_v4`、`Value.deserialize`、`Value.load`。 |
-| 型定義なしでのdecode | 動作 | `structural type`のdataを直列化し、型の定義を持たない別のcodebaseで、同じ宣言を書いてdecodeできた。型定義の転送は不要だった。 |
-| compile | 動作 | `compile`で`.uc`を作り、`ucm run.compiled`で実行できた。起動は40〜60ms。 |
-| bundle | 動作 | `ucm bundle`で、自己完結の実行形式(約24MB)を作れた。起動は約20ms。 |
-| UCMの子processとしての起動 | 動作 | UCMで動くUnisonのprogramが、`ucm run.file`と`ucm run.compiled`を子processとして起動し、stdoutを読めた。 |
-| UCMでのfileの評価 | 動作 | `ucm -C <codebase> run.file <file> <symbol>`。baseのみのcodebaseで、1回約1秒。 |
-| Shareからの取得 | 動作 | `lib.install @unison/base`、`@unison/json`、`@unison/http`、`@unison/routes`が成功した。http、json、routesのinstallには、数分かかった(原因は未確認)。 |
+| Process start | Works | `IO.Process.start : Text -> [Text] ->{IO} (Handle, Handle, Handle, Process)`. There are `wait`, `exitCode`, and `kill`. stdout, stderr, and the exit code could be obtained. |
+| Environment variables and cwd | Workaround needed | `start` has no arguments for environment variables or cwd. They could be specified with `/usr/bin/env -i A=1 ...` and `sh -c 'cd dir && ...'`. |
+| Concurrent reading of stdout and stderr | Works | stdout and stderr were read concurrently with `IO.concurrent.fork` and `Promise`. With a process that outputs 1MB to each, there was no deadlock. |
+| File I/O | Works | `readFile`, `writeFile`, `appendFile`, `open` (Handle, stream), `exists`, `isDirectory`, `getSize`, `getTimestamp`. |
+| directory | Works | `createDirectory`, `directoryContents`, `removeDirectory`, `renameDirectory`, `createTempDirectory`. |
+| File attributes | Partial | `getPermissions` / `setPermissions` use `Permissions` (a tuple of Booleans). Fine-grained mode specification is not possible. |
+| SHA-256 | Works | `crypto.hashBytes HashAlgorithm.Sha2_256`. Reading and hashing a 200MB file takes about 0.5 seconds excluding startup. It matched `shasum -a 256`. |
+| Value serialization | Works | `Value.value`, `reflection.Value.serialize_v4`, `Value.deserialize`, `Value.load`. |
+| Decoding without type definitions | Works | Data of a `structural type` was serialized and decoded in another codebase that has no type definition by writing the same declaration. Transferring the type definition was not necessary. |
+| compile | Works | A `.uc` was created with `compile` and could be run with `ucm run.compiled`. Startup is 40 to 60 ms. |
+| bundle | Works | A self-contained executable (about 24MB) could be built with `ucm bundle`. Startup is about 20 ms. |
+| Starting as a child process of UCM | Works | A Unison program running in UCM started `ucm run.file` and `ucm run.compiled` as child processes and could read stdout. |
+| Evaluating a file in UCM | Works | `ucm -C <codebase> run.file <file> <symbol>`. About 1 second each with a base-only codebase. |
+| Fetching from Share | Works | `lib.install @unison/base`, `@unison/json`, `@unison/http`, `@unison/routes` succeeded. Installing http, json, and routes took several minutes (cause unconfirmed). |
 
-## UCMでの評価の時間
+## UCM evaluation time
 
-baseを入れたcodebaseでの測定(macOS arm64、数回の測定で、おおよその値)。
+Measured with a codebase with base installed (macOS arm64, approximate values from several measurements).
 
-| 測定 | 時間 |
+| Measurement | Time |
 | --- | --- |
-| codebaseを開いて終了(`ucm -C <codebase> --exit`) | 約0.17秒 |
-| `run.file`で、何もしないfileを評価(baseを使わない) | 約0.45秒 |
-| `run.file`で、baseを使う小さなfileを評価 | 約0.97秒 |
-| `ucm mcp`のprocessを使い回して、同じfileを評価(2回目以降) | 約0.57秒 |
+| Open the codebase and exit (`ucm -C <codebase> --exit`) | about 0.17 seconds |
+| Evaluate a file that does nothing with `run.file` (does not use base) | about 0.45 seconds |
+| Evaluate a small file that uses base with `run.file` | about 0.97 seconds |
+| Evaluate the same file reusing the `ucm mcp` process (second time onward) | about 0.57 seconds |
 
-- 起動のcostだけではない。processを使い回すと、約0.4秒短くなるが、約0.6秒は残る。残りは、fileのtypecheckと実行の時間と思われる(内訳は未測定)。
-- fileの大きさや、依存するlibraryの量で、時間は変わる。実際の`BUILD.u`での測定は未実施。
-- `ucm version`が約1.8秒かかる測定があった。原因は不明(初回の影響の可能性がある)。
+- It is not only the startup cost. Reusing the process shortens it by about 0.4 seconds, but about 0.6 seconds remain. The remainder is thought to be the file's typecheck and execution time (the breakdown is unmeasured).
+- The time varies with file size and the amount of libraries depended on. Measurement with a real `BUILD.u` has not been done.
+- There was a measurement where `ucm version` took about 1.8 seconds. The cause is unknown (possibly a first-run effect).
 
-## 存在だけ確認した項目(実行は未確認)
+## Items whose existence was only confirmed (execution unconfirmed)
 
-- `@unison/json`(`Decoder`)、`@unison/http`(client、server、websocket)。
-- `TcpConnect` ability(TLS client)。
-- `ucm mcp`(stdin / stdoutのMCP server。`transcript-io`など、codeを実行できるtoolがある)。
+- `@unison/json` (`Decoder`), `@unison/http` (client, server, websocket).
+- The `TcpConnect` ability (TLS client).
+- `ucm mcp` (an MCP server over stdin / stdout. There are tools that can execute code, such as `transcript-io`).
 
-## 欠落している機能
+## Missing features
 
-次は、`@unison/base`と`find.all`で、見つからなかった。
+The following were not found in `@unison/base` and with `find.all`.
 
-- symlinkの作成、読み取り。hardlink。file copy。`chmod`(mode指定)。file lock。
-- processへの環境変数、cwd、resource制限の指定。
+- Creating and reading symlinks. hardlink. file copy. `chmod` (mode specification). file lock.
+- Specifying environment variables, cwd, and resource limits for a process.
 
-回避は、外部の命令(`cp`、`ln`、`chmod`、`tar`、`env`、`sh`)をprocessとして起動することになる。入力の配置(materialize)で、小さなfileを大量に扱う場合は、processの起動回数が性能に効く。`cp -R`や`tar`で、まとめて扱う必要がある。
+The workaround is to start external commands (`cp`, `ln`, `chmod`, `tar`, `env`, `sh`) as processes. When handling a large number of small files in placing inputs (materialize), the number of process starts affects performance. They need to be handled in bulk with `cp -R` or `tar`.
 
-## 設計への示唆
+## Implications for the design
 
-- **Action objectは、`structural type`のdataにする**。型の定義を、workerへ転送しなくても、decodeできる。型の構造を変えると、hashが変わるため、Action protocol versionで管理する。`unique type`は、宣言ごとにhashが異なるため、protocolの型には向かない。
-- **sandboxの実行は、外部の命令で構成する**。macOSの`sandbox-exec`、Linuxのcontainerなどを、`IO.Process.start`で起動する。環境変数とcwdも、wrapperで指定する。
-- **`BUILD.u`の評価の約1秒**は、processを使い回しても、約0.6秒は残る。評価の結果を、読み取り集合と定義のhashでcacheすること([instantiation cache](../../spec/caching/instantiation-cache.md))と、複数のtargetの評価をまとめることが、重要になる。query単位でprocessを起動する方式は、遅い。
-- **bundle**は、workerの配布形式として、有望である(起動が速く、UCMが不要)。
+- **Make Action objects data of a `structural type`**. They can be decoded without transferring type definitions to the worker. Changing a type's structure changes its hash, so this is managed with the Action protocol version. A `unique type` has a different hash for each declaration, so it is unsuitable for protocol types.
+- **Compose sandbox execution from external commands**. Start macOS `sandbox-exec`, a Linux container, and so on with `IO.Process.start`. Environment variables and cwd are also specified by a wrapper.
+- **The roughly 1 second of `BUILD.u` evaluation** leaves about 0.6 seconds even when the process is reused. Caching evaluation results by read set and definition hash ([instantiation cache](../../spec/caching/instantiation-cache.md)) and batching the evaluation of multiple targets become important. Starting a process per query is slow.
+- **bundle** is promising as the worker's distribution format (fast startup, no UCM needed).
 
-## 未確認の項目
+## Unconfirmed items
 
-- HTTPのserverとclientの実動。JSONのencodeとdecodeの使い勝手。
-- 大きなfileの、増分のhash(chunkごと)と、メモリの使用量。
-- 起動した多数のprocessの同時実行。timeoutとsleep。
-- `Value.load`が、足りない`term`(関数)に対して`Left`を返すこと(data以外のcode)。
-- 実際の`BUILD.u`の大きさでの、評価の時間とtypecheckの内訳。
-- Linux x86_64での動作(今回はmacOS arm64のみ)。
-- 長時間動くprogramの、メモリとGCの挙動。
+- Real operation of the HTTP server and client. Usability of JSON encode and decode.
+- Incremental hashing of large files (per chunk) and memory usage.
+- Concurrent execution of many started processes. timeout and sleep.
+- That `Value.load` returns `Left` for a missing `term` (function) (code other than data).
+- Evaluation time and the typecheck breakdown at the size of a real `BUILD.u`.
+- Operation on Linux x86_64 (only macOS arm64 this time).
+- Memory and GC behavior of a long-running program.
 
-## 再現の手がかり
+## Hints for reproduction
 
-- `ucm -C <codebase> transcript.in-place <file>.md`で、codebaseを変更しながら実行できる。transcriptは、最初に失敗したstanzaで止まる。
-- `find`は`lib`を検索しない。`find.all`を使う。
-- `run.file`には`-p`(project指定)を付けられない。
+- `ucm -C <codebase> transcript.in-place <file>.md` can run while modifying the codebase. A transcript stops at the first failing stanza.
+- `find` does not search `lib`. Use `find.all`.
+- `-p` (project specification) cannot be attached to `run.file`.

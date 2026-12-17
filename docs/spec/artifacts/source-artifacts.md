@@ -1,39 +1,39 @@
-# sourceのArtifact化とsource snapshot
+# Source Artifacts and the source snapshot
 
-## 目的とscope
+## Purpose and scope
 
-repositoryのsource file(手書きのsource、設定file、lockfileなど)が、どのようにArtifactとしてActionの入力になるか、およびbuild中のsourceの一貫性を定義する。
+This spec defines how source files of the repository (hand-written sources, settings files, lockfiles, and so on) become Artifacts and inputs to Actions, and the consistency of sources during a build.
 
-## sourceのArtifact化
+## Turning sources into Artifacts
 
-- Artifactになるsource fileは、**build定義(`BUILD.u`など)で使用すると宣言したもの**に限る。build定義がfileを宣言して、はじめてそのfileの内容がArtifact(内容digestを持つ入力)になる。
-- 宣言されていないfileは、Actionの入力に含まれない。host working tree全体を暗黙の入力にはしない([入力隔離](../hermeticity/input-isolation.md))。
-- build定義やconfig、lockfileなど、plan構築(target instantiation、discovery)が読むfileも、同じsource snapshotから読む。これらは、宣言によってActionの入力になるArtifactとは別に、plan構築の入力として扱う。
+- A source file becomes an Artifact only if it is **declared as used in the build definition (`BUILD.u` and so on)**. Only when the build definition declares a file does the content of that file become an Artifact (an input with a content digest).
+- A file that is not declared is not included in the inputs of an Action. The whole host working tree is not made an implicit input ([input isolation](../hermeticity/input-isolation.md)).
+- Files read by plan construction (target instantiation, discovery), such as build definitions, config, and lockfiles, are also read from the same source snapshot. These are treated as inputs to plan construction, separately from the Artifacts that become Action inputs through declaration.
 
-## 宣言できるpath
+## Paths that can be declared
 
-- 宣言できるのは、**repositoryの中のfile**に限る。絶対pathや、repositoryの外へ出るpath(`../`で外へ出るものなど)は、errorとする。
-- 他のpackageのdirectoryにあるfileも、repositoryの中なら宣言できる。package境界によるfileの参照の制限は、初期は設けない([依存の制限](../model/target.md#依存の制限visibility)と同じ方針とする)。
-- 同じfileを、複数のtargetが宣言してよい。Actionの入力は読み取り専用であり([入力の保護](../execution/action-semantics.md#入力の保護と書き込み可能な場所))、衝突しない。
-- 宣言したfileがsymlinkなら、その先の内容を使う。directoryの中のsymlinkは、そのままの形(link先の文字列)で保つ(相対pathで、そのdirectoryの外へ出ないものに限る)。詳細は[design](../../design/execution/action-spec.md)。
-- **repositoryの外を指すsymlink**は、errorとする(読もうとしたfile、列挙しようとしたdirectory、入力のdirectoryの中、のいずれでも)。その先の内容は、repositoryのsnapshotの一部ではないためである。repositoryの中を指すsymlinkは、辿ってよい。
+- Only **files inside the repository** can be declared. An absolute path or a path that leaves the repository (such as one that goes outside with `../`) is an error.
+- A file in the directory of another package can also be declared as long as it is inside the repository. Initially, no restriction on file references by package boundary is imposed (the same policy as [restrictions on dependencies](../model/target.md#restricting-dependencies-visibility)).
+- Multiple targets may declare the same file. The inputs of an Action are read-only ([protection of inputs](../execution/action-semantics.md#input-protection-and-writable-locations)), so they do not conflict.
+- If a declared file is a symlink, the content of its destination is used. A symlink inside a directory is kept as it is (the link target string) (only a relative path that does not leave that directory). For details, see the [design](../../design/execution/action-spec.md).
+- A **symlink pointing outside the repository** is an error (whether it is a file being read, a directory being enumerated, or inside an input directory). This is because the content of its destination is not part of the repository snapshot. A symlink pointing inside the repository may be followed.
 
-## globとdirectoryの列挙
+## Glob and directory enumeration
 
-globは、**directoryを列挙して、見つかったfileを宣言する**形で認める。専用のglobの仕組みは設けない。
+Glob is allowed in the form of **enumerating a directory and declaring the files found**. No dedicated glob mechanism is provided.
 
-- 列挙は、`Build` abilityの操作として行う([typed rule](../language-rules/typed-unison-rules.md))。列挙の結果は、[読み取り集合](../planning/target-discovery.md)に記録され、新しいfileの追加で、instantiationのcacheが無効になる。
-- 列挙の結果は、**UTF-8のbyte順にsortして返す**。file systemが返す順序によらず、platform(macOS、Linux)で同じ順序になる。
-- 列挙の結果に含めない名前は、`.`で始まる名前と、`cantor-out`である。`.gitignore`は解釈しない。それ以外の除外は、`BUILD.u`が、fileの内容(`.gitignore`を含む)を読んで、自分で行う。
+- Enumeration is performed as an operation of the `Build` ability ([typed rule](../language-rules/typed-unison-rules.md)). The result of enumeration is recorded in the [read set](../planning/target-discovery.md), and adding a new file invalidates the instantiation cache.
+- The result of enumeration is **returned sorted in UTF-8 byte order**. The order is the same across platforms (macOS, Linux), regardless of the order returned by the file system.
+- Names excluded from the enumeration result are names that start with `.` and `cantor-out`. `.gitignore` is not interpreted. Any other exclusion is done by `BUILD.u` itself, by reading the content of files (including `.gitignore`).
 
-## source snapshot
+## Source snapshot
 
-**一回のbuildが観測するsource / configの内容は、一貫していなければならない。** すなわち、一回のbuildが読むすべてのfile(build定義、config、lockfile、Artifactになるsource)の内容は、単一の時点のsource treeのものと等価でなければならない。build中にsourceが編集されても、同じbuildの中で、編集前後の内容が混在してはならない。
+**The content of source / config observed by a single build must be consistent.** That is, the content of all files read by a single build (build definitions, config, lockfiles, sources that become Artifacts) must be equivalent to that of the source tree at a single point in time. Even if a source is edited during the build, content from before and after the edit must not be mixed within the same build.
 
-- この一貫性は、discovery cacheやinstantiation cacheの入力であるsource / config snapshotにも適用される。discoveryが読むfileは[読み取り集合](../planning/target-discovery.md)として記録され、cacheの再利用判定に使われる。
-- snapshotの取得は、repository全域の走査を必要としてはならない。要求targetの依存closureに必要なfileだけを、遅延して読めること([lazy evaluation](../planning/lazy-evaluation.md))と両立させる。
-- 一貫性は、**編集の検出**で保つ。buildは、読んだsource(Actionの入力にしたfile、directory)と、build定義、設定fileの内容を、開始から終了まで、記録しておく。終了時に、記録した内容と違うものがあれば、そのbuildは失敗とし、「buildし直す」ことを示す。編集の前後の内容が混ざった結果を、成功として返さない。開始時点の内容の複製は、作らない(repositoryの全域の走査と複製を、必要としないため)。
+- This consistency also applies to the source / config snapshot that is the input of the discovery cache and the instantiation cache. The files read by discovery are recorded as the [read set](../planning/target-discovery.md) and used for the reuse decision of the cache.
+- Obtaining the snapshot must not require a scan of the whole repository. It must be compatible with reading lazily only the files needed for the dependency closure of the requested targets ([lazy evaluation](../planning/lazy-evaluation.md)).
+- Consistency is maintained by **detecting edits**. The build records the content of the sources it read (files and directories made inputs of Actions), the build definitions, and the settings files, from start to end. If anything differs from the recorded content at the end, that build fails and indicates that the user should "build again". A result in which content from before and after an edit is mixed is not returned as a success. A copy of the content at the start is not made (because a scan and copy of the whole repository is not required).
 
-## 未決事項
+## Open questions
 
-- build中の編集を、検出して失敗とするのではなく、今回のbuildに反映しない(開始時点の内容を使う)方式への拡張。必要になった時点で、検討する。
+- An extension in which an edit during a build is not detected and failed on, but is not reflected in the current build (the content at the start is used). It will be considered when it becomes necessary.

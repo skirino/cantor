@@ -1,50 +1,50 @@
-# metadata の3段階
+# The three stages of metadata
 
-## 目的と scope
+## Purpose and scope
 
-この spec は、build に関わる metadata を、いつ確定し、どこで利用できるかによって3段階に分類する。特に、plan 構築と graph query に使える情報と、Action の実行結果としてしか得られない情報を混同しない。
+This spec classifies the metadata involved in a build into three stages according to when it is frozen and where it can be used. In particular, it does not confuse information usable for plan construction and graph queries with information obtainable only as the execution result of an Action.
 
-## A. plan 構築時に確定する公開情報
+## A. Public information frozen at plan construction time
 
-target の instantiation と依存解決の過程で確定し、`Target<P>` の公開情報として必要時に参照できる。
+It is frozen in the course of target instantiation and dependency resolution, and can be referenced when needed as the public information of `Target<P>`.
 
-概念例:
+Conceptual examples:
 
-- source を表す Artifact
-- public headers
-- import paths
-- 宣言された output paths
-- dependencies
+- The Artifact representing a source
+- Public headers
+- Import paths
+- Declared output paths
+- Dependencies
 
-これらは Action の実行内容を読まなくても決まる宣言・参照である。engine core が解釈する[標準の公開情報](target.md#標準の公開情報)(既定の出力、test 情報)も、この段階で確定する。公開情報の構成方法は[汎用 Action と Provider](provider-and-action.md)を参照する。
+These are declarations and references determined without reading the content of Action execution. The [standard public information](target.md#standard-public-information) interpreted by the engine core (the default output and test information) is also frozen at this stage. How to construct public information is described in [generic Action and Provider](provider-and-action.md).
 
-## B. graph の検査や集計で得られる情報
+## B. Information obtained by inspecting and aggregating the graph
 
-今回必要な graph IR が確定した後の **read-only query** として扱う。
+This is handled as a **read-only query** after the graph IR needed this time has been frozen.
 
-概念例:
+Conceptual examples:
 
-- graph-wide な依存関係
-- unused target
-- 出力の重複
-- cycle
-- 統計
+- Graph-wide dependencies
+- Unused targets
+- Duplicate outputs
+- Cycles
+- Statistics
 
-query は graph を変更せず、Action も実行しない。動的拡張の generator Action も実行しないため、拡張点は未展開のまま扱い、結果が部分的になる場合はそれを明示する([Graph検証とread-only query](../planning/graph-validation.md))。結果を target discovery、動的拡張、Provider 構成へ戻さない。repository 全体の集計を要求した場合は、その query の対象範囲を load / 評価する。全 repository の評価を通常の target build に必須化するという意味ではない。
+A query does not change the graph and does not run Actions. Since it does not run the generator Actions of dynamic expansion either, expansion points are handled as unexpanded, and when the result may be partial this is stated explicitly ([Graph validation and read-only queries](../planning/graph-validation.md)). The results are not fed back into target discovery, dynamic expansion, or Provider construction. When aggregation over the whole repository is requested, the target scope of that query is loaded / evaluated. This does not mean that evaluating the whole repository is made mandatory for a normal target build.
 
-## C. Action を実行しなければ分からない情報
+## C. Information that cannot be known without running an Action
 
-Action を実行した結果としてだけ得られ、Artifact または実行結果として後続 Action へ渡す。
+This is obtainable only as the result of running an Action, and is passed to subsequent Actions as an Artifact or an execution result.
 
-概念例:
+Conceptual examples:
 
-- 生成された file 一覧
-- manifest の内容
-- 生成物自体の内容
-- テスト結果
+- The list of generated files
+- The content of manifests
+- The content of the products themselves
+- Test results
 
-この段階の情報のうち、Artifact の内容は[動的 graph 拡張](../planning/dynamic-graph.md)の入力にでき、拡張を経て target、graph edge、Provider の追加に使える。拡張を経ずに、これらを target の追加、graph edge の変更、Provider の再計算に使用しない。出力内容や内容 digest が実行前には分からないこと自体は問題ないが、出力 path / ArtifactTree と、拡張点となる依存は事前に宣言する。exit status、stdout / stderr、test 結果は拡張の入力にしない。
+Among information of this stage, the content of an Artifact can be an input of [dynamic graph expansion](../planning/dynamic-graph.md) and, through an expansion, can be used to add targets, graph edges, and Providers. Without going through an expansion, these are not used for adding targets, changing graph edges, or recomputing Providers. It is not a problem in itself that the output content and content digest are not known before execution, but the output paths / ArtifactTrees and the dependencies that become expansion points are declared in advance. The exit status, stdout / stderr, and test results are not inputs of expansion.
 
-## 他の情報との境界
+## Boundary with other information
 
-metadata を plan 構築のためだけに参照することと、Artifact を command input に加えて実行依存にすることの違いは、[汎用 Action と Provider](provider-and-action.md)を正本とする。
+The difference between referencing metadata only for plan construction and adding an Artifact to the command input to make it an execution dependency is defined authoritatively by [generic Action and Provider](provider-and-action.md).
