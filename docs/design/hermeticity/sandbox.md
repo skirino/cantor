@@ -62,4 +62,4 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
 - **macOSでは、`TMPDIR`のpathが、workerごとに異なる**。macOSには、mount namespaceが無く、sandboxのdirectoryを、固定のpathにできない。specの「workerによらず同じpath」は、macOSでは満たせない。出力にpathが混入するtoolは、再現性を損なう。
 - **macOSでは、network空間を隔離できない**。loopbackのportは、同時に動くActionの間で共有される。
 - 読み取りの禁止は、列挙したdirectoryの下に限る。それ以外(たとえば`/var`、`/etc`、`/Applications`)の読み取りは、禁止していない。基盤の環境(OSが提供するもの)の範囲は、まだ厳密に定義していない。
-- `sandbox-exec`は、非推奨である。将来のmacOSで使えなくなる恐れがある。
+- `sandbox-exec`は、非推奨である。将来のmacOSで使えなくなる恐れがある。後継の調査: [spike](../../development/spikes/macos-sandbox-successors.md)(今は、使える後継が無いため、継続する)。
