@@ -1,54 +1,54 @@
 # cantor-build
 
-## 目的
+## Purpose
 
-小さなbuild engineと、型付き言語上のbuild planライブラリを組み合わせたbuild systemを作る。build定義、言語rule、target間のmetadata受け渡しを単純なプログラミングモデルで表現しつつ、engine coreから言語固有の意味を分離する。
+To build a build system that combines a small build engine with a build-plan library on a typed language. Build definitions, language rules, and the passing of metadata between targets are expressed in a simple programming model, while the language-specific meaning is kept out of the engine core.
 
-現時点では**Unisonを第一候補として検証**する。engine coreとexecution workerをUnisonで実装し、content-addressed code / value transportをdistributed executionに利用する。Haskellは`Target<P>`とDSL表現の比較基準とし、Unison固有の実現可能性はPoCで確認する。
+For now, **Unison is verified as the first candidate**. The engine core and the execution worker are implemented in Unison, and content-addressed code / value transport is used for distributed execution. Haskell is the reference for comparing `Target<P>` and the DSL representation, and what is specific to Unison is confirmed in a PoC.
 
-## 基本的な設計原則
+## Basic design principles
 
-- engine coreは言語固有のtarget typeやcompilerの意味を知らない。
-- 言語依存ruleはUnison libraryまたは外部processとして実装できる。論理的なcore / rule境界と、process境界は区別する。
-- targetはquery起点で必要な範囲だけを評価・発見する。全targetのeager登録と単一巨大build executableを前提にしない。
-- graph確定前のtarget discoveryはsource / configだけを入力にする。Actionの出力からtarget、graph edge、Providerを追加できるのは、検証された動的graph拡張だけである(追加のみ、確定済みの部分は変更しない)。
-- localでもbuild tool、broker、workerを別processにし、remoteと同じAction意味論とreference-based protocolを使う。
-- brokerはserialized Unison objectを解釈しない。実体はobject storageに置く。
-- Hermit等のdeterministic / chaos実行は選択可能な実験機能であり、基本的なbuild経路の必須条件にはしない。
+- The engine core knows nothing about language-specific target types or the meaning of a compiler.
+- Language-dependent rules can be implemented as a Unison library or as an external process. The logical core / rule boundary is distinguished from the process boundary.
+- Targets are evaluated and discovered only to the extent needed, starting from the query. We do not assume eager registration of all targets or a single huge build executable.
+- Target discovery before the graph is frozen takes only source / config as input. The only way to add targets, graph edges, and Providers from the output of an Action is a verified dynamic graph expansion (additions only; the frozen part is not changed).
+- Even locally, the build tool, the broker, and the worker are separate processes, and they use the same Action semantics and reference-based protocol as remote execution.
+- The broker does not interpret serialized Unison objects. The bodies are placed in object storage.
+- Deterministic / chaos execution such as Hermit is an optional experimental feature and is not a requirement of the basic build path.
 
 ## Spec map
 
-各文書が、その領域の入口とその領域全体に共通する事項の正本である。個々の論点の詳細は、入口から辿る小さなspecに記載する。
+Each document is the authoritative source for the entry point of its area and for what is common to the whole area. The details of individual points are written in the small specs reached from the entry point.
 
-| 領域 | Spec | 主な内容 |
+| Area | Spec | Main content |
 | --- | --- | --- |
-| 共通model | [model](docs/spec/model/spec.md) | Target、Provider、metadata、Artifact、Actionの関係 |
-| Build source | [build-sources](docs/spec/build-sources/spec.md) | source layout、UCM、definitionのload |
-| 言語rule | [language-rules](docs/spec/language-rules/spec.md) | Unison製rule、外部process + JSON、coreとの境界 |
-| Planning | [planning](docs/spec/planning/spec.md) | query解決、lazy evaluation、discovery、graph確定・検証 |
+| Common model | [model](docs/spec/model/spec.md) | The relations among Target, Provider, metadata, Artifact, and Action |
+| Build source | [build-sources](docs/spec/build-sources/spec.md) | Source layout, UCM, loading of definitions |
+| Language rules | [language-rules](docs/spec/language-rules/spec.md) | Unison-based rules, external process + JSON, the boundary with the core |
+| Planning | [planning](docs/spec/planning/spec.md) | Query resolution, lazy evaluation, discovery, graph freezing and validation |
 | Caching | [caching](docs/spec/caching/spec.md) | compile / discovery / instantiation / Action / definition cache |
-| Artifacts | [artifacts](docs/spec/artifacts/spec.md) | ArtifactTree、generator、外部環境 |
-| Execution | [execution](docs/spec/execution/spec.md) | 共通実行経路、local実行、scheduling |
-| Distribution | [distribution](docs/spec/distribution/spec.md) | broker protocol、Unison object、未知定義の補填、runtime互換性 |
-| Storage | [storage](docs/spec/storage/spec.md) | CAS、opaque object store、GC |
-| Hermeticity | [hermeticity](docs/spec/hermeticity/spec.md) | 暗黙入力の禁止、toolchain、network、sandbox |
-| Determinism | [determinism](docs/spec/determinism/spec.md) | Hermit、deterministic / chaos実行 |
+| Artifacts | [artifacts](docs/spec/artifacts/spec.md) | ArtifactTree, generators, external environments |
+| Execution | [execution](docs/spec/execution/spec.md) | The common execution path, local execution, scheduling |
+| Distribution | [distribution](docs/spec/distribution/spec.md) | Broker protocol, Unison objects, filling in unknown definitions, runtime compatibility |
+| Storage | [storage](docs/spec/storage/spec.md) | CAS, opaque object store, GC |
+| Hermeticity | [hermeticity](docs/spec/hermeticity/spec.md) | Prohibition of implicit inputs, toolchains, network, sandbox |
+| Determinism | [determinism](docs/spec/determinism/spec.md) | Hermit, deterministic / chaos execution |
 
-[用語集](docs/spec/glossary.md)に、主な用語と、正本のspecへのリンクがある。
+The [glossary](docs/spec/glossary.md) has the main terms with links to their authoritative specs.
 
-## 開発と背景
+## Development and background
 
-- [design](docs/design/README.md): specを実現する方法(API形、型、backend候補)。specの確定後に精査する
-- [実装の現状](docs/development/status.md): 動くもの、未実装、簡略化していること
-- [開発の手順](docs/development/dev-workflow.md): `scripts/dev.sh`でtestとbuildを行う
-- [開発計画](docs/development/plan.md)
-- [検証計画](docs/development/verification.md)
-- [Bazel / Pantsに感じたpain points](docs/background/bazel-and-pants.md)
+- [design](docs/design/README.md): how to realise the spec (API shapes, types, backend candidates). It is examined after the spec is settled
+- [Implementation status](docs/development/status.md): what works, what is not implemented, and what is simplified
+- [Development workflow](docs/development/dev-workflow.md): test and build with `scripts/dev.sh`
+- [Development plan](docs/development/plan.md)
+- [Verification plan](docs/development/verification.md)
+- [Pain points felt with Bazel / Pants](docs/background/bazel-and-pants.md)
 
-実装順序や既存toolとの比較は、仕様と分けて管理する。
+The order of implementation and the comparison with existing tools are managed separately from the spec.
 
-## 記述上の扱い
+## How to read the documents
 
-spec内では、守るべき要件・不変条件と、現在の実装選択、未検証の前提、未決事項を区別する。概念例の型やAPIの記述は既存実装を表すものではない。
+In the specs, requirements and invariants that must be kept are distinguished from current implementation choices, unverified assumptions, and open questions. The types and APIs in conceptual examples do not represent the existing implementation.
 
-特に、UCMなしのfresh workerが未知の定義を補填できる機構と、実workloadにおけるruntime性能は重要な未検証事項である。設計の意図を記載することと、対応機構が存在することを確認したことは区別する。
+In particular, the mechanism by which a fresh worker without UCM can fill in unknown definitions, and the runtime performance on real workloads, are important unverified items. Writing down the intent of a design is distinguished from having confirmed that the corresponding mechanism exists.
