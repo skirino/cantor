@@ -36,17 +36,41 @@ run_transcript() {
   fi
 }
 
-cmd_setup() {
-  mkdir -p "$DEV"
-  if [ -d "$CB" ]; then echo "codebase exists: $CB"; return; fi
-  local md="$DEV/setup.md"
+# A codebase with the project created and @unison/base installed. Creating it needs the network and
+# takes a while, so it is kept (shared by all worktrees) and copied by setup/reset. It is keyed by the
+# UCM version; delete it to pick up a newer @unison/base.
+template_dir() {
+  local v
+  v="$("${UCM[@]}" version 2>/dev/null | tr -c 'A-Za-z0-9.\n' '_' | head -1)"
+  echo "${CANTOR_DEV_TEMPLATE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-build/template-${v:-unknown}}"
+}
+
+make_template() {
+  local tpl="$1" tmp
+  tmp="$tpl.tmp.$$"
+  rm -rf "$tmp"; mkdir -p "$(dirname "$tpl")" "$tmp"
+  local CB="$tmp/codebase"
+  local md="$tmp/setup.md"
   cat > "$md" <<EOT
 \`\`\`ucm
 scratch/main> project.create $PROJECT
 $PROJECT/$BRANCH> lib.install @unison/base
 \`\`\`
 EOT
-  run_transcript "$md"
+  if run_transcript "$md"; then
+    rm -rf "$tpl"; mv "$tmp" "$tpl"
+  else
+    rm -rf "$tmp"; return 1
+  fi
+}
+
+cmd_setup() {
+  mkdir -p "$DEV"
+  if [ -d "$CB" ]; then echo "codebase exists: $CB"; return; fi
+  local tpl
+  tpl="$(template_dir)"
+  if [ ! -d "$tpl/codebase" ]; then make_template "$tpl"; fi
+  cp -R "$tpl/codebase" "$CB"
   echo "created codebase: $CB"
 }
 
@@ -65,7 +89,13 @@ cmd_sync() {
     done
     echo '```'
   } > "$md"
-  run_transcript "$md"
+  if ! run_transcript "$md"; then
+    # A failed load can leave a half-applied codebase, and definitions removed from src/ linger in
+    # it ("ambiguous name", names that should be gone). Retrying automatically would double the
+    # wait for every genuine error, so only point at the cheap fix (reset takes a second).
+    echo "sync failed. If the error mentions a definition that is not in src/ (or an ambiguous name), run: scripts/dev.sh reset" >&2
+    return 1
+  fi
 }
 
 cmd_test() {

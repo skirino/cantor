@@ -16,7 +16,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 | `scripts/dev.sh sync` | `src/*.u`を、codebaseに読み込む。 |
 | `scripts/dev.sh test` | `sync`した後、`cantor.tests.*`のtestを、すべて実行する。失敗があれば、終了状態が1になる。 |
 | `scripts/dev.sh build` | `sync`した後、`ucm bundle`で、実行形式(`.cantor-dev/bin/cantor`、worker)を作る。 |
-| `scripts/dev.sh reset` | codebaseを削除して、作り直す。 |
+| `scripts/dev.sh reset` | codebaseを削除して、作り直す。`@unison/base`を入れた雛形(`~/.cache/cantor-build/template-<ucmの版>`、worktree間で共有)をcopyするため、1秒未満で終わる(雛形の初回の作成だけ、networkが必要で、30秒ほどかかる)。雛形を消すと、新しい`@unison/base`を取り直す。 |
 | `scripts/ci.sh` | **commitの前に実行する**。untrackedなfileが`src/`と`scripts/`に無いことを確認し、codebaseを`src/*.u`だけから作り直して、testと、e2eを実行する。 |
 | `scripts/launcher_test.sh` | launcherの終了状態の対応を、偽の本体で確認する。 |
 | `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | 遅いe2e(networkで、約80MBを取得する)。toolchainを取得して、Rustのhello worldをbuildして実行する。 |
@@ -29,7 +29,7 @@ cantor-build自身のUnison codeを、開発するときの手順。非規範的
 
 - testは、`cantor.tests.<名前> : '{IO, Exception} [Result]`の形で書く。名前が`cantor.tests.`で始まる定義が、自動で実行される。
 - entry pointは、`cantor.main`(build tool)と、`cantor.worker.main`(worker)とする。
-- codebaseから、削除された定義は、`sync`では消えない。きれいな状態にしたいときは、`reset`する。
+- codebaseから、削除された定義は、`sync`では消えない。きれいな状態にしたいときは、`reset`する(すぐ終わる)。`sync`が失敗して、エラーが、`src/`にない定義や、曖昧な名前(`ambiguous`)に触れているときは、`reset`してから、やり直す。
 - `scripts/dev.sh sync`は、`src/*.u`の**複製**を、UCMに読み込ませる。UCMは、読み込んだfileが、codebaseの定義を再定義すると、そのfileを書き換える(消すこともある)ため、`src/`を直接は読み込ませない。
 - `structural type`は、構造が同じなら同じ型になる。区別したい型は`unique type`にする([ActionSpecの構成](../design/execution/action-spec.md))。
 - **commitの前に、`scripts/ci.sh`を実行する**。codebaseに、以前に読み込んだ定義が残っていると、`src/`からfileが欠けても、testが通ってしまうためである。
