@@ -24,12 +24,27 @@ A non-normative record. The spec is the authoritative source of the intended beh
 
 ## Not implemented (in the spec but not yet present)
 
-In priority order. Each corresponds to a bd issue.
+Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are for.
 
-- **Built-in fetch Action, mise**: Fetching was realized with curl and shasum Actions. A form where the worker verifies, and the investigation of mise, remain.
-- Limitations of dynamic graph expansion: a statically declared target cannot depend on an added target. There is no separate cache for expansion results.
-- Verification on a Linux x86_64 host. Linux tests in `scripts/ci.sh` (manual, because docker and the image are prerequisites).
-- **Target patterns** (`//...`), finalizing the label grammar (cantor-ya4).
+**The central idea of the spec**
+- Provider / `Target<P>`: typed public information flowing between targets (cantor-yya). `BUILD.u` builds `TargetSpec` directly today.
+- External rule process and versioned JSON for discovery (cantor-1kj).
+- Definition completion on a fresh worker without UCM, and the `unison-objects/` store (cantor-5yi).
+
+**Using cantor for real**
+- Shipping cantor to users: packaging, the frontend codebase, the cantor version pin, a launcher (cantor-drt).
+- Remote execution: an external broker endpoint (cantor-2lh), a remote object store (cantor-aph), broker authentication (cantor-06y), a broker on workerd (cantor-nji), bulk upload of small files (cantor-xfw).
+- Retention and GC of the stores (cantor-g7u).
+- Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).
+
+**Later**
+- Built-in fetch Action, mise, more toolchains (cantor-94x).
+- Path rules: case and Unicode normalisation (cantor-7y9).
+- Isolation gaps: macOS `TMPDIR` per worker, network namespace, a Linux x86_64 host (cantor-woa).
+- Pipelining before graph freezing, concurrent builds in one repository (cantor-u1s).
+- Hermit and ExecutionPolicy (cantor-des).
+- An optional Linux job in `scripts/ci.sh` (cantor-xod).
+- Limits of dynamic graph expansion: a statically declared target cannot depend on an added one; no separate cache for expansion results.
 
 ## Simplifications
 
