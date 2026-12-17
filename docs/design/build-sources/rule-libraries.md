@@ -23,8 +23,15 @@
 3. 照合を通らない限り、compile しない。UCM は、不一致を検出しない(spike)ため、これが唯一の検査になる。
 4. 版を更新するときは、利用者が、`cantor.toml`の項目を書き換える(新しい hash は、初回の`lib.install`の後に、error 文が示す)。
 
+## 実装(`src/45_settings.u`、`src/85_frontend.u`)
+
+- `cantor.toml`(と`cantor.user.toml`)の`[libs]`を読む。利用者の項目が、repoの項目を、keyごとに上書きする。releaseは、`@user/project/releases/version`の形だけを受け付ける(branchや`latest`は、使い方のerror)。
+- `BUILD.u`の compile の直前(bundleのcacheが無いときだけ)に、`lib.install`と`history lib.<name>`を、UCMの transcript で実行し、hash を照合する(`cantor.frontend.ensureLib`)。名前は、`@unison/base/releases/3.0.0`なら`lib.unison_base_3_0_0`である。
+- 固定の項目は、bundleの cache の key(libraryの指紋)に入る。項目を変えると、bundleが作り直され、その時に照合される。bundleの cache があるとき、codebaseのlibraryを、改めて照合はしない。
+- 前提: libraryは、frontendのcodebaseの`cantor/main`に入る(今の、開発用のcodebaseを流用する形)。
+
 ## 未決・今後
 
 - 記録された hash を、利用者が手で調べずに済む操作(`cantor lib add <release>`のような)。
-- frontend の codebase と project/branch の決め方(今は、開発用の codebase を流用している)。実装は、これに依存するため、別の issue にした。
+- frontend の codebase と project/branch の決め方(今は、開発用の codebase の`cantor/main`を流用している)。
 - Share 以外の置き場、認証。

@@ -51,3 +51,28 @@ cantor.tests.expansion = do
     , cantor.test.check "an added target that already exists is an error" (Either.isLeft dup)
     , cantor.test.check "an undeclared output is an error" (Either.isLeft missingOutput)
     ]
+
+cantor.tests.libpins : '{IO, Exception} [Result]
+cantor.tests.libpins = do
+  name release = catch do cantor.frontend.libName release
+  isUser = cases
+    Left e -> cantor.isUserError e
+    Right _ -> false
+  rightIs : Text -> Either Failure Text -> Boolean
+  rightIs t = cases
+    Right x -> x == t
+    Left _ -> false
+  optIs : Text -> Optional Text -> Boolean
+  optIs t = cases
+    Some x -> x == t
+    None -> false
+  esc = Text.fromCharList [Optional.getOrElse ?a (Char.fromNat 27)]
+  transcript = "``` ucm\ncantor/main> lib.install @unison/base/releases/3.0.0\n\n  @unison/base/releases/3.0.0 is already installed as\n  lib.unison_base_3_0_0. I didn't install it again.\n\ncantor/main> history lib.unison_base_3_0_0\n\n  Note: The most recent namespace hash is immediately below this\n        message.\n\n  " ++ esc ++ "[1m□ 1. #ugkffbq8v0" ++ esc ++ "[0m (start of history)\n```\n"
+  [ cantor.test.check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
+  , cantor.test.check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
+  , cantor.test.check "a branch is not a release" (isUser (name "@unison/base/topic"))
+  , cantor.test.check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
+  , cantor.test.check "the hash is read from the history output (with colors)" (optIs "#ugkffbq8v0" (cantor.frontend.parseHash transcript))
+  , cantor.test.check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
+  , cantor.test.check "full and abbreviated hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff" && not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#other"))
+  ]

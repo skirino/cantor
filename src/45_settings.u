@@ -1,23 +1,27 @@
 use lib.base
 
 -- Settings files: cantor.toml (repo) and cantor.user.toml (optional, not committed).
--- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, and an [env] table
--- of `NAME = "value"`. Precedence: repo < user < command line.
+-- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, an [env] table
+-- of `NAME = "value"`, and a [libs] table of `"@user/project/releases/X" = "#namespace-hash"` (the
+-- pinned rule libraries, docs/design/build-sources/rule-libraries.md). Precedence: repo < user < command line.
 
--- platform, cache mode, env values
-unique type cantor.Settings = Settings (Optional Text) (Optional Text) (Map Text Text)
+-- platform, cache mode, env values, pinned libraries (release path -> namespace hash)
+unique type cantor.Settings = Settings (Optional Text) (Optional Text) (Map Text Text) (Map Text Text)
 
 cantor.Settings.empty : cantor.Settings
-cantor.Settings.empty = cantor.Settings.Settings None None Map.empty
+cantor.Settings.empty = cantor.Settings.Settings None None Map.empty Map.empty
 
 cantor.Settings.platform : cantor.Settings -> Optional Text
-cantor.Settings.platform = cases cantor.Settings.Settings p _ _ -> p
+cantor.Settings.platform = cases cantor.Settings.Settings p _ _ _ -> p
 
 cantor.Settings.cache : cantor.Settings -> Optional Text
-cantor.Settings.cache = cases cantor.Settings.Settings _ c _ -> c
+cantor.Settings.cache = cases cantor.Settings.Settings _ c _ _ -> c
 
 cantor.Settings.env : cantor.Settings -> Map Text Text
-cantor.Settings.env = cases cantor.Settings.Settings _ _ e -> e
+cantor.Settings.env = cases cantor.Settings.Settings _ _ e _ -> e
+
+cantor.Settings.libs : cantor.Settings -> Map Text Text
+cantor.Settings.libs = cases cantor.Settings.Settings _ _ _ l -> l
 
 -- `over` wins over `base`, key by key.
 cantor.Settings.merge : cantor.Settings -> cantor.Settings -> cantor.Settings
@@ -30,6 +34,7 @@ cantor.Settings.merge base over =
     (pick (cantor.Settings.platform base) (cantor.Settings.platform over))
     (pick (cantor.Settings.cache base) (cantor.Settings.cache over))
     envMerged
+    (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.libs base) (Map.toList (cantor.Settings.libs over)))
 
 cantor.settings.unquote : Text -> Text ->{Exception} Text
 cantor.settings.unquote what v =
@@ -53,20 +58,25 @@ cantor.settings.parse file content =
     else if Text.startsWith "[" line && Text.endsWith "]" line then
       name = Text.trim (Text.drop 1 (Text.dropEnd 1 line))
       if name == "env" then ("env", acc)
-      else cantor.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env] is supported)")
+      else if name == "libs" then ("libs", acc)
+      else cantor.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env] and [libs] are supported)")
     else match Text.indexOf "=" line with
       None -> cantor.failUser (file ++ ": expected `key = \"value\"`: " ++ line)
       Some i ->
         key = Text.trim (Text.take i line)
         value = cantor.settings.unquote (file ++ ": " ++ key) (Text.trim (Text.drop (i + 1) line))
+        set platform cache env libs = (table, cantor.Settings.Settings platform cache env libs)
         if table == "env" then
           if cantor.settings.validEnvName key then
-            (table, cantor.Settings.Settings (cantor.Settings.platform acc) (cantor.Settings.cache acc) (Map.insert key value (cantor.Settings.env acc)))
+            set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (Map.insert key value (cantor.Settings.env acc)) (cantor.Settings.libs acc)
           else cantor.failUser (file ++ ": invalid environment variable name: " ++ key)
+        else if table == "libs" then
+          release = cantor.settings.unquote (file ++ ": library name") key
+          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (Map.insert release value (cantor.Settings.libs acc))
         else if key == "platform" then
-          (table, cantor.Settings.Settings (Some value) (cantor.Settings.cache acc) (cantor.Settings.env acc))
+          set (Some value) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc)
         else if key == "cache" then
-          (table, cantor.Settings.Settings (cantor.Settings.platform acc) (Some value) (cantor.Settings.env acc))
+          set (cantor.Settings.platform acc) (Some value) (cantor.Settings.env acc) (cantor.Settings.libs acc)
         else cantor.failUser (file ++ ": unknown setting: " ++ key)
   (_, result) = List.foldLeft step ("", cantor.Settings.empty) (Text.split ?\n content)
   result
@@ -78,6 +88,12 @@ cantor.tests.settings : '{IO, Exception} [Result]
 cantor.tests.settings = do
   repo = cantor.settings.parse "cantor.toml" "# repo settings\nplatform = \"linux-x86_64\"\ncache = \"ro\"\n\n[env]\nGREETING = \"hi\"\nPATH_LIKE = \"a=b\"\nQUOTED = \"say \\\"x\\\"\"\n"
   user = cantor.settings.parse "cantor.user.toml" "[env]\nGREETING = \"yo\"\nEXTRA = \"1\"\n"
+  optIs : Text -> Optional Text -> Boolean
+  optIs t = cases
+    Some x -> x == t
+    None -> false
+  libs = cantor.settings.parse "cantor.toml" "[libs]\n\"@unison/base/releases/3.0.0\" = \"#ugkffbq8v0\"\n\"@a/b/releases/1\" = \"#old\"\n"
+  libsUser = cantor.settings.parse "cantor.user.toml" "[libs]\n\"@a/b/releases/1\" = \"#new\"\n"
   merged = cantor.Settings.merge repo user
   env = cantor.Settings.env merged
   envOf name = cantor.settings.orEmpty (Map.get name env)
@@ -99,4 +115,9 @@ cantor.tests.settings = do
   , cantor.test.check "unknown table is a user error" (isUser (bad "[tools]\n"))
   , cantor.test.check "unquoted value is a user error" (isUser (bad "platform = linux\n"))
   , cantor.test.check "invalid env name is a user error" (isUser (bad "[env]\nA-B = \"x\"\n"))
+  , cantor.test.check "the [libs] table pins releases to namespace hashes"
+      (optIs "#ugkffbq8v0" (Map.get "@unison/base/releases/3.0.0" (cantor.Settings.libs libs)))
+  , cantor.test.check "user [libs] entries override the repo's"
+      (optIs "#new" (Map.get "@a/b/releases/1" (cantor.Settings.libs (cantor.Settings.merge libs libsUser))) && Map.size (cantor.Settings.libs (cantor.Settings.merge libs libsUser)) == 2)
+  , cantor.test.check "an unquoted library name is a user error" (isUser (bad "[libs]\n@a/b = \"#x\"\n"))
   ]

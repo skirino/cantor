@@ -18,6 +18,7 @@
 | ArtifactTree | directoryの出力と入力(sourceのdirectoryを含む)。manifestをCASに置く。tree内の相対symlinkを保つ。部分path(`OutputRef l "out/sub"`)を入力にできる | `src/52_tree.u`、`src/54_acache.u` |
 | query | `targets`、`deps`、`rdeps`、`show`、`validate`(read-only) | `src/87_query.u` |
 | source snapshot | build中のsource、`BUILD.u`、`cantor.toml`の編集を、終了時に検出して失敗にする。repositoryの外を指すsymlinkはerror | `src/80_engine.u`、`src/99_cli.u`、[設計](../design/build-sources/source-snapshot.md) |
+| rule libraryの固定 | `cantor.toml`の`[libs]`(Shareのrelease → namespaceのhash)。compileの前に、installと照合 | `src/45_settings.u`、`src/85_frontend.u`、[設計](../design/build-sources/rule-libraries.md) |
 | discovery | `BUILD.u`は、`cantor.Build`(`readFile`、`listDir`)で、repoのfileとdirectoryを読める。読み取り集合を記録し、変化でinstantiationを無効にする | `src/11_build.u`、`src/46_buildrun.u` |
 | 動的graph拡張 | `BUILD.u`の任意の`expansions`。anchorのoutputの内容から、targetを追加する(追加のみ、一段、同じpackage) | `src/81_expand.u`、[設計](../design/language-rules/dynamic-expansion.md) |
 

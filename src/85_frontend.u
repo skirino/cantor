@@ -94,17 +94,80 @@ cantor.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.frontend.Config = Config Text Text Text
--- ucm executable, frontend codebase (contains the cantor definitions), library source directory
+unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)]
+-- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
+-- pinned rule libraries (Share release path, namespace hash)
 
 cantor.frontend.Config.ucm : cantor.frontend.Config -> Text
-cantor.frontend.Config.ucm = cases cantor.frontend.Config.Config u _ _ -> u
+cantor.frontend.Config.ucm = cases cantor.frontend.Config.Config u _ _ _ -> u
 
 cantor.frontend.Config.codebase : cantor.frontend.Config -> Text
-cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ -> c
+cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ _ -> c
 
 cantor.frontend.Config.libDir : cantor.frontend.Config -> Text
-cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l -> l
+cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l _ -> l
+
+cantor.frontend.Config.libs : cantor.frontend.Config -> [(Text, Text)]
+cantor.frontend.Config.libs = cases cantor.frontend.Config.Config _ _ _ p -> p
+
+-- ---------------------------------------------------------------------------------------------
+-- Pinned rule libraries (docs/design/build-sources/rule-libraries.md)
+-- ---------------------------------------------------------------------------------------------
+
+-- "@unison/base/releases/3.0.0" -> "unison_base_3_0_0": the name `lib.install` gives the library
+cantor.frontend.libName : Text ->{Exception} Text
+cantor.frontend.libName release =
+  underscored t = Text.fromCharList (List.map (c -> if isAlphaNum c then c else ?_) (Text.toCharList t))
+  match Text.split ?/ release with
+    [user, project, "releases", version] ->
+      if Text.startsWith "@" user && Text.size user > 1 && project != "" && version != "" then
+        underscored (Text.drop 1 user) ++ "_" ++ underscored project ++ "_" ++ underscored version
+      else cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
+    _ -> cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
+
+-- The first "#hash" printed after the `history lib.<name>` command in a transcript output.
+cantor.frontend.parseHash : Text -> Optional Text
+cantor.frontend.parseHash out =
+  after = List.dropWhile (l -> not (Text.contains "> history lib." l)) (Text.split ?\n out)
+  hashOf w = match Text.indexOf "#" w with
+    None -> None
+    Some i ->
+      rest = Text.fromCharList (List.takeWhile isAlphaNum (Text.toCharList (Text.drop (i + 1) w)))
+      if Text.size rest >= 4 then Some ("#" ++ rest) else None
+  List.head (List.flatMap (l -> List.filterMap hashOf (Text.words l)) after)
+
+-- Pins may be written in full or abbreviated: they agree if one is a prefix of the other.
+cantor.frontend.hashesAgree : Text -> Text -> Boolean
+cantor.frontend.hashesAgree a b = Text.startsWith a b || Text.startsWith b a
+
+-- Installs the pinned library if the codebase has not got it (an installed release is not installed
+-- again), and checks that its namespace hash is the pinned one. UCM does not check this itself.
+cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.frontend.ensureLib config workRoot release pinned =
+  name = cantor.frontend.libName release
+  cantor.fs.mkdirp workRoot
+  dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
+  md = dir ++ "/libs.md"
+  FilePath.writeFileUtf8 (FilePath md)
+    ("```ucm\ncantor/main> lib.install " ++ release ++ "\ncantor/main> history lib." ++ name ++ "\n```\n")
+  (_, _, _) = cantor.proc.runInherit (cantor.frontend.Config.ucm config) ["-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
+  outFile = dir ++ "/libs.output.md"
+  out = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
+  cantor.worker.rmrf dir
+  if Text.contains "The transcript failed" out then
+    cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
+  else match cantor.frontend.parseHash out with
+    None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)
+    Some actual ->
+      if cantor.frontend.hashesAgree actual pinned then ()
+      else
+        cantor.failUser
+          ("the rule library " ++ release ++ " has hash " ++ actual ++ " in the codebase, but cantor.toml pins " ++ pinned
+            ++ " (to use this version, change the pin in cantor.toml)")
+
+cantor.frontend.ensureLibs : cantor.frontend.Config -> Text ->{IO, Exception} ()
+cantor.frontend.ensureLibs config workRoot =
+  List.foreach (cases (release, pinned) -> cantor.frontend.ensureLib config workRoot release pinned) (cantor.frontend.Config.libs config)
 
 -- `expansions` is optional in BUILD.u: the driver uses it only when BUILD.u defines it.
 cantor.frontend.driverSource : Text -> Text
@@ -120,6 +183,7 @@ cantor.frontend.driverSource buildSource =
 -- Compiles BUILD.u (as bytes) to a bundle by running UCM on BUILD.u + the driver.
 cantor.frontend.compile : cantor.frontend.Config -> Text -> Bytes ->{IO, Exception} Bytes
 cantor.frontend.compile config workRoot buildSource =
+  cantor.frontend.ensureLibs config workRoot
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
@@ -147,7 +211,9 @@ cantor.frontend.fingerprint config =
   all = List.map FilePath.toText (FilePath.directoryContents (FilePath dir))
   names = List.sortBy id (List.filter (n -> Text.endsWith ".u" n) all)
   addFile acc n = acc Bytes.++ cantor.canon.text n Bytes.++ cantor.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
-  material = List.foldLeft addFile (cantor.canon.text cantor.version) names
+  withSources = List.foldLeft addFile (cantor.canon.text cantor.version) names
+  addPin acc kv = acc Bytes.++ cantor.canon.text (at1 kv) Bytes.++ cantor.canon.text (at2 kv)
+  material = List.foldLeft addPin withSources (List.sortBy at1 (cantor.frontend.Config.libs config))
   cantor.Digest.ofBytes material
 
 cantor.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
