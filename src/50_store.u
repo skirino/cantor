@@ -1,4 +1,5 @@
 use lib.base
+use cantor Digest
 
 -- Local disk object store: content-addressed blobs (cas/) and Action results (action-cache/).
 -- Layout: <root>/cas/<hex[0:2]>/<hex>, <root>/action-cache/<hex[0:2]>/<hex>
@@ -33,7 +34,7 @@ cantor.fs.writeAtomic path bytes =
 
 cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
 cantor.Store.objectPath kind store d =
-  hex = cantor.Digest.toHex (if kind == "cas" then cantor.Digest.content d else d)
+  hex = Digest.toHex (if kind == "cas" then Digest.content d else d)
   cantor.Store.root store ++ "/" ++ kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
 
 cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
@@ -41,7 +42,7 @@ cantor.cas.has store d = FilePath.exists (FilePath (cantor.Store.objectPath "cas
 
 cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
 cantor.cas.put store bytes =
-  d = cantor.Digest.ofBytes bytes
+  d = Digest.ofBytes bytes
   if not (cantor.cas.has store d) then cantor.fs.writeAtomic (cantor.Store.objectPath "cas" store d) bytes
   else ()
   d
@@ -53,8 +54,8 @@ cantor.cas.get store d =
   if not (FilePath.exists path) then None
   else
     b = FilePath.readFile path
-    if cantor.Digest.toHex (cantor.Digest.ofBytes b) == cantor.Digest.toHex (cantor.Digest.content d) then Some b
-    else cantor.fail ("cas: content does not match digest " ++ cantor.Digest.toHex (cantor.Digest.content d))
+    if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then Some b
+    else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
 
 cantor.test.withStore : (cantor.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
 cantor.test.withStore f =
@@ -76,12 +77,12 @@ cantor.tests.store = do
     gotOk = match got with
       Some b -> b == b1
       None -> false
-    missing = cantor.cas.get store (cantor.Digest.ofBytes (Text.toUtf8 "absent"))
+    missing = cantor.cas.get store (Digest.ofBytes (Text.toUtf8 "absent"))
     -- corrupt the stored blob
     FilePath.writeFile (FilePath (cantor.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
     corrupted = catch do cantor.cas.get store d1
-    [ cantor.test.check "cas put returns the content digest" (cantor.Digest.toHex d1 == cantor.Digest.toHex (cantor.Digest.ofBytes b1))
-    , cantor.test.check "cas put is idempotent" (cantor.Digest.toHex d1 == cantor.Digest.toHex d1again)
+    [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
+    , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)
     , cantor.test.check "cas get returns content" gotOk
     , cantor.test.check "cas get of absent digest is None" (Optional.isNone missing)
     , cantor.test.check "cas detects corruption" (Either.isLeft corrupted)

@@ -1,4 +1,6 @@
 use lib.base
+use cantor.test
+use cantor Digest
 
 cantor.tests.frontend : '{IO, Exception} [Result]
 cantor.tests.frontend = do
@@ -13,23 +15,23 @@ cantor.tests.frontend = do
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
   notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
-  [ cantor.test.check "bundle round trip keeps the targets" (same ts back)
-  , cantor.test.check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
-  , cantor.test.check "truncated bundle is rejected" (Either.isLeft truncated)
-  , cantor.test.check "non-bundle input is rejected" (Either.isLeft notABundle)
-  , cantor.test.check "cache key depends on BUILD.u content"
-      (cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
-        != cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
-  , cantor.test.check "cache key depends on the library fingerprint"
-      (cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
-        != cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
+  [ check "bundle round trip keeps the targets" (same ts back)
+  , check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
+  , check "truncated bundle is rejected" (Either.isLeft truncated)
+  , check "non-bundle input is rejected" (Either.isLeft notABundle)
+  , check "cache key depends on BUILD.u content"
+      (Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
+  , check "cache key depends on the library fingerprint"
+      (Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
   ]
 
 cantor.tests.expansion : '{IO, Exception} [Result]
 cantor.tests.expansion = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    cantor.test.writeText (repo ++ "/hello/input.txt") "x,y"
+    writeText (repo ++ "/hello/input.txt") "x,y"
     config = cantor.engine.Config.default store repo
     anchor = cantor.fixture.greeting
     anchorLabel = cantor.target.label anchor
@@ -41,15 +43,15 @@ cantor.tests.expansion = do
     fn text = List.map extra (Text.split ?, text)
     expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
     targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
-    progress = cantor.test.noProgress
+    progress = noProgress
     (merged, reported) = cantor.engine.expand config runner targets [expansion] progress
     dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
     missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
-    [ cantor.test.check "an expansion adds the targets computed from the anchor's output"
+    [ check "an expansion adds the targets computed from the anchor's output"
         (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 3)
-    , cantor.test.check "the anchors were reported by the first phase" (cantor.test.listEq reported [cantor.label.text anchorLabel])
-    , cantor.test.check "an added target that already exists is an error" (Either.isLeft dup)
-    , cantor.test.check "an undeclared output is an error" (Either.isLeft missingOutput)
+    , check "the anchors were reported by the first phase" (listEq reported [cantor.label.text anchorLabel])
+    , check "an added target that already exists is an error" (Either.isLeft dup)
+    , check "an undeclared output is an error" (Either.isLeft missingOutput)
     ]
 
 cantor.tests.libpins : '{IO, Exception} [Result]
@@ -68,11 +70,11 @@ cantor.tests.libpins = do
     None -> false
   esc = Text.fromCharList [Optional.getOrElse ?a (Char.fromNat 27)]
   transcript = "``` ucm\ncantor/main> lib.install @unison/base/releases/3.0.0\n\n  @unison/base/releases/3.0.0 is already installed as\n  lib.unison_base_3_0_0. I didn't install it again.\n\ncantor/main> history lib.unison_base_3_0_0\n\n  Note: The most recent namespace hash is immediately below this\n        message.\n\n  " ++ esc ++ "[1m□ 1. #ugkffbq8v0" ++ esc ++ "[0m (start of history)\n```\n"
-  [ cantor.test.check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
-  , cantor.test.check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
-  , cantor.test.check "a branch is not a release" (isUser (name "@unison/base/topic"))
-  , cantor.test.check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
-  , cantor.test.check "the hash is read from the history output (with colors)" (optIs "#ugkffbq8v0" (cantor.frontend.parseHash transcript))
-  , cantor.test.check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
-  , cantor.test.check "full and abbreviated hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff" && not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#other"))
+  [ check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
+  , check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
+  , check "a branch is not a release" (isUser (name "@unison/base/topic"))
+  , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
+  , check "the hash is read from the history output (with colors)" (optIs "#ugkffbq8v0" (cantor.frontend.parseHash transcript))
+  , check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
+  , check "full and abbreviated hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff" && not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#other"))
   ]

@@ -1,18 +1,19 @@
 use lib.base
+use cantor engine
 
-cantor.test.statusText : cantor.engine.Report -> [Text]
-cantor.test.statusText = cases cantor.engine.Report.Report statuses _ _ ->
+cantor.test.statusText : engine.Report -> [Text]
+cantor.test.statusText = cases engine.Report.Report statuses _ _ ->
   List.map
     (cases (l, s) ->
       cantor.label.text l ++ " " ++ (match s with
-        cantor.engine.Status.Ran -> "ran"
-        cantor.engine.Status.Cached -> "cached"
-        cantor.engine.Status.Failed _ -> "failed"
-        cantor.engine.Status.Skipped -> "skipped"
-        cantor.engine.Status.NotStarted -> "not-started"))
+        engine.Status.Ran -> "ran"
+        engine.Status.Cached -> "cached"
+        engine.Status.Failed _ -> "failed"
+        engine.Status.Skipped -> "skipped"
+        engine.Status.NotStarted -> "not-started"))
     statuses
 
-cantor.test.noProgress : cantor.Label -> cantor.engine.Status ->{IO, Exception} ()
+cantor.test.noProgress : cantor.Label -> engine.Status ->{IO, Exception} ()
 cantor.test.noProgress _ _ = ()
 
 cantor.test.listEq : [Text] -> [Text] -> Boolean
@@ -24,14 +25,14 @@ cantor.tests.engine = do
     repo = cantor.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     cantor.test.writeText (repo ++ "/hello/other_input.txt") "other\n"
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     run = cantor.worker.execute store
     shout = cantor.Label.Label "//hello:shout"
     other = cantor.Label.Label "//hello:other"
     targets = cantor.fixture.targets
-    build l = cantor.engine.build config run targets false cantor.test.noProgress [l]
+    build l = engine.build config run targets false cantor.test.noProgress [l]
     b1 = build shout
-    materialized = cantor.engine.materialize config cantor.fixture.shout b1
+    materialized = engine.materialize config cantor.fixture.shout b1
     shoutText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/shout/shout.txt"))
     b2 = build shout
     -- edit the source: both actions rerun
@@ -43,7 +44,7 @@ cantor.tests.engine = do
     bOther = build other
     -- change the unrelated target's definition: the shout chain stays cached
     targets2 = Map.insert "//hello:other" (cantor.fixture.other "v2") targets
-    b5 = cantor.engine.build config run targets2 false cantor.test.noProgress [shout]
+    b5 = engine.build config run targets2 false cantor.test.noProgress [shout]
     [ cantor.test.check "first build runs both actions in dependency order"
         (cantor.test.listEq (cantor.test.statusText b1) ["//hello:greeting ran", "//hello:shout ran"])
     , cantor.test.check "default output is materialized" (List.size materialized == 1)
@@ -64,7 +65,7 @@ cantor.tests.engineErrors = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     calls = IO.ref 0
     run action =
       IO.ref.modify calls (n -> n + 1)
@@ -78,11 +79,11 @@ cantor.tests.engineErrors = do
     cyclicA = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:a") [cantor.Label.Label "//x:b"] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
     cyclicB = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//x:b") [cantor.Label.Label "//x:a"] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
     t = Map.fromList [("//x:fail", failing), ("//x:a", cyclicA), ("//x:b", cyclicB)]
-    f1 = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
-    f2 = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
+    f1 = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
+    f2 = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:fail"]
     callsAfter = Ref.read calls
-    cyc = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:a"]
-    undef = catch do cantor.engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:nope"]
+    cyc = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:a"]
+    undef = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:nope"]
     badLabel = catch do cantor.label.parse "hello"
     msgHas needle = cases
       Left f -> Text.contains needle (cantor.failureText f)
@@ -98,7 +99,7 @@ cantor.tests.engineKeepGoing : '{IO, Exception} [Result]
 cantor.tests.engineKeepGoing = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     run = cantor.worker.execute store
     mk label deps argv =
       cantor.TargetSpec.TargetSpec
@@ -113,13 +114,13 @@ cantor.tests.engineKeepGoing = do
     roots = [cantor.Label.Label "//x:dep", cantor.Label.Label "//x:ok"]
     seen = IO.ref []
     progress l s = IO.ref.modify seen (xs -> xs :+ cantor.label.text l)
-    kept = cantor.engine.build config run t true progress roots
+    kept = engine.build config run t true progress roots
     seenKept = Ref.read seen
     Ref.write seen []
-    failFast = catch do cantor.engine.build config run t false progress roots
+    failFast = catch do engine.build config run t false progress roots
     seenFast = Ref.read seen
     userErr = catch do cantor.label.parse "not-a-label"
-    undefinedErr = catch do cantor.engine.build config run t false progress [cantor.Label.Label "//x:nope"]
+    undefinedErr = catch do engine.build config run t false progress [cantor.Label.Label "//x:nope"]
     actionErr = failFast
     isUser = cases
       Left f -> cantor.isUserError f
@@ -138,7 +139,7 @@ cantor.tests.engineParallel : '{IO, Exception} [Result]
 cantor.tests.engineParallel = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     calls = IO.ref 0
     run action =
       IO.ref.modify calls (n -> n + 1)
@@ -163,9 +164,9 @@ cantor.tests.engineParallel = do
     lbl t = cantor.Label.Label t
     quiet = cantor.test.noProgress
     -- independent targets run at the same time
-    par = cantor.engine.build config run all false quiet [lbl "//p:a", lbl "//p:b"]
+    par = engine.build config run all false quiet [lbl "//p:a", lbl "//p:b"]
     span report label = match report with
-      cantor.engine.Report.Report _ _ results -> match Map.get label results with
+      engine.Report.Report _ _ results -> match Map.get label results with
         Some (cantor.ActionResult.ActionResult _ _ out _) ->
           nums = List.filterMap Nat.fromText (Text.split ?\n (cantor.test.textOf store out))
           match nums with
@@ -177,16 +178,16 @@ cantor.tests.engineParallel = do
       _ -> false
     -- identical Actions in one build run once
     Ref.write calls 0
-    dedup = cantor.engine.build config run all false quiet [lbl "//p:same1", lbl "//p:same2"]
+    dedup = engine.build config run all false quiet [lbl "//p:same1", lbl "//p:same2"]
     dedupCalls = Ref.read calls
     -- progress is reported in dependency order, once per target
     seen = IO.ref []
     progress l s = IO.ref.modify seen (xs -> xs :+ cantor.label.text l)
-    _ = cantor.engine.build config run all false progress [lbl "//p:second", lbl "//p:a"]
+    _ = engine.build config run all false progress [lbl "//p:second", lbl "//p:a"]
     order = Ref.read seen
     -- fail-fast: after the first failure no new Action starts
     Ref.write calls 0
-    stoppedRun = catch do cantor.engine.build config run all false quiet [lbl "//p:bad", lbl "//p:after"]
+    stoppedRun = catch do engine.build config run all false quiet [lbl "//p:bad", lbl "//p:after"]
     startedAfterStop = Ref.read calls
     [ cantor.test.check "independent targets run concurrently" overlap
     , cantor.test.check "identical Actions in a build run once" (dedupCalls == 1)
@@ -240,9 +241,9 @@ cantor.tests.baseEnvironment = do
   cantor.test.withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
-    configFor env = cantor.engine.Config.Config store repo cantor.engine.CacheMode.ReadWrite cantor.platform env
+    configFor env = engine.Config.Config store repo engine.CacheMode.ReadWrite cantor.platform env
     keyFor env =
-      resolved = cantor.engine.resolve (configFor env) Map.empty (cantor.target.action cantor.fixture.greeting)
+      resolved = engine.resolve (configFor env) Map.empty (cantor.target.action cantor.fixture.greeting)
       cantor.Digest.toHex (cantor.ActionKey.of resolved)
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")
@@ -259,7 +260,7 @@ cantor.tests.snapshot = do
     cantor.test.writeText (root ++ "/outside.txt") "secret\n"
     (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "input.txt", repo ++ "/hello/inside-link.txt"]
     (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", root ++ "/outside.txt", repo ++ "/hello/outside-link.txt"]
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     greeting = cantor.Label.Label "//hello:greeting"
     targetsOf srcPath = Map.fromList [("//hello:greeting", cantor.fixture.copy "//hello:greeting" srcPath "greeting.txt" [] "v1")]
     -- an edit while the build runs: the Action starts, then the source changes
@@ -268,10 +269,10 @@ cantor.tests.snapshot = do
       cantor.worker.execute store action
     quiet = cantor.worker.execute store
     -- (first: a cache hit would not run the Action, so nothing would edit the source)
-    edited = catch do cantor.engine.build config editing (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
-    unchanged = catch do cantor.engine.build config quiet (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
-    viaInsideLink = catch do cantor.engine.build config quiet (targetsOf "hello/inside-link.txt") false cantor.test.noProgress [greeting]
-    viaOutsideLink = catch do cantor.engine.build config quiet (targetsOf "hello/outside-link.txt") false cantor.test.noProgress [greeting]
+    edited = catch do engine.build config editing (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
+    unchanged = catch do engine.build config quiet (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
+    viaInsideLink = catch do engine.build config quiet (targetsOf "hello/inside-link.txt") false cantor.test.noProgress [greeting]
+    viaOutsideLink = catch do engine.build config quiet (targetsOf "hello/outside-link.txt") false cantor.test.noProgress [greeting]
     msgHas needle = cases
       Left f -> Text.contains needle (cantor.failureText f)
       Right _ -> false

@@ -20,11 +20,20 @@ generated <- codeGenerator GeneratorSpec
 
 ## Build ability
 
-In the Unison implementation, we try a structure in which plan construction is limited to an ability equivalent to `Build`, and its handler permits only addition to the graph and memoization. This restriction is structuring within the language, not an OS security sandbox.
+Implementation: `src/11_build.u` (the ability), `src/46_buildrun.u` (the handler and the read set).
+
+```unison
+ability cantor.Build where
+  readFile : Text -> Optional Text        -- None if the file does not exist
+  listDir  : Text -> Optional [Text]      -- sorted by bytes; None if it is not a directory
+```
+
+- `BUILD.u` defines `targets : Configuration ->{Build} [TargetSpec]`; the build tool handles the ability against the repository and records every read as the read set (a file with its content digest, a listing with its result, a missing path). Existence checks are `None` results.
+- **Additions to the graph** are the values that `targets` returns, not an operation. **Memoization** is the instantiation cache validated by the read set, not an operation.
+- **The content of Artifacts for dynamic expansion** is not an operation either: the expansion function receives it as an argument ([dynamic-expansion](dynamic-expansion.md)).
+- Paths are relative to the repository root; absolute paths, `..` and symbolic links that lead outside the repository are errors.
+- This restriction is structuring within the language, not an OS security sandbox.
 
 ## Open questions (to be decided in the design)
 
-- (Decided: [dynamic-expansion](dynamic-expansion.md). The content of an Artifact is passed as an argument of the expansion function.) The type signature of the operation that reads the JSON of a frozen Artifact.
-- The type signatures of the operations that read sources / config, to be added to the `Build` ability (reading a file, listing a directory, checking existence), and how the handler records the read set.
-- (Decided: [dynamic-expansion](dynamic-expansion.md).) The type that declares an expansion point.
-- How the ability handler implements waiting when it tries to read an Artifact that is not yet frozen (interruption and resumption).
+- Whether "addition to the graph" should become an operation of the ability (it is a returned value now). Not needed until the returned form causes trouble.

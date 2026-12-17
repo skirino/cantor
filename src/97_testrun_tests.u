@@ -1,12 +1,14 @@
 use lib.base
+use cantor.test
+use cantor engine
 
 cantor.tests.testrun : '{IO, Exception} [Result]
 cantor.tests.testrun = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    config = cantor.engine.Config.default store repo
+    config = engine.Config.default store repo
     run = cantor.worker.execute store
-    script path body = cantor.test.writeText (repo ++ "/t/" ++ path) body
+    script path body = writeText (repo ++ "/t/" ++ path) body
     script "pass.sh" "echo hello\n"
     script "fail.sh" "echo nope 1>&2\nexit 1\n"
     mkTest label src buildArgv =
@@ -30,16 +32,16 @@ cantor.tests.testrun = do
     p = cantor.Label.Label "//t:pass"
     f = cantor.Label.Label "//t:fail"
     b = cantor.Label.Label "//t:broken"
-    quiet = cantor.test.noProgress
+    quiet = noProgress
     runTests keepGoing labels =
-      report = cantor.engine.build config run targets keepGoing quiet labels
-      cantor.engine.runTests config run targets report labels
+      report = engine.build config run targets keepGoing quiet labels
+      engine.runTests config run targets report labels
     describe = cases (l, st, _) ->
       cantor.label.text l ++ " " ++ (match st with
-        cantor.engine.TestStatus.TestPassed true -> "passed-cached"
-        cantor.engine.TestStatus.TestPassed false -> "passed"
-        cantor.engine.TestStatus.TestFailed -> "failed"
-        cantor.engine.TestStatus.TestNotRun -> "not-run")
+        engine.TestStatus.TestPassed true -> "passed-cached"
+        engine.TestStatus.TestPassed false -> "passed"
+        engine.TestStatus.TestFailed -> "failed"
+        engine.TestStatus.TestNotRun -> "not-run")
     summary rs = Text.join "|" (List.map describe rs)
     first = runTests false [p]
     second = runTests false [p]
@@ -48,21 +50,21 @@ cantor.tests.testrun = do
     failA = runTests false [f]
     failB = runTests false [f]
     failLog = match failA with
-      [(_, _, Some r)] -> cantor.engine.resultLog store r
+      [(_, _, Some r)] -> engine.resultLog store r
       _ -> ""
     both = runTests false [p, f]
     kept = runTests true [p, b]
-    notTest = catch do cantor.engine.requireTests targets [cantor.Label.Label "//t:plain"]
+    notTest = catch do engine.requireTests targets [cantor.Label.Label "//t:plain"]
     isUser = cases
       Left e -> cantor.isUserError e
       Right _ -> false
-    [ cantor.test.check "a passing test runs the first time" (summary first == "//t:pass passed")
-    , cantor.test.check "a passing test is cached" (summary second == "//t:pass passed-cached")
-    , cantor.test.check "editing the test input reruns it" (summary third == "//t:pass passed")
-    , cantor.test.check "a failing test fails" (summary failA == "//t:fail failed")
-    , cantor.test.check "a failing test is not cached" (summary failB == "//t:fail failed")
-    , cantor.test.check "the failing test's log is retrievable" (Text.contains "nope" failLog)
-    , cantor.test.check "all requested tests run even if one fails" (summary both == "//t:pass passed-cached|//t:fail failed")
-    , cantor.test.check "a test whose build failed is not run (keep-going)" (summary kept == "//t:pass passed-cached|//t:broken not-run")
-    , cantor.test.check "a target without test info is a user error" (isUser notTest)
+    [ check "a passing test runs the first time" (summary first == "//t:pass passed")
+    , check "a passing test is cached" (summary second == "//t:pass passed-cached")
+    , check "editing the test input reruns it" (summary third == "//t:pass passed")
+    , check "a failing test fails" (summary failA == "//t:fail failed")
+    , check "a failing test is not cached" (summary failB == "//t:fail failed")
+    , check "the failing test's log is retrievable" (Text.contains "nope" failLog)
+    , check "all requested tests run even if one fails" (summary both == "//t:pass passed-cached|//t:fail failed")
+    , check "a test whose build failed is not run (keep-going)" (summary kept == "//t:pass passed-cached|//t:broken not-run")
+    , check "a target without test info is a user error" (isUser notTest)
     ]

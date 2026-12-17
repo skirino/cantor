@@ -1,4 +1,5 @@
 use lib.base
+use cantor.test
 
 cantor.tests.query : '{IO, Exception} [Result]
 cantor.tests.query = do
@@ -30,15 +31,15 @@ cantor.tests.query = do
   problems = Text.join "\n" (cantor.query.validate bad)
   has needle = Text.contains needle problems
   shown = cantor.query.show cantor.fixture.shout
-  [ cantor.test.check "deps lists the transitive dependencies" (Text.join "," depsOfShout == "//hello:greeting")
-  , cantor.test.check "rdeps lists the dependents" (Text.join "," rdepsOfGreeting == "//hello:shout")
-  , cantor.test.check "a consistent graph has no problems" (List.isEmpty fixtureProblems)
-  , cantor.test.check "undefined dependency is reported" (has "//q:undef: undefined dependency //q:ghost")
-  , cantor.test.check "input from a non-dependency is reported" (has "refers to //q:a, which is not a dependency")
-  , cantor.test.check "input of a missing output is reported" (has "//q:a has no output missing.txt")
-  , cantor.test.check "two artifacts at one input path are reported" (has "two different artifacts at the input path p")
-  , cantor.test.check "paths escaping the sandbox are reported" (has "input path escapes the sandbox: ../x" && has "output path escapes the sandbox: /abs")
-  , cantor.test.check "an output declared twice is reported" (has "output declared twice: o")
-  , cantor.test.check "dependency cycles are reported" (has "dependency cycle")
-  , cantor.test.check "show describes the target" (Text.contains "deps: //hello:greeting" shown && Text.contains "test: no" shown)
+  [ check "deps lists the transitive dependencies" (Text.join "," depsOfShout == "//hello:greeting")
+  , check "rdeps lists the dependents" (Text.join "," rdepsOfGreeting == "//hello:shout")
+  , check "a consistent graph has no problems" (List.isEmpty fixtureProblems)
+  , check "undefined dependency is reported" (has "//q:undef: undefined dependency //q:ghost")
+  , check "input from a non-dependency is reported" (has "refers to //q:a, which is not a dependency")
+  , check "input of a missing output is reported" (has "//q:a has no output missing.txt")
+  , check "two artifacts at one input path are reported" (has "two different artifacts at the input path p")
+  , check "paths escaping the sandbox are reported" (has "input path escapes the sandbox: ../x" && has "output path escapes the sandbox: /abs")
+  , check "an output declared twice is reported" (has "output declared twice: o")
+  , check "dependency cycles are reported" (has "dependency cycle")
+  , check "show describes the target" (Text.contains "deps: //hello:greeting" shown && Text.contains "test: no" shown)
   ]

@@ -1,4 +1,5 @@
 use lib.base
+use cantor Digest
 
 -- Minimal engine: closure of a requested target, input resolution, Action key, Action Cache lookup,
 -- execution through an injected `run` function, and materialization of default outputs.
@@ -178,7 +179,7 @@ cantor.engine.resolveRecording config record outputs = cases
             Some d -> (path, d)
             None ->
               -- a part of a declared output tree: `<output>/<path inside the tree>`
-              within = List.find (cases (o, od) -> cantor.Digest.isTree od && Text.startsWith (o ++ "/") name) (Map.toList m)
+              within = List.find (cases (o, od) -> Digest.isTree od && Text.startsWith (o ++ "/") name) (Map.toList m)
               match within with
                 None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
                 Some (o, od) ->
@@ -199,7 +200,7 @@ cantor.engine.sourceChanged config reads =
       full = cantor.engine.sourcePath repo rel
       if FilePath.isDirectory (FilePath full) then cantor.tree.put store full else cantor.fs.fileDigest store full
     match now with
-      Right x -> cantor.Digest.toHex x != cantor.Digest.toHex d
+      Right x -> Digest.toHex x != Digest.toHex d
       Left _ -> true
   match List.find changed (List.distinct reads) with
     Some (rel, _) -> Some rel
@@ -295,7 +296,7 @@ cantor.engine.build config run targets keepGoing progress roots =
 
   -- run an Action once per build, whichever target asks first
   runShared key action label =
-    keyText = cantor.Digest.toHex key
+    keyText = Digest.toHex key
     mine = Promise.new()
     existing = STM.atomically do
       m = TVar.read running
@@ -404,7 +405,7 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
         Some (_, d) ->
           dest = dir ++ "/" ++ path
           cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
-          if cantor.Digest.isTree d then
+          if Digest.isTree d then
             cantor.worker.rmrf dest
             cantor.tree.get store d dest
           else
@@ -412,6 +413,6 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
               Some b -> b
               None -> cantor.fail ("output is not in the store: " ++ path)
             FilePath.writeFile (FilePath dest) bytes
-            if cantor.Digest.isExecutable d then cantor.fs.setExecutable dest else ()
+            if Digest.isExecutable d then cantor.fs.setExecutable dest else ()
           dest)
     (cantor.target.defaultOutputs target)

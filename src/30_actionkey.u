@@ -1,4 +1,6 @@
 use lib.base
+use cantor.test
+use cantor Digest
 
 -- Canonical encoding of the Action key materials. Length-prefixed fields in a fixed order;
 -- inputs sorted by sandbox path, outputs sorted, env sorted by name.
@@ -23,7 +25,7 @@ cantor.canon.list f xs =
   List.foldLeft (acc x -> acc Bytes.++ f x) (cantor.canon.nat (List.size xs)) xs
 
 cantor.canon.digest : cantor.Digest -> Bytes
-cantor.canon.digest = cases cantor.Digest.Digest b -> cantor.canon.nat (Bytes.size b) Bytes.++ b
+cantor.canon.digest = cases Digest.Digest b -> cantor.canon.nat (Bytes.size b) Bytes.++ b
 
 cantor.ActionKey.material : cantor.ResolvedAction -> Bytes
 cantor.ActionKey.material = cases
@@ -40,17 +42,17 @@ cantor.ActionKey.material = cases
       Bytes.++ cantor.canon.bool network
 
 cantor.ActionKey.of : cantor.ResolvedAction -> cantor.Digest
-cantor.ActionKey.of a = cantor.Digest.ofBytes (cantor.ActionKey.material a)
+cantor.ActionKey.of a = Digest.ofBytes (cantor.ActionKey.material a)
 
 cantor.tests.actionkey : '{IO, Exception} [Result]
 cantor.tests.actionkey = do
-  d1 = cantor.Digest.ofBytes (Text.toUtf8 "one")
-  d2 = cantor.Digest.ofBytes (Text.toUtf8 "two")
+  d1 = Digest.ofBytes (Text.toUtf8 "one")
+  d2 = Digest.ofBytes (Text.toUtf8 "two")
   base =
     cantor.ResolvedAction.ResolvedAction
       ["cp", "in.txt", "out.txt"] [("in.txt", d1)] ["out.txt"] [("A", "1"), ("B", "2")] "macos-arm64" false 60 1
-  k = cantor.Digest.toHex (cantor.ActionKey.of base)
-  sameAgain = cantor.Digest.toHex (cantor.ActionKey.of base)
+  k = Digest.toHex (cantor.ActionKey.of base)
+  sameAgain = Digest.toHex (cantor.ActionKey.of base)
   envReordered =
     cantor.ResolvedAction.ResolvedAction
       ["cp", "in.txt", "out.txt"] [("in.txt", d1)] ["out.txt"] [("B", "2"), ("A", "1")] "macos-arm64" false 60 1
@@ -69,11 +71,11 @@ cantor.tests.actionkey = do
   platformChanged =
     cantor.ResolvedAction.ResolvedAction
       ["cp", "in.txt", "out.txt"] [("in.txt", d1)] ["out.txt"] [("A", "1"), ("B", "2")] "linux-x86_64" false 60 1
-  [ cantor.test.check "key is deterministic" (k == sameAgain)
-  , cantor.test.check "env order does not matter" (k == cantor.Digest.toHex (cantor.ActionKey.of envReordered))
-  , cantor.test.check "timeout is not in the key" (k == cantor.Digest.toHex (cantor.ActionKey.of timeoutChanged))
-  , cantor.test.check "argv is in the key" (k != cantor.Digest.toHex (cantor.ActionKey.of argvChanged))
-  , cantor.test.check "input digest is in the key" (k != cantor.Digest.toHex (cantor.ActionKey.of inputChanged))
-  , cantor.test.check "network policy is in the key" (k != cantor.Digest.toHex (cantor.ActionKey.of networkChanged))
-  , cantor.test.check "platform is in the key" (k != cantor.Digest.toHex (cantor.ActionKey.of platformChanged))
+  [ check "key is deterministic" (k == sameAgain)
+  , check "env order does not matter" (k == Digest.toHex (cantor.ActionKey.of envReordered))
+  , check "timeout is not in the key" (k == Digest.toHex (cantor.ActionKey.of timeoutChanged))
+  , check "argv is in the key" (k != Digest.toHex (cantor.ActionKey.of argvChanged))
+  , check "input digest is in the key" (k != Digest.toHex (cantor.ActionKey.of inputChanged))
+  , check "network policy is in the key" (k != Digest.toHex (cantor.ActionKey.of networkChanged))
+  , check "platform is in the key" (k != Digest.toHex (cantor.ActionKey.of platformChanged))
   ]

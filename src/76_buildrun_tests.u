@@ -1,12 +1,13 @@
 use lib.base
+use cantor.test
 
 cantor.tests.buildrun : '{IO, Exception} [Result]
 cantor.tests.buildrun = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     repo = cantor.Store.root store ++ "/repo"
-    cantor.test.writeText (repo ++ "/d/a.txt") "alpha"
-    cantor.test.writeText (repo ++ "/d/b.txt") "beta"
-    cantor.test.writeText (repo ++ "/.hidden") "x"
+    writeText (repo ++ "/d/a.txt") "alpha"
+    writeText (repo ++ "/d/b.txt") "beta"
+    writeText (repo ++ "/.hidden") "x"
     program : Text ->{cantor.Build} Text
     program _ =
       names = Optional.getOrElse [] (cantor.Build.listDir "d")
@@ -18,20 +19,20 @@ cantor.tests.buildrun = do
     holdsNow = cantor.build.holds repo reads
     roundTrip = cantor.build.decodeReads (cantor.build.encodeReads reads)
     holdsRoundTrip = cantor.build.holds repo roundTrip
-    cantor.test.writeText (repo ++ "/d/a.txt") "changed"
+    writeText (repo ++ "/d/a.txt") "changed"
     afterEdit = cantor.build.holds repo reads
-    cantor.test.writeText (repo ++ "/d/a.txt") "alpha"
-    cantor.test.writeText (repo ++ "/d/c.txt") "new"
+    writeText (repo ++ "/d/a.txt") "alpha"
+    writeText (repo ++ "/d/c.txt") "new"
     afterAdd = cantor.build.holds repo reads
     escape = catch do cantor.build.eval repo (p -> Optional.getOrElse "" (cantor.Build.readFile "../x")) ""
     absolute = catch do cantor.build.eval repo (p -> Optional.getOrElse "" (cantor.Build.readFile "/etc/hosts")) ""
-    [ cantor.test.check "the handler returns files, sorted listings, and None for a missing file"
+    [ check "the handler returns files, sorted listings, and None for a missing file"
         (out == "a.txt,b.txt|alpha|missing|d")
-    , cantor.test.check "hidden entries are not listed" (not (Text.contains ".hidden" out))
-    , cantor.test.check "four reads are recorded" (List.size reads == 4)
-    , cantor.test.check "the read set holds while nothing changed" holdsNow
-    , cantor.test.check "the read set survives encoding" (List.size roundTrip == 4 && holdsRoundTrip)
-    , cantor.test.check "editing a read file breaks the read set" (not afterEdit)
-    , cantor.test.check "adding a file to a listed directory breaks the read set" (not afterAdd)
-    , cantor.test.check "reading outside the repository is an error" (Either.isLeft escape && Either.isLeft absolute)
+    , check "hidden entries are not listed" (not (Text.contains ".hidden" out))
+    , check "four reads are recorded" (List.size reads == 4)
+    , check "the read set holds while nothing changed" holdsNow
+    , check "the read set survives encoding" (List.size roundTrip == 4 && holdsRoundTrip)
+    , check "editing a read file breaks the read set" (not afterEdit)
+    , check "adding a file to a listed directory breaks the read set" (not afterAdd)
+    , check "reading outside the repository is an error" (Either.isLeft escape && Either.isLeft absolute)
     ]

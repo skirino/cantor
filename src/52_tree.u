@@ -1,4 +1,5 @@
 use lib.base
+use cantor Digest
 
 -- Files and trees in the CAS.
 --
@@ -15,7 +16,7 @@ cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissi
 cantor.fs.fileDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.fs.fileDigest store path =
   d = cantor.cas.put store (FilePath.readFile (FilePath path))
-  if Permissions.executable (FilePath.getPermissions (FilePath path)) then cantor.Digest.executable d else d
+  if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
 cantor.tree.manifestMagic : Text
 cantor.tree.manifestMagic = "cantor-tree-v1"
@@ -86,7 +87,7 @@ cantor.tree.entryDigest store dir links rel =
   if List.contains rel links then
     (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
     target = cantor.tree.checkLink rel (Text.dropEnd 1 out)
-    cantor.Digest.symlink (cantor.cas.put store (Text.toUtf8 target))
+    Digest.symlink (cantor.cas.put store (Text.toUtf8 target))
   else cantor.fs.fileDigest store (dir ++ "/" ++ rel)
 
 -- Stores the files of a directory and returns the tree digest.
@@ -96,12 +97,12 @@ cantor.tree.put store dir =
   files = cantor.tree.walk dir links ""
   entries = List.map (rel -> (rel, cantor.tree.entryDigest store dir links rel)) files
   manifest = cantor.cas.put store (cantor.tree.encode entries)
-  cantor.Digest.tree manifest
+  Digest.tree manifest
 
 cantor.tree.entries : cantor.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
 cantor.tree.entries store d = match cantor.cas.get store d with
   Some b -> cantor.tree.decode b
-  None -> cantor.fail ("tree manifest is not in the store: " ++ cantor.Digest.toHex d)
+  None -> cantor.fail ("tree manifest is not in the store: " ++ Digest.toHex d)
 
 -- Writes the files of a tree under `dest`.
 cantor.tree.get : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} ()
@@ -113,19 +114,19 @@ cantor.tree.get store d dest =
       Some b -> b
       None -> cantor.fail ("tree file is not in the store: " ++ rel)
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
-    if cantor.Digest.isSymlink fd then
+    if Digest.isSymlink fd then
       target = cantor.tree.checkLink rel (Text.fromUtf8 bytes)
       (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", target, path]
       ()
     else
       FilePath.writeFile (FilePath path) bytes
-      if cantor.Digest.isExecutable fd then cantor.fs.setExecutable path else ()
+      if Digest.isExecutable fd then cantor.fs.setExecutable path else ()
   List.foreach write (cantor.tree.entries store d)
 
 -- The digests an output refers to: itself, and for a tree, its files.
 cantor.tree.closure : cantor.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]
 cantor.tree.closure store d =
-  if cantor.Digest.isTree d then d +: List.map at2 (cantor.tree.entries store d) else [d]
+  if Digest.isTree d then d +: List.map at2 (cantor.tree.entries store d) else [d]
 
 -- A part of a tree, as an input: `sub` is a path inside the tree. A file gives the file's digest; a
 -- directory gives the digest of the tree of the files below it (paths relative to it). The digest
@@ -137,7 +138,7 @@ cantor.tree.subpath store d sub =
   entries = cantor.tree.entries store d
   match List.find (cases (p, _) -> p == sub) entries with
     Some (_, fd) ->
-      if cantor.Digest.isSymlink fd then cantor.fail ("a symlink cannot be used as an input by itself: " ++ sub)
+      if Digest.isSymlink fd then cantor.fail ("a symlink cannot be used as an input by itself: " ++ sub)
       else Some fd
     None ->
       prefix = sub ++ "/"
@@ -146,11 +147,11 @@ cantor.tree.subpath store d sub =
       else
         relative = List.map (cases (p, fd) -> (Text.drop (Text.size prefix) p, fd)) under
         checkEntry = cases (rel, fd) ->
-          if cantor.Digest.isSymlink fd then
+          if Digest.isSymlink fd then
             target = match cantor.cas.get store fd with
               Some b -> Text.fromUtf8 b
               None -> cantor.fail ("tree file is not in the store: " ++ rel)
             cantor.tree.checkLink rel target
           else ""
         _ = List.map checkEntry relative
-        Some (cantor.Digest.tree (cantor.cas.put store (cantor.tree.encode relative)))
+        Some (Digest.tree (cantor.cas.put store (cantor.tree.encode relative)))

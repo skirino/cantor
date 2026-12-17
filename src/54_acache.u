@@ -1,4 +1,5 @@
 use lib.base
+use cantor.test
 
 -- Action Cache: Action key -> ActionResult.
 
@@ -34,7 +35,7 @@ cantor.acache.store store key result =
 
 cantor.tests.acache : '{IO, Exception} [Result]
 cantor.tests.acache = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     out = cantor.cas.put store (Text.toUtf8 "output")
     so = cantor.cas.put store Bytes.empty
     se = cantor.cas.put store Bytes.empty
@@ -58,9 +59,9 @@ cantor.tests.acache = do
     replaced = match cantor.acache.lookup store key with
       Some (cantor.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "other.txt"
       _ -> false
-    [ cantor.test.check "lookup before store is a miss" (Optional.isNone before)
-    , cantor.test.check "lookup after store is a hit" (Optional.isSome hit)
-    , cantor.test.check "first write wins" firstWins
-    , cantor.test.check "entry with a lost output is a miss" (Optional.isNone afterLoss)
-    , cantor.test.check "incomplete entry can be replaced" replaced
+    [ check "lookup before store is a miss" (Optional.isNone before)
+    , check "lookup after store is a hit" (Optional.isSome hit)
+    , check "first write wins" firstWins
+    , check "entry with a lost output is a miss" (Optional.isNone afterLoss)
+    , check "incomplete entry can be replaced" replaced
     ]

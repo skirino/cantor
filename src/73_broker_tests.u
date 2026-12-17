@@ -1,9 +1,10 @@
 use lib.base
+use cantor.test
 
 -- Broker, workers and client all run as threads of the test process (real sockets).
 cantor.tests.broker : '{IO, Exception} [Result]
 cantor.tests.broker = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     state = cantor.broker.State.new()
     (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
@@ -24,7 +25,7 @@ cantor.tests.broker = do
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
       _ -> false
     failed = cantor.broker.Client.run client store cantor.platform (action ["/bin/sh", "-c", "exit 3"] [] [])
-    failedOk = cantor.test.exitOf failed == 3
+    failedOk = exitOf failed == 3
     -- two 2-second actions: with two workers they overlap in time
     timed = action ["/bin/sh", "-c", "date +%s; sleep 2; date +%s"] [] []
     runTimed =
@@ -37,7 +38,7 @@ cantor.tests.broker = do
     pb = runTimed
     span p = match Promise.read p with
       Right (cantor.ActionResult.ActionResult 0 _ out _) ->
-        nums = List.filterMap Nat.fromText (Text.split ?\n (cantor.test.textOf store out))
+        nums = List.filterMap Nat.fromText (Text.split ?\n (textOf store out))
         match nums with
           [s, e] -> Some (s, e)
           _ -> None
@@ -61,20 +62,20 @@ cantor.tests.broker = do
     rejectedOk = match wrongVersion with
       Left f -> Text.contains "rejected this worker" (cantor.failureText f) && Text.contains "protocol version 999" (cantor.failureText f)
       Right _ -> false
-    [ cantor.test.check "an Action runs through the broker on a worker" copiedOk
-    , cantor.test.check "a worker of the same platform and base environment gets the job" (Either.isRight sameEnv)
-    , cantor.test.check "a worker of another base environment gets no job" otherEnvOk
-    , cantor.test.check "a worker with another protocol version is rejected" rejectedOk
-    , cantor.test.check "a failing Action's result passes through" failedOk
-    , cantor.test.check "two workers run two Actions at the same time" overlap
-    , cantor.test.check "a job for a platform without workers fails after the wait" noWorkerOk
+    [ check "an Action runs through the broker on a worker" copiedOk
+    , check "a worker of the same platform and base environment gets the job" (Either.isRight sameEnv)
+    , check "a worker of another base environment gets no job" otherEnvOk
+    , check "a worker with another protocol version is rejected" rejectedOk
+    , check "a failing Action's result passes through" failedOk
+    , check "two workers run two Actions at the same time" overlap
+    , check "a job for a platform without workers fails after the wait" noWorkerOk
     ]
 
 -- Failure injection: workers that crash or hang while they hold a job, and a connection that closes
 -- while a command runs. Everything runs in this process (real sockets).
 cantor.tests.brokerFailures : '{IO, Exception} [Result]
 cantor.tests.brokerFailures = do
-  cantor.test.withStore cases store ->
+  withStore cases store ->
     state = cantor.broker.State.new()
     (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
@@ -182,10 +183,10 @@ cantor.tests.brokerFailures = do
         waitDone (n - 1)
     killedPromptly = waitDone 60
 
-    [ cantor.test.check "a job whose worker crashed is run again by another worker" crashedOk
-    , cantor.test.check "a job whose worker hangs is run again when the lease runs out" hungOk
-    , cantor.test.check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
-    , cantor.test.check "a failing Action is a result and is not retried" failedAsResult
-    , cantor.test.check "a missing Action object is an error of the job" (Text.contains "action object not in the store" missingText)
-    , cantor.test.check "a closed connection kills the running command" killedPromptly
+    [ check "a job whose worker crashed is run again by another worker" crashedOk
+    , check "a job whose worker hangs is run again when the lease runs out" hungOk
+    , check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
+    , check "a failing Action is a result and is not retried" failedAsResult
+    , check "a missing Action object is an error of the job" (Text.contains "action object not in the store" missingText)
+    , check "a closed connection kills the running command" killedPromptly
     ]

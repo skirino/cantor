@@ -14,7 +14,7 @@ Both language-specific rules and the processing that attaches a Provider to a ge
 
 ## `Build`-equivalent ability that restricts plan construction
 
-Plan construction is restricted to a `Build`-equivalent ability. Its handler handles, in addition to additions to the graph and memoization, the reading of source / config and the reading of Artifact content for dynamic expansion. The handler is held by the build tool. The rule's code is loaded into the build tool's process as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and is limited by types to `Build` operations. For the structure of the handler, see the [design](../../design/language-rules/typed-unison-rules.md).
+Plan construction is restricted to a `Build`-equivalent ability. Its handler handles the reading of source / config. Additions to the graph and memoization are done by the engine, on the values that plan construction returns; the content of Artifacts for dynamic expansion is given to the expansion (the choice between an ability operation and an argument is a [design](../../design/language-rules/dynamic-expansion.md) matter). The handler is held by the build tool. The rule's code is loaded into the build tool's process as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and is limited by types to `Build` operations. For the structure of the handler, see the [design](../../design/language-rules/typed-unison-rules.md).
 
 Build definitions and typed rules are required to do the following.
 
@@ -22,7 +22,7 @@ Build definitions and typed rules are required to do the following.
 - Not expose `IO` or raw subprocesses directly to plan authors.
 - Not directly start ordinary build Actions from build definitions or language rules.
 - Declare processing that requires external execution as an Action and leave its execution to the engine.
-- The operation of reading the JSON content of a frozen Artifact and building targets is included in the operations permitted by `Build` ([dynamic graph expansion](../planning/dynamic-graph.md)). Only Artifacts declared as input of an expansion point can be read, and no operation for reading arbitrary files or storage is exposed.
+- Reading the JSON content of a frozen Artifact and building targets from it is permitted in plan construction ([dynamic graph expansion](../planning/dynamic-graph.md)). Only Artifacts declared as input of an expansion point can be read, and no operation for reading arbitrary files or storage is exposed.
 - The operation of reading source / config (lockfiles, package metadata, and so on) within the scope of the [source snapshot](../artifacts/source-artifacts.md) is included in the operations permitted by `Build`. [Target discovery](../planning/target-discovery.md) by Unison-based rules reads source through this operation.
   - The handler automatically records the files read and their content digests, the directories enumerated and their results, and the paths that did not exist, as the [read set](../planning/target-discovery.md). It does not rely on declarations by the plan author.
   - Directory enumeration is returned sorted in UTF-8 byte order ([glob and directory enumeration](../artifacts/source-artifacts.md#glob-and-directory-enumeration)).
