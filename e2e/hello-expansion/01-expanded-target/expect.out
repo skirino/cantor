@@ -1,0 +1,5 @@
+[frontend] compiled gen/BUILD.u
+[ran]     //gen:list
+[ran]     //gen:item-two
+built //gen:item-two
+  $WORK/cantor-out/gen/item-two/item.txt

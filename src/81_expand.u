@@ -1,0 +1,85 @@
+use lib.base
+
+-- Dynamic graph expansion (docs/spec/planning/dynamic-graph.md).
+--
+-- When a requested label is not defined by the BUILD.u files, the expansion points of the loaded
+-- packages are evaluated: their anchor targets are built, the content of the declared output is
+-- given to the expansion function, and the targets it returns are added to the graph. Nothing that
+-- is already in the graph is changed; an added target that clashes with one is an error. The
+-- added targets are checked like any other (packages, dependencies, cycles are checked when the
+-- closure of the roots is computed). They cannot carry expansion points.
+
+cantor.expansion.maxInputBytes : Nat
+cantor.expansion.maxInputBytes = 100 * 1024 * 1024
+
+cantor.expansion.input : cantor.Store -> Map Text (Map Text cantor.Digest) -> cantor.Expansion ->{IO, Exception} Text
+cantor.expansion.input store outputs expansion =
+  anchor = cantor.label.text (cantor.Expansion.anchor expansion)
+  path = cantor.Expansion.path expansion
+  where_ = "expansion of " ++ anchor ++ " (" ++ path ++ ")"
+  digest = match Map.get anchor outputs with
+    None -> cantor.failUser (where_ ++ ": the anchor was not built")
+    Some m -> match Map.get path m with
+      None -> cantor.failUser (where_ ++ ": the anchor has no declared output " ++ path)
+      Some d -> d
+  if cantor.Digest.isTree digest then cantor.failUser (where_ ++ ": the output is a directory, not a file")
+  else match cantor.cas.get store digest with
+    None -> cantor.fail (where_ ++ ": the output is not in the store")
+    Some bytes ->
+      if Bytes.size bytes > cantor.expansion.maxInputBytes then cantor.failUser (where_ ++ ": the input is larger than 100 MB")
+      else match catch do Text.fromUtf8 bytes with
+        Right t -> t
+        Left _ -> cantor.failUser (where_ ++ ": the input is not valid UTF-8")
+
+-- Adds the targets of every expansion to `targets`. The anchors are built first (fail-fast);
+-- `progress` reports them. Returns the extended graph and the labels the build of the anchors
+-- reported, so that the main build does not report them again.
+cantor.engine.expand :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
+cantor.engine.expand config run targets expansions progress =
+  store = cantor.engine.Config.store config
+  anchors = List.map cantor.Expansion.anchor expansions
+  report = cantor.engine.build config run targets false progress anchors
+  (statuses, outputs) = match report with
+    cantor.engine.Report.Report s o _ -> (s, o)
+  addAll acc expansion =
+    anchorLabel = cantor.Expansion.anchor expansion
+    where_ = "expansion of " ++ cantor.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
+    input = cantor.expansion.input store outputs expansion
+    added = match catch do cantor.Expansion.expand expansion input with
+      Right ts -> ts
+      Left f -> cantor.failUser (where_ ++ ": " ++ cantor.failureText f)
+    addOne m t =
+      label = cantor.target.label t
+      key = cantor.label.text label
+      if cantor.label.package label != cantor.label.package anchorLabel then
+        cantor.failUser (where_ ++ ": added target " ++ key ++ " is not in the package of the anchor")
+      else if Map.contains key m then cantor.failUser (where_ ++ ": added target " ++ key ++ " already exists")
+      else Map.insert key t m
+    List.foldLeft addOne acc added
+  merged = List.foldLeft addAll targets expansions
+  (merged, List.map (cases (l, _) -> cantor.label.text l) statuses)
+
+-- Builds the closure of the roots. If a root is not defined, the expansions are evaluated first.
+cantor.engine.buildExpanding :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> Boolean
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
+  ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
+cantor.engine.buildExpanding config run targets expansions keepGoing progress roots =
+  allDefined = List.all (l -> Map.contains (cantor.label.text l) targets) roots
+  if allDefined || List.isEmpty expansions then
+    (cantor.engine.build config run targets keepGoing progress roots, targets)
+  else
+    (merged, reported) = cantor.engine.expand config run targets expansions progress
+    quiet l s = if List.contains (cantor.label.text l) reported then () else progress l s
+    (cantor.engine.build config run merged keepGoing quiet roots, merged)

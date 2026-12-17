@@ -8,7 +8,7 @@ cantor.tests.frontend = do
   f : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   f c = ts
   bundle = cantor.frontend.encode f
-  (back, _) = cantor.build.eval "." (cantor.frontend.decode bundle) cfg
+  (back, _) = cantor.build.eval "." (cantor.frontend.Package.targets (cantor.frontend.decode bundle)) cfg
   wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) f
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
@@ -24,3 +24,30 @@ cantor.tests.frontend = do
       (cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
         != cantor.Digest.toHex (cantor.frontend.cacheKey (cantor.Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
   ]
+
+cantor.tests.expansion : '{IO, Exception} [Result]
+cantor.tests.expansion = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    cantor.test.writeText (repo ++ "/hello/input.txt") "x,y"
+    config = cantor.engine.Config.default store repo
+    anchor = cantor.fixture.greeting
+    anchorLabel = cantor.target.label anchor
+    runner : cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+    runner action = cantor.worker.execute store action
+    extra name = match cantor.fixture.shout with
+      cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps a outs t
+    fn : Text -> [cantor.TargetSpec]
+    fn text = List.map extra (Text.split ?, text)
+    expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
+    targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
+    progress = cantor.test.noProgress
+    (merged, reported) = cantor.engine.expand config runner targets [expansion] progress
+    dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
+    missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
+    [ cantor.test.check "an expansion adds the targets computed from the anchor's output"
+        (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 3)
+    , cantor.test.check "the anchors were reported by the first phase" (cantor.test.listEq reported [cantor.label.text anchorLabel])
+    , cantor.test.check "an added target that already exists is an error" (Either.isLeft dup)
+    , cantor.test.check "an undeclared output is an error" (Either.isLeft missingOutput)
+    ]

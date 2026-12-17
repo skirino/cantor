@@ -24,7 +24,7 @@ Unison 実装では、plan 構築を `Build` 相当の ability に限定し、�
 
 ## 未決(design で決める)
 
-- `Build` ability に追加する、確定済み Artifact の JSON を読む操作の型 signature。
+- (決定済み: [dynamic-expansion](dynamic-expansion.md)。Artifact の内容は、拡張関数の引数として渡す)確定済み Artifact の JSON を読む操作の型 signature。
 - `Build` ability に追加する、source / config を読む操作(file の読み取り、directory の列挙、存在確認)の型 signature と、handler が読み取り集合を記録する方法。
-- 拡張点(拡張の入力となる Artifact と、拡張で target を構築する関数)を宣言する型。
+- (決定済み: [dynamic-expansion](dynamic-expansion.md))拡張点を宣言する型。
 - 未確定の Artifact を読もうとしたときの待機を、ability handler でどう実現するか(中断と再開)。

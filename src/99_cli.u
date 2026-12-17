@@ -85,7 +85,7 @@ cantor.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, cleanup : Text, showOutput : Boolean, jobs : Nat }
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], config : cantor.engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], cleanup : Text, showOutput : Boolean, jobs : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.cli.absoluteLabel : Text -> Text -> Text
@@ -139,7 +139,7 @@ cantor.cli.prepare args =
     mainRoot = cantor.cli.Context.mainRoot ctx
     repo = cantor.cli.Context.repo ctx
     mode = cantor.cli.Context.cacheMode ctx
-    (targets, frontendStatuses) = cantor.frontend.loadClosure (cantor.cli.Context.frontend ctx) (cantor.Store.Store mainRoot) repo (cantor.cli.Context.configuration ctx) labels
+    (targets, expansions, frontendStatuses) = cantor.frontend.loadClosureX (cantor.cli.Context.frontend ctx) (cantor.Store.Store mainRoot) repo (cantor.cli.Context.configuration ctx) labels
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
     (storeRoot, cleanup) = match mode with
       cantor.engine.CacheMode.Off ->
@@ -149,7 +149,7 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
     config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx))
-    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
+    cantor.cli.Session.Session opts labels config store storeRoot workerExe targets expansions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.cli.withSession : [Text] -> (cantor.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
@@ -179,11 +179,11 @@ cantor.cli.withPool session f =
     Right r -> r
 
 -- Builds the closure of the labels. Raises the first failure unless keepGoing.
-cantor.cli.buildAll : cantor.cli.Session ->{IO, Exception} cantor.engine.Report
+cantor.cli.buildAll : cantor.cli.Session ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
 cantor.cli.buildAll session =
   progress l s = printLine (cantor.cli.statusLine l s)
   keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
-  build run = cantor.engine.build (cantor.cli.Session.config session) run (cantor.cli.Session.targets session) keepGoing progress (cantor.cli.Session.labels session)
+  build run = cantor.engine.buildExpanding (cantor.cli.Session.config session) run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress (cantor.cli.Session.labels session)
   cantor.cli.withPool session build
 
 cantor.cli.failuresOf : cantor.engine.Report -> [Text]
@@ -206,10 +206,9 @@ cantor.cli.build args = cantor.cli.withSession args cantor.cli.runBuild
 
 cantor.cli.runBuild : cantor.cli.Session ->{IO, Exception} Nat
 cantor.cli.runBuild session =
-  report = cantor.cli.buildAll session
+  (report, targets) = cantor.cli.buildAll session
   config = cantor.cli.Session.config session
   store = cantor.cli.Session.store session
-  targets = cantor.cli.Session.targets session
   (statuses, results) = match report with
     cantor.engine.Report.Report s _ r -> (s, r)
   isBuilt l = match cantor.engine.statusOf statuses l with
@@ -249,13 +248,15 @@ cantor.cli.runTest : cantor.cli.Session ->{IO, Exception} Nat
 cantor.cli.runTest session =
   config = cantor.cli.Session.config session
   store = cantor.cli.Session.store session
-  targets = cantor.cli.Session.targets session
   labels = cantor.cli.Session.labels session
-  cantor.engine.requireTests targets labels
   progress l s = printLine (cantor.cli.statusLine l s)
   keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
+  staticTargets = cantor.cli.Session.targets session
+  -- fail before building anything when every label is already known and one is not a test
+  if List.all (l -> Map.contains (cantor.label.text l) staticTargets) labels then cantor.engine.requireTests staticTargets labels else ()
   buildAndTest run =
-    report = cantor.engine.build config run targets keepGoing progress labels
+    (report, targets) = cantor.engine.buildExpanding config run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress labels
+    cantor.engine.requireTests targets labels
     tested = cantor.engine.runTests config run targets report labels
     (report, tested)
   (report, results) = cantor.cli.withPool session buildAndTest

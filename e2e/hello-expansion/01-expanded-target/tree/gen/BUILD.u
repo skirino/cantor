@@ -1,0 +1,41 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec Expansion.Expansion
+
+-- //gen:list copies the names; the expansion adds one target per name.
+list : cantor.TargetSpec
+list =
+  TargetSpec
+    (Label "//gen:list")
+    []
+    (ActionSpec
+      ["/bin/cp", "in", "list.txt"]
+      [("in", SourceRef "gen/names.txt")]
+      ["list.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["list.txt"]
+    None
+
+item : Text -> cantor.TargetSpec
+item name =
+  TargetSpec
+    (Label ("//gen:item-" ++ name))
+    [Label "//gen:list"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " > item.txt"]
+      []
+      ["item.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["item.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [list]
+
+expansions : cantor.Configuration -> [cantor.Expansion]
+expansions _ = [Expansion (Label "//gen:list") "list.txt" (text -> List.map item (Text.split ?\n (Text.trim text)))]
