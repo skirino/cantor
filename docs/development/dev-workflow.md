@@ -48,3 +48,15 @@ export CANTOR_LIB_DIR=src                              # cantorのlibraryのsour
 - 実行したdirectoryが、repositoryのrootになる。sourceは、`hello/input.txt`など、そのrootからの相対pathで読む。
 - 出力は`cantor-out/<package>/<name>/`、storeは`.cantor/store/`(環境変数`CANTOR_STORE`で変更できる)に置かれる。
 - UCMは、`CANTOR_UCM`(既定は`ucm`)で指定する。
+
+## Linuxのworker(macOS上のcontainer)
+
+Apple siliconのmacOSでは、Linux arm64のworkerを、colima(docker)のcontainerで動かせる([sandbox](../design/hermeticity/sandbox.md#macosの上のlinux-workercontainer))。
+
+| 操作 | 内容 |
+| --- | --- |
+| `scripts/linux-worker/build.sh` | baseのimageと、workerのimageを作る。`src/`を変えたら、もう一度行う。 |
+| `scripts/linux-worker/test.sh` | tree、mode、worker、sandboxのunit testを、Linuxのcontainerで実行する。 |
+| `CANTOR_E2E_LINUX=1 scripts/e2e.sh hello-linux` | `--platform linux-arm64`でのe2e。storeは、home directoryの下に作る(`e2e/hello-linux/env`)。 |
+
+containerは、使い捨て(`docker run --rm`)で、これらの実行中だけ、`docker ps`に見える。`scripts/ci.sh`は、これらを実行しない(dockerとimageが前提のため)。

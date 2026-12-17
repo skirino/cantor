@@ -7,6 +7,7 @@ cantor.platform.host = do
   match Text.words (Text.trim out) with
     ["Darwin", "arm64"] -> "macos-arm64"
     ["Linux", "x86_64"] -> "linux-x86_64"
+    ["Linux", "aarch64"] -> "linux-arm64"
     other -> "unknown(" ++ Text.join " " other ++ ")"
 
 -- The base environment of a worker (docs/spec/execution/platform.md): what the sandbox gets besides

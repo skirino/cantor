@@ -35,3 +35,15 @@ cantor.tests.sandbox = do
     , cantor.test.check "TMPDIR is inside the sandbox and writable" tmpInside
     , cantor.test.check "loopback works without network access" loopbackOk
     ]
+
+cantor.tests.bwrap : '{IO, Exception} [Result]
+cantor.tests.bwrap = do
+  withNet = cantor.bwrap.args "/s/x" ["/s/x/in"] true
+  noNet = cantor.bwrap.args "/s/x" ["/s/x/in"] false
+  [ cantor.test.check "no network unless the policy allows it" (List.contains "--unshare-net" noNet && not (List.contains "--unshare-net" withNet))
+  , cantor.test.check "the OS directories are read-only and the sandbox is writable"
+      (List.contains "--ro-bind" noNet && List.contains "--bind" noNet && List.contains "/usr" noNet)
+  , cantor.test.check "an input is bound read-only below the writable sandbox"
+      (Text.contains "--bind|/s/x|/s/x|--ro-bind|/s/x/in|/s/x/in" (Text.join "|" noNet))
+  , cantor.test.check "the command starts in the sandbox" (Text.endsWith "--chdir|/s/x|--" (Text.join "|" noNet))
+  ]

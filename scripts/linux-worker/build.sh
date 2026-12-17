@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Builds the Linux worker images for macOS (Apple silicon) hosts with docker (colima):
+#   cantor-linux-base:current    the base environment: pinned Debian + bubblewrap + ucm. Its image id
+#                                is part of the platform id (rebuilt only when this directory changes).
+#   cantor-linux-worker:current  the base plus the Linux cantor-worker, bundled from the dev codebase
+#                                (rebuild after every change of src/).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+"$ROOT/scripts/dev.sh" sync >/dev/null
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+BASE="${CANTOR_LINUX_BASE_IMAGE:-cantor-linux-base:current}"
+WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-linux-worker:current}"
+
+docker build -q -t "$BASE" "$ROOT/scripts/linux-worker" >/dev/null
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/ctx"
+# UCM on Linux bundles a Linux executable from the same codebase. The codebase goes in as a tar
+# stream and the executable comes out on stdout: a bind mount is not used because a directory just
+# written on the host is not reliably visible in the VM (virtiofs), and SQLite dislikes it anyway.
+tar -C "$DEV" -cf - codebase | docker run --rm -i "$BASE" sh -c \
+  'tar -C /tmp -xf - && ucm -C /tmp/codebase bundle cantor/main:cantor.worker.main /tmp/cantor-worker >&2 && cat /tmp/cantor-worker' \
+  > "$work/ctx/cantor-worker"
+chmod +x "$work/ctx/cantor-worker"
+printf 'FROM %s\nCOPY cantor-worker /cantor/cantor-worker\n' "$BASE" > "$work/ctx/Dockerfile"
+docker build -q -t "$WORKER" "$work/ctx" >/dev/null
+echo "built: $BASE ($(docker image inspect --format '{{.Id}}' "$BASE")) and $WORKER"

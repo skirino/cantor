@@ -97,9 +97,16 @@ cmd_sync() {
     echo '```'
   } > "$md"
   if ! run_transcript "$md"; then
-    # A failed load can leave a half-applied codebase, and definitions removed from src/ linger in
-    # it ("ambiguous name", names that should be gone). Retrying automatically would double the
-    # wait for every genuine error; the marker makes the next sync start clean instead.
+    # "existing definitions would no longer typecheck": the old definitions of the codebase use a
+    # signature that changed. The files are loaded in order, so the codebase must start fresh:
+    # reset and load again (this failure is always a stale state, never a source error).
+    if grep -q "would no longer typecheck" "${md%.md}.output.md" 2>/dev/null; then
+      echo "a signature changed; loading again into a fresh codebase" >&2
+      cmd_reset
+      if run_transcript "$md"; then return 0; fi
+    fi
+    # Any other failure may leave a half-updated codebase; the marker makes the next sync start clean
+    # (retrying here would double the wait for every genuine error).
     touch "$DEV/sync-failed"
     echo "sync failed (the next sync starts from a fresh codebase)" >&2
     return 1

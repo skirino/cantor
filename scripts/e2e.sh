@@ -9,6 +9,7 @@
 #   <command>   must exist;  env:NAME   must be set;  url:URL   must be reachable (curl -I).
 # Layout (see e2e/README.md):
 #   e2e/<case>/<NN-step>/remove          optional: paths (one per line, relative to the work directory) deleted before tree/ is copied
+#   e2e/<case>/env                       optional: NAME=VALUE lines set for every step ($HOME, $RUN_ID expand); a CANTOR_STORE is removed afterwards
 #   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
 #   e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
@@ -52,10 +53,17 @@ run_step() {
     cp -R "$sdir/tree/." "$work/"
   fi
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
+  # optional case-level environment (the case's `env` file): NAME=VALUE lines, $HOME and $RUN_ID expand
+  local envs=()
+  if [ -f "$case_dir/env" ]; then
+    while IFS= read -r line; do
+      [ -n "$line" ] && envs+=("$(RUN_ID="$(basename "$work")" eval "echo \"$line\"")")
+    done < "$case_dir/env"
+  fi
   # shellcheck disable=SC2046
   local cwd="."
   if [ -f "$sdir/cwd" ]; then cwd="$(tr -d '[:space:]' < "$sdir/cwd")"; fi
-  (cd "$work/$cwd" && "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  (cd "$work/$cwd" && env ${envs[@]+"${envs[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
   local actual
   actual="$(sed "s|$work|\$WORK|g" "$out")"
 
@@ -124,6 +132,12 @@ for c in "${cases[@]}"; do
     run_step "$case_dir" "$step" "$work"
   done
   rm -rf "$work"
+  # a case that puts the store outside the work directory (env: CANTOR_STORE=...) leaves it for us to remove
+  if [ -f "$case_dir/env" ]; then
+    while IFS= read -r line; do
+      case "$line" in CANTOR_STORE=*) rm -rf "$(RUN_ID="$(basename "$work")" eval "echo \"${line#CANTOR_STORE=}\"")" ;; esac
+    done < "$case_dir/env"
+  fi
 done
 
 if [ "$failures" -ne 0 ]; then echo "E2E FAILED ($failures)" >&2; exit 1; fi

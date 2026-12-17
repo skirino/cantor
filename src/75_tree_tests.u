@@ -141,3 +141,21 @@ cantor.tests.treeAction = do
     , cantor.test.check "a cached result with a tree is a hit while all files exist" (Optional.isSome hit)
     , cantor.test.check "losing a file of a tree makes the cached result a miss" (Optional.isNone afterLoss)
     ]
+
+-- The digest of a fixed tree must not depend on the platform (macOS, Linux): it is made of the
+-- contents, the executable bit and the symlink targets only. The expected value was taken on macOS
+-- and is checked on Linux by scripts/linux-worker/test.sh.
+cantor.tests.treeGolden : '{IO, Exception} [Result]
+cantor.tests.treeGolden = do
+  cantor.test.withStore cases store ->
+    root = cantor.Store.root store
+    src = root ++ "/golden"
+    cantor.test.writeText (src ++ "/a.txt") "alpha\n"
+    cantor.test.writeText (src ++ "/sub/b.txt") "beta\n"
+    cantor.test.writeText (src ++ "/run.sh") "#!/bin/sh\necho tool\n"
+    cantor.fs.setExecutable (src ++ "/run.sh")
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "a.txt", src ++ "/link"]
+    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "../a.txt", src ++ "/sub/up"]
+    hex = cantor.Digest.toHex (cantor.tree.put store src)
+    golden = "2cc0ed9d51a674421b3ecab2e28826fb1e8b862ca14896bd4c71ef544ffe2b5402"
+    [ cantor.test.check ("the tree digest is platform independent: " ++ hex) (hex == golden) ]

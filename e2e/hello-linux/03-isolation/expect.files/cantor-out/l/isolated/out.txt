@@ -1,0 +1,3 @@
+usr-readonly
+worker-hidden
+interfaces=1

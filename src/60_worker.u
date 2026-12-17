@@ -140,6 +140,27 @@ cantor.sandbox.exe = "/usr/bin/sandbox-exec"
 cantor.sandbox.available : '{IO, Exception} Boolean
 cantor.sandbox.available = do FilePath.exists (FilePath cantor.sandbox.exe)
 
+-- Linux: bubblewrap (docs/design/hermeticity/sandbox.md). The Action sees a fresh root with the
+-- OS directories read-only (/usr, /etc), its own sandbox directory writable, its inputs read-only,
+-- a private /tmp, /dev and /proc, and no network unless its policy allows it. Nothing else of the
+-- worker's machine is visible (not the store, not other sandboxes).
+cantor.bwrap.exe : Text
+cantor.bwrap.exe = "/usr/bin/bwrap"
+
+cantor.bwrap.available : '{IO, Exception} Boolean
+cantor.bwrap.available = do FilePath.exists (FilePath cantor.bwrap.exe)
+
+cantor.bwrap.args : Text -> [Text] -> Boolean -> [Text]
+cantor.bwrap.args dir inputPaths network =
+  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
+  net = if network then [] else ["--unshare-net"]
+  system =
+    [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
+    , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
+  writable = ["--bind", dir, dir]
+  readOnly = List.flatMap (p -> ["--ro-bind", p, p]) inputPaths
+  base ++ net ++ system ++ writable ++ readOnly ++ ["--chdir", dir, "--"]
+
 -- The canonical path of a directory (macOS temp dirs are reached through symlinks, and the sandbox
 -- matches canonical paths).
 cantor.fs.realpath : Text ->{IO, Exception} Text
@@ -193,6 +214,10 @@ cantor.worker.executeCancellable store cancel = cases
         profileFile = sandbox ++ ".sb"
         FilePath.writeFileUtf8 (FilePath profileFile) (cantor.sandbox.profile real inputPaths network)
         [cantor.sandbox.exe, "-f", profileFile]
+      else if cantor.bwrap.available() then
+        real = cantor.fs.realpath sandbox
+        inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
+        cantor.bwrap.exe +: cantor.bwrap.args real inputPaths network
       else []
       (code, out, err) = match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
         cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)

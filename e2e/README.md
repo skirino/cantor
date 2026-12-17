@@ -12,6 +12,7 @@ UPDATE=1 scripts/e2e.sh     expect.outを、実際の出力で書き直す(差�
 
 ```text
 e2e/<case>/                      1つのcase。実行ごとに、空のwork directoryを作る
+  env                            任意。caseの全stepで設定する環境変数(`NAME=VALUE`を1行に1つ。`$HOME`と`$RUN_ID`は展開する)。`CANTOR_STORE`を設定したときは、caseの後に、その場所を削除する
   requires                       任意。必要なもの(1行に1つ)。満たさなければ、caseを飛ばす。command名、`env:NAME`(環境変数が設定されている)、`url:URL`(到達できる)
   <NN-step>/                     step。名前の順に実行する。同じwork directoryを使い続ける
     remove                       任意。stepの前に、work directoryから削除するpath(1行に1つ、相対path)。`tree/`のcopyより先に行う
@@ -50,6 +51,7 @@ e2e/<case>/                      1つのcase。実行ごとに、空のwork dire
 | `hello-subpaths` | treeの一部(file)を入力にする。treeの無関係な部分の変更では、消費側がcachedのまま。無い部分pathはerror |
 | `hello-snapshot` | repository内のsymlinkは辿る。repositoryの外を指すsymlinkはerror |
 | `libs-pin` | `cantor.toml`の`[libs]`(Shareのreleaseとnamespaceのhash)。hashの不一致と、releaseでない指定は、compileの前にerror(Shareへのnetworkが必要) |
+| `hello-linux` | `--platform linux-arm64`で、macOS上のcontainerのworkerが実行する。OSは読み取り専用、worker自身のfileは見えない、networkはloopbackだけ(`CANTOR_E2E_LINUX`と、`scripts/linux-worker/build.sh`で作ったimageが必要) |
 | `hello-discovery` | BUILD.uが`cantor.Build`でdirectoryを読み、targetを生成する。入力の追加、編集、削除(`remove`)で、instantiationが無効になる |
 | `hello-expansion` | 生成されたfileの内容から、拡張点がtargetを追加する。定義されていないlabelの要求は、拡張後に判定される |
 | `hello-modes` | 実行bit(sourceの実行bit、toolが作った実行形式、modeの変更でkeyが変わる) |

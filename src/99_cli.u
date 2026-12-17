@@ -116,7 +116,7 @@ cantor.cli.context opts =
     None -> match cantor.Settings.platform settings with
       Some p -> p
       None -> host
-  cantor.platform.require platform host
+  cantor.platform.requireRunnable platform host
   envSettings = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.env settings) (Map.toList (cantor.cli.Options.env opts))
   mode = match cantor.cli.Options.cacheMode opts with
     Some m -> m
@@ -163,7 +163,7 @@ cantor.cli.prepare args =
         (scratch, scratch)
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
-    config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironment())
+    config = cantor.engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.host()))
     cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- The first build definition (or settings file) whose content is not what the build started with.
@@ -204,7 +204,25 @@ cantor.cli.withPool session f =
   brokerExe = Text.join "/" (dropLast (Text.split ?/ workerExe) :+ "cantor-broker")
   config = cantor.cli.Session.config session
   platform = cantor.engine.Config.platform config
-  pool = cantor.pool.start brokerExe workerExe (cantor.cli.Session.storeRoot session) platform (cantor.cli.Session.jobs session) 10
+  storeRoot = cantor.cli.Session.storeRoot session
+  onContainer = cantor.container.route platform (cantor.platform.host())
+  -- a Linux worker on a macOS host runs in a container that sees only the store (and the host through its name)
+  containerCmd =
+    [ "/usr/bin/env", "docker", "run", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
+    , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ cantor.engine.Config.baseEnvironment config
+    , cantor.container.workerImage(), "/cantor/cantor-worker" ]
+  -- the container shares the store through the VM's mount of the home directory: check that it sees it
+  if onContainer then
+    probe = storeRoot ++ "/.mount-probe"
+    FilePath.writeFileUtf8 (FilePath probe) "probe"
+    probeArgs = ["docker", "run", "--rm", "-v", storeRoot ++ ":" ++ storeRoot, cantor.container.workerImage(), "/usr/bin/test", "-f", probe]
+    (code, _, _) = cantor.proc.runInherit "/usr/bin/env" probeArgs
+    if code == 0 then ()
+    else cantor.failUser ("the Linux worker container cannot see the store " ++ storeRoot ++ " (only the home directory is shared with the VM): put the store under it, e.g. CANTOR_STORE=$HOME/.cache/cantor-store")
+  else ()
+  workerCmd = if onContainer then containerCmd else [workerExe]
+  workerHost = if onContainer then "host.docker.internal" else "127.0.0.1"
+  pool = cantor.pool.start brokerExe workerCmd workerHost storeRoot platform (cantor.cli.Session.jobs session) 10
   run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session) (cantor.engine.Config.platformId config)
   result = catch do f run
   cantor.pool.stop pool

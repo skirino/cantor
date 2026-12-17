@@ -445,9 +445,12 @@ cantor.pool.readLine h =
       if b == Text.toUtf8 "\n" then acc else go (acc Bytes.++ b)
   Text.fromUtf8 (go Bytes.empty)
 
--- brokerExe workerExe storeRoot platform workers waitSeconds
-cantor.pool.start : Text -> Text -> Text -> Text -> Nat -> Nat ->{IO, Exception} cantor.pool.Pool
-cantor.pool.start brokerExe workerExe storeRoot platform workers waitSeconds =
+-- brokerExe workerCmd workerHost storeRoot platform workers waitSeconds
+-- workerCmd: the command (program and leading arguments) that starts a worker; the store root, the
+-- broker endpoint and the platform are appended. workerHost: how the worker reaches the broker
+-- ("127.0.0.1", or the host's name from inside a container).
+cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat ->{IO, Exception} cantor.pool.Pool
+cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds =
   (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds]
   Handle.setBuffering stdin BufferMode.NoBuffering
   line = cantor.pool.readLine stdout
@@ -455,7 +458,9 @@ cantor.pool.start brokerExe workerExe storeRoot platform workers waitSeconds =
     ["listening", p] -> p
     _ -> cantor.fail ("the broker did not start: " ++ line)
   startWorker _ =
-    (wi, _, _, p) = IO.Process.start workerExe [storeRoot, "127.0.0.1:" ++ port, platform]
+    (wi, _, _, p) = match workerCmd with
+      exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform])
+      [] -> cantor.fail "no worker command"
     p
   procs = List.map startWorker (List.range 0 workers)
   client = cantor.broker.Client.connect "127.0.0.1" port

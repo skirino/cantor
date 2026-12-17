@@ -6,10 +6,13 @@ build tool、execution worker、Actionの実行が対象とするplatformと、p
 
 ## 初期のtarget
 
-初期に動作をtargetとするplatformは次の二つである。
+初期に動作をtargetとするplatformは次の三つである。
 
 - macOS arm64
+- Linux arm64
 - Linux x86_64
+
+macOS arm64上のcontainerやVMで動くworkerは、nativeに動くLinux arm64のplatformで参加する。Linux x86_64は、x86_64のhost(またはVM)で動くworkerのplatformであり、macOS arm64上のemulationで動くworkerを、Linux x86_64として扱わない(下の「workerの実行形態」)。
 
 対応platformは広いほうが望ましいが、上記以外は初期の要件にしない。
 
@@ -65,12 +68,13 @@ ruleは、configurationを読んで、Actionの内容(command、環境)を変え
 ## workerの実行形態
 
 workerが同じplatformの要件を満たすなら、実行形態(物理host、container、VM)は問わない。たとえばmacOS上のcontainerやVMでLinuxのworkerを動かし、worker fleetに参加させてよい。余剰のCPU時間を活用する用途を想定する。
+
+- workerが名乗るplatformは、そのworkerが**nativeに**動くplatformに限る。emulation(たとえばApple siliconの上で、x86_64のcontainerをQEMUで動かす)で動くworkerを、nativeなplatform(Linux x86_64)として登録してはならない。emulationは、性能、命令や、時刻・並行性の挙動、Hermitの可否が、nativeと違い、結果の同一視の前提(同じplatformは同じ結果)を弱めるためである。
+- そのため、Apple siliconのmacOSでは、Linux向けのActionは、Linux arm64として実行する。Linux x86_64向けのActionは、x86_64のhostのworkerが必要である。
 - platformはAction keyに反映する。異なるplatformの出力を同一視しない。
 - [Hermitによるdeterministic / chaos実行](../determinism/hermit.md)は、Hermitの制約によりLinux x86_64のworkerでのみ使える。macOS arm64では`Normal`のみとする。ActionのplatformがLinux x86_64以外であるのに`Deterministic` / `Chaos`が指定された場合は、errorとする([ExecutionPolicyとplatform](../determinism/execution-policy.md#executionpolicyとplatform))。
 
 ## 未決事項
-
-- macOS arm64上のcontainerやVMで動かすworkerのplatform。Linux arm64はnativeに動くが、Linux x86_64はemulationになり、性能と、Hermitなどの動作可否に影響する。Linux arm64を対応platformに加えるか、emulationしたLinux x86_64を同じplatformとして扱うか。
 
 - Unison runtime(`unisonrt`、bundle)が上記platformで利用できる範囲の確認。
 - [入力隔離](../hermeticity/input-isolation.md)の手段(container、OS sandbox)のplatformごとの違い。特にmacOS arm64上のworkerで、どの手段で隔離するか。求める水準は[脅威モデル](../hermeticity/spec.md)に示す、意図しない副作用の防止である。

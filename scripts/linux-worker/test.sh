@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Runs the tests that depend on the file system and on process isolation inside the Linux image
+# (the same unit tests as on macOS: tree digests with symlinks and modes, the worker and its sandbox).
+# Needs scripts/linux-worker/build.sh to have been run.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+"$ROOT/scripts/dev.sh" sync >/dev/null
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+BASE="${CANTOR_LINUX_BASE_IMAGE:-cantor-linux-base:current}"
+TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden cantor.tests.mode cantor.tests.treeAction cantor.tests.worker cantor.tests.bwrap}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+{ echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"
+script='tar -C /tmp -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
+# privileged: the sandbox of the Linux worker (bubblewrap) needs namespaces
+out="$(tar -cf - -C "$DEV" codebase -C "$tmp" t.md | docker run --rm -i --privileged "$BASE" sh -c "$script")"
+echo "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
+if echo "$out" | grep -qE "✗|🚫"; then echo "LINUX TESTS FAILED" >&2; exit 1; fi
+if ! echo "$out" | grep -q "✅"; then echo "LINUX TESTS DID NOT RUN" >&2; echo "$out" | tail -20 >&2; exit 1; fi
+echo "LINUX TESTS OK"

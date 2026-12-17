@@ -1,0 +1,25 @@
+use lib.base
+use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+sh : Text -> Text -> Boolean -> cantor.TargetSpec
+sh name script network =
+  TargetSpec
+    (Label ("//l:" ++ name))
+    []
+    (ActionSpec ["/bin/sh", "-c", script] [] ["out.txt"] [] cantor.platform network 60)
+    ["out.txt"]
+    None
+
+os : cantor.TargetSpec
+os = sh "os" "uname -s > out.txt" false
+
+-- inside the sandbox: the OS is read-only, the worker's own files are not visible, and the network
+-- has nothing but the loopback interface
+isolated : cantor.TargetSpec
+isolated =
+  sh "isolated"
+    "{ if touch /usr/evil 2>/dev/null; then echo usr-writable; else echo usr-readonly; fi; if test -e /cantor; then echo worker-visible; else echo worker-hidden; fi; echo interfaces=$(tail -n +3 /proc/net/dev | wc -l); } > out.txt"
+    false
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [os, isolated]
