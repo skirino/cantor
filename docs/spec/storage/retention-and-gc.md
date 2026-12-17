@@ -40,6 +40,12 @@ root は単に bucket 内の prefix ではなく、どの有効な管理情報�
 - cache entry の削除と、entry から参照される CAS / log / result object の削除を区別する。
 - stable Action identity、保存期間、共有範囲の設計と retention を結び付けるが、本 spec で TTL 等を定めない。
 
+### `plan-cache/`
+
+- 再生成できる最適化であり、他のstoreのobjectを参照しない([logical stores](logical-stores.md))。entryは、いつでも、単独で削除してよい。storeごと消してもよい。
+- 保持の方針は、容量または経過時間による、cacheとしてのevictionに限る。到達可能性の計算(root、参照)は、要らない。
+- 具体的な容量や期間は、実測のあとで決める。
+
 ## worker local cache と remote CAS の分離
 
 worker local の definition cache、container / host 上の disk cache、remote CAS は別の層である。
@@ -53,7 +59,7 @@ worker local の definition cache、container / host 上の disk cache、remote 
 ## 未決事項
 
 - 各 store の owner、root の具体表現、reference ownership の管理方法。
-- CAS、opaque definition / value、Action Cache の到達可能性と GC。discovery cache、instantiation cache、動的拡張の結果の cache は、保存先が決まってから対象に加える。
+- CAS、opaque definition / value、Action Cache の到達可能性と GC。
 - cache entry と参照 object の削除順序、実行中の参照保護、異常終了後の整合性。
 - remote / local cache の retention、cache 単位、更新・ eviction policy。
 

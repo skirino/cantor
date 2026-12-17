@@ -27,7 +27,7 @@ discoveryで生成したtargetも含め、そのdiscoveryに依存するAction�
 
 通常 Action Cache と discovery cache の key と invalidation を共有しない。Action の command / input root 等を基準とする cache と、source / config snapshot と discovery tool の identity を基準とする cache は、異なる purpose を持つ。
 
-cache object の保存先は未決であり([logical stores](../storage/logical-stores.md))、配置、参照関係、GC、retention policy はこの spec の scope 外とする。
+cache object の保存先は[`plan-cache/`](../storage/logical-stores.md)である。配置、GC、retention policy はこの spec の scope 外とする([retention and GC](../storage/retention-and-gc.md))。
 
 ## 未決事項
 

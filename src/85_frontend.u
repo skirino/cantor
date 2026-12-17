@@ -174,7 +174,7 @@ cantor.frontend.instantiate :
 cantor.frontend.instantiate store repo bundleKey configuration f =
   keyBytes = cantor.canon.text "cantor-instantiation-key" Bytes.++ cantor.canon.digest bundleKey Bytes.++ cantor.canon.bytes (cantor.frontend.configurationBytes configuration)
   key = cantor.Digest.ofBytes keyBytes
-  path = cantor.Store.root store ++ "/instantiation/" ++ cantor.Digest.toHex key
+  path = cantor.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.Digest.toHex key
   tryCached = do
     if not (FilePath.exists (FilePath path)) then None
     else
@@ -216,12 +216,12 @@ cantor.frontend.loadPackageX config store repo package configuration =
   else
     source = FilePath.readFile (FilePath buildPath)
     key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) source
-    cachePath = cantor.Store.root store ++ "/frontend/" ++ cantor.Digest.toHex key
+    cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
       pkg = cantor.frontend.decode (FilePath.readFile (FilePath cachePath))
       (cantor.frontend.instantiate store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.FromCache)
     else
-      bundle = cantor.frontend.compile config (cantor.Store.root store ++ "/frontend-work") source
+      bundle = cantor.frontend.compile config (cantor.Store.root store ++ "/plan-cache/tmp") source
       pkg = cantor.frontend.decode bundle
       cantor.fs.writeAtomic cachePath bundle
       (cantor.frontend.instantiate store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.Compiled)

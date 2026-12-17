@@ -13,10 +13,16 @@
 | `cas/` | 通常file、ArtifactTree manifest、Action output等の不変bytes | 内容digestと、ActionResult等からのreference |
 | `unison-objects/` | serialized value、データ型の定義のopaque bytes | definition hash、object reference、codec / runtime compatibility |
 | `action-cache/` | Action keyからAction Resultへの対応 | 安定したcanonical ActionSpecに基づくAction identity |
+| `plan-cache/` | plan側のcache: [compile cache](../caching/compile-cache.md)、[discovery cache](../caching/discovery-cache.md)、[instantiation cache](../caching/instantiation-cache.md)、動的graph拡張の結果のcache | 各cacheのspecが定めるkey(source / config、読み取り集合、cantor-buildの版など) |
 
-[discovery cache](../caching/discovery-cache.md)、[instantiation cache](../caching/instantiation-cache.md)、動的graph拡張の結果のcacheは、上の三つのstoreのいずれにも割り当てていない。保存先は未決であり、そのidentity(source / config snapshotやtarget IDなど)は各cacheのspecが定める。
+`plan-cache/`は、他の三つのstoreとは別のstoreとする。identityが異なり(上の表)、性質も異なるためである。
 
-論理分離は、必ず別bucket /別accountにすることを意味しない。一方、同じbucketに置けることは、三つのidentityやretentionを一つにしてよい理由にはならない。
+- **再生成できる**: 中身は、source / config から計算し直せる最適化であり、失っても、結果は変わらない(遅くなるだけ)。再利用の正しさは、keyと読み取り集合で保つ([instantiation cache](../caching/instantiation-cache.md))。
+- **他のstoreを参照しない**: entryは、`cas/`や`unison-objects/`のobjectを参照しない。そのため、entryの削除は、他のstoreの到達可能性に影響せず、どのentryも、いつでも削除してよい。
+- **cacheの選択の対象外**: [cacheの使い方](../caching/cache-usage.md)の読み書き / 読み取り専用 / 使わない、は、このstoreには及ばない。
+- **共有しない(初期)**: 利用者(または、build tool)ごとのlocalなstoreに置く。keyには、cantor-buildの版が入っている([cache の責務分離](../caching/spec.md#plan側のcacheとcantor-buildの版))ため、将来、共有しても、版の違いで取り違えない。
+
+論理分離は、必ず別bucket /別accountにすることを意味しない。一方、同じbucketに置けることは、四つのidentityやretentionを一つにしてよい理由にはならない。
 
 `unison-objects/`のopaque bytesはUnisonの高級な値transportに使う。長期保存のAction keyは[Action Cache identity](../caching/action-cache-identity.md)を正本とし、serialize formatやdefinition transportと混同しない。各storeのowner / root / retentionは[retention and GC](retention-and-gc.md)で定義する。
 

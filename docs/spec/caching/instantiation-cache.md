@@ -4,7 +4,7 @@
 
 この spec は、target ID とその definition から `Target<P>` / `TargetSpec` を計算する target instantiation の結果の再利用を扱う。compile cache、discovery cache、Action Cache とは別に、instantiation が依存する入力を識別する。
 
-target instantiation は plan 構築側の計算であり、Action(外部実行)ではない。結果の再利用は最適化であり、必要性は PoC の測定後に判断する。保存先(どの store に置くか)は未決である。
+target instantiation は plan 構築側の計算であり、Action(外部実行)ではない。結果の再利用は最適化であり、必要性は PoC の測定後に判断する。保存先は[`plan-cache/`](../storage/logical-stores.md)である。
 
 ## モデル
 
@@ -33,4 +33,3 @@ target instantiation の結果を IR 生成や Action Cache と同一の key で
 ## 未決事項
 
 - instantiation cache の依存追跡と invalidation をどう実装するか。definition、rule library、repo 共通設定、configuration、package / discovery 定義の変更を、どの単位で結果へ伝えるかを決める必要がある。一つの build は単一の configuration を使うため、configuration は key の入力であり、configuration ごとの部分 graph や依存式を持たせる必要はない。
-- 保存先。discovery cache、動的 graph 拡張の結果の cache と合わせて、どの store に置くか、または store として独立させるかを決める([logical stores](../storage/logical-stores.md))。

@@ -7,6 +7,9 @@
 ```text
 <root>/cas/<digestの先頭2文字>/<digest(hex)>            # 不変のblob
 <root>/action-cache/<keyの先頭2文字>/<key(hex)>         # ActionResultの符号化
+<root>/plan-cache/compile/<key(hex)>                    # BUILD.uのbundle
+<root>/plan-cache/instantiation/<key(hex)>              # targetsの評価結果と読み取り集合
+<root>/plan-cache/tmp/                                  # compileの作業directory
 ```
 
 ## 規則
