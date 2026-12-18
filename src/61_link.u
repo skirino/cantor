@@ -1,0 +1,160 @@
+use lib.base
+
+-- ---------------------------------------------------------------------------------------------
+-- Frames over TCP sockets
+-- ---------------------------------------------------------------------------------------------
+
+cantor.net.readExactly : Socket -> Nat ->{IO} Optional Bytes
+cantor.net.readExactly s n =
+  go acc =
+    remaining = n - Bytes.size acc
+    if remaining == 0 then Some acc
+    else match catch do Socket.receiveAtMost s remaining with
+      Left _ -> None
+      Right chunk -> if Bytes.size chunk == 0 then None else go (acc Bytes.++ chunk)
+  go Bytes.empty
+
+-- None when the peer closed the connection (or sent a broken frame)
+cantor.net.readFrame : Socket ->{IO} Optional Bytes
+cantor.net.readFrame s = match cantor.net.readExactly s 8 with
+  None -> None
+  Some lenBytes -> match Bytes.decodeNat64be lenBytes with
+    None -> None
+    Some (n, _) -> cantor.net.readExactly s n
+
+cantor.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
+cantor.net.writeFrame s payload = Socket.send s (cantor.canon.nat (Bytes.size payload) Bytes.++ payload)
+
+
+-- ---------------------------------------------------------------------------------------------
+-- WebSocket client (RFC 6455), just enough to talk to a broker that runs as a Worker: a binary
+-- message in each direction, no TLS yet (ws://), no answer to pings (workerd does not send any),
+-- the server's Sec-WebSocket-Accept is not checked.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.ws.counter : '{IO} Nat
+cantor.ws.counter = do Int.truncate0 (IO.deprecated.systemTimeMicroseconds())
+
+-- Masking keys need to be unpredictable to intermediaries, not secret: the clock through a hash does.
+cantor.ws.randomBytes : Nat -> Nat ->{IO} Bytes
+cantor.ws.randomBytes salt n =
+  seed = cantor.canon.nat (cantor.ws.counter()) Bytes.++ cantor.canon.nat salt
+  Bytes.take n (crypto.hashBytes HashAlgorithm.Sha2_256 seed)
+
+cantor.ws.readHead : Socket ->{IO} Optional Bytes
+cantor.ws.readHead s =
+  go acc =
+    if Bytes.size acc >= 4 && Bytes.drop (Bytes.size acc Nat.- 4) acc == Text.toUtf8 "\r\n\r\n" then Some acc
+    else match cantor.net.readExactly s 1 with
+      None -> None
+      Some b -> go (acc Bytes.++ b)
+  go Bytes.empty
+
+cantor.ws.connect : Text -> Text ->{IO, Exception} Socket
+cantor.ws.connect host port =
+  socket = Socket.client (HostName host) (Port port)
+  key = Text.fromUtf8 (Bytes.toBase64 (cantor.ws.randomBytes 1 16))
+  request = "GET / HTTP/1.1\r\nHost: " ++ host ++ ":" ++ port ++ "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " ++ key ++ "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+  Socket.send socket (Text.toUtf8 request)
+  match cantor.ws.readHead socket with
+    None -> cantor.fail "the broker closed the connection during the WebSocket handshake"
+    Some head ->
+      status = Text.fromUtf8 head
+      if Text.contains " 101 " status then socket
+      else cantor.fail ("the broker did not accept the WebSocket upgrade: " ++ Text.take 80 status)
+
+-- One masked binary message (a single frame).
+cantor.ws.write : Socket -> Bytes ->{IO, Exception} ()
+cantor.ws.write s payload =
+  n = Bytes.size payload
+  lengthBytes =
+    if n < 126 then Bytes.fromList [128 + n]
+    else if n < 65536 then Bytes.fromList [254] Bytes.++ Bytes.encodeNat16be n
+    else Bytes.fromList [255] Bytes.++ Bytes.encodeNat64be n
+  mask = cantor.ws.randomBytes 2 4
+  Socket.send s (Bytes.fromList [130] Bytes.++ lengthBytes Bytes.++ mask Bytes.++ cantor.ws.unmask mask payload)
+
+-- XOR with the 4-byte masking key (applying it twice is the identity)
+cantor.ws.unmask : Bytes -> Bytes -> Bytes
+cantor.ws.unmask mask payload =
+  key = Bytes.toList mask
+  keyAt i = Optional.getOrElse 0 (List.at (Nat.mod i 4) key)
+  (out, _) = List.foldLeft (acc b -> match acc with (xs, i) -> (xs :+ Nat.xor b (keyAt i), i + 1)) ([], 0) (Bytes.toList payload)
+  Bytes.fromList out
+
+-- The next binary (or text) message, None when the peer closed the connection.
+cantor.ws.read : Socket ->{IO, Exception} Optional Bytes
+cantor.ws.read s =
+  go acc = match cantor.net.readExactly s 2 with
+    None -> None
+    Some head -> match Bytes.toList head with
+      [b0, b1] ->
+        opcode = Nat.mod b0 16
+        fin = b0 >= 128
+        masked = b1 >= 128
+        short = Nat.mod b1 128
+        len = if short < 126 then Some short
+          else if short == 126 then
+            match cantor.net.readExactly s 2 with
+              Some b -> Optional.map at1 (Bytes.decodeNat16be b)
+              None -> None
+          else
+            match cantor.net.readExactly s 8 with
+              Some b -> Optional.map at1 (Bytes.decodeNat64be b)
+              None -> None
+        match len with
+          None -> None
+          Some n ->
+            mask = if masked then cantor.net.readExactly s 4 else Some Bytes.empty
+            match (mask, cantor.net.readExactly s n) with
+              (Some m, Some body) ->
+                payload = if masked then cantor.ws.unmask m body else body
+                if opcode == 8 then None
+                else if opcode == 9 || opcode == 10 then go acc
+                else if fin then Some (acc Bytes.++ payload)
+                else go (acc Bytes.++ payload)
+              _ -> None
+      _ -> None
+  go Bytes.empty
+
+-- ---------------------------------------------------------------------------------------------
+-- A connection to a broker: TCP frames, or WebSocket messages
+-- ---------------------------------------------------------------------------------------------
+
+unique type cantor.net.Link = Tcp Socket | Ws Socket
+
+cantor.net.Link.read : cantor.net.Link ->{IO} Optional Bytes
+cantor.net.Link.read = cases
+  cantor.net.Link.Tcp s -> cantor.net.readFrame s
+  cantor.net.Link.Ws s -> match catch do cantor.ws.read s with
+    Right m -> m
+    Left _ -> None
+
+cantor.net.Link.write : cantor.net.Link -> Bytes ->{IO, Exception} ()
+cantor.net.Link.write = cases
+  cantor.net.Link.Tcp s -> cantor.net.writeFrame s
+  cantor.net.Link.Ws s -> cantor.ws.write s
+
+-- host is a name, or "ws://name" for a broker that speaks WebSocket
+cantor.net.Link.connect : Text -> Text ->{IO, Exception} cantor.net.Link
+cantor.net.Link.connect host port =
+  if Text.startsWith "ws://" host then cantor.net.Link.Ws (cantor.ws.connect (Text.drop 5 host) port)
+  else cantor.net.Link.Tcp (Socket.client (HostName host) (Port port))
+
+-- "host:port" or "ws://host:port" -> (host as Link.connect takes it, port)
+cantor.net.splitEndpoint : Text ->{Exception} (Text, Text)
+cantor.net.splitEndpoint endpoint =
+  (prefix, rest) = if Text.startsWith "ws://" endpoint then ("ws://", Text.drop 5 endpoint) else ("", endpoint)
+  match Text.split ?: rest with
+    [h, p] -> (prefix ++ h, p)
+    _ -> cantor.failUser ("the broker endpoint must be host:port or ws://host:port: " ++ endpoint)
+
+-- A connection that several threads write to.
+unique type cantor.net.Out = Out cantor.net.Link (MVar ())
+
+cantor.net.Out.new : cantor.net.Link ->{IO} cantor.net.Out
+cantor.net.Out.new link = cantor.net.Out.Out link (MVar.new ())
+
+cantor.net.Out.send : cantor.net.Out -> Bytes ->{IO, Exception} ()
+cantor.net.Out.send out payload = match out with
+  cantor.net.Out.Out link lock -> MVar.modify lock (u -> (u, cantor.net.Link.write link payload))

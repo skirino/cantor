@@ -220,9 +220,7 @@ cantor.cli.withPool session f = match cantor.cli.Session.broker session with
 cantor.cli.withExternalBroker : cantor.cli.Session -> Text -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withExternalBroker session endpoint f =
   config = cantor.cli.Session.config session
-  (host, port) = match Text.split ?: endpoint with
-    [h, p] -> (h, p)
-    _ -> cantor.failUser ("the broker endpoint must be host:port: " ++ endpoint)
+  (host, port) = cantor.net.splitEndpoint endpoint
   connect = do cantor.broker.Client.connect host port
   match catch connect with
     Left e -> cantor.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.failureText e)

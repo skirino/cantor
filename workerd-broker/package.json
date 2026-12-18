@@ -1,0 +1,8 @@
+{
+  "name": "cantor-workerd-broker",
+  "private": true,
+  "type": "module",
+  "description": "Spike: the cantor broker as a Cloudflare Worker + Durable Object, run locally on workerd through Miniflare",
+  "scripts": { "start": "node run.mjs", "test": "node test.mjs" },
+  "dependencies": { "miniflare": "4.20260730.0" }
+}

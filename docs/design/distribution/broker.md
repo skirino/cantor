@@ -29,6 +29,21 @@ build tool ◀──result(id, response)────────── broker �
 - **local pool**: The build tool starts `cantor-broker` and `-j N` `cantor-worker`s as child processes (the broker uses the one in the same directory as `cantor-worker`). The broker exits when standard input is closed, and the workers exit when their connection to the broker is closed. Nothing is left behind even if the build tool terminates abnormally (running Actions also stop through the cancellation above).
 - Multiple threads can `call` at the same time (the client matches responses by id). Concurrent execution by multiple workers was confirmed by a test. The engine runs targets without dependencies concurrently ([Commands and exit status](../execution/cli.md)).
 
+## Spike: the broker on workerd (`workerd-broker/`)
+
+`workerd-broker/broker.ts` is the same broker as a Worker plus one Durable Object, run locally on workerd through Miniflare (`node run.mjs` prints `listening <port>`; types are stripped by Node, so there is no build step). It speaks the protocol of this document with one change of transport: a **WebSocket** per connection, one binary message per frame (the TCP frame without its length prefix; the payload encoding is unchanged). Workers cannot accept raw TCP connections, which is why the transport is the protocol question that this spike settles.
+
+- Checked by `workerd-broker/test.mjs` (raw WebSocket clients and workers: protocol version rejection, no worker for the platform, routing, clients with the same job id, retry when a worker goes away, the attempt limit, lease expiry) and by `scripts/workerd_broker_test.sh` (the Unison worker and the Unison build tool through `ws://host:port`, `--broker ws://...`; a build runs, and without a worker it fails with the no-worker error). Both run in `scripts/ci.sh`.
+- The Unison side has a small WebSocket client (`src/61_link.u`: `Link` is TCP or WebSocket; the endpoint `ws://host:port` selects it). The local Unison broker is unchanged (TCP).
+
+Differences from the Unison broker, and what is open:
+
+- The state (queues, registered workers, timers) lives in the memory of the Durable Object and the sockets are not hibernated. That is enough while connections are open, but an evicted object loses it: production needs the hibernation API with the state in storage and leases as alarms. One object serves all builds; sharding per build is not tried.
+- No TLS in the Unison WebSocket client (`ws://` only; `wss://` is needed for a deployed Worker), the server's `Sec-WebSocket-Accept` is not checked, and pings are not answered (workerd sent none).
+- Not verified on Cloudflare itself: only local workerd. Limits (message size, connections per object, cold start) and the cost of the lease/retry timers there are unmeasured.
+- There is no authentication yet (cantor-06y); a deployed Worker must have it.
+- Cancellation, protocol version of clients and the base-environment question are as listed under "Not implemented" below.
+
 ## Not implemented
 
 - Individual cancellation from the client (currently only when the connection is closed). Stopping running Actions on fail-fast. Reaping child processes.

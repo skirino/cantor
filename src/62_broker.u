@@ -6,43 +6,9 @@ use lib.base
 --   client  <--result(id, response)-----------  broker  <--done(id, response)--  worker
 --
 -- The request and the response are opaque to the broker (a reference to an Action object in the
--- store, and an ActionResult reference). All connections are TCP; every message is a frame:
--- 8-byte big-endian length + payload, and the payload starts with a text tag.
-
--- ---------------------------------------------------------------------------------------------
--- Frames over sockets
--- ---------------------------------------------------------------------------------------------
-
-cantor.net.readExactly : Socket -> Nat ->{IO} Optional Bytes
-cantor.net.readExactly s n =
-  go acc =
-    remaining = n - Bytes.size acc
-    if remaining == 0 then Some acc
-    else match catch do Socket.receiveAtMost s remaining with
-      Left _ -> None
-      Right chunk -> if Bytes.size chunk == 0 then None else go (acc Bytes.++ chunk)
-  go Bytes.empty
-
--- None when the peer closed the connection (or sent a broken frame)
-cantor.net.readFrame : Socket ->{IO} Optional Bytes
-cantor.net.readFrame s = match cantor.net.readExactly s 8 with
-  None -> None
-  Some lenBytes -> match Bytes.decodeNat64be lenBytes with
-    None -> None
-    Some (n, _) -> cantor.net.readExactly s n
-
-cantor.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
-cantor.net.writeFrame s payload = Socket.send s (cantor.canon.nat (Bytes.size payload) Bytes.++ payload)
-
--- A connection that several threads write to.
-unique type cantor.net.Out = Out Socket (MVar ())
-
-cantor.net.Out.new : Socket ->{IO} cantor.net.Out
-cantor.net.Out.new s = cantor.net.Out.Out s (MVar.new ())
-
-cantor.net.Out.send : cantor.net.Out -> Bytes ->{IO, Exception} ()
-cantor.net.Out.send out payload = match out with
-  cantor.net.Out.Out s lock -> MVar.modify lock (u -> (u, cantor.net.writeFrame s payload))
+-- store, and an ActionResult reference). A connection is TCP (every message is a frame: 8-byte
+-- big-endian length + payload) or a WebSocket (every message is one binary message; src/61_link.u).
+-- The payload starts with a text tag.
 
 -- ---------------------------------------------------------------------------------------------
 -- Messages
@@ -185,7 +151,7 @@ cantor.broker.watchNoWorker state waitSeconds platform job = match job with
 -- A client submits jobs; each is queued for its platform.
 cantor.broker.serveClient : cantor.broker.State -> Nat -> Socket ->{IO} ()
 cantor.broker.serveClient state waitSeconds socket =
-  out = cantor.net.Out.new socket
+  out = cantor.net.Out.new (cantor.net.Link.Tcp socket)
   reply tag id response = cantor.net.Out.send out (cantor.broker.done tag id response)
   loop = do
     match cantor.net.readFrame socket with
@@ -304,8 +270,8 @@ unique type cantor.broker.Client = Client cantor.net.Out (TVar (Map Nat (Promise
 
 cantor.broker.Client.connect : Text -> Text ->{IO, Exception} cantor.broker.Client
 cantor.broker.Client.connect host port =
-  socket = Socket.client (HostName host) (Port port)
-  out = cantor.net.Out.new socket
+  link = cantor.net.Link.connect host port
+  out = cantor.net.Out.new link
   cantor.net.Out.send out cantor.broker.helloClient
   pending = TVar.newIO Map.empty
   counter = TVar.newIO 0
@@ -323,7 +289,7 @@ cantor.broker.Client.connect host port =
       None -> ()
   _ = IO.concurrent.fork do
     readLoop = do
-      match cantor.net.readFrame socket with
+      match cantor.net.Link.read link with
         None ->
           m = failAll "the broker closed the connection"
           List.foreach (kv -> Promise.write_ (at2 kv) (Left "the broker closed the connection")) (Map.toList m)
@@ -378,8 +344,8 @@ cantor.worker.connectLoop store host port platformId =
 -- With an explicit protocol version (tests use a wrong one).
 cantor.worker.connectLoopAs : cantor.Store -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
 cantor.worker.connectLoopAs store host port platformId version =
-  socket = Socket.client (HostName host) (Port port)
-  cantor.net.writeFrame socket (cantor.broker.helloWorker platformId version)
+  link = cantor.net.Link.connect host port
+  cantor.net.Link.write link (cantor.broker.helloWorker platformId version)
   -- the running job's cancel signal and completion; the job runs in its own thread so that this
   -- loop notices when the connection closes (the build tool was interrupted, the broker went
   -- away) and then kills the running command instead of letting it run on
@@ -392,7 +358,7 @@ cantor.worker.connectLoopAs store host port platformId version =
         IO.concurrent.Promise.read done
       None -> ()
   loop = do
-    match cantor.net.readFrame socket with
+    match cantor.net.Link.read link with
       None -> stopRunning()
       Some msg ->
         (tag, r0) = cantor.codec.readText msg
@@ -407,7 +373,7 @@ cantor.worker.connectLoopAs store host port platformId version =
           STM.atomically do TVar.write active (Some (cancel, done))
           _ = IO.concurrent.fork do
             response = cantor.worker.serveCancellable store cancel request
-            _ = catch do cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+            _ = catch do cantor.net.Link.write link (cantor.broker.done "done" id response)
             IO.concurrent.Promise.write_ done ()
           loop()
         else loop()
@@ -418,9 +384,8 @@ cantor.worker.main : '{IO, Exception} ()
 cantor.worker.main = do
   match IO.getArgs() with
     [root, endpoint, platform] ->
-      match Text.split ?: endpoint with
-        [host, port] -> cantor.worker.connectLoop (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
-        _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
+      (host, port) = cantor.net.splitEndpoint endpoint
+      cantor.worker.connectLoop (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds>.

@@ -1,0 +1,238 @@
+// The cantor broker as a Worker + one Durable Object (docs/design/distribution/broker.md).
+// Same messages and rules as src/62_broker.u; the transport differs: every connection is a WebSocket
+// and each WebSocket message is one frame (the Unison TCP frame without its length prefix).
+//
+// Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
+// bytes = u64be length + bytes):
+//   client -> broker   hello-client | submit id platform lease request
+//   worker -> broker   hello-worker platform version | done id response
+//   broker -> worker   run id request | rejected reason
+//   broker -> client   result id response
+//
+// State is in the memory of the Durable Object and the sockets are not hibernated: enough for a
+// spike, not for production (a hibernating object loses it; see the design notes).
+
+interface Env {
+  BROKER: DurableObjectNamespace;
+  WAIT_SECONDS?: string;
+}
+
+const PROTOCOL_VERSION = 1;
+const MAX_ATTEMPTS = 3;
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+function nat(n: number): Uint8Array {
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(n));
+  return b;
+}
+const bytes = (b: Uint8Array) => concat([nat(b.length), b]);
+const text = (s: string) => bytes(enc.encode(s));
+
+class Reader {
+  at = 0;
+  buf: Uint8Array;
+  constructor(buf: Uint8Array) {
+    this.buf = buf;
+  }
+  nat(): number {
+    const n = Number(new DataView(this.buf.buffer, this.buf.byteOffset + this.at, 8).getBigUint64(0));
+    this.at += 8;
+    return n;
+  }
+  bytes(): Uint8Array {
+    const n = this.nat();
+    if (this.at + n > this.buf.length) throw new Error("truncated message");
+    const out = this.buf.slice(this.at, this.at + n);
+    this.at += n;
+    return out;
+  }
+  text(): string {
+    return dec.decode(this.bytes());
+  }
+}
+
+// What a worker answers (and the broker invents for failures): "error" <message>
+const failedResponse = (msg: string) => concat([text("error"), text(msg)]);
+
+interface Conn {
+  ws: WebSocket;
+  kind: "new" | "client" | "worker";
+  platform: string;
+  current?: Job;
+  leaseTimer?: ReturnType<typeof setTimeout>;
+  closed: boolean;
+}
+
+interface Job {
+  key: number;
+  id: number;
+  platform: string;
+  lease: number;
+  request: Uint8Array;
+  attempt: number;
+  client: Conn;
+}
+
+export class Broker {
+  queues = new Map<string, Job[]>();
+  workers = new Map<string, Set<Conn>>();
+  nextKey = 0;
+  waitSeconds: number;
+
+  constructor(_state: unknown, env: Env) {
+    this.waitSeconds = Number(env.WAIT_SECONDS ?? "5");
+  }
+
+  async fetch(_request: Request): Promise<Response> {
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
+    server.accept();
+    const conn: Conn = { ws: server, kind: "new", platform: "", closed: false };
+    server.addEventListener("message", (ev: MessageEvent) => {
+      try {
+        this.onMessage(conn, new Uint8Array(ev.data as ArrayBuffer));
+      } catch (e) {
+        this.drop(conn);
+      }
+    });
+    server.addEventListener("close", () => this.drop(conn));
+    server.addEventListener("error", () => this.drop(conn));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  send(conn: Conn, payload: Uint8Array) {
+    if (conn.closed) return;
+    try {
+      conn.ws.send(payload);
+    } catch (_) {
+      this.drop(conn);
+    }
+  }
+
+  onMessage(conn: Conn, data: Uint8Array) {
+    const r = new Reader(data);
+    const tag = r.text();
+    if (conn.kind === "new") {
+      if (tag === "hello-worker") {
+        const platform = r.text();
+        const version = r.nat();
+        if (version !== PROTOCOL_VERSION) {
+          this.send(conn, concat([text("rejected"), text(`protocol version ${version} is not supported (the broker speaks ${PROTOCOL_VERSION})`)]));
+          conn.closed = true;
+          conn.ws.close(1000, "rejected");
+          return;
+        }
+        conn.kind = "worker";
+        conn.platform = platform;
+        if (!this.workers.has(platform)) this.workers.set(platform, new Set());
+        this.workers.get(platform)!.add(conn);
+        this.dispatch(platform);
+      } else {
+        conn.kind = "client";
+      }
+      return;
+    }
+    if (conn.kind === "client" && tag === "submit") {
+      const id = r.nat();
+      const platform = r.text();
+      const lease = r.nat();
+      const request = r.bytes();
+      // the broker's own key: clients number their jobs independently
+      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: 0, client: conn };
+      this.enqueue(job);
+    } else if (conn.kind === "worker") {
+      // done <id> <response>: a worker handles one job at a time, so the id is not needed to find it
+      r.nat();
+      const response = r.bytes();
+      const job = conn.current;
+      if (!job) return;
+      conn.current = undefined;
+      clearTimeout(conn.leaseTimer);
+      this.reply(job, response);
+      this.dispatch(conn.platform);
+    }
+  }
+
+  reply(job: Job, response: Uint8Array) {
+    this.send(job.client, concat([text("result"), nat(job.id), bytes(response)]));
+  }
+
+  enqueue(job: Job) {
+    const q = this.queues.get(job.platform) ?? [];
+    q.push(job);
+    this.queues.set(job.platform, q);
+    this.watchNoWorker(job);
+    this.dispatch(job.platform);
+  }
+
+  // If no worker is registered for the platform within the waiting time, the queued job fails
+  // (workers that are only busy are waited for).
+  watchNoWorker(job: Job) {
+    setTimeout(() => {
+      const q = this.queues.get(job.platform) ?? [];
+      const queued = q.some((j) => j.key === job.key);
+      if (queued && (this.workers.get(job.platform)?.size ?? 0) === 0) {
+        this.queues.set(job.platform, q.filter((j) => j.key !== job.key));
+        this.reply(job, failedResponse(`no worker is registered for platform ${job.platform} (waited ${this.waitSeconds}s)`));
+      }
+    }, this.waitSeconds * 1000);
+  }
+
+  dispatch(platform: string) {
+    const q = this.queues.get(platform) ?? [];
+    for (const w of this.workers.get(platform) ?? []) {
+      if (q.length === 0) break;
+      if (w.current || w.closed) continue;
+      const job = q.shift()!;
+      w.current = job;
+      this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
+      // a worker that has not answered when the lease runs out is lost
+      w.leaseTimer = setTimeout(() => {
+        try {
+          w.ws.close(1000, "lease expired");
+        } catch (_) {}
+        this.drop(w);
+      }, job.lease * 1000);
+    }
+  }
+
+  drop(conn: Conn) {
+    if (conn.closed && conn.kind !== "worker") return;
+    const wasClosed = conn.closed;
+    conn.closed = true;
+    if (conn.kind !== "worker" || (wasClosed && !conn.current)) return;
+    clearTimeout(conn.leaseTimer);
+    this.workers.get(conn.platform)?.delete(conn);
+    const job = conn.current;
+    conn.current = undefined;
+    if (!job) return;
+    job.attempt += 1;
+    if (job.attempt < MAX_ATTEMPTS) {
+      this.enqueue(job);
+    } else {
+      this.reply(job, failedResponse(`the worker was lost while running the job (${job.attempt} attempts)`));
+    }
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("cantor broker (workerd spike): connect with a WebSocket\n", { status: 426 });
+    }
+    return env.BROKER.get(env.BROKER.idFromName("broker")).fetch(request);
+  },
+};
