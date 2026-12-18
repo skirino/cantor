@@ -1,0 +1,29 @@
+use lib.base
+
+cantor.tests.s3 : '{IO, Exception} [Result]
+cantor.tests.s3 = do
+  -- the worked example of the AWS documentation (GET with a Range header)
+  empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  awsHeaders = [("host", "examplebucket.s3.amazonaws.com"), ("range", "bytes=0-9"), ("x-amz-content-sha256", empty), ("x-amz-date", "20130524T000000Z")]
+  canonical = cantor.s3.canonicalRequest "GET" "/test.txt" awsHeaders empty
+  sig = cantor.s3.signature "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" "20130524T000000Z" "us-east-1" canonical
+  parsed = catch do cantor.Remote.parse "http://127.0.0.1:9000/bucket" "auto" "a" "s"
+  badUrl = catch do cantor.Remote.parse "ftp://x/y" "auto" "a" "s"
+  noBucket = catch do cantor.Remote.parse "http://x:1/" "auto" "a" "s"
+  chunked = catch do cantor.s3.decodeChunked (Text.toUtf8 "5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n")
+  response = catch do cantor.s3.parseResponse (Text.toUtf8 "HTTP/1.1 404 Not Found\r\nContent-Length: 3\r\n\r\nabcdef")
+  [ cantor.test.check "an epoch time is formatted as a signing date" (cantor.s3.amzDate 1700000000 == "20231114T221320Z")
+  , cantor.test.check "the date of a leap day" (cantor.s3.amzDate 1709164800 == "20240229T000000Z")
+  , cantor.test.check "the signature matches the AWS worked example" (sig == "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
+  , cantor.test.check "an endpoint is parsed" (match parsed with
+      Right r -> cantor.Remote.describe r == "http://127.0.0.1:9000/bucket"
+      Left _ -> false)
+  , cantor.test.check "a scheme other than http(s) is rejected" (Either.isLeft badUrl)
+  , cantor.test.check "an endpoint without a bucket is rejected" (Either.isLeft noBucket)
+  , cantor.test.check "a chunked body is decoded" (match chunked with
+      Right b -> Text.fromUtf8 b == "hello world"
+      Left _ -> false)
+  , cantor.test.check "a response is split into status and body of the stated length" (match response with
+      Right (404, b) -> Text.fromUtf8 b == "abc"
+      _ -> false)
+  ]

@@ -6,10 +6,22 @@ use cantor Digest
 -- Writes go to a temp file and are renamed into place so readers never see partial content.
 
 -- `unique`: see the note on cantor.Label (a structural single-Text wrapper would equal Label).
-unique type cantor.Store = Store Text
+-- The local directory is always used (scratch space, sandboxes, a read-through copy); when a remote
+-- store is configured (src/49_s3.u) it is the shared place and the directory is its local cache.
+unique type cantor.Store = Store Text (Optional cantor.Remote)
 
 cantor.Store.root : cantor.Store -> Text
-cantor.Store.root = cases cantor.Store.Store r -> r
+cantor.Store.root = cases cantor.Store.Store r _ -> r
+
+cantor.Store.remote : cantor.Store -> Optional cantor.Remote
+cantor.Store.remote = cases cantor.Store.Store _ r -> r
+
+cantor.Store.local : Text -> cantor.Store
+cantor.Store.local root = cantor.Store.Store root None
+
+-- The remote store, if CANTOR_REMOTE_STORE names one.
+cantor.Store.open : Text ->{IO, Exception} cantor.Store
+cantor.Store.open root = cantor.Store.Store root (cantor.Remote.fromEnv())
 
 cantor.fs.mkdirp : Text ->{IO, Exception} ()
 cantor.fs.mkdirp path =
@@ -32,35 +44,59 @@ cantor.fs.writeAtomic path bytes =
   FilePath.renameFile (FilePath tmp) (FilePath path)
   FilePath.removeDirectory tmpDir
 
-cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
-cantor.Store.objectPath kind store d =
+-- The key of an object in the bucket, and its path under the local root, are the same relative name.
+cantor.Store.objectKey : Text -> cantor.Digest -> Text
+cantor.Store.objectKey kind d =
   hex = Digest.toHex (if kind == "cas" then Digest.content d else d)
-  cantor.Store.root store ++ "/" ++ kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
+  kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
+
+cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
+cantor.Store.objectPath kind store d = cantor.Store.root store ++ "/" ++ cantor.Store.objectKey kind d
 
 cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
-cantor.cas.has store d = FilePath.exists (FilePath (cantor.Store.objectPath "cas" store d))
+cantor.cas.has store d =
+  if FilePath.exists (FilePath (cantor.Store.objectPath "cas" store d)) then true
+  else match cantor.Store.remote store with
+    None -> false
+    Some r -> cantor.s3.has r (cantor.Store.objectKey "cas" d)
 
+-- Stored locally, and in the remote store when there is one (create-only: the key is the content).
 cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
 cantor.cas.put store bytes =
   d = Digest.ofBytes bytes
-  if not (cantor.cas.has store d) then cantor.fs.writeAtomic (cantor.Store.objectPath "cas" store d) bytes
-  else ()
+  path = cantor.Store.objectPath "cas" store d
+  if not (FilePath.exists (FilePath path)) then cantor.fs.writeAtomic path bytes else ()
+  match cantor.Store.remote store with
+    None -> ()
+    Some r ->
+      key = cantor.Store.objectKey "cas" d
+      if cantor.s3.has r key then () else cantor.s3.put r key true bytes
   d
 
--- Returns None if absent. Raises if the stored content does not match its digest (corruption).
+cantor.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
+cantor.cas.verified d b =
+  if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then b
+  else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
+
+-- Returns None if absent. Raises if the stored content does not match its digest (corruption); what
+-- comes from the remote store is verified before it is used and kept locally.
 cantor.cas.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
 cantor.cas.get store d =
-  path = FilePath (cantor.Store.objectPath "cas" store d)
-  if not (FilePath.exists path) then None
-  else
-    b = FilePath.readFile path
-    if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then Some b
-    else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
+  path = cantor.Store.objectPath "cas" store d
+  if FilePath.exists (FilePath path) then Some (cantor.cas.verified d (FilePath.readFile (FilePath path)))
+  else match cantor.Store.remote store with
+    None -> None
+    Some r -> match cantor.s3.get r (cantor.Store.objectKey "cas" d) with
+      None -> None
+      Some b ->
+        checked = cantor.cas.verified d b
+        cantor.fs.writeAtomic path checked
+        Some checked
 
 cantor.test.withStore : (cantor.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
 cantor.test.withStore f =
   tmp = FilePath.createTempDirectory (FilePath.getTempDirectory ())
-  f (cantor.Store.Store (FilePath.toText tmp))
+  f (cantor.Store.local (FilePath.toText tmp))
 
 cantor.test.writeText : Text -> Text ->{IO, Exception} ()
 cantor.test.writeText path content =

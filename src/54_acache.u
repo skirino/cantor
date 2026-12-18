@@ -16,14 +16,25 @@ cantor.cas.hasAll store ds = List.all (d -> cantor.cas.has store d) ds
 -- otherwise the entry is treated as a miss.
 cantor.acache.lookup : cantor.Store -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
 cantor.acache.lookup store key =
-  path = FilePath (cantor.Store.objectPath "action-cache" store key)
-  if not (FilePath.exists path) then None
-  else
-    result = cantor.codec.decodeActionResult (FilePath.readFile path)
-    needed = catch do cantor.actionResult.referenced store result
-    match needed with
-      Right ds -> if cantor.cas.hasAll store ds then Some result else None
-      Left _ -> None
+  path = cantor.Store.objectPath "action-cache" store key
+  local = if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
+  entry = match local with
+    Some b -> Some b
+    None -> match cantor.Store.remote store with
+      None -> None
+      Some r -> match cantor.s3.get r (cantor.Store.objectKey "action-cache" key) with
+        Some b ->
+          cantor.fs.writeAtomic path b
+          Some b
+        None -> None
+  match entry with
+    None -> None
+    Some bytes ->
+      result = cantor.codec.decodeActionResult bytes
+      needed = catch do cantor.actionResult.referenced store result
+      match needed with
+        Right ds -> if cantor.cas.hasAll store ds then Some result else None
+        Left _ -> None
 
 -- First write wins, unless the existing entry is incomplete (an output was lost): then replace it.
 cantor.acache.store : cantor.Store -> cantor.Digest -> cantor.ActionResult ->{IO, Exception} ()
@@ -31,7 +42,12 @@ cantor.acache.store store key result =
   path = cantor.Store.objectPath "action-cache" store key
   complete = Optional.isSome (cantor.acache.lookup store key)
   if complete then ()
-  else cantor.fs.writeAtomic path (cantor.codec.encodeActionResult result)
+  else
+    bytes = cantor.codec.encodeActionResult result
+    cantor.fs.writeAtomic path bytes
+    match cantor.Store.remote store with
+      None -> ()
+      Some r -> cantor.s3.put r (cantor.Store.objectKey "action-cache" key) false bytes
 
 cantor.tests.acache : '{IO, Exception} [Result]
 cantor.tests.acache = do

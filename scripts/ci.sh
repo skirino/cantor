@@ -22,6 +22,7 @@ before="$(git status --porcelain src scripts e2e)"
 "$ROOT/scripts/interrupt_test.sh"
 "$ROOT/scripts/package_test.sh"
 "$ROOT/scripts/external_broker_test.sh"
+"$ROOT/scripts/remote_store_test.sh"
 "$ROOT/scripts/e2e.sh"
 
 after="$(git status --porcelain src scripts e2e)"

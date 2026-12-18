@@ -419,7 +419,7 @@ cantor.worker.main = do
   match IO.getArgs() with
     [root, endpoint, platform] ->
       match Text.split ?: endpoint with
-        [host, port] -> cantor.worker.connectLoop (cantor.Store.Store root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
+        [host, port] -> cantor.worker.connectLoop (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
         _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
 

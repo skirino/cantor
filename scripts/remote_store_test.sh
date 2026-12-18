@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# The remote object store (CANTOR_REMOTE_STORE): a build uploads its objects, and a second build with an
+# empty local store gets everything from the bucket (a cache hit, the output restored from there).
+# The server is scripts/s3_test_server.py; it verifies the request signatures.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+"$ROOT/scripts/dev.sh" build >/dev/null
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+export CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+
+work="$(mktemp -d)"
+pids=()
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+trap cleanup EXIT
+cp -R "$ROOT/e2e/hello-basic/01-first-build/tree/." "$work/"
+
+python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+port="$(awk '/listening/ {print $2}' "$work/s3.log")"
+[ -n "$port" ] || { echo "FAIL: the test server did not start" >&2; exit 1; }
+export CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor"
+export CANTOR_S3_ACCESS_KEY=AKIATESTKEY CANTOR_S3_SECRET_KEY=testsecret
+
+cd "$work"
+CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //hello:shout >"$work/a.out" 2>&1 || { echo "FAIL: first build"; cat "$work/a.out"; exit 1; }
+grep -q "\[ran\]     //hello:greeting" "$work/a.out" || { echo "FAIL: first build did not run"; cat "$work/a.out"; exit 1; }
+grep -q "^PUT cas/" "$work/s3.log" || { echo "FAIL: no object was uploaded"; cat "$work/s3.log"; exit 1; }
+grep -q "^PUT action-cache/" "$work/s3.log" || { echo "FAIL: no Action result was uploaded"; cat "$work/s3.log"; exit 1; }
+
+# a second build with an empty local store: nothing runs, the result comes from the bucket
+rm -rf cantor-out
+CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/b.out" 2>&1 || { echo "FAIL: second build"; cat "$work/b.out"; exit 1; }
+grep -q "\[cached\]  //hello:greeting" "$work/b.out" || { echo "FAIL: the second build did not hit the cache"; cat "$work/b.out"; exit 1; }
+grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: output not restored from the bucket"; cat "$work/b.out"; exit 1; }
+
+# wrong credentials are an error that names the store, not a silent miss
+if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
+grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }
+
+# an endpoint without credentials is a usage error
+if CANTOR_STORE="$work/store-d" CANTOR_S3_ACCESS_KEY= "$DEV/bin/cantor" build //hello:shout >"$work/d.out" 2>&1; then echo "FAIL"; exit 1; fi
+grep -q "CANTOR_S3_ACCESS_KEY must be set" "$work/d.out" || { echo "FAIL: expected the credentials error"; cat "$work/d.out"; exit 1; }
+echo "REMOTE STORE OK"

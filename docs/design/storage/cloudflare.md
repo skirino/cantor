@@ -59,6 +59,15 @@ Including scaling up to 10,000 to 100,000 targets and measuring it, at least the
 - The effect of worker cold start and ephemeral disk
 - Behavior including cloud-side resource limits, failures, and authentication
 
+## First implementation: S3 client (`src/49_s3.u`, `src/50_store.u`, `src/54_acache.u`)
+
+- The build tool and the workers talk to R2 (or any S3-compatible service) through the S3 API: path-style addressing, AWS Signature Version 4, HTTP/1.1 with one connection per request, TLS for `https` (Unison's `Tls`). The Unison base library has no HTTP client, so this is a small one.
+- Configuration is the environment, identical for the build tool and every worker: `CANTOR_REMOTE_STORE=http(s)://host[:port]/bucket`, `CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`, `CANTOR_S3_REGION` (default `auto`, what R2 expects). The credentials are deliberately not a `cantor.toml` setting (the file is committed). The Linux worker container receives the variables.
+- The local store directory stays: it holds scratch space and sandboxes and is a read-through copy. `cas.get` reads locally, then from the bucket (the content digest is verified before use, then it is kept locally); `cas.put` writes locally and uploads with `If-None-Match: *` after a HEAD (a 412 means it is there); the Action Cache entry is uploaded after its outputs. With no remote store configured nothing changes.
+- `plan-cache/` is not uploaded (the spec keeps it local). `unison-objects/` does not exist yet (the frontend codebase is local), so nothing goes to it.
+- Verified against `scripts/s3_test_server.py`, a test server that verifies the signatures (`scripts/remote_store_test.sh`), and against the worked example of the AWS documentation for the signature. Not verified against R2 itself or over TLS: that needs an account; the first check there is a build with `CANTOR_REMOTE_STORE=https://<account>.r2.cloudflarestorage.com/<bucket>`.
+- Not done (cantor-xfw): bulk upload of small files, which matters for the number of requests.
+
 ## Limits of local development
 
 Local development can use Miniflare / workerd and local resources, but it does not completely reproduce the cloud side's latency, cold start, cache locality, resource limits, failures, and authentication. Functional verification is separated from performance and failure evaluation, and the latter is also measured after deployment.
