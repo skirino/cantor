@@ -73,35 +73,3 @@ cantor.platform.require requested host =
   else if requested != host then
     cantor.failUser ("no worker can run actions for platform " ++ requested ++ " (this machine is " ++ host ++ ")")
   else ()
-
-cantor.test.isRoot : Text -> Optional Text -> Boolean
-cantor.test.isRoot expected = cases
-  Some r -> r == expected
-  None -> false
-
-cantor.tests.platform : '{IO, Exception} [Result]
-cantor.tests.platform = do
-  cantor.test.withStore cases store ->
-    base = cantor.Store.root store
-    cantor.fs.mkdirp (base ++ "/repo/a/b")
-    cantor.fs.mkdirp (base ++ "/elsewhere")
-    FilePath.writeFileUtf8 (FilePath (base ++ "/repo/cantor.toml")) "# repo\n"
-    found = cantor.root.find (base ++ "/repo/a/b")
-    foundHere = cantor.root.find (base ++ "/repo")
-    notFound = cantor.root.find (base ++ "/elsewhere")
-    host = cantor.platform.host()
-    isUser = cases
-      Left e -> cantor.isUserError e
-      Right _ -> false
-    unsupported = catch do cantor.platform.require "plan9-mips" host
-    noWorker = catch do cantor.platform.require "linux-x86_64" "macos-arm64"
-    ok = catch do cantor.platform.require "linux-x86_64" "linux-x86_64"
-    [ cantor.test.check "the repository root is found from a nested directory" (cantor.test.isRoot (base ++ "/repo") found)
-    , cantor.test.check "the repository root is found from the root itself" (cantor.test.isRoot (base ++ "/repo") foundHere)
-    , cantor.test.check "no cantor.toml means no root" (Optional.isNone notFound)
-    , cantor.test.check "host platform is recognized or reported as unknown"
-        (List.contains host cantor.platform.supported || Text.startsWith "unknown(" host)
-    , cantor.test.check "an unsupported platform is a user error" (isUser unsupported)
-    , cantor.test.check "a platform without a worker is a user error" (isUser noWorker)
-    , cantor.test.check "the host platform is accepted" (Either.isRight ok)
-    ]

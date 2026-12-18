@@ -1,0 +1,26 @@
+use lib.base
+
+cantor.tests.json : '{IO, Exception} [Result]
+cantor.tests.json = do
+  ok = cantor.test.check
+  parse t = catch do cantor.json.parse t
+  parsed = parse "{\"a\": [1, true, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"b\": {}, \"c\": 0}"
+  structure = match parsed with
+    Right (cantor.Json.JObj [("a", cantor.Json.JArr [cantor.Json.JNat 1, cantor.Json.JBool true, cantor.Json.JNull, cantor.Json.JStr s]), ("b", cantor.Json.JObj []), ("c", cantor.Json.JNat 0)]) ->
+      Text.join "," (List.map (c -> Nat.toText (Char.toNat c)) (Text.toCharList s)) == "120,10,233,128512"
+    _ -> false
+  [ ok "a document is parsed" structure
+  , ok "an empty array and object" (match (parse "[ ]", parse " { } ") with
+      (Right (cantor.Json.JArr []), Right (cantor.Json.JObj [])) -> true
+      _ -> false)
+  , ok "a missing closing bracket is an error" (Either.isLeft (parse "[1, 2"))
+  , ok "a trailing comma is an error" (Either.isLeft (parse "[1,]"))
+  , ok "characters after the value are an error" (Either.isLeft (parse "{} x"))
+  , ok "a duplicate key is an error" (Either.isLeft (parse "{\"a\": 1, \"a\": 2}"))
+  , ok "a fractional number is an error" (Either.isLeft (parse "1.5"))
+  , ok "a negative number is an error" (Either.isLeft (parse "-1"))
+  , ok "a leading zero is an error" (Either.isLeft (parse "01"))
+  , ok "an unterminated string is an error" (Either.isLeft (parse "\"abc"))
+  , ok "a lone surrogate is an error" (Either.isLeft (parse "\"\\ud83d\""))
+  , ok "an empty document is an error" (Either.isLeft (parse "  "))
+  ]

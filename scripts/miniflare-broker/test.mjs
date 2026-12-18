@@ -1,4 +1,4 @@
-// The behaviour of the Unison broker (src/73_broker_tests.u), checked against the workerd broker with
+// The behaviour of the Unison broker (test/73_broker_tests.u), checked against the workerd broker with
 // raw WebSocket clients and workers.
 import assert from "node:assert/strict";
 import { startBroker } from "./run.mjs";

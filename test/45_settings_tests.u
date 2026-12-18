@@ -1,0 +1,48 @@
+use lib.base
+use cantor.test
+
+cantor.tests.settings : '{IO, Exception} [Result]
+cantor.tests.settings = do
+  repo = cantor.settings.parse "cantor.toml" "# repo settings\nplatform = \"linux-x86_64\"\ncache = \"ro\"\n\n[env]\nGREETING = \"hi\"\nPATH_LIKE = \"a=b\"\nQUOTED = \"say \\\"x\\\"\"\n"
+  user = cantor.settings.parse "cantor.user.toml" "[env]\nGREETING = \"yo\"\nEXTRA = \"1\"\n"
+  optIs : Text -> Optional Text -> Boolean
+  optIs t = cases
+    Some x -> x == t
+    None -> false
+  brokered = cantor.settings.parse "cantor.toml" "broker = \"host:9\"\n"
+  versioned = cantor.settings.parse "cantor.toml" "version = \"1.2.3\"\nplatform = \"macos-arm64\"\n"
+  libs = cantor.settings.parse "cantor.toml" "[libs]\n\"@unison/base/releases/3.0.0\" = \"#ugkffbq8v0\"\n\"@a/b/releases/1\" = \"#old\"\n"
+  libsUser = cantor.settings.parse "cantor.user.toml" "[libs]\n\"@a/b/releases/1\" = \"#new\"\n"
+  merged = cantor.Settings.merge repo user
+  env = cantor.Settings.env merged
+  envOf name = cantor.settings.orEmpty (Map.get name env)
+  bad src = catch do cantor.settings.parse "f" src
+  isUser = cases
+    Left e -> cantor.isUserError e
+    Right _ -> false
+  cfg = cantor.Configuration.Configuration "macos-arm64" env
+  [ check "platform and cache are read"
+      (cantor.settings.orEmpty (cantor.Settings.platform repo) == "linux-x86_64" && cantor.settings.orEmpty (cantor.Settings.cache repo) == "ro")
+  , check "env values may contain '='" (cantor.settings.orEmpty (Map.get "PATH_LIKE" (cantor.Settings.env repo)) == "a=b")
+  , check "quotes in values are unescaped" (cantor.settings.orEmpty (Map.get "QUOTED" (cantor.Settings.env repo)) == "say \"x\"")
+  , check "user settings override repo settings" (envOf "GREETING" == "yo")
+  , check "env tables are merged" (envOf "EXTRA" == "1" && envOf "PATH_LIKE" == "a=b")
+  , check "unset keys fall back to the repo value" (cantor.settings.orEmpty (cantor.Settings.platform merged) == "linux-x86_64")
+  , check "configuration setting with default"
+      (cantor.Configuration.setting cfg "GREETING" "d" == "yo" && cantor.Configuration.setting cfg "NOPE" "d" == "d")
+  , check "unknown key is a user error" (isUser (bad "color = \"red\"\n"))
+  , check "unknown table is a user error" (isUser (bad "[tools]\n"))
+  , check "the required cantor-build version is read" (optIs "1.2.3" (cantor.Settings.version versioned))
+  , check "a user setting overrides the required version" (optIs "9.9.9" (cantor.Settings.version (cantor.Settings.merge versioned (cantor.settings.parse "u" "version = \"9.9.9\"\n"))))
+  , check "the limit on jobs in flight is read and a user setting overrides it"
+      (optIs "5" (cantor.Settings.maxInFlight (cantor.Settings.merge (cantor.settings.parse "cantor.toml" "max-in-flight = \"9\"\n") (cantor.settings.parse "u" "max-in-flight = \"5\"\n"))))
+  , check "the broker endpoint is read and a user setting overrides it"
+      (optIs "other:1" (cantor.Settings.broker (cantor.Settings.merge brokered (cantor.settings.parse "u" "broker = \"other:1\"\n"))) && optIs "host:9" (cantor.Settings.broker brokered))
+  , check "unquoted value is a user error" (isUser (bad "platform = linux\n"))
+  , check "invalid env name is a user error" (isUser (bad "[env]\nA-B = \"x\"\n"))
+  , check "the [libs] table pins releases to namespace hashes"
+      (optIs "#ugkffbq8v0" (Map.get "@unison/base/releases/3.0.0" (cantor.Settings.libs libs)))
+  , check "user [libs] entries override the repo's"
+      (optIs "#new" (Map.get "@a/b/releases/1" (cantor.Settings.libs (cantor.Settings.merge libs libsUser))) && Map.size (cantor.Settings.libs (cantor.Settings.merge libs libsUser)) == 2)
+  , check "an unquoted library name is a user error" (isUser (bad "[libs]\n@a/b = \"#x\"\n"))
+  ]

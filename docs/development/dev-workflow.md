@@ -4,8 +4,9 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ## Layout
 
-- `src/*.u`: Unison sources. These files are the **authoritative source**. They are loaded in file name order (`00_`, `10_`, and so on).
-- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` at any time.
+- `src/*.u`: Unison sources of the product. These files are the **authoritative source**. They are loaded in file name order (`00_`, `10_`, and so on), so a definition must be in a file that sorts before the files that use it.
+- `test/*.u`: the Unison unit tests and their helpers (`cantor.tests.*`, `cantor.test.*`, fixtures). They are loaded after all of `src/` and nothing in `src/` refers to them. The names only matter where one test file uses a helper of another (`test/00_smoke_tests.u` has `cantor.test.check`, `test/50_store_tests.u` has `withStore`). The packaged codebase is built from `src/` alone.
+- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` and `test/*.u` at any time.
 - `scripts/dev.sh`: the development script.
 
 ## Commands
@@ -13,11 +14,11 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | Command | Content |
 | --- | --- |
 | `scripts/dev.sh setup` | Creates the development codebase (installs `@unison/base`). |
-| `scripts/dev.sh sync` | Loads `src/*.u` into the codebase. |
+| `scripts/dev.sh sync` | Loads `src/*.u`, then `test/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
 | `scripts/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*`. If any fail, the exit status is 1. |
 | `scripts/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. |
 | `scripts/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Deleting the template fetches a new `@unison/base` again. |
-| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/` and `scripts/`, recreates the codebase from `src/*.u` only, and runs the tests and the e2e. |
+| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `scripts/`, recreates the codebase from `src/*.u` and `test/*.u` only, and runs the tests and the e2e. |
 | `scripts/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
 | `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
 | `scripts/e2e.sh` | Actually builds and checks the cases under `e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([e2e/README.md](../../e2e/README.md)). |
@@ -27,7 +28,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ## Rules
 
-- Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Definitions whose names start with `cantor.tests.` are run automatically.
+- Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Put them in `test/` (a file named after the source file it tests, `test/<NN>_<name>_tests.u`). Definitions whose names start with `cantor.tests.` are run automatically.
 - The entry points are `cantor.main` (the build tool) and `cantor.worker.main` (the worker).
 - Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in `src/` or an ambiguous name (`ambiguous`), run `reset` and retry.
 - `scripts/dev.sh sync` makes UCM load a **copy** of `src/*.u`. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so `src/` is not loaded directly.

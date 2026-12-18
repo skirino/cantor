@@ -2,7 +2,7 @@
 # Dev workflow for the cantor-build Unison project.
 #   scripts/dev.sh setup   create the dev codebase (once)
 #   scripts/dev.sh reset   delete and recreate the dev codebase (src/*.u is the source of truth)
-#   scripts/dev.sh sync    load src/*.u into the codebase
+#   scripts/dev.sh sync    load src/*.u, then test/*.u, into the codebase (CANTOR_NO_TESTS=1: src/ only)
 #   scripts/dev.sh test    sync, then run all tests (cantor.tests.*)
 #   scripts/dev.sh build   sync, then bundle cantor and cantor-worker into .cantor-dev/bin
 set -euo pipefail
@@ -87,10 +87,12 @@ cmd_sync() {
   # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
   # definitions depend on. Load copies, so src/ is never touched.
   rm -rf "$DEV/load"; mkdir -p "$DEV/load"
-  cp "$ROOT"/src/*.u "$DEV/load/"
+  local files=("$ROOT"/src/*.u)
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/*.u); fi
+  cp "${files[@]}" "$DEV/load/"
   {
     echo '```ucm'
-    for f in "$ROOT"/src/*.u; do
+    for f in "${files[@]}"; do
       echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "$f")"
       echo "$PROJECT/$BRANCH> update"
     done
@@ -118,7 +120,7 @@ cmd_test() {
   export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
   local md="$DEV/test.md"
   local tests
-  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/src/*.u | sort -u)
+  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/*.u | sort -u)
   {
     echo '```ucm'
     for t in $tests; do echo "$PROJECT/$BRANCH> io.test $t"; done

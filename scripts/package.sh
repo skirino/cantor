@@ -8,8 +8,10 @@
 # The user needs UCM of that version on the PATH. See docs/design/build-sources/packaging.md.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The shipped codebase has no unit tests: build it from src/ only, in a codebase of its own.
+DEV="$(mktemp -d)"
+export CANTOR_DEV="$DEV" CANTOR_NO_TESTS=1
 "$ROOT/scripts/dev.sh" build >/dev/null
-DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 if command -v ucm >/dev/null 2>&1; then UCM=(ucm); else UCM=(mise exec -- ucm); fi
 version="$(sed -n 's/^cantor.version = "\(.*\)"/\1/p' "$ROOT/src/00_smoke.u")"
 ucm_version="$("${UCM[@]}" version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
@@ -17,7 +19,7 @@ target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
 name="cantor-$version"
 out="${CANTOR_DIST:-$ROOT/dist}"
 stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
+trap 'rm -rf "$stage" "$DEV"' EXIT
 d="$stage/$name"
 mkdir -p "$d/bin" "$d/libexec" "$d/lib" "$d/share"
 cp "$ROOT/scripts/cantor-launcher.sh" "$d/bin/cantor"; chmod +x "$d/bin/cantor"

@@ -1,0 +1,72 @@
+use lib.base
+
+cantor.test.exec : cantor.Store -> [Text] -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.ActionResult
+cantor.test.exec store argv inputs outputs env timeout =
+  cantor.worker.execute store
+    (cantor.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" false timeout 1)
+
+cantor.test.exitOf : cantor.ActionResult -> Nat
+cantor.test.exitOf = cases cantor.ActionResult.ActionResult c _ _ _ -> c
+
+cantor.test.textOf : cantor.Store -> cantor.Digest ->{IO, Exception} Text
+cantor.test.textOf store d = match cantor.cas.get store d with
+  Some b -> Text.fromUtf8 b
+  None -> "<missing>"
+
+cantor.tests.worker : '{IO, Exception} [Result]
+cantor.tests.worker = do
+  cantor.test.withStore cases store ->
+    inD = cantor.cas.put store (Text.toUtf8 "payload")
+    copied = cantor.test.exec store ["/bin/cp", "in.txt", "out.txt"] [("in.txt", inD)] ["out.txt"] [] 30
+    copiedOk = match copied with
+      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
+      _ -> false
+    failing = cantor.test.exec store ["/bin/sh", "-c", "echo hi; echo err 1>&2; exit 3"] [] [] [] 30
+    failingOk = match failing with
+      cantor.ActionResult.ActionResult 3 [] o e ->
+        cantor.test.textOf store o == "hi\n" && cantor.test.textOf store e == "err\n"
+      _ -> false
+    envRes = cantor.test.exec store ["/usr/bin/env"] [] [] [("A", "1")] 30
+    envOk = match envRes with
+      cantor.ActionResult.ActionResult 0 [] o _ ->
+        names = List.sortBy id (List.map (l -> Text.take (Optional.getOrElse 0 (Text.indexOf "=" l)) l) (List.filter (l -> l != "") (Text.split ?\n (cantor.test.textOf store o))))
+        Text.join "," names == "A,HOME,TMPDIR"
+      _ -> false
+    missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
+    timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
+    escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
+    nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
+    [ cantor.test.check "cp copies the input to the declared output" copiedOk
+    , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk
+    , cantor.test.check "only the declared environment (plus TMPDIR and HOME) is visible" envOk
+    , cantor.test.check "missing declared output is a failure" (cantor.test.exitOf missingOut == 1)
+    , cantor.test.check "timeout kills the command (exit 124)" (cantor.test.exitOf timedOut == 124)
+    , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
+    , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
+    ]
+
+cantor.test.optBytesIs : Optional Bytes -> Bytes -> Boolean
+cantor.test.optBytesIs o expected = match o with
+  Some b -> b == expected
+  None -> false
+
+cantor.tests.wire : '{IO, Exception} [Result]
+cantor.tests.wire = do
+  -- frames survive a real pipe (cat echoes them back)
+  (stdin, stdout, _, p) = IO.Process.start "/bin/cat" []
+  big = Bytes.fromList (List.map (n -> Nat.mod n 256) (List.range 0 200000))
+  -- write from another thread: writing everything before reading would deadlock on the pipe buffers
+  _ = IO.concurrent.fork do
+    _ = catch do
+      cantor.wire.writeFrame stdin (Text.toUtf8 "hello")
+      cantor.wire.writeFrame stdin big
+      Handle.close stdin
+    ()
+  a = cantor.wire.readFrame stdout
+  b = cantor.wire.readFrame stdout
+  c = cantor.wire.readFrame stdout
+  _ = IO.Process.wait p
+  [ cantor.test.check "small frame round trip" (cantor.test.optBytesIs a (Text.toUtf8 "hello"))
+  , cantor.test.check "large frame round trip" (cantor.test.optBytesIs b big)
+  , cantor.test.check "EOF after the last frame" (Optional.isNone c)
+  ]

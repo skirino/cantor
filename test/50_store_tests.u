@@ -1,0 +1,33 @@
+use lib.base
+use cantor Digest
+
+cantor.test.withStore : (cantor.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
+cantor.test.withStore f =
+  tmp = FilePath.createTempDirectory (FilePath.getTempDirectory ())
+  f (cantor.Store.local (FilePath.toText tmp))
+
+cantor.test.writeText : Text -> Text ->{IO, Exception} ()
+cantor.test.writeText path content =
+  cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+  FilePath.writeFileUtf8 (FilePath path) content
+
+cantor.tests.store : '{IO, Exception} [Result]
+cantor.tests.store = do
+  cantor.test.withStore cases store ->
+    b1 = Text.toUtf8 "hello"
+    d1 = cantor.cas.put store b1
+    d1again = cantor.cas.put store b1
+    got = cantor.cas.get store d1
+    gotOk = match got with
+      Some b -> b == b1
+      None -> false
+    missing = cantor.cas.get store (Digest.ofBytes (Text.toUtf8 "absent"))
+    -- corrupt the stored blob
+    FilePath.writeFile (FilePath (cantor.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
+    corrupted = catch do cantor.cas.get store d1
+    [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
+    , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)
+    , cantor.test.check "cas get returns content" gotOk
+    , cantor.test.check "cas get of absent digest is None" (Optional.isNone missing)
+    , cantor.test.check "cas detects corruption" (Either.isLeft corrupted)
+    ]

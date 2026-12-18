@@ -1,0 +1,35 @@
+use lib.base
+use cantor.test
+
+cantor.tests.acache : '{IO, Exception} [Result]
+cantor.tests.acache = do
+  withStore cases store ->
+    out = cantor.cas.put store (Text.toUtf8 "output")
+    so = cantor.cas.put store Bytes.empty
+    se = cantor.cas.put store Bytes.empty
+    key = cantor.Digest.ofBytes (Text.toUtf8 "key1")
+    r1 = cantor.ActionResult.ActionResult 0 [("out.txt", out)] so se
+    before = cantor.acache.lookup store key
+    cantor.acache.store store key r1
+    hit = cantor.acache.lookup store key
+    -- first write wins while the entry is complete
+    out3 = cantor.cas.put store (Text.toUtf8 "output3")
+    r2 = cantor.ActionResult.ActionResult 0 [("other.txt", out3)] so se
+    cantor.acache.store store key r2
+    stillFirst = cantor.acache.lookup store key
+    firstWins = match stillFirst with
+      Some (cantor.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "out.txt"
+      _ -> false
+    -- losing an output turns the entry into a miss, and then it may be replaced
+    FilePath.removeFile (FilePath (cantor.Store.objectPath "cas" store out))
+    afterLoss = cantor.acache.lookup store key
+    cantor.acache.store store key r2
+    replaced = match cantor.acache.lookup store key with
+      Some (cantor.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "other.txt"
+      _ -> false
+    [ check "lookup before store is a miss" (Optional.isNone before)
+    , check "lookup after store is a hit" (Optional.isSome hit)
+    , check "first write wins" firstWins
+    , check "entry with a lost output is a miss" (Optional.isNone afterLoss)
+    , check "incomplete entry can be replaced" replaced
+    ]

@@ -16,14 +16,3 @@ cantor.fetch.spec url sha256 file platform =
   else
     -- BUILD.u evaluation is pure: an unsafe value yields an Action that fails with a clear message
     cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo 'cantor.fetch.spec: unsafe characters in the url, checksum or file name' 1>&2; exit 2"] [] [file] [] platform false 10
-
-cantor.tests.fetch : '{IO, Exception} [Result]
-cantor.tests.fetch = do
-  good = cantor.fetch.spec "https://example.org/a-b_c.tar.xz" "ab12" "a.tar.xz" "macos-arm64"
-  bad = cantor.fetch.spec "https://example.org/x; rm -rf /" "ab12" "a.tar.xz" "macos-arm64"
-  networkOf = cases cantor.ActionSpec.ActionSpec _ _ _ _ _ n _ -> n
-  scriptOf = cases cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> Text.join " " argv
-  [ cantor.test.check "a fetch Action has the network policy on" (networkOf good)
-  , cantor.test.check "a fetch Action verifies the checksum" (Text.contains "shasum -a 256 -c" (scriptOf good))
-  , cantor.test.check "an unsafe url never reaches a shell command" (not (networkOf bad) && not (Text.contains "rm -rf" (scriptOf bad)))
-  ]

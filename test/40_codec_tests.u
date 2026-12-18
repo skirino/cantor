@@ -1,0 +1,21 @@
+use lib.base
+
+cantor.tests.codec : '{IO, Exception} [Result]
+cantor.tests.codec = do
+  d1 = cantor.Digest.ofBytes (Text.toUtf8 "o1")
+  d2 = cantor.Digest.ofBytes (Text.toUtf8 "so")
+  d3 = cantor.Digest.ofBytes (Text.toUtf8 "se")
+  r = cantor.ActionResult.ActionResult 3 [("out dir/a.txt", d1), ("b.txt", d1)] d2 d3
+  back = cantor.codec.decodeActionResult (cantor.codec.encodeActionResult r)
+  same = cantor.codec.encodeActionResult back == cantor.codec.encodeActionResult r
+  truncated = catch do cantor.codec.decodeActionResult (Bytes.take 10 (cantor.codec.encodeActionResult r))
+  [ cantor.test.check "action result round trip" same
+  , cantor.test.check "truncated input fails" (Either.isLeft truncated)
+  ]
+
+cantor.tests.codecResolved : '{IO, Exception} [Result]
+cantor.tests.codecResolved = do
+  d1 = cantor.Digest.ofBytes (Text.toUtf8 "i")
+  a = cantor.ResolvedAction.ResolvedAction ["/bin/cp", "a b", "o"] [("a b", d1)] ["o"] [("K", "V")] "macos-arm64" false 30 1
+  back = cantor.codec.decodeResolved (cantor.codec.encodeResolved a)
+  [ cantor.test.check "action object round trip" (cantor.codec.encodeResolved back == cantor.codec.encodeResolved a) ]
