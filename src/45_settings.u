@@ -2,31 +2,35 @@ use lib.base
 use cantor.test
 
 -- Settings files: cantor.toml (repo) and cantor.user.toml (optional, not committed).
--- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, an [env] table
+-- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, `broker = "host:port"`, an [env] table
 -- of `NAME = "value"`, and a [libs] table of `"@user/project/releases/X" = "#namespace-hash"` (the
 -- pinned rule libraries, docs/design/build-sources/rule-libraries.md). Precedence: repo < user < command line.
 
--- platform, cache mode, env values, pinned libraries (release path -> namespace hash), required cantor-build version
-unique type cantor.Settings = Settings (Optional Text) (Optional Text) (Map Text Text) (Map Text Text) (Optional Text)
+-- platform, cache mode, env values, pinned libraries (release path -> namespace hash), required cantor-build version, broker endpoint
+unique type cantor.Settings = Settings (Optional Text) (Optional Text) (Map Text Text) (Map Text Text) (Optional Text) (Optional Text)
 
 cantor.Settings.empty : cantor.Settings
-cantor.Settings.empty = cantor.Settings.Settings None None Map.empty Map.empty None
+cantor.Settings.empty = cantor.Settings.Settings None None Map.empty Map.empty None None
 
 cantor.Settings.platform : cantor.Settings -> Optional Text
-cantor.Settings.platform = cases cantor.Settings.Settings p _ _ _ _ -> p
+cantor.Settings.platform = cases cantor.Settings.Settings p _ _ _ _ _ -> p
 
 cantor.Settings.cache : cantor.Settings -> Optional Text
-cantor.Settings.cache = cases cantor.Settings.Settings _ c _ _ _ -> c
+cantor.Settings.cache = cases cantor.Settings.Settings _ c _ _ _ _ -> c
 
 cantor.Settings.env : cantor.Settings -> Map Text Text
-cantor.Settings.env = cases cantor.Settings.Settings _ _ e _ _ -> e
+cantor.Settings.env = cases cantor.Settings.Settings _ _ e _ _ _ -> e
 
 cantor.Settings.libs : cantor.Settings -> Map Text Text
-cantor.Settings.libs = cases cantor.Settings.Settings _ _ _ l _ -> l
+cantor.Settings.libs = cases cantor.Settings.Settings _ _ _ l _ _ -> l
 
 -- The cantor-build version the repository requires (`version = "..."`), if it says one.
 cantor.Settings.version : cantor.Settings -> Optional Text
-cantor.Settings.version = cases cantor.Settings.Settings _ _ _ _ v -> v
+cantor.Settings.version = cases cantor.Settings.Settings _ _ _ _ v _ -> v
+
+-- The broker to use (`broker = "host:port"`) instead of starting a local pool, if the settings say one.
+cantor.Settings.broker : cantor.Settings -> Optional Text
+cantor.Settings.broker = cases cantor.Settings.Settings _ _ _ _ _ b -> b
 
 -- `over` wins over `base`, key by key.
 cantor.Settings.merge : cantor.Settings -> cantor.Settings -> cantor.Settings
@@ -41,6 +45,7 @@ cantor.Settings.merge base over =
     envMerged
     (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.libs base) (Map.toList (cantor.Settings.libs over)))
     (pick (cantor.Settings.version base) (cantor.Settings.version over))
+    (pick (cantor.Settings.broker base) (cantor.Settings.broker over))
 
 cantor.settings.unquote : Text -> Text ->{Exception} Text
 cantor.settings.unquote what v =
@@ -71,20 +76,22 @@ cantor.settings.parse file content =
       Some i ->
         key = Text.trim (Text.take i line)
         value = cantor.settings.unquote (file ++ ": " ++ key) (Text.trim (Text.drop (i + 1) line))
-        set platform cache env libs version = (table, cantor.Settings.Settings platform cache env libs version)
+        set platform cache env libs version broker = (table, cantor.Settings.Settings platform cache env libs version broker)
         if table == "env" then
           if cantor.settings.validEnvName key then
-            set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (Map.insert key value (cantor.Settings.env acc)) (cantor.Settings.libs acc) (cantor.Settings.version acc)
+            set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (Map.insert key value (cantor.Settings.env acc)) (cantor.Settings.libs acc) (cantor.Settings.version acc) (cantor.Settings.broker acc)
           else cantor.failUser (file ++ ": invalid environment variable name: " ++ key)
         else if table == "libs" then
           release = cantor.settings.unquote (file ++ ": library name") key
-          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (Map.insert release value (cantor.Settings.libs acc)) (cantor.Settings.version acc)
+          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (Map.insert release value (cantor.Settings.libs acc)) (cantor.Settings.version acc) (cantor.Settings.broker acc)
         else if key == "platform" then
-          set (Some value) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc) (cantor.Settings.version acc)
+          set (Some value) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc) (cantor.Settings.version acc) (cantor.Settings.broker acc)
         else if key == "cache" then
-          set (cantor.Settings.platform acc) (Some value) (cantor.Settings.env acc) (cantor.Settings.libs acc) (cantor.Settings.version acc)
+          set (cantor.Settings.platform acc) (Some value) (cantor.Settings.env acc) (cantor.Settings.libs acc) (cantor.Settings.version acc) (cantor.Settings.broker acc)
+        else if key == "broker" then
+          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc) (cantor.Settings.version acc) (Some value)
         else if key == "version" then
-          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc) (Some value)
+          set (cantor.Settings.platform acc) (cantor.Settings.cache acc) (cantor.Settings.env acc) (cantor.Settings.libs acc) (Some value) (cantor.Settings.broker acc)
         else cantor.failUser (file ++ ": unknown setting: " ++ key)
   (_, result) = List.foldLeft step ("", cantor.Settings.empty) (Text.split ?\n content)
   result
@@ -100,6 +107,7 @@ cantor.tests.settings = do
   optIs t = cases
     Some x -> x == t
     None -> false
+  brokered = cantor.settings.parse "cantor.toml" "broker = \"host:9\"\n"
   versioned = cantor.settings.parse "cantor.toml" "version = \"1.2.3\"\nplatform = \"macos-arm64\"\n"
   libs = cantor.settings.parse "cantor.toml" "[libs]\n\"@unison/base/releases/3.0.0\" = \"#ugkffbq8v0\"\n\"@a/b/releases/1\" = \"#old\"\n"
   libsUser = cantor.settings.parse "cantor.user.toml" "[libs]\n\"@a/b/releases/1\" = \"#new\"\n"
@@ -124,6 +132,8 @@ cantor.tests.settings = do
   , check "unknown table is a user error" (isUser (bad "[tools]\n"))
   , check "the required cantor-build version is read" (optIs "1.2.3" (cantor.Settings.version versioned))
   , check "a user setting overrides the required version" (optIs "9.9.9" (cantor.Settings.version (cantor.Settings.merge versioned (cantor.settings.parse "u" "version = \"9.9.9\"\n"))))
+  , check "the broker endpoint is read and a user setting overrides it"
+      (optIs "other:1" (cantor.Settings.broker (cantor.Settings.merge brokered (cantor.settings.parse "u" "broker = \"other:1\"\n"))) && optIs "host:9" (cantor.Settings.broker brokered))
   , check "unquoted value is a user error" (isUser (bad "platform = linux\n"))
   , check "invalid env name is a user error" (isUser (bad "[env]\nA-B = \"x\"\n"))
   , check "the [libs] table pins releases to namespace hashes"

@@ -11,7 +11,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
-| Execution | broker (TCP), worker (registered by platform id), local pool, sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action | `src/60_worker.u`, `src/62_broker.u` |
+| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action | `src/60_worker.u`, `src/62_broker.u` |
 | test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
 | file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
 | Network fetch and toolchain | A fetch Action with network allowed (checksum verified). Fetches the Rust toolchain, then builds and runs hello world (slow e2e) | `src/88_fetch.u`, `e2e/rust-hello/` |
@@ -35,7 +35,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
-- Remote execution: an external broker endpoint (cantor-2lh), a remote object store (cantor-aph), broker authentication (cantor-06y), a broker on workerd (cantor-nji), bulk upload of small files (cantor-xfw).
+- Remote execution: a remote object store (cantor-aph), broker authentication (cantor-06y), a broker on workerd (cantor-nji), bulk upload of small files (cantor-xfw).
 - Retention and GC of the stores (cantor-g7u).
 - Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).
 
@@ -53,7 +53,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - The `BUILD.u` bundle builds its cache key from the contents of `BUILD.u` and the library sources, not from the hash of the definition closure.
 - The frontend codebase reuses the development codebase (how it is prepared in a user's environment is undecided).
 - The sandbox is macOS `sandbox-exec` and Linux bubblewrap (verified only inside a container on macOS). The `TMPDIR` path differs per worker.
-- There is no broker authentication or remote endpoint. A worker declares only its platform id (platform + base environment) and protocol version as its capability.
+- There is no broker authentication; an external endpoint is supported without it. A worker declares only its platform id (platform + base environment) and protocol version as its capability.
 
 ## Development essentials
 

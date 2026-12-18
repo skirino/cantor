@@ -41,10 +41,10 @@ cantor.cli.frontendLine = cases (package, s) -> match s with
   cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ cantor.package.path package "BUILD.u"
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] <//package:name>... | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] <//package:name>... | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, labels : [Text] }
+type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, labels : [Text] }
 
 cantor.cli.parseOptions : [Text] ->{Exception} cantor.cli.Options
 cantor.cli.parseOptions args =
@@ -54,6 +54,7 @@ cantor.cli.parseOptions args =
     (acc, pending) = st
     match pending with
       Some "platform" -> (cantor.cli.Options.platform.set (Some a) acc, None)
+      Some "broker" -> (cantor.cli.Options.broker.set (Some a) acc, None)
       Some "jobs" -> match Nat.fromText a with
         Some n -> if n == 0 then cantor.failUser "--jobs must be at least 1" else (cantor.cli.Options.jobs.set (Some n) acc, None)
         None -> cantor.failUser ("--jobs expects a number: " ++ a)
@@ -65,6 +66,7 @@ cantor.cli.parseOptions args =
         else if a == "--show-output" then (cantor.cli.Options.showOutput.set true acc, None)
         else if a == "--platform" then (acc, Some "platform")
         else if a == "--env" then (acc, Some "env")
+        else if a == "--broker" then (acc, Some "broker")
         else if a == "--jobs" || a == "-j" then (acc, Some "jobs")
         else if a == "--cache=rw" then (mode engine.CacheMode.ReadWrite acc, None)
         else if a == "--cache=ro" then (mode engine.CacheMode.ReadOnly acc, None)
@@ -72,7 +74,7 @@ cantor.cli.parseOptions args =
         else if Text.startsWith "--cache=" a then cantor.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
         else if Text.startsWith "-" a then cantor.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.cli.usage)
         else (cantor.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false None Map.empty None [], None) args
+  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false None Map.empty None None [], None) args
   match pending with
     Some name -> cantor.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -86,7 +88,7 @@ cantor.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], definitions : [(Text, cantor.Digest)], cleanup : Text, showOutput : Boolean, jobs : Nat }
+type cantor.cli.Session = { options : cantor.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], definitions : [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.cli.absoluteLabel : Text -> Text -> Text
@@ -101,7 +103,7 @@ cantor.cli.readSettings root =
   cantor.Settings.merge repo user
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : engine.CacheMode, frontend : cantor.frontend.Config, mainRoot : Text }
+type cantor.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : engine.CacheMode, frontend : cantor.frontend.Config, mainRoot : Text, broker : Optional Text }
 
 cantor.cli.context : cantor.cli.Options ->{IO, Exception} cantor.cli.Context
 cantor.cli.context opts =
@@ -132,7 +134,10 @@ cantor.cli.context opts =
   mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
   cantor.fs.mkdirp mainRoot
   frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList (cantor.Settings.libs settings))
-  cantor.cli.Context.Context repo package (cantor.Configuration.Configuration platform envSettings) mode frontend mainRoot
+  broker = match cantor.cli.Options.broker opts with
+    Some b -> Some b
+    None -> cantor.Settings.broker settings
+  cantor.cli.Context.Context repo package (cantor.Configuration.Configuration platform envSettings) mode frontend mainRoot broker
 
 cantor.cli.prepare : [Text] ->{IO, Exception} cantor.cli.Session
 cantor.cli.prepare args =
@@ -170,7 +175,7 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.Store storeRoot
     config = engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.host()))
-    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
+    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions (cantor.cli.Context.broker ctx) cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts))
 
 -- The first build definition (or settings file) whose content is not what the build started with.
 cantor.cli.editedDefinition : Text -> [(Text, cantor.Digest)] ->{IO} Optional Text
@@ -205,7 +210,27 @@ cantor.cli.withSession args f =
 -- Starts the local pool (a broker and workers); `f` gets a function that runs an Action through it.
 -- The pool is always stopped.
 cantor.cli.withPool : cantor.cli.Session -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
-cantor.cli.withPool session f =
+cantor.cli.withPool session f = match cantor.cli.Session.broker session with
+  Some endpoint -> cantor.cli.withExternalBroker session endpoint f
+  None -> cantor.cli.withLocalPool session f
+
+-- A broker that is already running (`--broker host:port`, or `broker = "..."` in a settings file):
+-- the workers are started by whoever runs the broker (`cantor-worker <store> <host:port> <platform>`).
+-- A broker that cannot be reached is an error; it is never replaced by a local pool silently.
+cantor.cli.withExternalBroker : cantor.cli.Session -> Text -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withExternalBroker session endpoint f =
+  config = cantor.cli.Session.config session
+  (host, port) = match Text.split ?: endpoint with
+    [h, p] -> (h, p)
+    _ -> cantor.failUser ("the broker endpoint must be host:port: " ++ endpoint)
+  connect = do cantor.broker.Client.connect host port
+  match catch connect with
+    Left e -> cantor.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.failureText e)
+    Right client -> f (cantor.broker.Client.run client (cantor.cli.Session.store session) (engine.Config.platformId config))
+
+-- Starts the local pool (a broker and workers) for this build.
+cantor.cli.withLocalPool : cantor.cli.Session -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withLocalPool session f =
   workerExe = cantor.cli.Session.workerExe session
   brokerExe = Text.join "/" (dropLast (Text.split ?/ workerExe) :+ "cantor-broker")
   config = cantor.cli.Session.config session

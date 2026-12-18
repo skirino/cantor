@@ -183,10 +183,39 @@ cantor.tests.brokerFailures = do
         waitDone (n - 1)
     killedPromptly = waitDone 60
 
+    -- 7. a worker that served a job and then went away while idle: the next job fails (no worker), it does not hang
+    servedThenGone platform =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          msg = cantor.net.readFrame socket
+          match msg with
+            Some m ->
+              (_, r0) = cantor.codec.readText m
+              (id, r1) = cantor.codec.readNat r0
+              (request, _) = cantor.codec.readBytes r1
+              answer = cantor.worker.serve store request
+              cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+              pause 300
+              Socket.close socket
+            None -> ()
+        ()
+      ()
+    servedThenGone "gone+e"
+    pause 300
+    first = submit "gone+e" 30 ["/usr/bin/true"]
+    firstOk = okResult (Promise.read first)
+    pause 600
+    second = submit "gone+e" 30 ["/usr/bin/true"]
+    secondText = failureText (Promise.read second)
+
     [ check "a job whose worker crashed is run again by another worker" crashedOk
     , check "a job whose worker hangs is run again when the lease runs out" hungOk
     , check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
     , check "a failing Action is a result and is not retried" failedAsResult
     , check "a missing Action object is an error of the job" (Text.contains "action object not in the store" missingText)
+    , check "a worker that served a job is used" firstOk
+    , check "after it went away the next job fails for want of a worker instead of hanging" (Text.contains "no worker is registered" secondText)
     , check "a closed connection kills the running command" killedPromptly
     ]
