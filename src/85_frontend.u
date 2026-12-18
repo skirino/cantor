@@ -177,6 +177,11 @@ cantor.frontend.driverSource buildSource =
 cantor.frontend.compile : cantor.frontend.Config -> Text -> Bytes ->{IO, Exception} Bytes
 cantor.frontend.compile config workRoot buildSource =
   cantor.frontend.ensureLibs config workRoot
+  cantor.frontend.compileChecked config workRoot buildSource
+
+-- Like compile, for when the pinned libraries have been checked already.
+cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> Bytes ->{IO, Exception} Bytes
+cantor.frontend.compileChecked config workRoot buildSource =
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
@@ -202,7 +207,8 @@ cantor.frontend.fingerprint : cantor.frontend.Config ->{IO, Exception} cantor.Di
 cantor.frontend.fingerprint config =
   dir = cantor.frontend.Config.libDir config
   all = List.map FilePath.toText (FilePath.directoryContents (FilePath dir))
-  names = List.sortBy id (List.filter (n -> Text.endsWith ".u" n) all)
+  -- (the unit tests are not part of what a BUILD.u can use)
+  names = List.sortBy id (List.filter (n -> Text.endsWith ".u" n && not (Text.endsWith "_tests.u" n)) all)
   addFile acc n = acc Bytes.++ cantor.canon.text n Bytes.++ cantor.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
   withSources = List.foldLeft addFile (cantor.canon.text cantor.version) names
   addPin acc kv = acc Bytes.++ cantor.canon.text (at1 kv) Bytes.++ cantor.canon.text (at2 kv)
@@ -258,6 +264,49 @@ cantor.frontend.instantiate store repo bundleKey configuration f =
       cantor.fs.writeAtomic path entry
       ts
 
+-- UCM compiles one BUILD.u in about a second, almost all of it starting the process and typechecking,
+-- and several processes can use the same codebase at once. So the BUILD.u files that are not in the
+-- compile cache are compiled together, at most CANTOR_COMPILE_JOBS (default 4) processes at a time
+-- (docs/development/spikes/cold-start.md). A compile that fails is left to the sequential load that
+-- follows, which reports it for its package. Returns the packages that were compiled here.
+cantor.frontend.precompile : cantor.frontend.Config -> cantor.Store -> Text -> [Text] ->{IO, Exception} [Text]
+cantor.frontend.precompile config store repo packages =
+  jobs = match IO.getEnv.impl "CANTOR_COMPILE_JOBS" with
+    Right t -> match Nat.fromText t with
+      Some n -> if n == 0 then 1 else n
+      None -> 4
+    Left _ -> 4
+  fingerprint = cantor.frontend.fingerprint config
+  workRoot = cantor.Store.root store ++ "/plan-cache/tmp"
+  missing package =
+    buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
+    if not (FilePath.exists (FilePath buildPath)) then None
+    else
+      source = FilePath.readFile (FilePath buildPath)
+      cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex (cantor.frontend.cacheKey fingerprint source)
+      if FilePath.exists (FilePath cachePath) then None else Some (package, source, cachePath)
+  todo = List.filterMap missing packages
+  if List.size todo < 2 then []
+  else
+    cantor.frontend.ensureLibs config workRoot
+    compileOne : (Text, Bytes, Text) ->{IO, Exception} (Text, Promise Boolean)
+    compileOne = cases (package, source, cachePath) ->
+      done = Promise.new()
+      _ = IO.concurrent.fork do
+        ok = catch do
+          bundle = cantor.frontend.compileChecked config workRoot source
+          cantor.fs.writeAtomic cachePath bundle
+        Promise.write_ done (Either.isRight ok)
+      (package, done)
+    wave : [(Text, Bytes, Text)] -> [Text] ->{IO, Exception} [Text]
+    wave remaining acc =
+      if List.isEmpty remaining then acc
+      else
+        started = List.map compileOne (List.take jobs remaining)
+        finished = List.filterMap (cases (package, done) -> if Promise.read done then Some package else None) started
+        wave (List.drop jobs remaining) (acc ++ finished)
+    wave todo []
+
 -- Loads the targets of one package. Returns the targets and whether BUILD.u was compiled by UCM.
 cantor.frontend.loadPackage :
   cantor.frontend.Config -> cantor.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.frontend.Status)
@@ -298,18 +347,24 @@ cantor.frontend.loadPackages :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
 cantor.frontend.loadPackages config store repo configuration initial =
-  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.frontend.Status)] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
-  go pending targets expansions statuses = match pending with
+  -- seen: the packages that were offered to precompile already; here: those that it compiled (they
+  -- are cache hits when they are loaded, and are reported as compiled)
+  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.frontend.Status)] -> [Text] -> [Text] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
+  go pending targets expansions statuses seen0 here0 = match pending with
     [] -> (targets, expansions, statuses)
     package +: rest ->
-      if List.contains package (List.map at1 statuses) then go rest targets expansions statuses
+      newOnes = List.filter (p -> not (List.contains p seen0)) (List.distinct pending)
+      here = here0 ++ cantor.frontend.precompile config store repo newOnes
+      seen = seen0 ++ newOnes
+      if List.contains package (List.map at1 statuses) then go rest targets expansions statuses seen here
       else
         hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.package.path package "BUILD.u"))
         discovered = cantor.discovery.load store repo package configuration
         (ts, exps, buildStatuses) =
           if hasBuild || Optional.isNone discovered then
             (bts, bexps, bstatus) = cantor.frontend.loadPackageX config store repo package configuration
-            (bts, bexps, [bstatus])
+            shown = if List.contains package here then cantor.frontend.Status.Compiled else bstatus
+            (bts, bexps, [shown])
           else ([], [], [])
         (dts, dstatuses) = match discovered with
           Some (found, fromCache) -> (found, [if fromCache then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
@@ -324,8 +379,8 @@ cantor.frontend.loadPackages config store repo configuration initial =
         all = ts ++ dts
         added = List.foldLeft addTarget targets all
         depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps all)
-        go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status)
-  go initial Map.empty [] []
+        go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status) seen here
+  go initial Map.empty [] [] [] []
 
 cantor.frontend.loadClosure :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]

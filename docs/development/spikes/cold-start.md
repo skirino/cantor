@@ -1,0 +1,42 @@
+# Spike: cold start of the frontend (BUILD.u compile)
+
+Issue: cantor-9ts. UCM release/2.0.2, macOS arm64 (8 cores), 2026-12-19. Measured with `scripts/bench_cold_start.sh`: a repository of N packages (three targets each) loaded by `cantor query validate`.
+
+## Measurements
+
+Wall-clock seconds.
+
+| Packages | cold (empty store) | warm (plan-cache hit) | one BUILD.u edited | a library source changed |
+| --- | --- | --- | --- | --- |
+| 1 | 2.7 | 0.64 | 1.8 | 1.7 |
+| 10, one UCM process per BUILD.u in turn | 11.5 | 0.70 | 1.75 | 11.3 |
+| 10, compiled together (4 at a time) | 6.5 | 0.71 | 1.75 | 6.8 |
+| 30, 4 at a time | 18.6 | 0.82 | 1.92 | 18.4 |
+| 30, 8 at a time | 16.3 | 0.90 | 1.94 | 16.7 |
+
+What one compile costs (single package, same machine):
+
+| Step | Seconds |
+| --- | --- |
+| `ucm run.file` of an empty program (process start, opening the codebase) | 0.53 |
+| `ucm run.file` of one BUILD.u with its driver | 1.13 |
+| of which typechecking the BUILD.u (10 `load`s in one process: 5.1 s) | about 0.45 each |
+| of which running the driver and serializing the closure | about 0.13 each |
+| 10 BUILD.u in one UCM process (transcript with `load` and `run`) | 6.4 (0.64 each) |
+| 10 `run.file` processes at once on one codebase | 4.5; 40 packages 8 at a time: 19.7 (serially 45) |
+
+## Findings
+
+1. **A compile is about 1.1 s per BUILD.u, linear in the number of packages**, and a warm load is below 1 s for 30 packages. 100 packages cold is about 110 s serially, about 55 s with the change below (extrapolated). A change to one BUILD.u costs one compile.
+2. **The time is typechecking and process start, not running the driver or serializing the closure** (the bundle of a three-target package is 3 KB).
+3. **Several `run.file` processes can use one codebase at once** (read only). A UCM transcript that loads many files in one process is faster per file (no repeated start) but writes to the codebase, so it cannot run concurrently on one codebase.
+4. **A library change recompiles every BUILD.u** (the fingerprint covers the library sources): 10 packages 11.3 s, the same as cold. This does not happen to users of a released cantor (the library does not change between builds; a new version or a new rule-library pin changes it, correctly), only to cantor's own developers. Test sources are no longer part of the fingerprint.
+
+## Decisions
+
+- **Compile independent BUILD.u files together**: `cantor.frontend.precompile` compiles the BUILD.u files that are not in the compile cache, at most `CANTOR_COMPILE_JOBS` (default 4) UCM processes at a time, before the sequential load; used by `build`/`test` (the packages named, and each wave of dependencies) and by `query validate`. Result: 1.7x (4) to 2x (8) faster cold on 8 cores, bounded by the cores and by UCM itself. A compile that fails is reported by the sequential load, for its package, as before.
+- **The key stays the content of the BUILD.u and the fingerprint, not the hash of the definition closure.** The closure is known only after the typecheck, which is the cost that the cache is there to avoid; a key from the hash would need the work that it should save. What the spec's wish (an unrelated change does not invalidate) needs is achieved per package already (each BUILD.u is its own module and cache entry: editing one costs one compile; an unrelated package or file costs nothing), and for the library by the fingerprint, which a released cantor does not change. A narrower fingerprint (only the library definitions a BUILD.u uses) would need the resolved names of the BUILD.u, which UCM does not give cheaply.
+- **No module-level incremental compile inside a BUILD.u**: the typecheck of a typical BUILD.u is about 0.3 to 0.45 s, mostly fixed cost; splitting it would not pay.
+- **No daemon for now**: the process start is half of the per-package cost, and the earlier measurement of a resident `ucm mcp` (0.6 s per evaluation, `ucm-integration.md`) did not beat it. Revisit if packages are in the hundreds and the compile time is still the complaint (compile together in one process per worker, with copies of the codebase, was not conclusive here).
+
+Not measured: more than 30 packages, a larger BUILD.u, a slower disk.

@@ -133,11 +133,14 @@ cantor.frontend.loadAll :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)], [Text])
 cantor.frontend.loadAll config store repo configuration packages =
+  -- the BUILD.u files that are not compiled yet are compiled together, then loaded one by one
+  compiledHere = cantor.frontend.precompile config store repo packages
   step acc package =
     (targets, statuses, errors) = acc
     match catch do cantor.frontend.loadPackage config store repo package configuration with
       Left f -> (targets, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.failureText f))
-      Right (ts, status) ->
+      Right (ts, loaded) ->
+        status = if List.contains package compiledHere then cantor.frontend.Status.Compiled else loaded
         addTarget st t =
           (m, errs) = st
           label = cantor.target.label t
