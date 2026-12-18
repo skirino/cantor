@@ -39,6 +39,16 @@ cantor.cli.frontendLine : (Text, cantor.frontend.Status) -> Text
 cantor.cli.frontendLine = cases (package, s) -> match s with
   cantor.frontend.Status.Compiled -> "[frontend] compiled " ++ cantor.package.path package "BUILD.u"
   cantor.frontend.Status.FromCache -> "[frontend] cached   " ++ cantor.package.path package "BUILD.u"
+  cantor.frontend.Status.Discovered -> "[discover] ran      " ++ cantor.discovery.declPath package
+  cantor.frontend.Status.DiscoveryCached -> "[discover] cached   " ++ cantor.discovery.declPath package
+
+-- The file of a package that a frontend status stands for (what the build is checked against).
+cantor.cli.statusFile : (Text, cantor.frontend.Status) -> Text
+cantor.cli.statusFile = cases (package, s) -> match s with
+  cantor.frontend.Status.Compiled -> cantor.package.path package "BUILD.u"
+  cantor.frontend.Status.FromCache -> cantor.package.path package "BUILD.u"
+  cantor.frontend.Status.Discovered -> cantor.discovery.declPath package
+  cantor.frontend.Status.DiscoveryCached -> cantor.discovery.declPath package
 
 cantor.cli.usage : Text
 cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] <//package:name>... | cantor version"
@@ -165,7 +175,7 @@ cantor.cli.prepare args =
     matched = List.flatMap matchOne patternPackages
     labels = List.distinct (explicit ++ matched)
     List.foreach (s -> printLine (cantor.cli.frontendLine s)) frontendStatuses
-    buildFiles = List.map (pkg -> cantor.package.path pkg "BUILD.u") (List.map at1 frontendStatuses)
+    buildFiles = List.map cantor.cli.statusFile frontendStatuses
     definitions = List.map (p -> (p, cantor.Digest.ofFile (FilePath (repo ++ "/" ++ p)))) (buildFiles :+ "cantor.toml")
     (storeRoot, cleanup) = match mode with
       engine.CacheMode.Off ->

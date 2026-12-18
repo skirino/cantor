@@ -21,7 +21,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | packaging and the version pin | `scripts/package.sh` builds an archive (launcher, bundles, library sources, frontend codebase); the launcher checks the UCM version and prepares a writable frontend codebase in the user cache; `version = "..."` in `cantor.toml` is checked | `scripts/package.sh`, `scripts/cantor-launcher.sh`, `src/45_settings.u`, [design](../design/build-sources/packaging.md) |
 | Provider / `Target<P>` | `cantor.Target p` (a `TargetSpec` and typed public information), `Target.new` derives dependencies from the inputs; rules are ordinary functions; a wrong type is a UCM compile error. Within one `BUILD.u` | `src/12_target.u`, [design](../design/model/provider-and-action.md#unison-realization-src12_targetu) |
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
-| discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation | `src/11_build.u`, `src/46_buildrun.u` |
+| discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation. An external process (`DISCOVER.json`) returns versioned JSON (`cantor.command` kind) that is validated and cached with a read set | `src/11_build.u`, `src/46_buildrun.u`, `src/47_json.u`, `src/83_discovery.u` |
 | dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
 
 ## Not implemented (in the spec but not yet present)
@@ -30,7 +30,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 **The central idea of the spec**
 - Typed `Target<P>` across packages and across rule libraries (cantor-zpp). Within one `BUILD.u` it works.
-- External rule process and versioned JSON for discovery (cantor-1kj).
+- External discovery: the Provider declaration in the JSON, pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command`.
 - Definition completion on a fresh worker without UCM, and the `unison-objects/` store (cantor-5yi).
 
 **Using cantor for real**

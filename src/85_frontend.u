@@ -221,7 +221,7 @@ cantor.frontend.cacheKey fingerprint buildSource =
   material = cantor.canon.text "cantor-frontend-v1" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
   cantor.Digest.ofBytes material
 
-structural type cantor.frontend.Status = Compiled | FromCache
+structural type cantor.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
 
 -- Instantiation: evaluating `targets` for a configuration. The result is cached under the bundle
 -- key and the configuration, together with the read set of the evaluation; it is reused only while
@@ -311,16 +311,27 @@ cantor.frontend.loadPackages config store repo configuration initial =
     package +: rest ->
       if List.contains package (List.map at1 statuses) then go rest targets expansions statuses
       else
-        (ts, exps, status) = cantor.frontend.loadPackageX config store repo package configuration
+        hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.package.path package "BUILD.u"))
+        discovered = cantor.discovery.load store repo package configuration
+        (ts, exps, buildStatuses) =
+          if hasBuild || Optional.isNone discovered then
+            (bts, bexps, bstatus) = cantor.frontend.loadPackageX config store repo package configuration
+            (bts, bexps, [bstatus])
+          else ([], [], [])
+        (dts, dstatuses) = match discovered with
+          Some (found, fromCache) -> (found, [if fromCache then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
+          None -> ([], [])
+        status = buildStatuses ++ dstatuses
         addTarget acc t =
           label = cantor.target.label t
           if cantor.label.package label != package then
             cantor.fail ("target " ++ cantor.label.text label ++ " is defined in " ++ cantor.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.label.package label)
           else if Map.contains (cantor.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.label.text label)
           else Map.insert (cantor.label.text label) t acc
-        added = List.foldLeft addTarget targets ts
-        depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps ts)
-        go (rest ++ depPackages) added (expansions ++ exps) (statuses :+ (package, status))
+        all = ts ++ dts
+        added = List.foldLeft addTarget targets all
+        depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps all)
+        go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status)
   go initial Map.empty [] []
 
 cantor.frontend.loadClosure :
