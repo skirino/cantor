@@ -34,14 +34,7 @@ cantor.frontend.Package.expansions : cantor.frontend.Package -> (cantor.Configur
 cantor.frontend.Package.expansions = cases cantor.frontend.Package.Package _ e -> e
 
 cantor.frontend.closure : [Link.Term] -> [(Link.Term, Code)] ->{IO} [(Link.Term, Code)]
-cantor.frontend.closure pending acc =
-  match pending with
-    [] -> acc
-    l +: rest ->
-      if List.contains l (List.map at1 acc) then cantor.frontend.closure rest acc
-      else match reflection.Code.lookup l with
-        None -> cantor.frontend.closure rest acc
-        Some c -> cantor.frontend.closure (rest ++ reflection.Code.dependencies c) (acc :+ (l, c))
+cantor.frontend.closure = cantor.uo.closure
 
 cantor.frontend.encodePackageWith : Bytes -> cantor.frontend.Package ->{IO, Exception} Bytes
 cantor.frontend.encodePackageWith tag package =

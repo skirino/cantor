@@ -12,6 +12,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
 | Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP or `ws://`), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action. Fair sharing of a broker among connections (round robin), a limit on jobs in flight (broker's, told at connect, and the build tool's own), jobs of a closed connection dropped and cancelled, reports of why a job waits | `src/60_worker.u`, `src/62_broker.u` |
+| Object store | `cas/`, `action-cache/` (local directory, optional S3 remote), `unison-objects/` (published values and their code, fetched on demand by the loader; not used by the worker yet) | `src/50_store.u`, `src/51_uo.u`, `src/49_s3.u` |
 | test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
 | file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
 | Network fetch and toolchain | A fetch Action with network allowed (checksum verified). Fetches the Rust toolchain, then builds and runs hello world (slow e2e) | `src/88_fetch.u`, `e2e/rust-hello/` |
@@ -31,7 +32,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 **The central idea of the spec**
 - Typed `Target<P>` across packages and across rule libraries (cantor-zpp). Within one `BUILD.u` it works.
 - External discovery: the Provider declaration in the JSON, pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command`.
-- Definition completion on a fresh worker without UCM, and the `unison-objects/` store (cantor-5yi).
+- The loader of `unison-objects/` is not used by the worker yet (no value with code reaches one); large closures are unmeasured; authorisation of writes (cantor-06y).
 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).

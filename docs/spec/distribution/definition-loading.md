@@ -14,6 +14,8 @@ Therefore, what the worker fills in is the type definitions needed for deseriali
 
 ## Filling in type definitions
 
+The Unison runtime does not need the type definitions of a data value to deserialize it: a value of plain data refers to no definitions and loads in a process that lacks its types. What can be missing is the **code** (definitions of terms) that a value refers to, which only values that contain functions have. The loader must also be told the type it expects, because the runtime does not check it (a value of another type with the same shape is read as that type, and a different shape fails inside the runtime). The rest of this section describes the filling in in general, for values that have dependencies.
+
 In Unison's official model, the receiving side checks for missing hashes, requests them, synchronizes the dependencies, and caches them. Here, we try a configuration that moves the source of this filling in to the shared object storage.
 
 When the build tool publishes a serialized root value, it publishes the type definitions and dependencies referenced from it in a form that can be fetched by hash. The worker refers to the root, fetches the definition every time it detects the hash of an unknown type, and fills in the dependencies recursively.
@@ -59,7 +61,7 @@ It must be confirmed that deserialization also works with the existing cache dro
 
 - The worker starts without UCM / codebase and does not implicitly access the build tool's memory.
 - The content of definitions is placed in object storage, and the broker only relays references and does not interpret the payload.
-- The worker does not run code from the definitions it filled in.
+- The worker does not run code from the definitions it filled in, except as part of loading a value that carries functions; an Action object carries none.
 - Completion of deserializing the root value is not assumed until the types and their dependencies can be filled in recursively.
 - The storage protocol and adapter needed for filling in are implemented. There is no existing feature that automatically connects to object storage just by calling `Value.load` and the like.
 - The range of dependencies that can be filled in by runtime version, serialize format, and hash is confirmed, and compatibility is handled in [runtime compatibility](runtime-compatibility.md).
@@ -67,8 +69,8 @@ It must be confirmed that deserialization also works with the existing cache dro
 
 ## Unverified assumptions and open questions
 
-- How far enumeration, fetching, storing, and deserialization of missing type hashes can be composed with ordinary Unison libraries in `unisonrt` / a bundle without UCM.
-- The mapping between definition hashes and serialized bytes, and the format for enumerating and publishing dependencies.
+- Who may write to `unison-objects/`: the runtime installs whatever code it is given, so write access is a trust boundary.
+- Time and size of filling in for large closures.
 - Codec compatibility between a cached worker and an updated tool / runtime.
 - The number and time of definition transfers, improvement on cache hits, and differences between local / remote.
 - The owner / root of objects and GC are open questions of [retention and GC](../storage/retention-and-gc.md).

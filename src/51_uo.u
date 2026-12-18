@@ -1,0 +1,115 @@
+use lib.base
+
+-- unison-objects/: the opaque bytes of serialized Unison values and of the code they refer to
+-- (docs/spec/storage/logical-stores.md, docs/design/distribution/definition-loading.md). Same layout and
+-- same place as the cas (local directory, then the remote store when one is configured):
+--   unison-objects/<hex[0:2]>/<hex>
+-- A published value is an envelope (magic, a tag that names the expected type, the serialized value)
+-- under the digest of the envelope; the code that the value needs is stored per definition, under the
+-- digest of the definition's link text, and is fetched by whoever loads the value when it is missing.
+
+cantor.uo.envelopeMagic : Text
+cantor.uo.envelopeMagic = "cantor-unison-object-v1"
+
+cantor.uo.codeKey : Text -> cantor.Digest
+cantor.uo.codeKey linkText = cantor.Digest.ofBytes (Text.toUtf8 ("code:" ++ linkText))
+
+-- Create-only: the content under a content digest never changes, and a definition's code is determined
+-- by its hash.
+cantor.uo.put : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.uo.put store key bytes =
+  path = cantor.Store.objectPath "unison-objects" store key
+  if not (FilePath.exists (FilePath path)) then cantor.fs.writeAtomic path bytes else ()
+  match cantor.Store.remote store with
+    None -> ()
+    Some r ->
+      objectKey = cantor.Store.objectKey "unison-objects" key
+      if cantor.s3.has r objectKey then () else cantor.s3.put r objectKey true bytes
+
+cantor.uo.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.uo.get store key =
+  path = cantor.Store.objectPath "unison-objects" store key
+  if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path))
+  else match cantor.Store.remote store with
+    None -> None
+    Some r -> match cantor.s3.get r (cantor.Store.objectKey "unison-objects" key) with
+      None -> None
+      Some b ->
+        cantor.fs.writeAtomic path b
+        Some b
+
+-- The definitions that a code closure consists of, starting from the links `pending`.
+cantor.uo.closure : [Link.Term] -> [(Link.Term, Code)] ->{IO} [(Link.Term, Code)]
+cantor.uo.closure pending acc =
+  match pending with
+    [] -> acc
+    l +: rest ->
+      if List.contains l (List.map at1 acc) then cantor.uo.closure rest acc
+      else match reflection.Code.lookup l with
+        None -> cantor.uo.closure rest acc
+        Some c -> cantor.uo.closure (rest ++ reflection.Code.dependencies c) (acc :+ (l, c))
+
+cantor.uo.envelope : Bytes -> Bytes -> Bytes
+cantor.uo.envelope tag valueBytes =
+  cantor.canon.text cantor.uo.envelopeMagic Bytes.++ cantor.canon.bytes tag Bytes.++ cantor.canon.bytes valueBytes
+
+-- Publishes the envelope of an already serialized value; returns the digest to load it by.
+cantor.uo.putEnvelope : cantor.Store -> Bytes -> Bytes ->{IO, Exception} cantor.Digest
+cantor.uo.putEnvelope store tag valueBytes =
+  bytes = cantor.uo.envelope tag valueBytes
+  key = cantor.Digest.ofBytes bytes
+  cantor.uo.put store key bytes
+  key
+
+-- Publishes a value and the code it depends on.  names the type of the value: whoever loads it
+-- states the tag it expects, because `Value.load` does not check types (a value of another type with
+-- the same shape loads, and a different shape fails inside the runtime).
+cantor.uo.publish : cantor.Store -> Bytes -> a ->{IO, Exception} cantor.Digest
+cantor.uo.publish store tag x =
+  v = Value.value x
+  pairs = cantor.uo.closure (reflection.Value.dependencies v) []
+  List.foreach (cases (l, c) -> cantor.uo.put store (cantor.uo.codeKey (Link.Term.toText l)) (reflection.Code.serialize 4 c)) pairs
+  cantor.uo.putEnvelope store tag (reflection.Value.serialize_v4 v)
+
+-- The code of the links that this process lacks, with the code of what that code depends on and lacks,
+-- fetched from the store; and the names of the definitions that the store does not have.
+cantor.uo.gather : cantor.Store -> [Link.Term] -> [(Link.Term, Code)] -> [Text] ->{IO, Exception} ([(Link.Term, Code)], [Text])
+cantor.uo.gather store pending acc absent = match pending with
+  [] -> (acc, absent)
+  l +: rest ->
+    if List.contains l (List.map at1 acc) || Optional.isSome (reflection.Code.lookup l) then cantor.uo.gather store rest acc absent
+    else match cantor.uo.get store (cantor.uo.codeKey (Link.Term.toText l)) with
+      None -> cantor.uo.gather store rest acc (absent :+ Link.Term.toText l)
+      Some b ->
+        c = reflection.Code.deserialize b
+        cantor.uo.gather store (rest ++ reflection.Code.dependencies c) (acc :+ (l, c)) absent
+
+-- Loads a published value. Definitions that this process does not have are fetched from the store and
+-- installed (`Code.cache_`) until the value loads; a definition that is not in the store is an error.
+cantor.uo.load : cantor.Store -> Bytes -> cantor.Digest ->{IO, Exception} a
+cantor.uo.load store tag key = match cantor.uo.get store key with
+  None -> cantor.fail ("unison-objects: no object " ++ cantor.Digest.toHex key)
+  Some bytes ->
+    if cantor.Digest.toHex (cantor.Digest.ofBytes bytes) != cantor.Digest.toHex key then
+      cantor.fail ("unison-objects: the content does not match its digest " ++ cantor.Digest.toHex key)
+    else
+      (magic, r0) = cantor.codec.readText bytes
+      (gotTag, r1) = cantor.codec.readBytes r0
+      (valueBytes, _) = cantor.codec.readBytes r1
+      if magic != cantor.uo.envelopeMagic then cantor.fail "unison-objects: not an object of cantor"
+      else if not (gotTag == tag) then cantor.fail "unison-objects: the object is of another type than expected"
+      else
+        v = reflection.Value.deserialize valueBytes
+        match (Value.load v : Either [Link.Term] a) with
+          Right x -> x
+          Left missing ->
+            -- the whole closure of what is missing is gathered first: `Code.cache_` installs code only
+            -- together with the definitions it depends on
+            (pairs, absent) = cantor.uo.gather store missing [] []
+            if not (List.isEmpty absent) then
+              cantor.fail ("unison-objects: " ++ Nat.toText (List.size absent) ++ " definitions are not in the store, first " ++ Optional.getOrElse "" (List.head absent))
+            else
+              _ = reflection.Code.cache_ pairs
+              match (Value.load v : Either [Link.Term] a) with
+                Right x -> x
+                Left stillMissing -> cantor.fail ("unison-objects: " ++ Nat.toText (List.size stillMissing) ++ " definitions could not be installed")

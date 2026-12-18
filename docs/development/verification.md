@@ -37,6 +37,8 @@ Targets:
 - [definition load / cache](../spec/distribution/definition-loading.md)
 - [runtime compatibility](../spec/distribution/runtime-compatibility.md)
 
+**Result (cantor-5yi):** the premise turned out to be wrong for data: a data value needs no type definitions to be deserialized, only code that a value refers to needs filling in. See [the spike](spikes/definition-completion.md) and the [design](../design/distribution/definition-loading.md). What follows is the original plan, kept for the parts that still apply (the cached/fresh comparison for code).
+
 Use a worker that has only the common bootstrap and no UCM / codebase. Send an Action object containing data types newly defined on the build tool side, and confirm everything through detection of unknown type hashes, recursive fetching of dependencies, storage, deserialization, and execution by the worker's own code.
 
 Record at least the following separately.
