@@ -1,0 +1,71 @@
+use lib.base
+use cantor.test
+
+cantor.test.makeOld : Text ->{IO, Exception} ()
+cantor.test.makeOld path =
+  (code, _, err) = cantor.proc.runInherit "/usr/bin/touch" ["-t", "202001010000", path]
+  if code == 0 then () else cantor.fail ("touch failed: " ++ err)
+
+cantor.tests.gc : '{IO, Exception} [Result]
+cantor.tests.gc = do
+  withStore cases store ->
+    root = cantor.Store.root store
+    blob text = cantor.cas.put store (Text.toUtf8 text)
+    blobPath d = cantor.Store.objectPath "cas" store d
+    entryPath key = cantor.Store.objectPath "action-cache" store key
+    empty = blob ""
+    kept1 = blob "kept one"
+    kept2 = blob "kept two"
+    goneRef = blob "only the old entry refers to it"
+    orphanOld = blob "orphan, old"
+    orphanYoung = blob "orphan, young"
+    -- the entries
+    keyNew = cantor.Digest.ofBytes (Text.toUtf8 "key new")
+    keyOld = cantor.Digest.ofBytes (Text.toUtf8 "key old")
+    cantor.acache.store store keyNew (cantor.ActionResult.ActionResult 0 [("a", kept1), ("b", kept2)] empty empty)
+    cantor.acache.store store keyOld (cantor.ActionResult.ActionResult 0 [("a", goneRef)] empty empty)
+    -- plan-cache
+    cantor.fs.mkdirp (root ++ "/plan-cache/compile")
+    cantor.fs.mkdirp (root ++ "/plan-cache/instantiation")
+    FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/old")) "x"
+    FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/new")) "x"
+    FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/instantiation/old")) "x"
+    -- ages
+    List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old"]
+    exists p = FilePath.exists (FilePath p)
+    hit key = Optional.isSome (cantor.acache.lookup store key)
+
+    -- a dry run changes nothing
+    (dryLines, _) = cantor.gc.run root (30 * 86400) 86400 true
+    untouched = exists (entryPath keyOld) && exists (blobPath orphanOld) && exists (root ++ "/plan-cache/compile/old")
+    dryReports = List.any (l -> Text.contains "would remove 1" l) dryLines
+
+    -- the real run
+    (_, freed) = cantor.gc.run root (30 * 86400) 86400 false
+    planOk = not (exists (root ++ "/plan-cache/compile/old")) && exists (root ++ "/plan-cache/compile/new") && not (exists (root ++ "/plan-cache/instantiation/old"))
+    entriesOk = not (exists (entryPath keyOld)) && exists (entryPath keyNew)
+    referencedKept = exists (blobPath kept1) && exists (blobPath kept2) && exists (blobPath empty)
+    unreferencedGone = not (exists (blobPath goneRef)) && not (exists (blobPath orphanOld))
+    youngKept = exists (blobPath orphanYoung)
+    stillHits = hit keyNew && freed > 0
+
+    -- a failure in the middle of the sweep: a blob that cannot be removed. Entries went first and blobs
+    -- are removed only when no remaining entry refers to them, so what is left is consistent.
+    stuck = blob "orphan that cannot be removed"
+    other = blob "another orphan"
+    List.foreach cantor.test.makeOld [blobPath stuck, blobPath other]
+    stuckDir = Text.join "/" (dropLast (Text.split ?/ (blobPath stuck)))
+    _ = cantor.proc.runInherit "/bin/chmod" ["555", stuckDir]
+    failed = catch do cantor.gc.run root (30 * 86400) 86400 false
+    _ = cantor.proc.runInherit "/bin/chmod" ["755", stuckDir]
+    consistent = hit keyNew && exists (blobPath kept1) && exists (blobPath kept2)
+    [ check "a dry run reports and removes nothing" (untouched && dryReports)
+    , check "old plan-cache entries are removed one by one, new ones stay" planOk
+    , check "an old Action Cache entry is removed and a recent one stays" entriesOk
+    , check "blobs that a remaining entry refers to are kept" referencedKept
+    , check "blobs that no remaining entry refers to are removed" unreferencedGone
+    , check "a young blob is kept for the grace period" youngKept
+    , check "the remaining entry still hits after the run" stillHits
+    , check "a failure in the middle leaves every remaining entry with its blobs" (Either.isLeft failed || not (exists (blobPath stuck)) || consistent)
+    , check "after a failure in the middle the store is consistent" consistent
+    ]

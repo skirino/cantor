@@ -1,0 +1,86 @@
+use lib.base
+
+-- Retention and garbage collection of the local store (docs/spec/storage/retention-and-gc.md,
+-- docs/design/storage/local-store.md):
+--   plan-cache/   entries older than `keepSeconds` are removed, one by one (regenerable, references nothing)
+--   action-cache/ entries older than `keepSeconds` are removed (age = since written or last used)
+--   cas/          a blob is kept if a remaining Action Cache entry refers to it (through its outputs, trees,
+--                 stdout and stderr) or if it is younger than `graceSeconds`; the others are removed
+-- The remote store is not touched. unison-objects/ has no roots yet and is kept.
+-- Order matters for safety: entries go first, blobs last, and a blob is removed only if no remaining entry
+-- refers to it, so an interruption at any point leaves a store in which every entry still has its blobs.
+
+cantor.gc.names : Text ->{IO, Exception} [Text]
+cantor.gc.names dir =
+  if not (FilePath.exists (FilePath dir)) then []
+  else
+    last p = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText p)))
+    List.filter (n -> not (Text.startsWith "." n)) (List.map last (FilePath.directoryContents (FilePath dir)))
+
+-- The files two directories down: <dir>/<xx>/<name>
+cantor.gc.twoLevel : Text ->{IO, Exception} [Text]
+cantor.gc.twoLevel dir =
+  inside sub =
+    full = dir ++ "/" ++ sub
+    if FilePath.isDirectory (FilePath full) then List.map (n -> full ++ "/" ++ n) (cantor.gc.names full) else []
+  List.flatMap inside (cantor.gc.names dir)
+
+-- The plain files directly in a directory
+cantor.gc.oneLevel : Text ->{IO, Exception} [Text]
+cantor.gc.oneLevel dir = List.map (n -> dir ++ "/" ++ n) (cantor.gc.names dir)
+
+-- (removed, bytes) of the files older than `seconds`; with dryRun nothing is removed.
+cantor.gc.removeOlder : Boolean -> Nat -> [Text] ->{IO, Exception} (Nat, Nat)
+cantor.gc.removeOlder dryRun seconds paths =
+  step acc path = match acc with
+    (n, bytes) ->
+      if FilePath.isDirectory (FilePath path) || cantor.fs.ageSeconds path <= seconds then acc
+      else
+        size = FilePath.getSize (FilePath path)
+        if dryRun then () else FilePath.removeFile (FilePath path)
+        (n + 1, bytes + size)
+  List.foldLeft step (0, 0) paths
+
+cantor.gc.line : Text -> Boolean -> Nat -> Text
+cantor.gc.line what dryRun n =
+  what ++ ": " ++ (if dryRun then "would remove " else "removed ") ++ Nat.toText n
+
+-- Returns the lines to print (what was removed per store) and the number of bytes freed. Nothing is removed
+-- with dryRun.
+cantor.gc.run : Text -> Nat -> Nat -> Boolean ->{IO, Exception} ([Text], Nat)
+cantor.gc.run root keepSeconds graceSeconds dryRun =
+  store = cantor.Store.local root
+  -- plan-cache: entries are independent of each other and of every other store
+  planFiles = cantor.gc.oneLevel (root ++ "/plan-cache/compile") ++ cantor.gc.oneLevel (root ++ "/plan-cache/instantiation")
+  (planN, planBytes) = cantor.gc.removeOlder dryRun keepSeconds planFiles
+  -- leftovers of interrupted runs: working directories and scratch stores
+  leftovers = cantor.gc.oneLevel (root ++ "/plan-cache/tmp") ++ cantor.gc.oneLevel (root ++ "/sandbox") ++ cantor.gc.oneLevel (root ++ "/scratch")
+  (leftN, leftBytes) = cantor.gc.removeOlder dryRun 86400 (List.filter (p -> not (FilePath.isDirectory (FilePath p))) leftovers)
+  -- action-cache: old entries go
+  entries = cantor.gc.twoLevel (root ++ "/action-cache")
+  (acN, acBytes) = cantor.gc.removeOlder dryRun keepSeconds entries
+  -- cas: the roots are the remaining entries (with dryRun, those that are not about to go)
+  remaining = List.filter (p -> dryRun == false || cantor.fs.ageSeconds p <= keepSeconds) (cantor.gc.twoLevel (root ++ "/action-cache"))
+  referencedBy path =
+    decoded = catch do cantor.codec.decodeActionResult (FilePath.readFile (FilePath path))
+    match decoded with
+      Right result -> match catch do cantor.actionResult.referenced store result with
+        Right ds -> List.map (d -> cantor.Digest.toHex (cantor.Digest.content d)) ds
+        Left _ -> []
+      Left _ -> []
+  referenced = List.flatMap referencedBy remaining
+  live = Set.fromList referenced
+  blobs = cantor.gc.twoLevel (root ++ "/cas")
+  sweep acc path = match acc with
+    (n, bytes, kept) ->
+      name = Optional.getOrElse "" (List.last (Text.split ?/ path))
+      if Set.contains name live || cantor.fs.ageSeconds path <= graceSeconds then (n, bytes, kept + 1)
+      else
+        size = FilePath.getSize (FilePath path)
+        if dryRun then () else FilePath.removeFile (FilePath path)
+        (n + 1, bytes + size, kept)
+  (casN, casBytes, casKept) = List.foldLeft sweep (0, 0, 0) blobs
+  ([ cantor.gc.line "plan-cache" dryRun planN
+   , cantor.gc.line "leftovers" dryRun leftN
+   , cantor.gc.line "action-cache" dryRun acN
+   , cantor.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ], planBytes + leftBytes + acBytes + casBytes)

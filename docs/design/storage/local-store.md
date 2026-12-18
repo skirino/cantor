@@ -20,6 +20,20 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 - **Action Cache `store`**: If the entry is complete, it does not write (first write wins). An incomplete entry with missing outputs is replaced.
 - **Encoding**: An ActionResult is written in a format that arranges length-prefixed fields (the same encoding components as the canonical key material). A kind marker is placed at the start. `Value.load` does not check types, so it is not used for cache files.
 
+## Retention and GC
+
+Implementation: `src/56_gc.u`, command `cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]` (defaults 30 and 1). Corresponding spec: [retention and GC](../../spec/storage/retention-and-gc.md). It works on the local store only (`CANTOR_STORE`); the remote store has its own lifecycle (for R2, bucket lifecycle rules) and is not touched.
+
+- **plan-cache/**: `compile/` and `instantiation/` entries older than the limit are removed one by one (they reference nothing). Leftovers of interrupted runs (`plan-cache/tmp`, `sandbox`, `scratch`, older than a day) are removed too.
+- **action-cache/**: entries older than the limit are removed. Age is the modification time; a hit rewrites the entry if it is more than a day old, so the age says when it was last used (LRU).
+- **cas/**: the roots are the Action Cache entries that remain: everything such an entry refers to (outputs, the files of output trees, stdout, stderr) is kept. Any other blob is removed unless it is younger than the grace period (a build that is running now has put inputs and outputs that no entry refers to yet).
+- **unison-objects/**: kept (no roots are defined for it yet).
+- **Order and safety**: entries go first, blobs last, and a blob goes only if no remaining entry refers to it. An interruption (or an error such as a blob that cannot be removed) at any point therefore leaves a store in which every entry still has its blobs. A build that runs at the same time can at worst find that an entry it just wrote lost a blob that was unreferenced and older than the grace period at the moment of the mark: the lookup then treats the entry as incomplete (a miss), so the Action runs again; a result is never wrong.
+- `--dry-run` prints what would be removed and changes nothing. The counts per store go to standard output, the bytes freed to standard error.
+- Tests: `cantor.tests.gc` (including a blob that cannot be removed, in the middle of the sweep) and the e2e case `hello-gc`.
+
+Not done: a setting that runs it by itself, a size-based limit (only age), GC of the remote store, `unison-objects/`.
+
 ## Known limitations
 
 - Because it "checks for existence and then does `rename`", if multiple processes write the same key at the same time, first write wins is not strictly preserved. When multiple clients use the same store, mutual exclusion (a lock, or create-only writes via `link`) must be introduced.

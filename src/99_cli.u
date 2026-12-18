@@ -57,7 +57,7 @@ cantor.cli.notice line = match catch do Handle.putText Handle.stdErr (line ++ "\
   _ -> ()
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] <//package:name>... | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
 type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, labels : [Text] }
@@ -473,6 +473,34 @@ cantor.cli.query args =
         if List.isEmpty errors && List.isEmpty problems then 0 else 1
       else cantor.failUser (cantor.cli.queryUsage ++ "\n(unknown query: " ++ sub ++ ")")
 
+cantor.cli.gcUsage : Text
+cantor.cli.gcUsage = "usage: cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]"
+
+-- Frees space in the local store: old Action Cache and plan-cache entries, and the blobs that no
+-- remaining entry needs (docs/design/storage/local-store.md#retention-and-gc).
+cantor.cli.gc : [Text] ->{IO, Exception} Nat
+cantor.cli.gc args =
+  days name v = match Nat.fromText v with
+    Some n -> n
+    None -> cantor.failUser (name ++ " expects a number of days: " ++ v)
+  go : [Text] -> (Nat, Nat, Boolean) ->{Exception} (Nat, Nat, Boolean)
+  go rest acc = match (rest, acc) with
+    ([], _) -> acc
+    (["--dry-run"] ++ more, (k, g, _)) -> go more (k, g, true)
+    (["--keep-days", v] ++ more, (_, g, d)) -> go more (days "--keep-days" v, g, d)
+    (["--cas-grace-days", v] ++ more, (k, _, d)) -> go more (k, days "--cas-grace-days" v, d)
+    _ -> cantor.failUser cantor.cli.gcUsage
+  (keep, grace, dryRun) = go args (30, 1, false)
+  cwd = FilePath.toText (FilePath.getCurrentDirectory())
+  repo = match cantor.root.find cwd with
+    Some r -> r
+    None -> cantor.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+  root = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+  (lines, bytes) = cantor.gc.run root (keep * 86400) (grace * 86400) dryRun
+  List.foreach (l -> printLine l) lines
+  Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText bytes ++ " bytes\n")
+  0
+
 cantor.cli.setExit : Nat ->{IO} ()
 cantor.cli.setExit code = match cantor.cli.env "CANTOR_EXIT_FILE" with
   Some path ->
@@ -488,6 +516,7 @@ cantor.cli.run args = match args with
   "build" +: rest -> cantor.cli.build rest
   "test" +: rest -> cantor.cli.test rest
   "query" +: rest -> cantor.cli.query rest
+  "gc" +: rest -> cantor.cli.gc rest
   _ -> cantor.failUser cantor.cli.usage
 
 cantor.main : '{IO, Exception} ()

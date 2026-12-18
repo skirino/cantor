@@ -7,6 +7,7 @@ Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [
 ```text
 cantor build [-k|--keep-going] <//package:name>...
 cantor test  [-k|--keep-going] <//package:name>...
+cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
 cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 cantor version
 ```
@@ -14,6 +15,10 @@ cantor version
 - Multiple targets can be specified. The closure of their dependencies is built together, in dependency order.
 - By default, the build stops at the first failure. With `-k` (`--keep-going`), parts that do not depend on the failure continue, and targets that depend on a failed target become `[skipped]`.
 - Progress is printed to standard output per target as `[ran]`, `[cached]`, `[failed]`, `[skipped]`. The details of a failure (command, exit status, stdout, stderr) are printed to standard error as `error: ...`.
+
+## gc
+
+Frees space in the local store ([local store](../storage/local-store.md#retention-and-gc)): Action Cache and plan-cache entries older than `--keep-days` (default 30) go, then the blobs that no remaining entry needs and that are older than `--cas-grace-days` (default 1). `--dry-run` only reports. Exit status 0; 2 for a bad option.
 
 ## query
 

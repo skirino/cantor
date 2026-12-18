@@ -53,6 +53,14 @@ cantor.Store.objectKey kind d =
 cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
 cantor.Store.objectPath kind store d = cantor.Store.root store ++ "/" ++ cantor.Store.objectKey kind d
 
+-- Seconds since the file was last written (modification time; the store never changes a file in place,
+-- it writes a new one and renames it).
+cantor.fs.ageSeconds : Text ->{IO, Exception} Nat
+cantor.fs.ageSeconds path =
+  now = Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
+  modified = FilePath.getTimestamp.deprecated.v1 path
+  Int.truncate0 (Nat.toInt now Int.- Nat.toInt modified)
+
 cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
 cantor.cas.has store d =
   if FilePath.exists (FilePath (cantor.Store.objectPath "cas" store d)) then true

@@ -1,0 +1,1 @@
+gc --keep-days 0 --cas-grace-days 0
