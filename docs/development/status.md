@@ -38,7 +38,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
 - Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job). Parallel client-side I/O (remote store requests, package loading) is not done (see the lower-priority part of cantor-4dv).
-- Remote execution: broker authentication (cantor-06y), a deployed broker on Cloudflare (workerd spike done: `workerd-broker/`; needs `wss://`, hibernation, authentication), bulk upload of small files (cantor-xfw).
+- Remote execution: broker authentication (cantor-06y), a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs `wss://`, hibernation, authentication), bulk upload of small files (cantor-xfw).
 - Retention and GC of the stores (cantor-g7u).
 - Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).
 

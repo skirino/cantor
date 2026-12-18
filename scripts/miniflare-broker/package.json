@@ -1,5 +1,5 @@
 {
-  "name": "cantor-workerd-broker",
+  "name": "cantor-miniflare-broker",
   "private": true,
   "type": "module",
   "description": "Spike: the cantor broker as a Cloudflare Worker + Durable Object, run locally on workerd through Miniflare",
