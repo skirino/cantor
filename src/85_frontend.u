@@ -173,25 +173,140 @@ cantor.frontend.driverSource buildSource =
     ++ "    [out] -> cantor.frontend.write out (cantor.frontend.Package.Package targets " ++ expansionsTerm ++ ")\n"
     ++ "    _ -> cantor.fail \"driver: expected the output path\"\n"
 
+-- ---------------------------------------------------------------------------------------------
+-- Sharing definitions between packages (docs/design/language-rules/package-exports.md)
+-- A package may have an EXPORTS.u: Unison definitions (types, rules, `Target` values) that other
+-- packages can use. A BUILD.u (or an EXPORTS.u) asks for them with `-- cantor-import: //package`.
+-- A BUILD.u is compiled on its own, so the exports it needs are put in front of it in one file.
+-- Every name an EXPORTS.u defines starts with `pkg.<package path with dots>.`, which keeps the names
+-- of different packages apart without renaming anything.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.frontend.exportsPath : Text -> Text
+cantor.frontend.exportsPath package = cantor.package.path package "EXPORTS.u"
+
+-- The namespace of a package's exports: pkg.core.util for //core/util
+cantor.frontend.exportPrefix : Text -> Text
+cantor.frontend.exportPrefix package =
+  if package == "" then "pkg.root" else "pkg." ++ Text.join "." (Text.split ?/ package)
+
+cantor.frontend.validIdentifier : Text -> Boolean
+cantor.frontend.validIdentifier word = match Text.toCharList word with
+  [] -> false
+  c +: rest -> (isAlphaNum c && not (Char.toNat c >= 48 && Char.toNat c <= 57) || c == ?_) && List.all (x -> isAlphaNum x || x == ?_) rest
+
+-- The packages that a source imports: its `-- cantor-import: //package` lines.
+cantor.frontend.importsOf : Text ->{Exception} [Text]
+cantor.frontend.importsOf source =
+  marker = "-- cantor-import:"
+  parseOne line =
+    label = Text.trim (Text.drop (Text.size marker) line)
+    if Text.startsWith "//" label && cantor.label.validPackage (Text.drop 2 label) then Text.drop 2 label
+    else cantor.failUser ("invalid import (expected `-- cantor-import: //package`): " ++ line)
+  List.map parseOne (List.filter (l -> Text.startsWith marker l) (Text.split ?\n source))
+
+-- The names that the top level of an EXPORTS.u defines (declarations start in column 0).
+cantor.frontend.declaredNames : Text -> [Text]
+cantor.frontend.declaredNames source =
+  keywords = ["unique type ", "structural type ", "type ", "unique ability ", "structural ability ", "ability "]
+  nameOf line =
+    skipped = [" ", "--", "{", "use ", ">", "(", "namespace "]
+    if Text.isEmpty line || List.any (p -> Text.startsWith p line) skipped then None
+    else match List.find (k -> Text.startsWith k line) keywords with
+      Some k -> List.head (Text.split ?\s (Text.drop (Text.size k) line))
+      None -> List.head (Text.split ?\s line)
+  List.filterMap nameOf (Text.split ?\n source)
+
+cantor.frontend.checkExports : Text -> Text ->{Exception} ()
+cantor.frontend.checkExports package source =
+  if not (List.all cantor.frontend.validIdentifier (Text.split ?/ (if package == "" then "root" else package))) then
+    cantor.failUser ("//" ++ package ++ " cannot export definitions: the names of its path are not Unison identifiers")
+  else
+    prefix = cantor.frontend.exportPrefix package ++ "."
+    List.foreach (n ->
+      if Text.startsWith prefix n then ()
+      else cantor.failUser (cantor.frontend.exportsPath package ++ ": `" ++ n ++ "` must start with `" ++ prefix ++ "` (the definitions of an EXPORTS.u are named after their package)")) (cantor.frontend.declaredNames source)
+
+-- The segments of the file that a package's BUILD.u is compiled as: the exports it imports (and what
+-- those import), its own exports, then the BUILD.u. (label, text) in order.
+cantor.frontend.segments : Text -> Text ->{IO, Exception} [(Text, Text)]
+cantor.frontend.segments repo package =
+  readText path = Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/" ++ path)))
+  exists path = FilePath.exists (FilePath (repo ++ "/" ++ path))
+  buildPath = cantor.package.path package "BUILD.u"
+  own = if exists buildPath then readText buildPath else ""
+  -- visit: depth-first, dependencies first; stack detects a cycle, done is what is already placed
+  visit : [Text] -> ([Text], [(Text, Text)]) -> Text ->{IO, Exception} ([Text], [(Text, Text)])
+  visit stack acc target = match acc with
+    (done, placed) ->
+      if List.contains target done then acc
+      else if List.contains target stack then
+        cantor.failUser ("import cycle: " ++ Text.join " -> " (List.map (p -> "//" ++ p) (List.reverse (target +: stack))))
+      else
+        path = cantor.frontend.exportsPath target
+        if not (exists path) then
+          cantor.failUser ("//" ++ target ++ " has no " ++ path ++ " to import (imported by //" ++ Optional.getOrElse package (List.head stack) ++ ")")
+        else
+          text = readText path
+          cantor.frontend.checkExports target text
+          (done2, placed2) = List.foldLeft (visit (target +: stack)) (done, placed) (cantor.frontend.importsOf text)
+          (done2 :+ target, placed2 :+ (path, text))
+  fromBuild = List.foldLeft (visit []) ([], []) (cantor.frontend.importsOf own)
+  withOwn = if exists (cantor.frontend.exportsPath package) then visit [] fromBuild package else fromBuild
+  (_, placed) = withOwn
+  if exists buildPath then placed :+ (buildPath, own) else placed
+
+-- The file to compile, the BUILD.u alone (for the driver), and a note that says which lines come from
+-- which file (added to a compile error). With nothing to import the file is the BUILD.u unchanged.
+cantor.frontend.assemble : [(Text, Text)] -> (Text, Text, Text)
+cantor.frontend.assemble segs = match segs with
+  [(_, only)] -> (only, only, "")
+  _ ->
+    isUse l = Text.startsWith "use " l
+    uses = List.distinct (List.filter isUse (List.flatMap (cases (_, t) -> Text.split ?\n t) segs))
+    header = uses ++ [""]
+    body = cases (path, t) -> ["-- ==== " ++ path ++ " ===="] ++ List.map (l -> if isUse l then "" else l) (Text.split ?\n t)
+    parts = List.map (seg -> (at1 seg, body seg)) segs
+    noteLines : Nat -> [(Text, [Text])] -> [Text] -> [Text]
+    noteLines start rest acc = match rest with
+      [] -> acc
+      (path, ls) +: more ->
+        count = List.size ls
+        last = start + count Nat.- 1
+        noteLines (start + count) more (acc :+ ("  lines " ++ Nat.toText start ++ "-" ++ Nat.toText last ++ ": " ++ path))
+    notes = noteLines (List.size header + 1) parts []
+    combined = Text.join "\n" (header ++ List.flatMap at2 parts)
+    ownText = match List.last segs with
+      Some (_, t) -> t
+      None -> ""
+    (combined, ownText, "(the file that UCM compiled is assembled from:\n" ++ Text.join "\n" notes ++ ")")
+
+-- (the compiled file as bytes, the BUILD.u alone, the note)
+cantor.frontend.sourceOf : Text -> Text ->{IO, Exception} (Bytes, Text, Text)
+cantor.frontend.sourceOf repo package =
+  (combined, own, note) = cantor.frontend.assemble (cantor.frontend.segments repo package)
+  (Text.toUtf8 combined, own, note)
+
 -- Compiles BUILD.u (as bytes) to a bundle by running UCM on BUILD.u + the driver.
-cantor.frontend.compile : cantor.frontend.Config -> Text -> Bytes ->{IO, Exception} Bytes
-cantor.frontend.compile config workRoot buildSource =
+cantor.frontend.compile : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
+cantor.frontend.compile config workRoot source =
   cantor.frontend.ensureLibs config workRoot
-  cantor.frontend.compileChecked config workRoot buildSource
+  cantor.frontend.compileChecked config workRoot source
 
 -- Like compile, for when the pinned libraries have been checked already.
-cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> Bytes ->{IO, Exception} Bytes
-cantor.frontend.compileChecked config workRoot buildSource =
+cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
+cantor.frontend.compileChecked config workRoot source =
+  (buildSource, ownSource, note) = source
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
   outFile = dir ++ "/bundle"
-  FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.frontend.driverSource (Text.fromUtf8 buildSource))
+  FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.frontend.driverSource ownSource)
   ucmArgs = ["-C", cantor.frontend.Config.codebase config, "run.file", driverFile, "cantor.frontend.driver", outFile]
   (code, out, err) = cantor.proc.runInherit (cantor.frontend.Config.ucm config) ucmArgs
   result =
     if code == 0 && FilePath.exists (FilePath outFile) then Right (FilePath.readFile (FilePath outFile))
-    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ out ++ err)
+    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ out ++ err ++ (if note == "" then "" else "\n" ++ note))
   cantor.worker.rmrf dir
   match result with
     Right b -> b
@@ -281,15 +396,17 @@ cantor.frontend.precompile config store repo packages =
   missing package =
     buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
     if not (FilePath.exists (FilePath buildPath)) then None
-    else
-      source = FilePath.readFile (FilePath buildPath)
-      cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex (cantor.frontend.cacheKey fingerprint source)
-      if FilePath.exists (FilePath cachePath) then None else Some (package, source, cachePath)
+    else match catch do cantor.frontend.sourceOf repo package with
+      Left _ -> None
+      Right source ->
+        (combined, _, _) = source
+        cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex (cantor.frontend.cacheKey fingerprint combined)
+        if FilePath.exists (FilePath cachePath) then None else Some (package, source, cachePath)
   todo = List.filterMap missing packages
   if List.size todo < 2 then []
   else
     cantor.frontend.ensureLibs config workRoot
-    compileOne : (Text, Bytes, Text) ->{IO, Exception} (Text, Promise Boolean)
+    compileOne : (Text, (Bytes, Text, Text), Text) ->{IO, Exception} (Text, Promise Boolean)
     compileOne = cases (package, source, cachePath) ->
       done = Promise.new()
       _ = IO.concurrent.fork do
@@ -298,7 +415,7 @@ cantor.frontend.precompile config store repo packages =
           cantor.fs.writeAtomic cachePath bundle
         Promise.write_ done (Either.isRight ok)
       (package, done)
-    wave : [(Text, Bytes, Text)] -> [Text] ->{IO, Exception} [Text]
+    wave : [(Text, (Bytes, Text, Text), Text)] -> [Text] ->{IO, Exception} [Text]
     wave remaining acc =
       if List.isEmpty remaining then acc
       else
@@ -322,8 +439,9 @@ cantor.frontend.loadPackageX config store repo package configuration =
   buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
-    source = FilePath.readFile (FilePath buildPath)
-    key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) source
+    source = cantor.frontend.sourceOf repo package
+    (combined, _, _) = source
+    key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) combined
     cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
       pkg = cantor.frontend.decode (FilePath.readFile (FilePath cachePath))

@@ -78,3 +78,50 @@ cantor.tests.libpins = do
   , check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
   , check "full and abbreviated hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff" && not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#other"))
   ]
+
+-- Sharing definitions between packages (EXPORTS.u and `-- cantor-import:`).
+cantor.tests.exports : '{IO, Exception} [Result]
+cantor.tests.exports = do
+  withStore cases store ->
+    root = cantor.Store.root store
+    write path content =
+      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (root ++ "/" ++ path))))
+      FilePath.writeFileUtf8 (FilePath (root ++ "/" ++ path)) content
+    write "lib/EXPORTS.u" "use lib.base\n\nunique type pkg.lib.Info = Info Text\n\npkg.lib.word : pkg.lib.Info -> Text\npkg.lib.word = cases Info t -> t\n"
+    write "lib/BUILD.u" "use lib.base\ntargets _ = []\n"
+    write "mid/EXPORTS.u" "-- cantor-import: //lib\nuse lib.base\npkg.mid.twice : Text -> Text\npkg.mid.twice t = t ++ t\n"
+    write "mid/BUILD.u" "targets _ = []\n"
+    write "app/BUILD.u" "-- cantor-import: //mid\n-- cantor-import: //lib\nuse lib.base\ntargets _ = []\n"
+    write "solo/BUILD.u" "use lib.base\ntargets _ = []\n"
+    write "cycle/EXPORTS.u" "-- cantor-import: //cycle2\npkg.cycle.a = 1\n"
+    write "cycle2/EXPORTS.u" "-- cantor-import: //cycle\npkg.cycle2.b = 1\n"
+    write "cycle/BUILD.u" "targets _ = []\n"
+    write "bad/EXPORTS.u" "unique type Oops = Oops\n"
+    write "bad/BUILD.u" "targets _ = []\n"
+    write "noexp/BUILD.u" "-- cantor-import: //ghost\ntargets _ = []\n"
+    write "ghost/BUILD.u" "targets _ = []\n"
+    segs package = catch do cantor.frontend.segments root package
+    paths package = match segs package with
+      Right l -> Text.join "," (List.map at1 l)
+      Left _ -> "error"
+    failure package = match segs package with
+      Left f -> cantor.failureText f
+      Right _ -> ""
+    assembled = cantor.frontend.assemble [("a/EXPORTS.u", "use lib.base\nx = 1"), ("b/BUILD.u", "use lib.base\nuse cantor Label\ny = 2")]
+    (combined, own, note) = assembled
+    single = cantor.frontend.assemble [("p/BUILD.u", "use lib.base\ny = 2")]
+    [ check "imports are read from the pragma lines" (Text.join "," (cantor.frontend.importsOf "-- cantor-import: //a/b\nx = 1\n-- cantor-import: //c\n") == "a/b,c")
+    , check "an import that is not a package is an error" (Either.isLeft (catch do cantor.frontend.importsOf "-- cantor-import: a/b\n"))
+    , check "the exports of a package get the namespace of its path" (cantor.frontend.exportPrefix "core/util" == "pkg.core.util" && cantor.frontend.exportPrefix "" == "pkg.root")
+    , check "the declared names of an EXPORTS.u are found" (Text.join "," (cantor.frontend.declaredNames "use lib.base\nunique type pkg.a.T = T\npkg.a.f : T -> Nat\npkg.a.f x =\n  1\n-- c\n  indented = 1\n") == "pkg.a.T,pkg.a.f,pkg.a.f")
+    , check "a definition that is not named after the package is refused" (Text.contains "must start with `pkg.bad.`" (failure "bad"))
+    , check "dependencies come first, then the package's own exports, then its BUILD.u" (paths "mid" == "lib/EXPORTS.u,mid/EXPORTS.u,mid/BUILD.u")
+    , check "an export that is imported twice is placed once" (paths "app" == "lib/EXPORTS.u,mid/EXPORTS.u,app/BUILD.u")
+    , check "a package without imports or exports compiles its BUILD.u alone" (paths "solo" == "solo/BUILD.u")
+    , check "an import cycle is an error that names it" (Text.contains "import cycle: //cycle -> //cycle2 -> //cycle" (failure "cycle"))
+    , check "an import of a package without EXPORTS.u is an error" (Text.contains "//ghost has no ghost/EXPORTS.u" (failure "noexp"))
+    , check "the assembled file has the use lines once, at the top" (Text.startsWith "use lib.base\nuse cantor Label\n" combined && not (Text.contains "\nuse lib.base\nx" combined))
+    , check "the note says which lines come from which file" (Text.contains "a/EXPORTS.u" note && Text.contains "b/BUILD.u" note && own == "use lib.base\nuse cantor Label\ny = 2")
+    , check "a single segment is left unchanged" (match single with
+        (c, o, n) -> c == "use lib.base\ny = 2" && o == c && n == "")
+    ]

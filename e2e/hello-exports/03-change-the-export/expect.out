@@ -1,0 +1,6 @@
+[frontend] compiled app/BUILD.u
+[frontend] compiled lib/BUILD.u
+[ran]     //lib:greeter
+[ran]     //app:shout
+built //app:shout
+  $WORK/cantor-out/app/shout/out.txt

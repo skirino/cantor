@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec Target.new
+
+-- The public information of a greeter: the word, known at plan time, and the file that holds it.
+unique type pkg.lib.GreeterInfo = GreeterInfo Text cantor.ArtifactRef
+
+unique type pkg.lib.OtherInfo = OtherInfo Text
+
+-- A rule: an ordinary function that returns a Target with its typed information.
+pkg.lib.greeter : Text -> cantor.Target pkg.lib.GreeterInfo
+pkg.lib.greeter word =
+  me = Label "//lib:greeter"
+  new me []
+    (ActionSpec ["/bin/sh", "-c", "echo " ++ word ++ " > word.txt"] [] ["word.txt"] [] cantor.platform false 60)
+    ["word.txt"] None (GreeterInfo word (OutputRef me "word.txt"))
+
+pkg.lib.other : cantor.Target pkg.lib.OtherInfo
+pkg.lib.other =
+  new (Label "//lib:other") []
+    (ActionSpec ["/bin/sh", "-c", "echo x > x.txt"] [] ["x.txt"] [] cantor.platform false 60)
+    ["x.txt"] None (OtherInfo "x")

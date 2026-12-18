@@ -1,0 +1,6 @@
+[frontend] cached   app/BUILD.u
+[frontend] cached   lib/BUILD.u
+[cached]  //lib:greeter
+[cached]  //app:shout
+built //app:shout
+  $WORK/cantor-out/app/shout/out.txt
