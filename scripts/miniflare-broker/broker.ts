@@ -4,8 +4,8 @@
 //
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
-//   client -> broker   hello-client | submit id platform lease request
-//   worker -> broker   hello-worker platform version | done id response
+//   client -> broker   hello-client token | submit id platform lease request
+//   worker -> broker   hello-worker platform version token | done id response
 //   broker -> worker   run id request | cancel | rejected reason
 //   broker -> client   welcome limit | result id response |
 //                      waiting platform registered busy queued others ahead
@@ -18,9 +18,12 @@ interface Env {
   WAIT_SECONDS?: string;
   LIMIT?: string;
   REPORT_SECONDS?: string;
+  // comma separated; both or neither (neither: an open broker). Secrets in a deployment.
+  CLIENT_TOKENS?: string;
+  WORKER_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 const MAX_ATTEMPTS = 3;
 
 const enc = new TextEncoder();
@@ -101,11 +104,38 @@ export class Broker {
   waitSeconds: number;
   limit: number; // jobs in flight per connection
   reportSeconds: number;
+  clientTokens: Set<string> | null = null; // SHA-256 hashes (hex); null: open
+  workerTokens: Set<string> | null = null;
 
   constructor(_state: unknown, env: Env) {
     this.waitSeconds = Number(env.WAIT_SECONDS ?? "5");
     this.limit = Number(env.LIMIT ?? "128");
     this.reportSeconds = Number(env.REPORT_SECONDS ?? "3");
+    this.tokensReady = this.loadTokens(env);
+  }
+
+  tokensReady: Promise<void>;
+
+  async hash(token: string): Promise<string> {
+    const d = await crypto.subtle.digest("SHA-256", enc.encode(token));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async loadTokens(env: Env) {
+    const list = (v?: string) => (v ?? "").split(",").map((t) => t.trim()).filter((t) => t !== "");
+    const clients = list(env.CLIENT_TOKENS);
+    const workers = list(env.WORKER_TOKENS);
+    if (clients.length === 0 && workers.length === 0) return;
+    if (clients.length === 0 || workers.length === 0) {
+      throw new Error("set both CLIENT_TOKENS and WORKER_TOKENS, or neither");
+    }
+    this.clientTokens = new Set(await Promise.all(clients.map((t) => this.hash(t))));
+    this.workerTokens = new Set(await Promise.all(workers.map((t) => this.hash(t))));
+  }
+
+  // Tokens are compared as hashes: a comparison reveals nothing of the secret.
+  async authorized(allowed: Set<string> | null, token: string): Promise<boolean> {
+    return allowed === null || allowed.has(await this.hash(token));
   }
 
   async fetch(_request: Request): Promise<Response> {
@@ -113,9 +143,10 @@ export class Broker {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
     const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0 };
-    server.addEventListener("message", (ev: MessageEvent) => {
+    server.addEventListener("message", async (ev: MessageEvent) => {
       try {
-        this.onMessage(conn, new Uint8Array(ev.data as ArrayBuffer));
+        await this.tokensReady;
+        await this.onMessage(conn, new Uint8Array(ev.data as ArrayBuffer));
       } catch (e) {
         this.drop(conn);
       }
@@ -134,17 +165,25 @@ export class Broker {
     }
   }
 
-  onMessage(conn: Conn, data: Uint8Array) {
+  async onMessage(conn: Conn, data: Uint8Array) {
     const r = new Reader(data);
     const tag = r.text();
     if (conn.kind === "new") {
       if (tag === "hello-worker") {
         const platform = r.text();
         const version = r.nat();
-        if (version !== PROTOCOL_VERSION) {
-          this.send(conn, concat([text("rejected"), text(`protocol version ${version} is not supported (the broker speaks ${PROTOCOL_VERSION})`)]));
+        const token = r.at < data.length ? r.text() : "";
+        const reject = (reason: string) => {
+          this.send(conn, concat([text("rejected"), text(reason)]));
           conn.closed = true;
           conn.ws.close(1000, "rejected");
+        };
+        if (version !== PROTOCOL_VERSION) {
+          reject(`protocol version ${version} is not supported (the broker speaks ${PROTOCOL_VERSION})`);
+          return;
+        }
+        if (!(await this.authorized(this.workerTokens, token))) {
+          reject("unauthorized: the worker token is missing or wrong");
           return;
         }
         conn.kind = "worker";
@@ -153,6 +192,13 @@ export class Broker {
         this.workers.get(platform)!.add(conn);
         this.dispatch(platform);
       } else {
+        const token = r.at < data.length ? r.text() : "";
+        if (!(await this.authorized(this.clientTokens, token))) {
+          this.send(conn, concat([text("rejected"), text("unauthorized: the client token is missing or wrong")]));
+          conn.closed = true;
+          conn.ws.close(1000, "rejected");
+          return;
+        }
         conn.kind = "client";
         this.send(conn, concat([text("welcome"), nat(this.limit)]));
         conn.reportTimer = setInterval(() => this.reportWaiting(conn), this.reportSeconds * 1000);

@@ -24,6 +24,7 @@ class Reader {
 
 const { mf, port } = await startBroker({ waitSeconds: 1, reportSeconds: 1 });
 const small = await startBroker({ waitSeconds: 1, limit: 2 });
+const secured = await startBroker({ waitSeconds: 1, clientTokens: "client-secret,ci-secret", workerTokens: "worker-secret" });
 
 function connect(p = port) {
   return new Promise((resolve, reject) => {
@@ -53,15 +54,15 @@ function connect(p = port) {
   });
 }
 
-const client = async (p = port) => {
+const client = async (p = port, token = "") => {
   const c = await connect(p);
-  c.send(text("hello-client"));
+  c.send(concat([text("hello-client"), text(token)]));
   const welcome = new Reader(await c.next());
   assert.equal(welcome.text(), "welcome");
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 2) => { const w = await connect(); w.send(concat([text("hello-worker"), text(platform), nat(version)])); return w; };
+const worker = async (platform, version = 3, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -257,7 +258,34 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   ok("a job that waits is told why");
 }
 
+// authentication: the token of the role is needed, a client token does not make a worker and the other way round
+{
+  const rejection = async (c) => {
+    const r = new Reader(await c.next());
+    assert.equal(r.text(), "rejected");
+    return r.text();
+  };
+  const noToken = await connect(secured.port);
+  noToken.send(concat([text("hello-client"), text("")]));
+  assert.match(await rejection(noToken), /unauthorized: the client token/);
+  const workerAsClient = await connect(secured.port);
+  workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
+  assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
+  assert.match(await rejection(await worker("p", 3, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 3, secured.port, "client-secret")), /unauthorized: the worker token/);
+  // the right tokens work together
+  const w = await worker("sec", 3, secured.port, "worker-secret");
+  const c = await client(secured.port, "ci-secret");
+  submit(c, 0, "sec", 60, enc.encode("secured"));
+  const run = parseRun(await w.next());
+  done(w, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w.close(); c.close();
+  ok("tokens are required, of the right role, and then the broker works");
+}
+
 await mf.dispose();
 await small.mf.dispose();
+await secured.mf.dispose();
 console.log("WORKERD BROKER OK");
 process.exit(0);

@@ -5,14 +5,14 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 
-export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3 } = {}) {
+export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3, clientTokens = "", workerTokens = "" } = {}) {
   const source = readFileSync(fileURLToPath(new URL("./broker.ts", import.meta.url)), "utf8");
   const mf = new Miniflare({
     modules: true,
     script: stripTypeScriptTypes(source),
     compatibilityDate: "2025-01-01",
     durableObjects: { BROKER: "Broker" },
-    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds) },
+    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds), CLIENT_TOKENS: clientTokens, WORKER_TOKENS: workerTokens },
     host: "127.0.0.1",
     port,
   });
@@ -26,6 +26,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     waitSeconds: Number(process.env.WAIT_SECONDS ?? 5),
     limit: Number(process.env.LIMIT ?? 128),
     reportSeconds: Number(process.env.REPORT_SECONDS ?? 3),
+    clientTokens: process.env.CANTOR_BROKER_CLIENT_TOKENS ?? "",
+    workerTokens: process.env.CANTOR_BROKER_WORKER_TOKENS ?? "",
   });
   console.log(`listening ${port}`);
   process.stdin.resume();

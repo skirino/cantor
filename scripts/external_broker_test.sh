@@ -45,4 +45,20 @@ echo "$out" | grep -q "cannot connect to the broker 127.0.0.1:1" || { echo "FAIL
 # so is a malformed endpoint
 if out="$("$DEV/bin/cantor" build --broker nonsense //hello:shout 2>&1)"; then echo "FAIL" >&2; exit 1; fi
 echo "$out" | grep -q "host:port" || { echo "FAIL: expected the endpoint error: $out" >&2; exit 1; }
+# a broker with tokens: a build needs the client token, the worker needs the worker token
+printf 'secret\n' > hello/input.txt
+port2="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=ci-token CANTOR_BROKER_WORKER_TOKENS=pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port2" 3 >"$work/broker2.out" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/broker2.out" 2>/dev/null && break; sleep 0.1; done
+if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)"; then echo "FAIL: built without a token" >&2; exit 1; fi
+echo "$out" | grep -q "the broker rejected this client: unauthorized" || { echo "FAIL: expected the unauthorized error: $out" >&2; exit 1; }
+if out="$(CANTOR_BROKER_TOKEN=pool-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)"; then echo "FAIL: a worker token was taken for a client token" >&2; exit 1; fi
+CANTOR_WORKER_TOKEN=wrong "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port2" "$platform" >"$work/worker2.out" 2>&1 || true
+grep -q "the broker rejected this worker: unauthorized" "$work/worker2.out" || { echo "FAIL: expected the worker to be rejected: $(cat "$work/worker2.out")" >&2; exit 1; }
+CANTOR_WORKER_TOKEN=pool-token "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port2" "$platform" >"$work/worker3.out" 2>&1 &
+pids+=($!)
+sleep 1
+out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)" || { echo "FAIL: build with the tokens: $out" >&2; cat "$work/worker3.out" >&2; exit 1; }
+echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran with the tokens: $out" >&2; exit 1; }
 echo "EXTERNAL BROKER OK"

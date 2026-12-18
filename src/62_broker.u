@@ -15,18 +15,25 @@ use lib.base
 -- ---------------------------------------------------------------------------------------------
 
 cantor.broker.helloClient : Bytes
-cantor.broker.helloClient = cantor.canon.text "hello-client"
+cantor.broker.helloClient = cantor.broker.helloClientWith ""
+
+-- A client announces itself with its token (empty when the broker is open).
+cantor.broker.helloClientWith : Text -> Bytes
+cantor.broker.helloClientWith token = cantor.canon.text "hello-client" Bytes.++ cantor.canon.text token
 
 -- Version of the messages between broker, workers and clients. A worker that announces another
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.broker.protocolVersion : Nat
--- (written as a sum: a bare `2` is lib.base's Map.internal.ratio, see maxAttempts)
-cantor.broker.protocolVersion = 1 Nat.+ 1
+-- (written as a sum: a bare `3` is lib.base's Map.internal.delta, see maxAttempts)
+cantor.broker.protocolVersion = 2 Nat.+ 1
 
 -- A worker announces the id of its platform and base environment (cantor.platform.fullId) and the protocol version.
 cantor.broker.helloWorker : Text -> Nat -> Bytes
-cantor.broker.helloWorker platformId version =
-  cantor.canon.text "hello-worker" Bytes.++ cantor.canon.text platformId Bytes.++ cantor.canon.nat version
+cantor.broker.helloWorker platformId version = cantor.broker.helloWorkerWith platformId version ""
+
+cantor.broker.helloWorkerWith : Text -> Nat -> Text -> Bytes
+cantor.broker.helloWorkerWith platformId version token =
+  cantor.canon.text "hello-worker" Bytes.++ cantor.canon.text platformId Bytes.++ cantor.canon.nat version Bytes.++ cantor.canon.text token
 
 cantor.broker.rejected : Text -> Bytes
 cantor.broker.rejected reason = cantor.canon.text "rejected" Bytes.++ cantor.canon.text reason
@@ -105,14 +112,32 @@ unique type cantor.broker.State =
   , served : TVar (Map Nat Nat)
   , running : TVar (Map Nat cantor.broker.Running)
   , limit : Nat
-  , reportSeconds : Nat }
+  , reportSeconds : Nat
+  , clientTokens : Optional [Bytes]
+  , workerTokens : Optional [Bytes] }
 
 cantor.broker.defaultLimit : Nat
 cantor.broker.defaultLimit = 128
 
 cantor.broker.State.newWith : Nat -> Nat ->{IO} cantor.broker.State
 cantor.broker.State.newWith limit reportSeconds =
-  cantor.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) limit reportSeconds
+  cantor.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) limit reportSeconds None None
+
+-- The hash of a token: tokens are kept and compared as hashes, so a comparison reveals nothing of the secret.
+cantor.broker.tokenHash : Text -> Bytes
+cantor.broker.tokenHash t = crypto.hashBytes HashAlgorithm.Sha2_256 (Text.toUtf8 t)
+
+-- Authentication is on when tokens are set: a connection must present one of the tokens of its role
+-- (clients and workers have different tokens, so a client cannot take jobs and a worker cannot submit them).
+cantor.broker.State.withTokens : [Text] -> [Text] -> cantor.broker.State -> cantor.broker.State
+cantor.broker.State.withTokens clientTokens workerTokens state =
+  cantor.broker.State.workerTokens.set (Some (List.map cantor.broker.tokenHash workerTokens))
+    (cantor.broker.State.clientTokens.set (Some (List.map cantor.broker.tokenHash clientTokens)) state)
+
+cantor.broker.authorized : Optional [Bytes] -> Text -> Boolean
+cantor.broker.authorized allowed token = match allowed with
+  None -> true
+  Some hashes -> List.any (h -> h == cantor.broker.tokenHash token) hashes
 
 cantor.broker.State.new : '{IO} cantor.broker.State
 cantor.broker.State.new = do cantor.broker.State.newWith cantor.broker.defaultLimit 3
@@ -346,12 +371,22 @@ cantor.broker.serveConnection state waitSeconds socket =
         (tag, r0) = cantor.codec.readText hello
         if tag == "hello-worker" then
           (platform, r1) = cantor.codec.readText r0
-          (version, _) = cantor.codec.readNat r1
-          if version == cantor.broker.protocolVersion then ("worker", platform)
-          else
+          (version, r2) = cantor.codec.readNat r1
+          token = match catch do cantor.codec.readText r2 with
+            Right (t, _) -> t
+            Left _ -> ""
+          if version != cantor.broker.protocolVersion then
             ("rejected", "protocol version " ++ Nat.toText version ++ " is not supported (the broker speaks "
               ++ Nat.toText cantor.broker.protocolVersion ++ ")")
-        else ("client", "")
+          else if not (cantor.broker.authorized (cantor.broker.State.workerTokens state) token) then
+            ("rejected", "unauthorized: the worker token is missing or wrong")
+          else ("worker", platform)
+        else
+          token = match catch do cantor.codec.readText r0 with
+            Right (t, _) -> t
+            Left _ -> ""
+          if cantor.broker.authorized (cantor.broker.State.clientTokens state) token then ("client", "")
+          else ("rejected", "unauthorized: the client token is missing or wrong")
       match r with
         Right ("rejected", reason) ->
           _ = catch do cantor.net.writeFrame socket (cantor.broker.rejected reason)
@@ -398,19 +433,33 @@ cantor.broker.defaultInFlight = 64
 cantor.broker.Client.connect : Text -> Text ->{IO, Exception} cantor.broker.Client
 cantor.broker.Client.connect host port = cantor.broker.Client.connectWith host port cantor.broker.defaultInFlight (line -> ()) 5
 
+-- The token for the broker: CANTOR_BROKER_TOKEN (the environment, not a settings file: the file is committed).
+cantor.broker.envToken : Text ->{IO} Text
+cantor.broker.envToken name = match catch do IO.getEnv name with
+  Right t -> t
+  Left _ -> ""
+
 -- ownLimit: the client's own limit on jobs in flight. notify: told why jobs wait (lines of text, not
 -- more often than every `noticeSeconds`).
 cantor.broker.Client.connectWith : Text -> Text -> Nat -> (Text ->{IO} ()) -> Nat ->{IO, Exception} cantor.broker.Client
 cantor.broker.Client.connectWith host port ownLimit notify noticeSeconds =
+  cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds (cantor.broker.envToken "CANTOR_BROKER_TOKEN")
+
+-- With an explicit token.
+cantor.broker.Client.connectAs : Text -> Text -> Nat -> (Text ->{IO} ()) -> Nat -> Text ->{IO, Exception} cantor.broker.Client
+cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
   link = cantor.net.Link.connect host port
   out = cantor.net.Out.new link
-  cantor.net.Out.send out cantor.broker.helloClient
+  cantor.net.Out.send out (cantor.broker.helloClientWith token)
   brokerLimit = match cantor.net.Link.read link with
     Some msg ->
       (tag, r0) = cantor.codec.readText msg
       if tag == "welcome" then
         (n, _) = cantor.codec.readNat r0
         n
+      else if tag == "rejected" then
+        (reason, _) = cantor.codec.readText r0
+        cantor.failUser ("the broker rejected this client: " ++ reason)
       else cantor.fail "the broker did not welcome the client (is it an older cantor-broker?)"
     None -> cantor.fail "the broker closed the connection"
   limit = if ownLimit < brokerLimit then ownLimit else brokerLimit
@@ -538,8 +587,13 @@ cantor.worker.connectLoop store host port platformId =
 -- With an explicit protocol version (tests use a wrong one).
 cantor.worker.connectLoopAs : cantor.Store -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
 cantor.worker.connectLoopAs store host port platformId version =
+  cantor.worker.connectLoopWith store host port platformId version (cantor.broker.envToken "CANTOR_WORKER_TOKEN")
+
+-- With an explicit token (the default is CANTOR_WORKER_TOKEN).
+cantor.worker.connectLoopWith : cantor.Store -> Text -> Text -> Text -> Nat -> Text ->{IO, Exception} ()
+cantor.worker.connectLoopWith store host port platformId version token =
   link = cantor.net.Link.connect host port
-  cantor.net.Link.write link (cantor.broker.helloWorker platformId version)
+  cantor.net.Link.write link (cantor.broker.helloWorkerWith platformId version token)
   -- the running job's cancel signal and completion; the job runs in its own thread so that this
   -- loop notices when the connection closes (the build tool was interrupted, the broker went
   -- away) and then kills the running command instead of letting it run on
@@ -599,7 +653,17 @@ cantor.broker.main = do
       reportSeconds = match more with
         [_, r] ++ _ -> Optional.getOrElse 3 (Nat.fromText r)
         _ -> 3
-      state = cantor.broker.State.newWith limit reportSeconds
+      -- tokens: CANTOR_BROKER_CLIENT_TOKENS and CANTOR_BROKER_WORKER_TOKENS, comma separated (the environment,
+      -- so that they are not on the command line). Both or neither: with none the broker is open.
+      tokens name = List.filter (t -> t != "") (List.map Text.trim (Text.split ?, (cantor.broker.envToken name)))
+      clientTokens = tokens "CANTOR_BROKER_CLIENT_TOKENS"
+      workerTokens = tokens "CANTOR_BROKER_WORKER_TOKENS"
+      base = cantor.broker.State.newWith limit reportSeconds
+      state =
+        if List.isEmpty clientTokens && List.isEmpty workerTokens then base
+        else if List.isEmpty clientTokens || List.isEmpty workerTokens then
+          cantor.failUser "set both CANTOR_BROKER_CLIENT_TOKENS and CANTOR_BROKER_WORKER_TOKENS, or neither (an open broker)"
+        else cantor.broker.State.withTokens clientTokens workerTokens base
       (listening, portNumber) = cantor.broker.listen host port
       printLine ("listening " ++ Nat.toText portNumber)
       _ = IO.concurrent.fork do cantor.broker.acceptLoop state waitSeconds listening
@@ -631,7 +695,12 @@ cantor.pool.readLine h =
 -- ("127.0.0.1", or the host's name from inside a container).
 cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
 cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds ownLimit notify =
-  (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds]
+  -- the pool's broker only takes connections that know a token made for this build (another process of
+  -- the machine could otherwise connect to the port)
+  clientToken = Text.fromUtf8 (Bytes.toBase16 (cantor.ws.randomBytes 11 16))
+  workerToken = Text.fromUtf8 (Bytes.toBase16 (cantor.ws.randomBytes 12 16))
+  brokerArgs = ["CANTOR_BROKER_CLIENT_TOKENS=" ++ clientToken, "CANTOR_BROKER_WORKER_TOKENS=" ++ workerToken, brokerExe, "127.0.0.1", "0", Nat.toText waitSeconds]
+  (stdin, stdout, _, broker) = IO.Process.start "/usr/bin/env" brokerArgs
   Handle.setBuffering stdin BufferMode.NoBuffering
   line = cantor.pool.readLine stdout
   port = match Text.split ?\s line with
@@ -639,11 +708,11 @@ cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers wait
     _ -> cantor.fail ("the broker did not start: " ++ line)
   startWorker _ =
     (wi, _, _, p) = match workerCmd with
-      exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform])
+      exe +: leading -> IO.Process.start "/usr/bin/env" (["CANTOR_WORKER_TOKEN=" ++ workerToken, exe] ++ leading ++ [storeRoot, workerHost ++ ":" ++ port, platform])
       [] -> cantor.fail "no worker command"
     p
   procs = List.map startWorker (List.range 0 workers)
-  client = cantor.broker.Client.connectWith "127.0.0.1" port ownLimit notify 5
+  client = cantor.broker.Client.connectAs "127.0.0.1" port ownLimit notify 5 clientToken
   cantor.pool.Pool.Pool stdin broker procs client
 
 cantor.pool.client : cantor.pool.Pool -> cantor.broker.Client

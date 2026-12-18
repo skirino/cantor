@@ -35,8 +35,16 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 - The broker tells the clients that submit to it apart, by connection, so that it can share the workers among them fairly ([sharing a broker and workers](../execution/scheduling.md#sharing-a-broker-and-workers)). That requirement also needs from the protocol: the limit on the jobs in flight that the broker tells a client when it connects, the refusal of a submission beyond it, dropping the waiting jobs of a client that went away, and the information that explains the wait of a job that is waiting.
 - lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate execution across multiple clients and the semantics at the time of result publication are undecided.
 - Schema evolution of the payload is not brought into the broker.
-- Broker protocol versioning, authentication, permissions, and runtime / codec compatibility are managed separately. A Unison definition hash is not treated as replacing all of these operational versions.
+- Broker protocol versioning and runtime / codec compatibility are managed separately; authentication and roles are in [authentication and roles](#authentication-and-roles). A Unison definition hash is not treated as replacing all of these operational versions.
 - The digest / size / codec and so on of an object reference follow [object references](object-references.md).
+
+## Authentication and roles
+
+- A broker that can be reached from outside the machine it runs on accepts only authenticated connections. A client (a build tool) and a worker each prove, when they connect, that they are allowed to use the broker; a connection that does not is rejected, with a reason that names what is missing, before it can see or change anything (queues, other clients' jobs, who else is connected).
+- The two roles are separate. A credential that lets a client submit jobs does not let its holder register as a worker (and so receive other clients' Action objects), and a worker's credential does not let its holder submit jobs.
+- Credentials are not part of the committed [settings](../build-sources/settings.md), of an Action, or of an Action key. They can be revoked without changing any of those.
+- A broker started only for one build, by that build, on the same machine accepts only the processes that build started: another process of the machine, which can reach a loopback port, is not allowed to use it.
+- Authentication proves who is connecting; it does not protect the credentials in transit. A broker that is reached over a network that is not trusted is reached through an encrypted channel.
 
 ## Current status of schema and version
 
@@ -44,14 +52,14 @@ The field list in this spec shows the necessary concepts and is not a finalized 
 
 At implementation time, given that this is an external process boundary, explicit protocol versioning and runtime validation are provided. On the other hand, the schema version of Unison objects, the protocol version of the broker envelope, and the runtime / codec version are not conflated into a single number.
 
-Authentication and permissions are likewise not assumed to be resolved automatically from ownership of references or the meaning of Actions, and are managed separately as operational design of the broker / storage.
+Permissions are likewise not assumed to be resolved automatically from ownership of references or the meaning of Actions, and are managed separately as operational design of the broker / storage.
 
 ## Unverified assumptions and open questions
 
 - Assignment of job IDs, handling of attempts, and the scope of dedup of duplicate Actions.
 - Result consistency on worker crash, missing object, and deserialize failure.
 - The concrete message / error schema and wire encoding that express the above.
-- Concrete operational methods for exchanging protocol versions and for authentication and permissions.
+- Concrete operational methods for exchanging protocol versions; finer permissions than a role (per platform, per team) and how credentials are issued and rotated.
 
 Because failure cases are left undesigned, this spec does not define any particular failure as "always re-runnable" or "always a failure".
 
