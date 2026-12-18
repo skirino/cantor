@@ -59,6 +59,27 @@ Within one build, Actions with the same Action key are **executed only once**. W
 - If no worker for the target platform is registered and none appears after a certain time, it is an error. The waiting time can be set in the [settings](../build-sources/settings.md).
 - While the local worker is in the middle of starting up, it waits until registered ([local execution](local-execution.md)).
 
+## Sharing a broker and workers
+
+A broker and its workers can be shared by several clients at the same time, for example the build tools of the members of a team and CI runners. The clients do not coordinate with each other; what keeps them from harming one another is the broker, with a limit on the client side as a safeguard.
+
+**Fairness at the broker.**
+
+- When more jobs are waiting for a platform than there are free workers for it, the broker hands free workers to the clients that have waiting jobs in turn, so that each such client gets about the same share, however many jobs each has submitted. A client that submits thousands of jobs does not make another client's single job wait behind all of them.
+- Capacity is not reserved. A client that is alone, or whose competitors have nothing waiting, can use every worker ([work conserving](https://en.wikipedia.org/wiki/Work-conserving_scheduler)). Fairness matters only while jobs wait.
+- The jobs of one client are handed out in the order that the client submitted them.
+- A running job is not preempted to make room for another client's job. The share is counted in jobs, not in their expected duration.
+- There are no priority classes: a person and a CI runner are clients like any other. Priorities and weights are not part of this version of the requirements.
+- Waiting for a free worker, including waiting because other clients are served in turn, is a normal wait. The error for a platform without any registered worker ([waiting for workers](#waiting-for-workers)) is not caused by it.
+- When a client disconnects, its jobs that are still waiting are dropped without being run, and its running jobs are stopped as described under [interruption](#abnormal-cases). A client that has gone away does not keep using workers.
+
+**Limit on the client side.**
+
+- The build tool limits the number of jobs it has submitted and that have not finished (in flight). A ready Action beyond the limit waits in the build tool and is submitted, in the order in which it became ready, when a job finishes. An Action that is waiting for its dependencies is not submitted, so the limit cannot stall a build.
+- The limit has a default and can be set in the [settings](../build-sources/settings.md) and for a single run. It is a setting of how a build runs, not of what it builds: it does not enter an Action key and does not change a result.
+- The limit is a safeguard, not the mechanism of fairness: fairness is guaranteed by the broker whatever the clients do (a client without a limit, or with a large one, cannot take more than its share while others wait). The limit also bounds the work that the broker must keep for one client.
+- An Action that several targets share within a build ([executed only once](#duplicate-actions-within-the-same-build)) counts once.
+
 ## Abnormal cases
 
 Actions are hermetic, outputs remain only inside the worker's sandbox, and publication to the cache is only on success and first write wins ([Action Cache](../caching/action-cache-identity.md)). Therefore, running an Action again does not change the meaning of the result. On this premise, the following is defined.
@@ -72,6 +93,11 @@ Actions are hermetic, outputs remain only inside the worker's sandbox, and publi
 
 ## Unverified assumptions and open questions
 
+- What a "client" is for fairness: a connection (one build run), or the party that the broker knows through authentication (a user, a CI runner). With a connection, one person who runs two builds gets two shares; with an authenticated party, they get one. The requirement above says "client" and does not fix this; it depends on [authentication](../distribution/broker-protocol.md) of clients.
+- Whether capacity should be divided between groups (the team and CI) or weighted, and whether fairness should account for the expected duration of jobs (the timeout is known) instead of counting them.
+- Whether the broker also bounds the jobs that one client may have waiting, and what a client then sees (the submission is held, or it fails).
+- The default of the limit on the client side, and whether it follows what the broker says about its capacity.
+- Whether a client can see why a job is waiting (its place, the other clients' load).
 - Confirm the termination conditions, the inspection range of the necessary closure, and cache efficiency when evaluation, dynamic expansion, and execution overlap.
 - Handling of storage abnormalities (cannot connect, write fails). The case where the connection to object storage is lost midway through a build.
 - Reaping child processes (how to stop grandchild processes created by a command upon cancellation or timeout).

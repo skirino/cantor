@@ -17,7 +17,7 @@ Examples of settings:
 
 - Defaults for [configuration setting values](../execution/platform.md#structure-of-the-configuration) (such as the specification of environment variables passed to Actions)
 - The remote-execution broker and the object storage endpoint
-- Machine-specific values such as the cache location and the degree of parallelism
+- Machine-specific values such as the cache location and the degree of parallelism, including the limit on the jobs one build keeps in flight at the broker ([sharing a broker and workers](../execution/scheduling.md#sharing-a-broker-and-workers))
 - [How the cache is used](../caching/cache-usage.md) (read-write / read-only / not used), the time to wait for workers, and whether to use remote execution
 
 ## Pinning the cantor-build version

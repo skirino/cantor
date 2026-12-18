@@ -32,6 +32,7 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 
 - The job ID / attempt are treated as concepts necessary for controlling and observing the same job. Retry conditions and completion conditions are not defined here.
 - The worker pool / scheduling requirements express the requirements needed for routing. The platform (the target platform of the configuration) is included, and the broker dispatches only to matching workers. It is not used to interpret language rules or Providers. One broker accepts connections from multiple clients and workers with different configurations ([supported platforms](../execution/platform.md)).
+- The broker tells the clients that submit to it apart, so that it can share the workers among them fairly ([sharing a broker and workers](../execution/scheduling.md#sharing-a-broker-and-workers)); what identifies a client is an open question there. Dropping the waiting jobs of a client that went away is part of that.
 - lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate execution across multiple clients and the semantics at the time of result publication are undecided.
 - Schema evolution of the payload is not brought into the broker.
 - Broker protocol versioning, authentication, permissions, and runtime / codec compatibility are managed separately. A Unison definition hash is not treated as replacing all of these operational versions.
