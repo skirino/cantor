@@ -22,12 +22,12 @@ class Reader {
   text() { return dec.decode(this.bytes()); }
 }
 
-const { mf, port } = await startBroker({ waitSeconds: 1 });
-const url = `ws://127.0.0.1:${port}/`;
+const { mf, port } = await startBroker({ waitSeconds: 1, reportSeconds: 1 });
+const small = await startBroker({ waitSeconds: 1, limit: 2 });
 
-function connect() {
+function connect(p = port) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(`ws://127.0.0.1:${p}/`);
     ws.binaryType = "arraybuffer";
     const inbox = [];
     const waiting = [];
@@ -53,10 +53,25 @@ function connect() {
   });
 }
 
-const client = async () => { const c = await connect(); c.send(text("hello-client")); return c; };
-const worker = async (platform, version = 1) => { const w = await connect(); w.send(concat([text("hello-worker"), text(platform), nat(version)])); return w; };
+const client = async (p = port) => {
+  const c = await connect(p);
+  c.send(text("hello-client"));
+  const welcome = new Reader(await c.next());
+  assert.equal(welcome.text(), "welcome");
+  c.limit = welcome.nat();
+  return c;
+};
+const worker = async (platform, version = 2) => { const w = await connect(); w.send(concat([text("hello-worker"), text(platform), nat(version)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
+// the next `result`, skipping the reports of why jobs wait
+const resultOf = async (c) => {
+  for (;;) {
+    const m = await c.next();
+    const tag = new Reader(m).text();
+    if (tag === "result") return parseResult(m);
+  }
+};
 const done = (w, id, response) => w.send(concat([text("done"), nat(id), bytes(response)]));
 const parseResult = (m) => { const r = new Reader(m); assert.equal(r.text(), "result"); return { id: r.nat(), response: r.bytes() }; };
 const errorText = (response) => { const r = new Reader(response); assert.equal(r.text(), "error"); return r.text(); };
@@ -76,7 +91,7 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
 {
   const c = await client();
   submit(c, 0, "nobody", 60, enc.encode("x"));
-  const { response } = parseResult(await c.next());
+  const { response } = (await resultOf(c));
   assert.match(errorText(response), /no worker is registered for platform nobody/);
   c.close();
   ok("a job for a platform with no worker fails");
@@ -90,7 +105,7 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const run = parseRun(await w.next());
   assert.equal(dec.decode(run.request), "request-bytes");
   done(w, run.id, enc.encode("response-bytes"));
-  const result = parseResult(await c.next());
+  const result = (await resultOf(c));
   assert.equal(result.id, 7);
   assert.equal(dec.decode(result.response), "response-bytes");
   w.close(); c.close();
@@ -108,8 +123,8 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
     const run = parseRun(await w.next());
     done(w, run.id, enc.encode("answer:" + dec.decode(run.request)));
   }
-  assert.equal(dec.decode(parseResult(await a.next()).response), "answer:from-a");
-  assert.equal(dec.decode(parseResult(await b.next()).response), "answer:from-b");
+  assert.equal(dec.decode((await resultOf(a)).response), "answer:from-a");
+  assert.equal(dec.decode((await resultOf(b)).response), "answer:from-b");
   w.close(); a.close(); b.close();
   ok("clients with the same job id are kept apart");
 }
@@ -124,7 +139,7 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   w1.close();
   const run = parseRun(await w2.next());
   done(w2, run.id, enc.encode("second"));
-  assert.equal(dec.decode(parseResult(await c.next()).response), "second");
+  assert.equal(dec.decode((await resultOf(c)).response), "second");
   w2.close(); c.close();
   ok("a job whose worker went away is run again by another worker");
 }
@@ -140,7 +155,7 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
     w.close();
     await settle(50);
   }
-  const { response } = parseResult(await c.next());
+  const { response } = (await resultOf(c));
   assert.match(errorText(response), /the worker was lost while running the job \(3 attempts\)/);
   c.close();
   ok("a job fails after the last attempt, naming the attempts");
@@ -156,11 +171,93 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const run = parseRun(await healthy.next(5000));
   assert.equal(silent.closed || (await silent.next(3000)) === null, true);
   done(healthy, run.id, enc.encode("done late"));
-  assert.equal(dec.decode(parseResult(await c.next()).response), "done late");
+  assert.equal(dec.decode((await resultOf(c)).response), "done late");
   healthy.close(); c.close();
   ok("a job whose worker hangs is run again when the lease runs out");
 }
 
+// the broker tells a client its limit on jobs in flight and refuses a submission beyond it
+{
+  const c = await client(small.port);
+  assert.equal(c.limit, 2);
+  submit(c, 0, "q", 60, enc.encode("x"));
+  submit(c, 1, "q", 60, enc.encode("x"));
+  submit(c, 2, "q", 60, enc.encode("x"));
+  const { id, response } = (await resultOf(c));
+  assert.equal(id, 2);
+  assert.match(errorText(response), /allows 2 jobs in flight/);
+  c.close();
+  ok("the limit on jobs in flight is told at connect and enforced");
+}
+
+// fairness: one worker; A has three jobs queued when B submits one: B is served right after A's running job
+{
+  const w = await worker("fair");
+  const a = await client();
+  const b = await client();
+  submit(a, 0, "fair", 60, enc.encode("a0"));
+  const first = parseRun(await w.next());
+  assert.equal(dec.decode(first.request), "a0");
+  submit(a, 1, "fair", 60, enc.encode("a1"));
+  submit(a, 2, "fair", 60, enc.encode("a2"));
+  await settle(100);
+  submit(b, 0, "fair", 60, enc.encode("b0"));
+  await settle(100);
+  const served = [];
+  done(w, first.id, enc.encode("r"));
+  for (let i = 0; i < 3; i++) {
+    const run = parseRun(await w.next());
+    served.push(dec.decode(run.request));
+    done(w, run.id, enc.encode("r"));
+  }
+  assert.deepEqual(served, ["b0", "a1", "a2"]);
+  w.close(); a.close(); b.close();
+  ok("a connection with many jobs does not make another connection's job wait behind all of them");
+}
+
+// a connection that goes away: its waiting jobs are dropped and its running job is told to stop
+{
+  const w = await worker("gone");
+  const a = await client();
+  submit(a, 0, "gone", 60, enc.encode("running"));
+  parseRun(await w.next());
+  submit(a, 1, "gone", 60, enc.encode("waiting"));
+  await settle(100);
+  a.close();
+  const cancel = new Reader(await w.next());
+  assert.equal(cancel.text(), "cancel");
+  // the worker answers the stopped job; the dropped one is not handed out, the next connection's job is
+  const c = await client();
+  submit(c, 0, "gone", 60, enc.encode("next"));
+  done(w, 0, enc.encode("stopped"));
+  const run = parseRun(await w.next());
+  assert.equal(dec.decode(run.request), "next");
+  done(w, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w.close(); c.close();
+  ok("a connection that went away has its waiting jobs dropped and its running job cancelled");
+}
+
+// a job that waits is told why
+{
+  const w = await worker("why");
+  const holder = await client();
+  const waiter = await client();
+  submit(holder, 0, "why", 60, enc.encode("holds"));
+  const held = parseRun(await w.next());
+  submit(waiter, 0, "why", 60, enc.encode("waits"));
+  const report = new Reader(await waiter.next(5000));
+  assert.equal(report.text(), "waiting");
+  assert.equal(report.text(), "why");
+  assert.deepEqual([report.nat(), report.nat(), report.nat(), report.nat()], [1, 1, 1, 0]);
+  done(w, held.id, enc.encode("x"));
+  const run = parseRun(await w.next());
+  done(w, run.id, enc.encode("y"));
+  w.close(); holder.close(); waiter.close();
+  ok("a job that waits is told why");
+}
+
 await mf.dispose();
+await small.mf.dispose();
 console.log("WORKERD BROKER OK");
 process.exit(0);

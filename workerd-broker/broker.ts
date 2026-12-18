@@ -6,8 +6,9 @@
 // bytes = u64be length + bytes):
 //   client -> broker   hello-client | submit id platform lease request
 //   worker -> broker   hello-worker platform version | done id response
-//   broker -> worker   run id request | rejected reason
-//   broker -> client   result id response
+//   broker -> worker   run id request | cancel | rejected reason
+//   broker -> client   welcome limit | result id response |
+//                      waiting platform registered busy queued others ahead
 //
 // State is in the memory of the Durable Object and the sockets are not hibernated: enough for a
 // spike, not for production (a hibernating object loses it; see the design notes).
@@ -15,9 +16,11 @@
 interface Env {
   BROKER: DurableObjectNamespace;
   WAIT_SECONDS?: string;
+  LIMIT?: string;
+  REPORT_SECONDS?: string;
 }
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const MAX_ATTEMPTS = 3;
 
 const enc = new TextEncoder();
@@ -68,12 +71,16 @@ class Reader {
 const failedResponse = (msg: string) => concat([text("error"), text(msg)]);
 
 interface Conn {
+  id: number;
   ws: WebSocket;
   kind: "new" | "client" | "worker";
   platform: string;
   current?: Job;
   leaseTimer?: ReturnType<typeof setTimeout>;
   closed: boolean;
+  inflight: number; // client: jobs submitted and not answered
+  lastServed: number; // client: when it was last handed a worker (fairness)
+  reportTimer?: ReturnType<typeof setInterval>;
 }
 
 interface Job {
@@ -90,17 +97,22 @@ export class Broker {
   queues = new Map<string, Job[]>();
   workers = new Map<string, Set<Conn>>();
   nextKey = 0;
+  sequence = 0;
   waitSeconds: number;
+  limit: number; // jobs in flight per connection
+  reportSeconds: number;
 
   constructor(_state: unknown, env: Env) {
     this.waitSeconds = Number(env.WAIT_SECONDS ?? "5");
+    this.limit = Number(env.LIMIT ?? "128");
+    this.reportSeconds = Number(env.REPORT_SECONDS ?? "3");
   }
 
   async fetch(_request: Request): Promise<Response> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
-    const conn: Conn = { ws: server, kind: "new", platform: "", closed: false };
+    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0 };
     server.addEventListener("message", (ev: MessageEvent) => {
       try {
         this.onMessage(conn, new Uint8Array(ev.data as ArrayBuffer));
@@ -142,6 +154,8 @@ export class Broker {
         this.dispatch(platform);
       } else {
         conn.kind = "client";
+        this.send(conn, concat([text("welcome"), nat(this.limit)]));
+        conn.reportTimer = setInterval(() => this.reportWaiting(conn), this.reportSeconds * 1000);
       }
       return;
     }
@@ -151,6 +165,11 @@ export class Broker {
       const lease = r.nat();
       const request = r.bytes();
       // the broker's own key: clients number their jobs independently
+      if (conn.inflight >= this.limit) {
+        this.send(conn, concat([text("result"), nat(id), bytes(failedResponse(`the broker allows ${this.limit} jobs in flight per connection and this connection has that many: the job is refused`))]));
+        return;
+      }
+      conn.inflight += 1;
       const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: 0, client: conn };
       this.enqueue(job);
     } else if (conn.kind === "worker") {
@@ -167,6 +186,7 @@ export class Broker {
   }
 
   reply(job: Job, response: Uint8Array) {
+    job.client.inflight = Math.max(0, job.client.inflight - 1);
     this.send(job.client, concat([text("result"), nat(job.id), bytes(response)]));
   }
 
@@ -191,12 +211,25 @@ export class Broker {
     }, this.waitSeconds * 1000);
   }
 
+  // Among the connections that have jobs queued for the platform, the one served least recently
+  // gets the next worker (its jobs in the order they were queued).
+  takeFair(q: Job[]): Job | undefined {
+    let best: Job | undefined;
+    for (const j of q) {
+      if (!best || j.client.lastServed < best.client.lastServed) best = j;
+    }
+    if (!best) return undefined;
+    q.splice(q.indexOf(best), 1);
+    best.client.lastServed = ++this.sequence;
+    return best;
+  }
+
   dispatch(platform: string) {
     const q = this.queues.get(platform) ?? [];
     for (const w of this.workers.get(platform) ?? []) {
       if (q.length === 0) break;
       if (w.current || w.closed) continue;
-      const job = q.shift()!;
+      const job = this.takeFair(q)!;
       w.current = job;
       this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
       // a worker that has not answered when the lease runs out is lost
@@ -209,7 +242,34 @@ export class Broker {
     }
   }
 
+  // Why a client's jobs wait: for every platform where it has jobs queued, what the broker knows.
+  reportWaiting(conn: Conn) {
+    if (conn.closed) return;
+    for (const [platform, q] of this.queues) {
+      if (!q.some((j) => j.client === conn)) continue;
+      const others = new Set(q.filter((j) => j.client !== conn).map((j) => j.client));
+      const ahead = [...others].filter((c) => c.lastServed < conn.lastServed).length;
+      const workers = this.workers.get(platform) ?? new Set<Conn>();
+      const busy = [...workers].filter((w) => w.current).length;
+      this.send(conn, concat([text("waiting"), text(platform), nat(workers.size), nat(busy), nat(q.length), nat(others.size), nat(ahead)]));
+    }
+  }
+
   drop(conn: Conn) {
+    if (conn.kind === "client" && !conn.closed) {
+      // the waiting jobs of a connection that is gone are dropped, its running jobs are told to stop
+      conn.closed = true;
+      clearInterval(conn.reportTimer);
+      for (const [platform, q] of this.queues) {
+        this.queues.set(platform, q.filter((j) => j.client !== conn));
+      }
+      for (const workers of this.workers.values()) {
+        for (const w of workers) {
+          if (w.current?.client === conn) this.send(w, text("cancel"));
+        }
+      }
+      return;
+    }
     if (conn.closed && conn.kind !== "worker") return;
     const wasClosed = conn.closed;
     conn.closed = true;

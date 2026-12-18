@@ -11,7 +11,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
-| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP or `ws://`), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action | `src/60_worker.u`, `src/62_broker.u` |
+| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP or `ws://`), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action. Fair sharing of a broker among connections (round robin), a limit on jobs in flight (broker's, told at connect, and the build tool's own), jobs of a closed connection dropped and cancelled, reports of why a job waits | `src/60_worker.u`, `src/62_broker.u` |
 | test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
 | file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
 | Network fetch and toolchain | A fetch Action with network allowed (checksum verified). Fetches the Rust toolchain, then builds and runs hello world (slow e2e) | `src/88_fetch.u`, `e2e/rust-hello/` |
@@ -35,6 +35,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
+- Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job). Parallel client-side I/O (remote store requests, package loading) is not done (see the lower-priority part of cantor-4dv).
 - Remote execution: broker authentication (cantor-06y), a deployed broker on Cloudflare (workerd spike done: `workerd-broker/`; needs `wss://`, hibernation, authentication), bulk upload of small files (cantor-xfw).
 - Retention and GC of the stores (cantor-g7u).
 - Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).

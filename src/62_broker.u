@@ -20,7 +20,8 @@ cantor.broker.helloClient = cantor.canon.text "hello-client"
 -- Version of the messages between broker, workers and clients. A worker that announces another
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.broker.protocolVersion : Nat
-cantor.broker.protocolVersion = 1
+-- (written as a sum: a bare `2` is lib.base's Map.internal.ratio, see maxAttempts)
+cantor.broker.protocolVersion = 1 Nat.+ 1
 
 -- A worker announces the id of its platform and base environment (cantor.platform.fullId) and the protocol version.
 cantor.broker.helloWorker : Text -> Nat -> Bytes
@@ -52,6 +53,21 @@ cantor.broker.run id request = cantor.canon.text "run" Bytes.++ cantor.canon.nat
 cantor.broker.done : Text -> Nat -> Bytes -> Bytes
 cantor.broker.done tag id response = cantor.canon.text tag Bytes.++ cantor.canon.nat id Bytes.++ cantor.canon.bytes response
 
+-- to a client, right after its hello: how many jobs it may have in flight at this broker
+cantor.broker.welcome : Nat -> Bytes
+cantor.broker.welcome limit = cantor.canon.text "welcome" Bytes.++ cantor.canon.nat limit
+
+-- to a worker: stop the running command (its client went away); the worker stays connected
+cantor.broker.cancel : Bytes
+cantor.broker.cancel = cantor.canon.text "cancel"
+
+-- to a client: why its waiting jobs wait. platform, workers registered, workers busy, jobs waiting,
+-- other clients with jobs waiting, how many of them are served before this client's next job
+cantor.broker.waiting : Text -> Nat -> Nat -> Nat -> Nat -> Nat -> Bytes
+cantor.broker.waiting platform registered busy queued others ahead =
+  cantor.canon.text "waiting" Bytes.++ cantor.canon.text platform Bytes.++ cantor.canon.nat registered Bytes.++ cantor.canon.nat busy
+    Bytes.++ cantor.canon.nat queued Bytes.++ cantor.canon.nat others Bytes.++ cantor.canon.nat ahead
+
 -- A job the broker could not hand to any worker
 cantor.broker.failed : Text -> Nat -> Text -> Bytes
 cantor.broker.failed tag id msg = cantor.broker.done tag id (cantor.wire.encodeResponse (Left msg))
@@ -62,32 +78,51 @@ cantor.broker.failed tag id msg = cantor.broker.done tag id (cantor.wire.encodeR
 
 -- id (the submitting client's own number, used in messages), request, reply (sends a `result` message
 -- to the submitting client), attempt (0 for the first), lease, key (unique in the broker: clients number
--- their jobs independently, so an id alone would name the jobs of several clients)
-unique type cantor.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) Nat Nat Nat
+-- their jobs independently, so an id alone would name the jobs of several clients), conn (the
+-- submitting connection: the unit of fairness)
+unique type cantor.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) Nat Nat Nat Nat
 
 cantor.broker.Job.id : cantor.broker.Job -> Nat
-cantor.broker.Job.id = cases cantor.broker.Job.Job i _ _ _ _ _ -> i
+cantor.broker.Job.id = cases cantor.broker.Job.Job i _ _ _ _ _ _ -> i
 
 cantor.broker.Job.key : cantor.broker.Job -> Nat
-cantor.broker.Job.key = cases cantor.broker.Job.Job _ _ _ _ _ k -> k
+cantor.broker.Job.key = cases cantor.broker.Job.Job _ _ _ _ _ k _ -> k
 
-unique type cantor.broker.State = State (TVar (Map Text [cantor.broker.Job])) (TVar (Map Text Nat)) (TVar Nat)
--- queued jobs per platform, registered workers per platform, the next job key
+cantor.broker.Job.conn : cantor.broker.Job -> Nat
+cantor.broker.Job.conn = cases cantor.broker.Job.Job _ _ _ _ _ _ c -> c
+
+-- A job that a worker has: its connection, its platform, and the worker's socket (to cancel it).
+unique type cantor.broker.Running = Running Nat Text Socket
+
+-- queued jobs per platform, registered workers per platform, the next number (jobs and connections),
+-- per connection the sequence number at which it was last served (fairness), running jobs by key,
+-- the limit on jobs in flight per connection, seconds between the waiting reports
+unique type cantor.broker.State =
+  { jobs : TVar (Map Text [cantor.broker.Job])
+  , workers : TVar (Map Text Nat)
+  , counter : TVar Nat
+  , sequence : TVar Nat
+  , served : TVar (Map Nat Nat)
+  , running : TVar (Map Nat cantor.broker.Running)
+  , limit : Nat
+  , reportSeconds : Nat }
+
+cantor.broker.defaultLimit : Nat
+cantor.broker.defaultLimit = 128
+
+cantor.broker.State.newWith : Nat -> Nat ->{IO} cantor.broker.State
+cantor.broker.State.newWith limit reportSeconds =
+  cantor.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) limit reportSeconds
 
 cantor.broker.State.new : '{IO} cantor.broker.State
-cantor.broker.State.new = do cantor.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0)
-
-cantor.broker.State.jobs : cantor.broker.State -> TVar (Map Text [cantor.broker.Job])
-cantor.broker.State.jobs = cases cantor.broker.State.State j _ _ -> j
-
-cantor.broker.State.workers : cantor.broker.State -> TVar (Map Text Nat)
-cantor.broker.State.workers = cases cantor.broker.State.State _ w _ -> w
+cantor.broker.State.new = do cantor.broker.State.newWith cantor.broker.defaultLimit 3
 
 cantor.broker.State.newKey : cantor.broker.State ->{IO} Nat
-cantor.broker.State.newKey = cases cantor.broker.State.State _ _ k ->
+cantor.broker.State.newKey state =
+  counter = cantor.broker.State.counter state
   STM.atomically do
-    n = TVar.read k
-    TVar.write k (n + 1)
+    n = TVar.read counter
+    TVar.write counter (n + 1)
     n
 
 cantor.broker.enqueue : cantor.broker.State -> Text -> cantor.broker.Job ->{IO} ()
@@ -98,17 +133,33 @@ cantor.broker.enqueue state platform job =
     queue = Optional.getOrElse [] (Map.get platform m)
     TVar.write jobs (Map.insert platform (queue :+ job) m)
 
--- Blocks until a job for the platform is queued.
+-- Blocks until a job for the platform is queued. Among the connections that have jobs queued for the
+-- platform, the one that was served least recently is served (each connection's jobs in the order
+-- they were queued): a connection with many jobs does not get ahead of the others.
 cantor.broker.dequeue : cantor.broker.State -> Text ->{IO} cantor.broker.Job
 cantor.broker.dequeue state platform =
   jobs = cantor.broker.State.jobs state
+  served = cantor.broker.State.served state
+  sequence = cantor.broker.State.sequence state
   STM.atomically do
     m = TVar.read jobs
-    match Map.get platform m with
-      Some (j +: rest) ->
-        TVar.write jobs (Map.insert platform rest m)
-        j
-      _ -> STM.retry()
+    queue = Optional.getOrElse [] (Map.get platform m)
+    match queue with
+      [] -> STM.retry()
+      first +: _ ->
+        lastServed c = Optional.getOrElse 0 (Map.get c (TVar.read served))
+        pick acc c = match acc with
+          (best, bestSeq) ->
+            mine = lastServed c
+            if mine < bestSeq then (c, mine) else (best, bestSeq)
+        conns = List.distinct (List.map cantor.broker.Job.conn queue)
+        (chosen, _) = List.foldLeft pick (cantor.broker.Job.conn first, lastServed (cantor.broker.Job.conn first)) conns
+        job = Optional.getOrElse first (List.find (j -> cantor.broker.Job.conn j == chosen) queue)
+        TVar.write jobs (Map.insert platform (List.filter (j -> not (cantor.broker.Job.key j == cantor.broker.Job.key job)) queue) m)
+        n = TVar.read sequence + 1
+        TVar.write sequence n
+        TVar.modify served (sm -> Map.insert chosen n sm)
+        job
 
 -- Removes a still-queued job by its key; true if it was queued.
 cantor.broker.dequeueByKey : cantor.broker.State -> Text -> Nat ->{IO} Boolean
@@ -138,7 +189,7 @@ cantor.broker.addWorkers state platform delta =
 -- that are only busy are waited for).
 cantor.broker.watchNoWorker : cantor.broker.State -> Nat -> Text -> cantor.broker.Job ->{IO} ()
 cantor.broker.watchNoWorker state waitSeconds platform job = match job with
-  cantor.broker.Job.Job _ _ reply _ _ key ->
+  cantor.broker.Job.Job _ _ reply _ _ key _ ->
     _ = IO.concurrent.fork do
       _ = catch do
         IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
@@ -148,11 +199,59 @@ cantor.broker.watchNoWorker state waitSeconds platform job = match job with
       ()
     ()
 
--- A client submits jobs; each is queued for its platform.
+-- The waiting jobs of a connection that is gone are dropped; its running jobs are told to stop.
+cantor.broker.dropConnection : cantor.broker.State -> Nat ->{IO} ()
+cantor.broker.dropConnection state conn =
+  jobs = cantor.broker.State.jobs state
+  running = cantor.broker.State.running state
+  cancelled = STM.atomically do
+    TVar.modify jobs (m -> Map.map (queue -> List.filter (j -> not (cantor.broker.Job.conn j == conn)) queue) m)
+    TVar.modify (cantor.broker.State.served state) (m -> Map.delete conn m)
+    List.filter (cases (_, cantor.broker.Running.Running c _ _) -> c == conn) (Map.toList (TVar.read running))
+  List.foreach (cases (_, cantor.broker.Running.Running _ _ worker) -> match catch do cantor.net.writeFrame worker cantor.broker.cancel with
+    _ -> ()) cancelled
+
+-- Why a connection's jobs wait: for every platform where it has jobs queued, what the broker knows.
+cantor.broker.reportWaiting : cantor.broker.State -> Nat -> cantor.net.Out ->{IO} ()
+cantor.broker.reportWaiting state conn out =
+  (queues, workers, running, served) = STM.atomically do
+    (TVar.read (cantor.broker.State.jobs state), TVar.read (cantor.broker.State.workers state), TVar.read (cantor.broker.State.running state), TVar.read (cantor.broker.State.served state))
+  lastServed c = Optional.getOrElse 0 (Map.get c served)
+  report = cases (platform, queue) ->
+    mine = List.filter (j -> cantor.broker.Job.conn j == conn) queue
+    if List.isEmpty mine then ()
+    else
+      others = List.filter (c -> not (c == conn)) (List.distinct (List.map cantor.broker.Job.conn queue))
+      ahead = List.size (List.filter (c -> lastServed c < lastServed conn) others)
+      busy = List.size (List.filter (cases (_, cantor.broker.Running.Running _ p _) -> p == platform) (Map.toList running))
+      registered = Optional.getOrElse 0 (Map.get platform workers)
+      _ = catch do cantor.net.Out.send out (cantor.broker.waiting platform registered busy (List.size queue) (List.size others) ahead)
+      ()
+  List.foreach report (Map.toList queues)
+
+-- A client submits jobs; each is queued for its platform. The client is told its limit on jobs in flight
+-- and is told why its jobs wait; a submission beyond the limit is refused.
 cantor.broker.serveClient : cantor.broker.State -> Nat -> Socket ->{IO} ()
 cantor.broker.serveClient state waitSeconds socket =
+  conn = cantor.broker.State.newKey state
   out = cantor.net.Out.new (cantor.net.Link.Tcp socket)
-  reply tag id response = cantor.net.Out.send out (cantor.broker.done tag id response)
+  limit = cantor.broker.State.limit state
+  inflight = TVar.newIO 0
+  open = TVar.newIO true
+  release = do STM.atomically do TVar.modify inflight (n -> Int.truncate0 (Nat.toInt n Int.- +1))
+  reply tag id response =
+    release()
+    cantor.net.Out.send out (cantor.broker.done tag id response)
+  _ = catch do cantor.net.Out.send out (cantor.broker.welcome limit)
+  _ = IO.concurrent.fork do
+    tick = do
+      IO.concurrent.sleepMicroseconds (cantor.broker.State.reportSeconds state * 1000000)
+      if TVar.readIO open then
+        cantor.broker.reportWaiting state conn out
+        tick()
+      else ()
+    _ = catch tick
+    ()
   loop = do
     match cantor.net.readFrame socket with
       None -> ()
@@ -166,12 +265,24 @@ cantor.broker.serveClient state waitSeconds socket =
           (tag, id, platform, lease, request)
         match r with
           Right ("submit", id, platform, lease, request) ->
-            job = cantor.broker.Job.Job id request (response -> reply "result" id response) 0 lease (cantor.broker.State.newKey state)
-            cantor.broker.enqueue state platform job
-            cantor.broker.watchNoWorker state waitSeconds platform job
+            admitted = STM.atomically do
+              n = TVar.read inflight
+              if n >= limit then false
+              else
+                TVar.write inflight (n + 1)
+                true
+            if admitted then
+              job = cantor.broker.Job.Job id request (response -> reply "result" id response) 0 lease (cantor.broker.State.newKey state) conn
+              cantor.broker.enqueue state platform job
+              cantor.broker.watchNoWorker state waitSeconds platform job
+            else
+              _ = catch do cantor.net.Out.send out (cantor.broker.failed "result" id ("the broker allows " ++ Nat.toText limit ++ " jobs in flight per connection and this connection has that many: the job is refused"))
+              ()
             loop()
           _ -> ()
   loop()
+  STM.atomically do TVar.write open false
+  cantor.broker.dropConnection state conn
 
 -- A worker is handed jobs of its platform one at a time. If the worker is lost while it has a job
 -- (the connection closes, or the lease runs out), the job is queued again, up to maxAttempts
@@ -179,10 +290,11 @@ cantor.broker.serveClient state waitSeconds socket =
 cantor.broker.serveWorker : cantor.broker.State -> Nat -> Text -> Socket ->{IO} ()
 cantor.broker.serveWorker state waitSeconds platform socket =
   cantor.broker.addWorkers state platform +1
+  running = cantor.broker.State.running state
   loop = do
     job = cantor.broker.dequeue state platform
     match job with
-      cantor.broker.Job.Job id request reply attempt lease key ->
+      cantor.broker.Job.Job id request reply attempt lease key conn ->
         sent = catch do cantor.net.writeFrame socket (cantor.broker.run id request)
         match sent with
           Left _ ->
@@ -190,6 +302,7 @@ cantor.broker.serveWorker state waitSeconds platform socket =
             cantor.broker.enqueue state platform job
             cantor.broker.watchNoWorker state waitSeconds platform job
           Right _ ->
+            STM.atomically do TVar.modify running (m -> Map.insert key (cantor.broker.Running.Running conn platform socket) m)
             finished = TVar.newIO false
             _ = IO.concurrent.fork do
               _ = catch do
@@ -197,12 +310,14 @@ cantor.broker.serveWorker state waitSeconds platform socket =
                 if TVar.readIO finished then () else Socket.close socket
               ()
             received = cantor.net.readFrame socket
-            STM.atomically do TVar.write finished true
+            STM.atomically do
+              TVar.write finished true
+              TVar.modify running (m -> Map.delete key m)
             match received with
               None ->
                 next = attempt + 1
                 if next < cantor.broker.maxAttempts then
-                  again = cantor.broker.Job.Job id request reply next lease key
+                  again = cantor.broker.Job.Job id request reply next lease key conn
                   cantor.broker.enqueue state platform again
                   cantor.broker.watchNoWorker state waitSeconds platform again
                 else
@@ -266,15 +381,44 @@ cantor.broker.acceptLoop state waitSeconds listening =
 -- Client (the build tool's side)
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.broker.Client = Client cantor.net.Out (TVar (Map Nat (Promise (Either Text Bytes)))) (TVar Nat)
+-- out, jobs waiting for their result, next job id, jobs in flight, the limit in force (the lower of the
+-- client's own and the broker's), the broker's limit, how many calls wait for a free slot
+unique type cantor.broker.Client =
+  { out : cantor.net.Out
+  , pending : TVar (Map Nat (Promise (Either Text Bytes)))
+  , counter : TVar Nat
+  , inflight : TVar Nat
+  , limit : Nat
+  , brokerLimit : Nat
+  , heldBack : TVar Nat }
+
+cantor.broker.defaultInFlight : Nat
+cantor.broker.defaultInFlight = 64
 
 cantor.broker.Client.connect : Text -> Text ->{IO, Exception} cantor.broker.Client
-cantor.broker.Client.connect host port =
+cantor.broker.Client.connect host port = cantor.broker.Client.connectWith host port cantor.broker.defaultInFlight (line -> ()) 5
+
+-- ownLimit: the client's own limit on jobs in flight. notify: told why jobs wait (lines of text, not
+-- more often than every `noticeSeconds`).
+cantor.broker.Client.connectWith : Text -> Text -> Nat -> (Text ->{IO} ()) -> Nat ->{IO, Exception} cantor.broker.Client
+cantor.broker.Client.connectWith host port ownLimit notify noticeSeconds =
   link = cantor.net.Link.connect host port
   out = cantor.net.Out.new link
   cantor.net.Out.send out cantor.broker.helloClient
+  brokerLimit = match cantor.net.Link.read link with
+    Some msg ->
+      (tag, r0) = cantor.codec.readText msg
+      if tag == "welcome" then
+        (n, _) = cantor.codec.readNat r0
+        n
+      else cantor.fail "the broker did not welcome the client (is it an older cantor-broker?)"
+    None -> cantor.fail "the broker closed the connection"
+  limit = if ownLimit < brokerLimit then ownLimit else brokerLimit
   pending = TVar.newIO Map.empty
   counter = TVar.newIO 0
+  inflight = TVar.newIO 0
+  heldBack = TVar.newIO 0
+  closed = TVar.newIO false
   failAll msg = STM.atomically do
     m = TVar.read pending
     TVar.write pending Map.empty
@@ -283,34 +427,84 @@ cantor.broker.Client.connect host port =
     waiting = STM.atomically do
       m = TVar.read pending
       TVar.write pending (Map.delete id m)
-      Map.get id m
+      match Map.get id m with
+        Some p ->
+          TVar.modify inflight (n -> Int.truncate0 (Nat.toInt n Int.- +1))
+          Some p
+        None -> None
     match waiting with
       Some p -> Promise.write_ p result
       None -> ()
+  waitingLine platform registered busy queued others ahead =
+    "[waiting] " ++ platform ++ ": " ++ Nat.toText busy ++ " of " ++ Nat.toText registered ++ " workers busy, " ++ Nat.toText queued
+      ++ " jobs waiting, " ++ Nat.toText others ++ " other connections waiting"
+      ++ (if others == 0 then "" else "; " ++ Nat.toText ahead ++ " of them are served before your next job")
   _ = IO.concurrent.fork do
     readLoop = do
       match cantor.net.Link.read link with
         None ->
+          STM.atomically do TVar.write closed true
           m = failAll "the broker closed the connection"
           List.foreach (kv -> Promise.write_ (at2 kv) (Left "the broker closed the connection")) (Map.toList m)
         Some msg ->
           r = catch do
-            (_, r0) = cantor.codec.readText msg
-            (id, r1) = cantor.codec.readNat r0
-            (response, _) = cantor.codec.readBytes r1
-            (id, response)
+            (tag, r0) = cantor.codec.readText msg
+            if tag == "waiting" then
+              (platform, r1) = cantor.codec.readText r0
+              (registered, r2) = cantor.codec.readNat r1
+              (busy, r3) = cantor.codec.readNat r2
+              (queued, r4) = cantor.codec.readNat r3
+              (others, r5) = cantor.codec.readNat r4
+              (ahead, _) = cantor.codec.readNat r5
+              (tag, 0, waitingLine platform registered busy queued others ahead, Bytes.empty)
+            else
+              (id, r1) = cantor.codec.readNat r0
+              (response, _) = cantor.codec.readBytes r1
+              (tag, id, "", response)
           match r with
-            Right (id, response) ->
+            Right ("waiting", _, line, _) ->
+              _ = catch do notify line
+              readLoop()
+            Right (_, id, _, response) ->
               deliver id (Right response)
               readLoop()
             Left _ -> readLoop()
     readLoop()
-  cantor.broker.Client.Client out pending counter
+  -- calls held back by the limit are reported now and then
+  _ = IO.concurrent.fork do
+    tick = do
+      IO.concurrent.sleepMicroseconds (noticeSeconds * 1000000)
+      if TVar.readIO closed then ()
+      else
+        held = TVar.readIO heldBack
+        if held > 0 then
+          notify ("[waiting] " ++ Nat.toText held ++ " Actions are held back by the limit of " ++ Nat.toText limit ++ " jobs in flight (own limit "
+            ++ Nat.toText ownLimit ++ ", broker's limit " ++ Nat.toText brokerLimit ++ ")")
+        else ()
+        tick()
+    _ = catch tick
+    ()
+  cantor.broker.Client.Client out pending counter inflight limit brokerLimit heldBack
 
--- Submits a request and waits for the response bytes. Several threads may submit at the same time.
+-- Submits a request and waits for the response bytes. Several threads may submit at the same time; at
+-- most `limit` jobs are in flight, the others wait here in the order they asked.
 cantor.broker.Client.call : cantor.broker.Client -> Text -> Nat -> Bytes ->{IO, Exception} Bytes
 cantor.broker.Client.call client platform lease request = match client with
-  cantor.broker.Client.Client out pending counter ->
+  cantor.broker.Client.Client out pending counter inflight limit _ heldBack ->
+    take = do STM.atomically do
+      n = TVar.read inflight
+      if n >= limit then false
+      else
+        TVar.write inflight (n + 1)
+        true
+    if take() then ()
+    else
+      STM.atomically do TVar.modify heldBack (n -> n + 1)
+      STM.atomically do
+        n = TVar.read inflight
+        if n >= limit then STM.retry()
+        else TVar.write inflight (n + 1)
+      STM.atomically do TVar.modify heldBack (n -> Int.truncate0 (Nat.toInt n Int.- +1))
     id = STM.atomically do
       n = TVar.read counter
       TVar.write counter (n + 1)
@@ -365,6 +559,9 @@ cantor.worker.connectLoopAs store host port platformId version =
         if tag == "rejected" then
           (reason, _) = cantor.codec.readText r0
           cantor.fail ("the broker rejected this worker: " ++ reason)
+        else if tag == "cancel" then
+          stopRunning()
+          loop()
         else if tag == "run" then
           (id, r1) = cantor.codec.readNat r0
           (request, _) = cantor.codec.readBytes r1
@@ -394,16 +591,22 @@ cantor.broker.main : '{IO, Exception} ()
 cantor.broker.main = do
   Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
   match IO.getArgs() with
-    [host, port, waitText] ->
+    [host, port, waitText] ++ more ->
       waitSeconds = Optional.getOrElse 5 (Nat.fromText waitText)
-      state = cantor.broker.State.new()
+      limit = match more with
+        [l] ++ _ -> Optional.getOrElse cantor.broker.defaultLimit (Nat.fromText l)
+        [] -> cantor.broker.defaultLimit
+      reportSeconds = match more with
+        [_, r] ++ _ -> Optional.getOrElse 3 (Nat.fromText r)
+        _ -> 3
+      state = cantor.broker.State.newWith limit reportSeconds
       (listening, portNumber) = cantor.broker.listen host port
       printLine ("listening " ++ Nat.toText portNumber)
       _ = IO.concurrent.fork do cantor.broker.acceptLoop state waitSeconds listening
       -- the lifetime of the broker is tied to its standard input
       _ = catch do cantor.proc.drain Handle.stdIn
       ()
-    _ -> cantor.fail "usage: cantor-broker <host> <port> <wait seconds>"
+    _ -> cantor.fail "usage: cantor-broker <host> <port> <wait seconds> [<limit of jobs in flight per connection> [<seconds between reports of waiting>]]"
 
 -- ---------------------------------------------------------------------------------------------
 -- Local pool: a broker and some workers started as child processes of the build tool.
@@ -426,8 +629,8 @@ cantor.pool.readLine h =
 -- workerCmd: the command (program and leading arguments) that starts a worker; the store root, the
 -- broker endpoint and the platform are appended. workerHost: how the worker reaches the broker
 -- ("127.0.0.1", or the host's name from inside a container).
-cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat ->{IO, Exception} cantor.pool.Pool
-cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds =
+cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
+cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds ownLimit notify =
   (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds]
   Handle.setBuffering stdin BufferMode.NoBuffering
   line = cantor.pool.readLine stdout
@@ -440,7 +643,7 @@ cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers wait
       [] -> cantor.fail "no worker command"
     p
   procs = List.map startWorker (List.range 0 workers)
-  client = cantor.broker.Client.connect "127.0.0.1" port
+  client = cantor.broker.Client.connectWith "127.0.0.1" port ownLimit notify 5
   cantor.pool.Pool.Pool stdin broker procs client
 
 cantor.pool.client : cantor.pool.Pool -> cantor.broker.Client

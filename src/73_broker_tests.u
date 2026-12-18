@@ -219,3 +219,145 @@ cantor.tests.brokerFailures = do
     , check "after it went away the next job fails for want of a worker instead of hanging" (Text.contains "no worker is registered" secondText)
     , check "a closed connection kills the running command" killedPromptly
     ]
+
+-- Sharing a broker (docs/spec/execution/scheduling.md#sharing-a-broker-and-workers): fairness between
+-- connections, the limit on jobs in flight, dropping the jobs of a connection that went away, and the
+-- reports of why a job waits. Broker, workers and clients are threads of the test process.
+cantor.tests.brokerSharing : '{IO, Exception} [Result]
+cantor.tests.brokerSharing = do
+  withStore cases store ->
+    pause ms = IO.concurrent.sleepMicroseconds (ms * 1000)
+    startBroker limit reportSeconds waitSeconds =
+      state = cantor.broker.State.newWith limit reportSeconds
+      (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+      _ = IO.concurrent.fork do cantor.broker.acceptLoop state waitSeconds listening
+      Nat.toText portNumber
+    startWorker port platform =
+      _ = IO.concurrent.fork do
+        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        ()
+      ()
+    action platform argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] platform false 60 1
+    -- runs an Action in a thread of its own; the promise holds when it finished and whether it succeeded
+    runIn client platform argv =
+      p = Promise.new()
+      _ = IO.concurrent.fork do
+        r = catch do cantor.broker.Client.run client store platform (action platform argv)
+        Promise.write_ p (Either.isRight r)
+      p
+    waitFor : Nat -> '{IO, Exception} Boolean ->{IO, Exception} Boolean
+    waitFor n check = if n == 0 then false else
+      if check() then true
+      else
+        pause 100
+        waitFor (n - 1) check
+
+    -- 1. fairness: one worker; A queues four 1-second jobs, then B submits one: B's job is served right
+    --    after the job that A has running, not after all of A's
+    port1 = startBroker 100 3 30
+    startWorker port1 "fair+e"
+    pause 300
+    order = TVar.newIO ([] : [Text])
+    note name p =
+      _ = IO.concurrent.fork do
+        _ = Promise.read p
+        STM.atomically do TVar.modify order (xs -> xs :+ name)
+      ()
+    clientA = cantor.broker.Client.connect "127.0.0.1" port1
+    clientB = cantor.broker.Client.connect "127.0.0.1" port1
+    a1 = runIn clientA "fair+e" ["/bin/sleep", "1"]
+    pause 300
+    a2 = runIn clientA "fair+e" ["/bin/sleep", "1"]
+    a3 = runIn clientA "fair+e" ["/bin/sleep", "1"]
+    a4 = runIn clientA "fair+e" ["/bin/sleep", "1"]
+    pause 300
+    b1 = runIn clientB "fair+e" ["/bin/sleep", "1"]
+    note "a1" a1
+    note "a2" a2
+    note "a3" a3
+    note "a4" a4
+    note "b1" b1
+    allDone = waitFor 120 do (List.size (TVar.readIO order) == 5)
+    finished = Text.join "," (TVar.readIO order)
+    positionOfB = List.size (List.takeWhile (n -> n != "b1") (TVar.readIO order))
+    fairOk = allDone && positionOfB <= 1
+
+    -- 2. the limit on jobs in flight: told at connect, the lower of the two is in force; a submission
+    --    beyond the broker's limit is refused with an error that names it
+    port2 = startBroker 2 3 30
+    limited = cantor.broker.Client.connectWith "127.0.0.1" port2 100 (line -> ()) 5
+    ownLower = cantor.broker.Client.connectWith "127.0.0.1" port2 1 (line -> ()) 5
+    limitsOk = cantor.broker.Client.limit limited == 2 && cantor.broker.Client.brokerLimit limited == 2 && cantor.broker.Client.limit ownLower == 1
+    rawSocket = Socket.client (HostName "127.0.0.1") (Port port2)
+    cantor.net.writeFrame rawSocket cantor.broker.helloClient
+    welcomed = match cantor.net.readFrame rawSocket with
+      Some m ->
+        (tag, r0) = cantor.codec.readText m
+        (n, _) = cantor.codec.readNat r0
+        tag == "welcome" && n == 2
+      None -> false
+    ref = cantor.cas.put store (cantor.codec.encodeResolved (action "limit+e" ["/usr/bin/true"]))
+    List.foreach (i -> cantor.net.writeFrame rawSocket (cantor.broker.submit i "limit+e" 60 (cantor.wire.encodeRequest ref))) [0, 1, 2]
+    refusal = match cantor.net.readFrame rawSocket with
+      Some m ->
+        (_, r0) = cantor.codec.readText m
+        (id, r1) = cantor.codec.readNat r0
+        (response, _) = cantor.codec.readBytes r1
+        match catch do cantor.wire.decodeResponse response with
+          Right (Left msg) -> id == 2 && Text.contains "allows 2 jobs in flight" msg
+          _ -> false
+      None -> false
+    Socket.close rawSocket
+
+    -- 3. a connection that goes away: its waiting jobs are dropped and its running job is stopped, so the
+    --    worker is free for the next connection at once (without this it would sleep for 30 seconds)
+    port3 = startBroker 100 3 30
+    startWorker port3 "drop+e"
+    pause 300
+    refSleep = cantor.cas.put store (cantor.codec.encodeResolved (action "drop+e" ["/bin/sleep", "30"]))
+    quitter = Socket.client (HostName "127.0.0.1") (Port port3)
+    cantor.net.writeFrame quitter cantor.broker.helloClient
+    _ = cantor.net.readFrame quitter
+    cantor.net.writeFrame quitter (cantor.broker.submit 0 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
+    cantor.net.writeFrame quitter (cantor.broker.submit 1 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
+    cantor.net.writeFrame quitter (cantor.broker.submit 2 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
+    pause 800
+    Socket.close quitter
+    pause 300
+    next = cantor.broker.Client.connect "127.0.0.1" port3
+    nextRun = runIn next "drop+e" ["/usr/bin/true"]
+    droppedOk = waitFor 80 do (Optional.isSome (Promise.tryRead nextRun))
+
+    -- 4. why a job waits: a second connection that has to wait is told how busy the workers are
+    port4 = startBroker 100 1 30
+    startWorker port4 "why+e"
+    pause 300
+    lines = TVar.newIO ([] : [Text])
+    holder = cantor.broker.Client.connect "127.0.0.1" port4
+    waiter = cantor.broker.Client.connectWith "127.0.0.1" port4 100 (line -> STM.atomically do TVar.modify lines (xs -> xs :+ line)) 5
+    h = runIn holder "why+e" ["/bin/sleep", "4"]
+    pause 500
+    w = runIn waiter "why+e" ["/usr/bin/true"]
+    told = waitFor 60 do (List.any (l -> Text.contains "1 of 1 workers busy" l && Text.contains "why+e" l) (TVar.readIO lines))
+    waiterDone = Promise.read w
+
+    -- 5. the client's own limit holds Actions back and says so
+    port5 = startBroker 100 3 30
+    startWorker port5 "held+e"
+    startWorker port5 "held+e"
+    pause 300
+    heldLines = TVar.newIO ([] : [Text])
+    narrow = cantor.broker.Client.connectWith "127.0.0.1" port5 1 (line -> STM.atomically do TVar.modify heldLines (xs -> xs :+ line)) 1
+    h1 = runIn narrow "held+e" ["/bin/sleep", "3"]
+    pause 200
+    h2 = runIn narrow "held+e" ["/usr/bin/true"]
+    heldTold = waitFor 50 do (List.any (l -> Text.contains "held back by the limit of 1" l) (TVar.readIO heldLines))
+    heldDone = Promise.read h2 && Promise.read h1
+
+    [ check "a connection with many jobs does not make another connection's job wait behind all of them" fairOk
+    , check "the limit on jobs in flight is told at connect and the lower one is in force" (limitsOk && welcomed)
+    , check "a submission beyond the broker's limit is refused, naming the limit" refusal
+    , check "when a connection goes away its waiting jobs are dropped and its running job is stopped" droppedOk
+    , check "a job that waits is told why (workers busy)" (told && waiterDone)
+    , check "the client's own limit holds Actions back, says so, and they run in the end" (heldTold && heldDone)
+    ]

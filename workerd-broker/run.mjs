@@ -5,14 +5,14 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 
-export async function startBroker({ port = 0, waitSeconds = 5 } = {}) {
+export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3 } = {}) {
   const source = readFileSync(fileURLToPath(new URL("./broker.ts", import.meta.url)), "utf8");
   const mf = new Miniflare({
     modules: true,
     script: stripTypeScriptTypes(source),
     compatibilityDate: "2025-01-01",
     durableObjects: { BROKER: "Broker" },
-    bindings: { WAIT_SECONDS: String(waitSeconds) },
+    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds) },
     host: "127.0.0.1",
     port,
   });
@@ -24,6 +24,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { port } = await startBroker({
     port: Number(process.env.PORT ?? 0),
     waitSeconds: Number(process.env.WAIT_SECONDS ?? 5),
+    limit: Number(process.env.LIMIT ?? 128),
+    reportSeconds: Number(process.env.REPORT_SECONDS ?? 3),
   });
   console.log(`listening ${port}`);
   process.stdin.resume();
