@@ -17,6 +17,7 @@ fi
 
 before="$(git status --porcelain src test scripts e2e)"
 stage_log="$(mktemp)"
+logs="$(mktemp -d)"
 stage() {
   local start end
   start="$(date +%s.%N)"
@@ -24,18 +25,45 @@ stage() {
   end="$(date +%s.%N)"
   awk -v a="$start" -v b="$end" -v n="${*#"$ROOT"/scripts/}" 'BEGIN { printf "%8.1f  %s\n", b - a, n }' | tee -a "$stage_log"
 }
+# Runs a stage in the background; its output goes to a log that is printed when all have finished.
+names=()
+bg() {
+  local name="${*#"$ROOT"/scripts/}"
+  names+=("$name")
+  (
+    start="$(date +%s.%N)"
+    rc=0
+    "$@" > "$logs/${#names[@]}.log" 2>&1 || rc=$?
+    end="$(date +%s.%N)"
+    awk -v a="$start" -v b="$end" -v n="$name" -v rc="$rc" 'BEGIN { printf "%8.1f  %s%s\n", b - a, n, (rc == 0 ? "" : "  FAILED (exit " rc ")") }' > "$logs/${#names[@]}.time"
+    echo "$rc" > "$logs/${#names[@]}.rc"
+  ) &
+}
+
+# Sync and bundles once, serially; after that the stages only read the codebase and the bundles (the unit
+# tests work on copies), so they run at the same time. The longest are started first.
 stage "$ROOT/scripts/dev.sh" reset
-stage "$ROOT/scripts/dev.sh" test
-stage "$ROOT/scripts/launcher_test.sh"
-stage "$ROOT/scripts/interrupt_test.sh"
-stage "$ROOT/scripts/package_test.sh"
-stage "$ROOT/scripts/external_broker_test.sh"
-stage "$ROOT/scripts/remote_store_test.sh"
-stage "$ROOT/scripts/miniflare_broker_test.sh"
-stage "$ROOT/scripts/e2e.sh"
-echo "CI stages (seconds, in order):"
+stage "$ROOT/scripts/dev.sh" build
+bg "$ROOT/scripts/package_test.sh"
+bg "$ROOT/scripts/e2e.sh"
+bg "$ROOT/scripts/dev.sh" test
+bg "$ROOT/scripts/launcher_test.sh"
+bg "$ROOT/scripts/interrupt_test.sh"
+bg "$ROOT/scripts/external_broker_test.sh"
+bg "$ROOT/scripts/remote_store_test.sh"
+bg "$ROOT/scripts/miniflare_broker_test.sh"
+wait
+failed=0
+for ((i = 1; i <= ${#names[@]}; i++)); do
+  echo "=== ${names[i-1]}"
+  cat "$logs/$i.log"
+  if [ "$(cat "$logs/$i.rc")" -ne 0 ]; then failed=1; fi
+done
+echo "CI stages (seconds; the parallel ones overlap):"
 cat "$stage_log"
-rm -f "$stage_log"
+for ((i = 1; i <= ${#names[@]}; i++)); do cat "$logs/$i.time"; done
+rm -rf "$stage_log" "$logs"
+if [ "$failed" -ne 0 ]; then echo "CI FAILED: a stage failed (see its log above)" >&2; exit 1; fi
 
 after="$(git status --porcelain src test scripts e2e)"
 if [ "$before" != "$after" ]; then

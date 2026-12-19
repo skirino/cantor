@@ -190,8 +190,11 @@ cmd_sync() {
 cmd_build() {
   cmd_sync
   mkdir -p "$DEV/bin"
-  cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"
-  chmod +x "$DEV/bin/cantor"
+  # not rewritten when it is the same: scripts that run in parallel execute this file while they call build
+  if ! cmp -s "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"; then
+    cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"
+    chmod +x "$DEV/bin/cantor"
+  fi
   local stamp="$DEV/bin/.built" want
   want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
