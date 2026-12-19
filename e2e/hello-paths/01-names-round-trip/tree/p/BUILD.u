@@ -1,0 +1,40 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+-- Names in several Unicode forms are created by an Action (printf with octal bytes, so that no editor or git
+-- changes them): é composed, ï decomposed (i + U+0308), が decomposed (か + U+3099), an emoji.
+gen : cantor.TargetSpec
+gen =
+  TargetSpec
+    (Label "//p:gen")
+    []
+    (ActionSpec
+      ["/bin/sh", "-c", "mkdir out && cd out && printf a > \"$(printf 'cafe-nfc-\\303\\251.txt')\" && printf b > \"$(printf 'nai\\314\\210ve-nfd.txt')\" && printf c > \"$(printf '\\343\\201\\213\\343\\202\\231-ga.txt')\" && printf d > \"$(printf '\\360\\237\\231\\202.txt')\""]
+      []
+      ["out"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out"]
+    None
+
+-- The tree is an input of another Action (materialised again): the bytes of the names must be the same.
+names : cantor.TargetSpec
+names =
+  TargetSpec
+    (Label "//p:names")
+    [Label "//p:gen"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/bin/ls in | /usr/bin/od -An -tx1 -v > names.txt"]
+      [("in", OutputRef (Label "//p:gen") "out")]
+      ["names.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["names.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [gen, names]

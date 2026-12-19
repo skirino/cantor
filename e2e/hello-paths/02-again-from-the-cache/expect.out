@@ -1,0 +1,5 @@
+[frontend] cached   p/BUILD.u
+[cached]  //p:gen
+[cached]  //p:names
+built //p:names
+  $WORK/cantor-out/p/names/names.txt

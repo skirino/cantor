@@ -1,0 +1,21 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+clash : cantor.TargetSpec
+clash =
+  TargetSpec
+    (Label "//p:clash")
+    []
+    (ActionSpec
+      ["/usr/bin/true"]
+      []
+      ["Out.txt", "out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    []
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [clash]

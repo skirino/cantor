@@ -115,6 +115,7 @@ cantor.worker.outputDigest store path =
 
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =
+  cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
   List.foreach (cases (path, d) ->
     rel = cantor.worker.checkPath path
     full = sandbox ++ "/" ++ rel

@@ -30,6 +30,7 @@ cantor.build.listing repo path =
     cantor.repo.requireInside repo full
     names = List.map FilePath.toText (FilePath.directoryContents (FilePath full))
     visible = List.filter (n -> n != "." && n != ".." && not (Text.startsWith "." n) && n != "cantor-out") names
+    cantor.path.requireDistinct ("the directory " ++ path) visible
     Some (List.sortBy id visible)
   else None
 

@@ -60,4 +60,5 @@ e2e/<case>/                      one case. An empty work directory (and, unless 
 | `rust-hello` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) Fetches the Rust toolchain, builds hello world, and runs it |
 | `hello-fetch` | The built-in fetch Action: a file pinned by URL and SHA-256 is downloaded and used, cached, and a wrong checksum fails the fetch (needs network access) |
 | `hello-toolchain` | jq pinned by `mise.lock` (read with `cantor.Build`), fetched as an executable, used by an Action; a wrong checksum in the lockfile fails (needs network access) |
+| `hello-paths` | Names in NFC, NFD (é, ï, が) and an emoji survive a tree output and an input tree byte for byte; paths that differ only in case or in normalisation form are errors (inputs, outputs) |
 | `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |

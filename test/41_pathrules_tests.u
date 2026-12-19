@@ -1,0 +1,30 @@
+use lib.base
+
+cantor.tests.pathrules : '{IO, Exception} [Result]
+cantor.tests.pathrules = do
+  nfc = "café"
+  nfd = "café"
+  kana = "が"
+  kanaD = "が"
+  hangul = "한"
+  hangulD = "한"
+  isNone o = match o with
+    None -> true
+    Some _ -> false
+  isSome o = match o with
+    None -> false
+    Some _ -> true
+  rejected paths = Either.isLeft (catch do cantor.path.requireDistinct "x" paths)
+  [ cantor.test.check "distinct names are fine" (isNone (cantor.path.collision ["a/b.txt", "a/c.txt", "d/b.txt"]))
+  , cantor.test.check "the same path twice is not a collision" (isNone (cantor.path.collision ["a/b", "a/b"]))
+  , cantor.test.check "names that differ only in case collide" (isSome (cantor.path.collision ["a/File.txt", "a/file.txt"]))
+  , cantor.test.check "directories that differ only in case collide, even with different files below" (isSome (cantor.path.collision ["Src/a.c", "src/b.c"]))
+  , cantor.test.check "a name in NFC and in NFD collide" (isSome (cantor.path.collision [nfc, nfd]))
+  , cantor.test.check "kana with a dakuten, composed and decomposed, collide" (isSome (cantor.path.collision [kana ++ ".txt", kanaD ++ ".txt"]))
+  , cantor.test.check "Hangul syllables and their jamo collide" (isSome (cantor.path.collision [hangul, hangulD]))
+  , cantor.test.check "letters that merely look alike do not collide" (isNone (cantor.path.collision ["cafe", nfc]))
+  , cantor.test.check "an error names both paths" (match catch do cantor.path.requireDistinct "the inputs of x" ["A", "a"] with
+      Left f -> Text.contains "A and a" (cantor.failureText f)
+      Right _ -> false)
+  , cantor.test.check "requireDistinct passes distinct paths" (not (rejected ["x", "y"]))
+  ]

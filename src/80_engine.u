@@ -159,6 +159,8 @@ cantor.engine.resolveRecording :
   cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolveRecording config record outputs = cases
   cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
+    cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
+    cantor.path.requireDistinct "the outputs of an Action" outs
     platform = cantor.engine.Config.platformId config
     store = cantor.engine.Config.store config
     repo = cantor.engine.Config.repo config

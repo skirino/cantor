@@ -1,0 +1,5 @@
+[frontend] compiled p/BUILD.u
+[ran]     //p:gen
+[ran]     //p:names
+built //p:names
+  $WORK/cantor-out/p/names/names.txt
