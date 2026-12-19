@@ -96,7 +96,7 @@ cantor.tree.put store dir =
   links = cantor.tree.symlinks dir
   files = cantor.tree.walk dir links ""
   cantor.path.requireDistinct "a directory (a tree output or a source directory)" files
-  entries = List.map (rel -> (rel, cantor.tree.entryDigest store dir links rel)) files
+  entries = cantor.par.map (rel -> (rel, cantor.tree.entryDigest store dir links rel)) files
   manifest = cantor.cas.put store (cantor.tree.encode entries)
   Digest.tree manifest
 
@@ -122,7 +122,7 @@ cantor.tree.get store d dest =
     else
       FilePath.writeFile (FilePath path) bytes
       if Digest.isExecutable fd then cantor.fs.setExecutable path else ()
-  List.foreach write (cantor.tree.entries store d)
+  cantor.par.foreach write (cantor.tree.entries store d)
 
 -- The digests an output refers to: itself, and for a tree, its files.
 cantor.tree.closure : cantor.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]

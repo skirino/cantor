@@ -116,7 +116,7 @@ cantor.worker.outputDigest store path =
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =
   cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
-  List.foreach (cases (path, d) ->
+  cantor.par.foreach (cases (path, d) ->
     rel = cantor.worker.checkPath path
     full = sandbox ++ "/" ++ rel
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
@@ -240,7 +240,7 @@ cantor.worker.executeCancellable store cancel = cases
             errD2 = cantor.cas.put store (err Bytes.++ msg)
             cantor.ActionResult.ActionResult 1 [] outD errD2
           [] ->
-            outDigests = List.map (o -> (o, cantor.worker.outputDigest store (sandbox ++ "/" ++ o))) outputs
+            outDigests = cantor.par.map (o -> (o, cantor.worker.outputDigest store (sandbox ++ "/" ++ o))) outputs
             cantor.ActionResult.ActionResult 0 outDigests outD errD
     cantor.worker.rmrf sandbox
     cantor.worker.rmrf (sandbox ++ ".sb")

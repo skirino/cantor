@@ -1,0 +1,57 @@
+use lib.base
+
+-- Bounded concurrency for the build tool's own I/O (remote store requests, digesting, writing files): the
+-- items are handled by at most CANTOR_IO_JOBS (default 8) threads at a time, results come back in the order of
+-- the items, and a failure of any item is raised after all started items have finished (the first one in the
+-- order of the items).
+
+cantor.par.jobs : '{IO} Nat
+cantor.par.jobs = do
+  match IO.getEnv.impl "CANTOR_IO_JOBS" with
+    Right t -> match Nat.fromText t with
+      Some n -> if n == 0 then 1 else n
+      None -> 8
+    Left _ -> 8
+
+cantor.par.map : (a ->{IO, Exception} b) -> [a] ->{IO, Exception} [b]
+cantor.par.map f items =
+  size = List.size items
+  jobs = Nat.min (cantor.par.jobs()) size
+  if jobs <= 1 then List.map f items
+  else
+    indexed = List.indexed items
+    next = TVar.newIO indexed
+    results = TVar.newIO (Map.empty : Map Nat (Either Failure b))
+    worker = do
+      step = do
+        taken = STM.atomically do
+          match TVar.read next with
+            (x, i) +: rest ->
+              TVar.write next rest
+              Some (i, x)
+            [] -> None
+        match taken with
+          Some (i, x) ->
+            r = catch do f x
+            STM.atomically do TVar.modify results (m -> Map.insert i r m)
+            step()
+          None -> ()
+      step()
+    start _ =
+      p = Promise.new()
+      _ = IO.concurrent.fork do
+        worker()
+        Promise.write_ p ()
+      p
+    done = List.map start (List.range 0 jobs)
+    List.foreach (p -> Promise.read p) done
+    collected = TVar.readIO results
+    List.map (cases (_, i) -> match Map.get i collected with
+      Some (Right v) -> v
+      Some (Left f) -> Exception.raise f
+      None -> cantor.fail "internal error: a parallel item has no result") indexed
+
+cantor.par.foreach : (a ->{IO, Exception} ()) -> [a] ->{IO, Exception} ()
+cantor.par.foreach f items =
+  _ = cantor.par.map f items
+  ()

@@ -30,7 +30,12 @@ cantor.fs.mkdirp path =
     [] -> ()
     p +: more ->
       cur = prefix ++ "/" ++ p
-      if not (FilePath.exists (FilePath cur)) then FilePath.createDirectory (FilePath cur) else ()
+      -- another thread may create it between the check and the call
+      if not (FilePath.exists (FilePath cur)) then
+        match catch do FilePath.createDirectory (FilePath cur) with
+          Left f -> if FilePath.exists (FilePath cur) then () else Exception.raise f
+          Right _ -> ()
+      else ()
       go cur more
   go "" parts
 

@@ -5,8 +5,9 @@ bucket, AWS Signature Version 4 verified (a wrong key or a tampered request is a
 logged to stdout as "<METHOD> <key> <status>".
 
 usage: s3_test_server.py <bucket> <access key> <secret key> [region]   (prints "listening <port>")
+S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).
 """
-import hashlib, hmac, sys
+import hashlib, hmac, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 bucket, access, secret = sys.argv[1:4]
@@ -18,8 +19,16 @@ def sign(key, msg):
     return hmac.new(key, msg.encode(), hashlib.sha256).digest()
 
 
+latency = float(os.environ.get("S3_TEST_LATENCY_MS", "0")) / 1000.0
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        if latency:
+            time.sleep(latency)
 
     def log_message(self, *args):
         pass

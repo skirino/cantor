@@ -9,7 +9,7 @@ cantor.actionResult.referenced store = cases cantor.ActionResult.ActionResult _ 
   perOutput ++ [out, err]
 
 cantor.cas.hasAll : cantor.Store -> [cantor.Digest] ->{IO, Exception} Boolean
-cantor.cas.hasAll store ds = List.all (d -> cantor.cas.has store d) ds
+cantor.cas.hasAll store ds = List.all (b -> b) (cantor.par.map (d -> cantor.cas.has store d) ds)
 
 -- A hit requires every output (and stdout/stderr) to be retrievable from the CAS;
 -- otherwise the entry is treated as a miss.

@@ -41,7 +41,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
 - Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job).
-- Parallel client-side I/O (remote store requests, package loading, digesting) is not done (cantor-4kz).
+- Client-side I/O to the remote store is concurrent with a bound (`CANTOR_IO_JOBS`, default 8: tree files, output digests, hit checks, fetching outputs; [spike](spikes/client-io.md)); loading packages and digesting sources are still one at a time.
 - Remote execution: a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs `wss://`, hibernation; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta), bulk upload of small files (cantor-xfw).
 - Cold-start performance: a definition-hash cache key and module-level reuse are not done (measurements and parallel precompile are: `docs/development/spikes/cold-start.md`).
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.

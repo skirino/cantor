@@ -327,14 +327,19 @@ cantor.cli.runBuild session =
   logOf l = match Map.get (cantor.label.text l) results with
     Some r -> engine.resultLog store r
     None -> ""
-  showBuilt l = match Map.get (cantor.label.text l) targets with
+  -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
+  prepare l = match Map.get (cantor.label.text l) targets with
     Some t ->
       outputs = engine.materialize config t report
       cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
+      Some (l, outputs)
+    None -> None
+  prepared = cantor.par.map prepare (List.filter isBuilt (cantor.cli.Session.labels session))
+  List.foreach (cases
+    Some (l, outputs) ->
       printLine ("built " ++ cantor.label.text l)
       List.foreach (o -> printLine ("  " ++ o)) outputs
-    None -> ()
-  List.foreach showBuilt (List.filter isBuilt (cantor.cli.Session.labels session))
+    None -> ()) prepared
   if cantor.cli.Session.showOutput session then
     showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.label.text l ++ " ---\n" ++ logOf l)
     List.foreach showOut (List.filter isBuilt (List.map cantor.target.label (Map.values targets)))
