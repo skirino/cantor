@@ -80,3 +80,7 @@ Reference: [Workers local development](https://developers.cloudflare.com/workers
 - The details of Durable Object shards, dedup / lease, and eventual consistency.
 - R2's effective latency, the effect of bulking, and the operation of bucket placement / jurisdiction.
 - The semantics of failures and retries are treated as open questions of [scheduling](../../spec/execution/scheduling.md) and [broker protocol](../../spec/distribution/broker-protocol.md).
+
+## Setting it up (Terraform)
+
+`deploy/cloudflare/` (README there) creates the R2 bucket and an API token limited to its objects, and outputs `CANTOR_REMOTE_STORE`, `CANTOR_S3_ACCESS_KEY` and `CANTOR_S3_SECRET_KEY` (the secret is the SHA-256 of the token value, as R2's S3 API defines it). The Worker + Durable Object broker is planned to be deployed with `wrangler` (code and migrations) while Terraform keeps the infrastructure and secrets; that part belongs to cantor-zc0. The state holds the token value: see the README for its protection.
