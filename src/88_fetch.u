@@ -1,18 +1,56 @@
 use lib.base
 
--- Fetching from the network: an Action with the network policy on, that downloads a file and
--- verifies its SHA-256. Without a matching checksum the Action fails, so a changed or tampered
--- file never becomes an input. Once the result is cached, the source may disappear.
+-- Fetching from the network: an Action with the network policy on that the worker itself executes
+-- (src/58_http.u): it downloads the URL and verifies the SHA-256, so a changed or tampered file never
+-- becomes an input. No curl or shasum is needed on the worker. Once the result is cached, the source
+-- may disappear. The argv is data: [marker, url, sha256].
 
 cantor.fetch.safe : Text -> Boolean
-cantor.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+) (Text.toCharList t)
+cantor.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+ || c == ?% || c == ?= || c == ?? || c == ?&) (Text.toCharList t)
 
 -- url, sha256 of the file, output file name, platform
 cantor.fetch.spec : Text -> Text -> Text -> Text -> cantor.ActionSpec
-cantor.fetch.spec url sha256 file platform =
-  if cantor.fetch.safe url && cantor.fetch.safe sha256 && cantor.fetch.safe file then
-    script = "/usr/bin/curl -fsSL --retry 3 -o " ++ file ++ " " ++ url ++ " && echo '" ++ sha256 ++ "  " ++ file ++ "' | /usr/bin/shasum -a 256 -c -"
-    cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", script] [] [file] [] platform true 900
+cantor.fetch.spec = cantor.fetch.specWith false
+
+-- The same, and the file is written executable (a tool: a single binary).
+cantor.fetch.specExecutable : Text -> Text -> Text -> Text -> cantor.ActionSpec
+cantor.fetch.specExecutable = cantor.fetch.specWith true
+
+cantor.fetch.specWith : Boolean -> Text -> Text -> Text -> Text -> cantor.ActionSpec
+cantor.fetch.specWith executable url sha256 file platform =
+  if cantor.fetch.safe url && cantor.fetch.safe sha256 && cantor.fetch.safe file && not (Text.contains "/" file) then
+    base = [cantor.fetch.builtinMarker, url, sha256]
+    cantor.ActionSpec.ActionSpec (if executable then base ++ ["executable"] else base) [] [file] [] platform true 900
   else
     -- BUILD.u evaluation is pure: an unsafe value yields an Action that fails with a clear message
     cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo 'cantor.fetch.spec: unsafe characters in the url, checksum or file name' 1>&2; exit 2"] [] [file] [] platform false 10
+
+-- ---------------------------------------------------------------------------------------------
+-- Toolchains pinned by a mise lockfile (mise.lock). `mise lock --platform ...` records a URL and a
+-- SHA-256 per tool and platform; cantor reads them with cantor.Build (so the read set covers the
+-- lockfile) and fetches the file with the built-in fetch Action. mise itself is never run on a worker.
+-- ---------------------------------------------------------------------------------------------
+
+-- The mise platform name of a cantor platform id (a prefix of it).
+cantor.mise.key : Text -> Text
+cantor.mise.key platform =
+  if Text.startsWith "macos-arm64" platform then "macos-arm64"
+  else if Text.startsWith "linux-arm64" platform then "linux-arm64"
+  else if Text.startsWith "linux-x86_64" platform then "linux-x64"
+  else platform
+
+-- (url, sha256) of `tool` (e.g. "aqua:jqlang/jq") for `key` (e.g. "macos-arm64"), if the lockfile has both.
+cantor.mise.locked : Text -> Text -> Text -> Optional (Text, Text)
+cantor.mise.locked lock tool key =
+  header = "[tools.\"" ++ tool ++ "\".\"platforms." ++ key ++ "\"]"
+  lines = List.map Text.trim (Text.split ?\n lock)
+  after = List.dropWhile (l -> l != header) lines
+  section = match after with
+    _ +: rest -> List.takeWhile (l -> not (Text.startsWith "[" l)) rest
+    [] -> []
+  value name = List.head (List.filterMap (l ->
+    if Text.startsWith (name ++ " = \"") l then Some (Text.dropEnd 1 (Text.drop (Text.size name + 4) l)) else None) section)
+  match (value "url", value "checksum") with
+    (Some url, Some sum) ->
+      if Text.startsWith "sha256:" sum then Some (url, Text.drop 7 sum) else None
+    _ -> None

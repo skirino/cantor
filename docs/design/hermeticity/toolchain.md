@@ -5,6 +5,8 @@ Requirements satisfied: version pinning, identity across multiple platforms, int
 
 ## First candidate: mise
 
+**Outcome of the investigation (cantor-94x):** mise's lockfile is used as the pin (URL and SHA-256 per platform) and the files are fetched by the built-in fetch Action; mise is not run on a worker. See [fetch](fetch.md#toolchains-pinned-by-miselock). The rest of this section is the original plan (running `mise install` in a fetch Action), kept for the cases that need it.
+
 [mise](https://mise.jdx.dev/) is the first candidate for the mechanism for obtaining toolchains. It has not been decided that cantor presupposes mise; it will be tried and evaluated.
 
 ### Usage

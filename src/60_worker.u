@@ -219,8 +219,15 @@ cantor.worker.executeCancellable store cancel = cases
         inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
         cantor.bwrap.exe +: cantor.bwrap.args real inputPaths network
       else []
-      (code, out, err) = match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
-        cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
+      fetchTo = Optional.getOrElse "" (List.head outputs)
+      fetched url sha256 executable =
+        if network then cantor.fetch.run url sha256 (sandbox ++ "/" ++ fetchTo) executable
+        else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
+      (code, out, err) = match argv with
+        [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
+        [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
+        _ -> match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
+          cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out
       errD = cantor.cas.put store err
       if code != 0 then cantor.ActionResult.ActionResult code [] outD errD

@@ -1,0 +1,79 @@
+use lib.base
+
+-- A plain HTTP(S) GET for the built-in fetch Action. It reuses the connection and response code
+-- of the object store client (src/49_s3.u); redirects are followed, the body is held in memory.
+-- Integrity comes from the checksum that the caller verifies, not from the transport.
+
+-- (secure, host, port, path)
+cantor.http.parseUrl : Text ->{Exception} (Boolean, Text, Nat, Text)
+cantor.http.parseUrl url =
+  bad : '{Exception} a
+  bad = do cantor.failUser ("not an http(s) URL: " ++ url)
+  (secure, rest) =
+    if Text.startsWith "https://" url then (true, Text.drop 8 url)
+    else if Text.startsWith "http://" url then (false, Text.drop 7 url)
+    else bad()
+  hostPort = Text.takeWhile (c -> c != ?/) rest
+  path0 = Text.dropWhile (c -> c != ?/) rest
+  path = if path0 == "" then "/" else path0
+  (host, port) = match Text.split ?: hostPort with
+    [h] -> (h, if secure then 443 else 80)
+    [h, p] -> match Nat.fromText p with
+      Some n -> (h, n)
+      None -> bad()
+    _ -> bad()
+  if host == "" then bad() else (secure, host, port, path)
+
+-- The Location header of a response, if any.
+cantor.http.location : Bytes -> Optional Text
+cantor.http.location raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
+  None -> None
+  Some i ->
+    head = Text.fromUtf8 (Bytes.take i raw)
+    lines = Text.split ?\n (replaceAll "\r" "" head)
+    List.head (List.filterMap (line -> match Text.split ?: line with
+      n +: rest -> if Text.toLowercase n == "location" then Some (Text.trim (Text.join ":" rest)) else None
+      [] -> None) lines)
+
+-- Body of a 200 response; follows up to `redirects` redirects.
+cantor.http.get : Text -> Nat ->{IO, Exception} Bytes
+cantor.http.get url redirects =
+  (secure, host, port, path) = cantor.http.parseUrl url
+  hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
+  remote = cantor.Remote.Remote host port secure "" "" "" ""
+  request = "GET " ++ path ++ " HTTP/1.1\r\nhost: " ++ hostHeader ++ "\r\nuser-agent: cantor\r\naccept: */*\r\nconnection: close\r\n\r\n"
+  raw = cantor.s3.exchange remote (Text.toUtf8 request)
+  (status, body) = cantor.s3.parseResponse raw
+  if status == 200 then body
+  else if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) then
+    match cantor.http.location raw with
+      None -> cantor.fail ("GET " ++ url ++ ": redirect without a Location")
+      Some loc ->
+        if redirects == 0 then cantor.fail ("GET " ++ url ++ ": too many redirects")
+        else
+          next = if Text.startsWith "/" loc then (if secure then "https://" else "http://") ++ hostHeader ++ loc else loc
+          cantor.http.get next (redirects - 1)
+  else cantor.fail ("GET " ++ url ++ " answered " ++ Nat.toText status)
+
+-- The built-in fetch Action: argv = [marker, url, sha256] or [marker, url, sha256, "executable"]. The worker downloads the URL, checks
+-- its SHA-256 and writes the file; the result has the shape of a command's (exit code, stdout, stderr).
+cantor.fetch.builtinMarker : Text
+cantor.fetch.builtinMarker = "cantor:fetch"
+
+cantor.fetch.run : Text -> Text -> Text -> Boolean ->{IO} (Nat, Bytes, Bytes)
+cantor.fetch.run url sha256 path executable =
+  failed : Text -> (Nat, Bytes, Bytes)
+  failed msg = (1, Bytes.empty, Text.toUtf8 ("cantor fetch: " ++ msg ++ "\n"))
+  match catch do cantor.http.get url 5 with
+    Left (Failure _ msg _) -> failed msg
+    Right body ->
+      actual = cantor.s3.sha256Hex body
+      if actual != Text.toLowercase sha256 then
+        failed ("checksum mismatch for " ++ url ++ ": expected " ++ sha256 ++ ", got " ++ actual)
+      else
+        write = do
+          FilePath.writeFile (FilePath path) body
+          if executable then cantor.fs.setExecutable path else ()
+        match catch write with
+          Left (Failure _ msg _) -> failed msg
+          Right _ -> (0, Bytes.empty, Bytes.empty)

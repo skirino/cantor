@@ -1,0 +1,5 @@
+[frontend] cached   tc/BUILD.u
+[cached]  //tc:jq
+[cached]  //tc:version
+built //tc:version
+  $WORK/cantor-out/tc/version/version.txt

@@ -57,4 +57,6 @@ e2e/<case>/                      one case. An empty work directory is created fo
 | `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |
 | `hello-modes` | Executable bits (the executable bit of a source, an executable created by a tool, a mode change alters the key) |
 | `rust-hello` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) Fetches the Rust toolchain, builds hello world, and runs it |
+| `hello-fetch` | The built-in fetch Action: a file pinned by URL and SHA-256 is downloaded and used, cached, and a wrong checksum fails the fetch (needs network access) |
+| `hello-toolchain` | jq pinned by `mise.lock` (read with `cantor.Build`), fetched as an executable, used by an Action; a wrong checksum in the lockfile fails (needs network access) |
 | `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |

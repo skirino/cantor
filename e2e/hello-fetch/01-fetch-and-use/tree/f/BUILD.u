@@ -1,0 +1,30 @@
+use lib.base
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+blob : cantor.TargetSpec
+blob =
+  TargetSpec
+    (Label "//f:blob")
+    []
+    (cantor.fetch.spec "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz.sha256" "9577899b42292ddced26a391665570f93c779dd5a87d611b1305798e47433893" "blob.txt" cantor.platform)
+    ["blob.txt"]
+    None
+
+sizeOf : cantor.TargetSpec
+sizeOf =
+  TargetSpec
+    (Label "//f:size")
+    [Label "//f:blob"]
+    (ActionSpec
+      ["/bin/sh", "-c", "/usr/bin/wc -c < blob.txt > size.txt"]
+      [("blob.txt", OutputRef (Label "//f:blob") "blob.txt")]
+      ["size.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["size.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [blob, sizeOf]

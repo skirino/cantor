@@ -1,0 +1,5 @@
+[frontend] compiled f/BUILD.u
+[ran]     //f:blob
+[ran]     //f:size
+built //f:size
+  $WORK/cantor-out/f/size/size.txt

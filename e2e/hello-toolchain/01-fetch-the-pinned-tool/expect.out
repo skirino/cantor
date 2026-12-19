@@ -1,0 +1,5 @@
+[frontend] compiled tc/BUILD.u
+[ran]     //tc:jq
+[ran]     //tc:version
+built //tc:version
+  $WORK/cantor-out/tc/version/version.txt

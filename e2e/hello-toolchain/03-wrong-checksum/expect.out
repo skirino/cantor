@@ -1,0 +1,3 @@
+[frontend] cached   tc/BUILD.u
+[failed]  //tc:jq
+[skipped] //tc:version

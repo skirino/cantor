@@ -74,7 +74,7 @@ run_step() {
 
   local want_code=0
   if [ -f "$sdir/expect.exit" ]; then want_code="$(tr -d '[:space:]' < "$sdir/expect.exit")"; fi
-  if [ "$code" -ne "$want_code" ]; then fail "$step: exit status $code, expected $want_code"; fi
+  if [ "$code" -ne "$want_code" ]; then fail "$step: exit status $code, expected $want_code"; head -n 20 "$err" | sed "s/^/    | /" >&2; fi
 
   if [ -n "${UPDATE:-}" ]; then
     if [ -n "$actual" ]; then printf '%s\n' "$actual" > "$sdir/expect.out"; fi

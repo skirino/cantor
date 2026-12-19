@@ -18,7 +18,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Object store | `cas/`, `action-cache/` (local directory, optional S3 remote), `unison-objects/` (published values and their code, fetched on demand by the loader; not used by the worker yet) | `src/50_store.u`, `src/51_uo.u`, `src/49_s3.u` |
 | test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
 | file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
-| Network fetch and toolchain | A fetch Action with network allowed (checksum verified). Fetches the Rust toolchain, then builds and runs hello world (slow e2e) | `src/88_fetch.u`, `e2e/rust-hello/` |
+| Network fetch and toolchain | A built-in fetch Action (the worker downloads over HTTP(S) with redirects and verifies the SHA-256 itself; optionally executable). Toolchains pinned by `mise.lock` (URL and checksum read with `cantor.Build`): jq (`e2e/hello-toolchain/`); the Rust toolchain from fetched archives (slow e2e) | `src/58_http.u`, `src/88_fetch.u`, `e2e/rust-hello/` |
 | ArtifactTree | Directory outputs and inputs (including source directories). The manifest is placed in the CAS. Relative symlinks inside a tree are preserved. A partial path (`OutputRef l "out/sub"`) can be an input | `src/52_tree.u`, `src/54_acache.u` |
 | query | `targets`, `deps`, `rdeps`, `show`, `validate` (read-only) | `src/87_query.u` |
 | source snapshot | Edits to sources, `BUILD.u`, and `cantor.toml` during a build are detected at the end and make the build fail. A symlink pointing outside the repository is an error | `src/80_engine.u`, `src/99_cli.u`, [design](../design/build-sources/source-snapshot.md) |
@@ -46,7 +46,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 
 **Later**
-- Built-in fetch Action, mise, more toolchains (cantor-94x).
+- Toolchains: a Python environment from a lockfile (form (b)), archives from `mise.lock` extracted by a rule, large downloads streamed to disk, proxies and credentials for fetching.
 - Path rules: case and Unicode normalisation (cantor-7y9).
 - Isolation gaps: macOS `TMPDIR` per worker, network namespace, a Linux x86_64 host (cantor-woa).
 - Pipelining before graph freezing, concurrent builds in one repository (cantor-u1s).

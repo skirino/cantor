@@ -1,0 +1,5 @@
+[frontend] cached   f/BUILD.u
+[cached]  //f:blob
+[cached]  //f:size
+built //f:size
+  $WORK/cantor-out/f/size/size.txt

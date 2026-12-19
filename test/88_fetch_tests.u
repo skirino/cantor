@@ -7,6 +7,52 @@ cantor.tests.fetch = do
   networkOf = cases cantor.ActionSpec.ActionSpec _ _ _ _ _ n _ -> n
   scriptOf = cases cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> Text.join " " argv
   [ cantor.test.check "a fetch Action has the network policy on" (networkOf good)
-  , cantor.test.check "a fetch Action verifies the checksum" (Text.contains "shasum -a 256 -c" (scriptOf good))
+  , cantor.test.check "a fetch Action is the worker's built-in one, with the checksum as data" (Text.contains "cantor:fetch" (scriptOf good) && Text.contains "ab12" (scriptOf good))
   , cantor.test.check "an unsafe url never reaches a shell command" (not (networkOf bad) && not (Text.contains "rm -rf" (scriptOf bad)))
+  ]
+
+cantor.tests.http : '{IO, Exception} [Result]
+cantor.tests.http = do
+  (s1, h1, p1, path1) = cantor.http.parseUrl "https://static.rust-lang.org/dist/a.tar.xz"
+  (s2, h2, p2, path2) = cantor.http.parseUrl "http://127.0.0.1:8080"
+  loc = cantor.http.location (Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: https://x.example/b?c=1\r\nContent-Length: 0\r\n\r\n")
+  none = cantor.http.location (Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nLocation: not a header")
+  locOk = match loc with
+    Some l -> l == "https://x.example/b?c=1"
+    None -> false
+  noneOk = match none with
+    None -> true
+    Some _ -> false
+  [ cantor.test.check "an https URL is split into host, default port and path" (s1 && h1 == "static.rust-lang.org" && p1 == 443 && path1 == "/dist/a.tar.xz")
+  , cantor.test.check "an http URL with a port and no path" (not s2 && h2 == "127.0.0.1" && p2 == 8080 && path2 == "/")
+  , cantor.test.check "a redirect's Location header is read" locOk
+  , cantor.test.check "a Location in the body is not a header" noneOk
+  ]
+
+cantor.tests.mise : '{IO, Exception} [Result]
+cantor.tests.mise = do
+  lock = "lockfile_version = 5\n\n[[tools.\"aqua:x/y\"]]\nversion = \"1\"\n\n[tools.\"aqua:x/y\".\"platforms.linux-x64\"]\nchecksum = \"sha256:aa11\"\nurl = \"https://h/linux\"\n\n[tools.\"aqua:x/y\".\"platforms.macos-arm64\"]\nchecksum = \"sha256:bb22\"\nurl = \"https://h/mac\"\nprovenance = \"github-attestations\"\n\n[tools.\"aqua:x/y\".\"platforms.linux-arm64\"]\nurl = \"https://h/no-sum\"\n"
+  pair tool key = cantor.mise.locked lock tool key
+  mac = match pair "aqua:x/y" "macos-arm64" with
+    Some (u, s) -> u == "https://h/mac" && s == "bb22"
+    None -> false
+  lin = match pair "aqua:x/y" "linux-x64" with
+    Some (u, s) -> u == "https://h/linux" && s == "aa11"
+    None -> false
+  isNone o = match o with
+    None -> true
+    Some _ -> false
+  [ cantor.test.check "the URL and SHA-256 of a tool for macos-arm64" mac
+  , cantor.test.check "the last section is read up to its end, the first one up to the next header" lin
+  , cantor.test.check "a platform without a checksum is not locked" (isNone (pair "aqua:x/y" "linux-arm64"))
+  , cantor.test.check "an unknown tool or platform is not locked" (isNone (pair "aqua:z/z" "macos-arm64") && isNone (pair "aqua:x/y" "linux-riscv"))
+  , cantor.test.check "cantor platform ids map to mise platform names" (cantor.mise.key "linux-x86_64" == "linux-x64" && cantor.mise.key "macos-arm64:abc" == "macos-arm64")
+  ]
+
+cantor.tests.fetchExecutable : '{IO, Exception} [Result]
+cantor.tests.fetchExecutable = do
+  argvOf = cases cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
+  plain = argvOf (cantor.fetch.spec "https://h/a" "ab" "a" "p")
+  exe = argvOf (cantor.fetch.specExecutable "https://h/a" "ab" "a" "p")
+  [ cantor.test.check "a tool is fetched with the executable marker, a plain file without" (List.size plain == 3 && List.size exe == 4)
   ]
