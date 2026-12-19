@@ -20,15 +20,38 @@ else
   UCM=(mise exec -- ucm)
 fi
 
-# Guard against hung transcripts (e.g. a test that blocks on a pipe).
-if command -v timeout >/dev/null 2>&1; then TMO=(timeout "${CANTOR_TIMEOUT:-600}"); else TMO=(); fi
+# Guard against hung transcripts (e.g. a test that blocks on a pipe). `timeout` is not enough: ucm is a wrapper
+# script (mise), and SIGTERM to the wrapper does not reach the ucm binary, so the whole process tree is killed.
+kill_tree() {
+  local p
+  for p in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$p"; done
+  kill -TERM "$1" 2>/dev/null || true
+}
+
+# usage: run_limited <seconds> <command> [argument...]; the exit status of the command, 124 on a timeout
+run_limited() {
+  local limit="$1" pid watcher flag rc
+  shift
+  flag="$(mktemp)"
+  "$@" &
+  pid=$!
+  ( sleep "$limit"; echo timeout > "$flag"; kill_tree "$pid" ) &
+  watcher=$!
+  rc=0
+  wait "$pid" || rc=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  if [ -s "$flag" ]; then rc=124; fi
+  rm -f "$flag"
+  return "$rc"
+}
 
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
 run_transcript() {
   local md="$1" cb="${2:-$CB}"
-  (cd "$ROOT" && "${TMO[@]}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || true
+  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || true
   local out="${md%.md}.output.md"
   if grep -q "The transcript failed" "$out"; then
     strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
