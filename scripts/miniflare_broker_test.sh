@@ -4,6 +4,7 @@
 #   2. a real build: the Unison worker and the Unison build tool talk to it through ws://
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/scripts/lib/proc.sh"
 cd "$ROOT/scripts/miniflare-broker"
 # the mise shims fail when no Node version is selected: use `mise exec` then
 if node --version >/dev/null 2>&1; then NODE=(node); NPM=(npm); else NODE=(mise exec -- node); NPM=(mise exec -- npm); fi
@@ -22,7 +23,7 @@ case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") 
 
 work="$(mktemp -d)"
 pids=()
-cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/e2e/hello-basic/01-first-build/tree/." "$work/"
 store="$work/.cantor/store"; mkdir -p "$store"

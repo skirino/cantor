@@ -66,6 +66,15 @@ for ((i = 1; i <= ${#names[@]}; i++)); do cat "$logs/$i.time"; done
 rm -rf "$stage_log" "$logs"
 if [ "$failed" -ne 0 ]; then echo "CI FAILED: a stage failed (see its log above)" >&2; exit 1; fi
 
+# the stages start brokers, workers and servers: none of them may outlive its script
+sleep 2
+leftover="$(ps -eo pid,command | grep -E "cantor-broker|cantor-worker|workerd|s3_test_server" | grep -F "$ROOT" | grep -v grep || true)"
+if [ -n "$leftover" ]; then
+  echo "CI FAILED: processes of the tests are still running (a test script did not clean up):" >&2
+  echo "$leftover" >&2
+  exit 1
+fi
+
 after="$(git status --porcelain src test scripts e2e)"
 if [ "$before" != "$after" ]; then
   echo "CI FAILED: src/, test/, scripts/ or e2e/ changed while running (UCM must not rewrite sources):" >&2

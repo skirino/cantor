@@ -3,6 +3,7 @@
 # the worker, an unreachable broker is an error and does not fall back to a local pool.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -13,7 +14,7 @@ case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") 
 
 work="$(mktemp -d)"
 pids=()
-cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/e2e/hello-basic/01-first-build/tree/." "$work/"
 store="$work/.cantor/store"; mkdir -p "$store"
@@ -21,7 +22,7 @@ export CANTOR_STORE="$store"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 
 # the broker (waits 3 seconds for a worker) and one worker, both separate processes
-sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 &
+( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port" "$platform" >"$work/worker.out" 2>&1 &
@@ -48,7 +49,7 @@ echo "$out" | grep -q "host:port" || { echo "FAIL: expected the endpoint error: 
 # a broker with tokens: a build needs the client token, the worker needs the worker token
 printf 'secret\n' > hello/input.txt
 port2="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=ci-token CANTOR_BROKER_WORKER_TOKENS=pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port2" 3 >"$work/broker2.out" 2>&1 &
+( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=ci-token CANTOR_BROKER_WORKER_TOKENS=pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port2" 3 >"$work/broker2.out" 2>&1 ) &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/broker2.out" 2>/dev/null && break; sleep 0.1; done
 if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)"; then echo "FAIL: built without a token" >&2; exit 1; fi

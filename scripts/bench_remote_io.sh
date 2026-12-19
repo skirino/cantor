@@ -4,6 +4,7 @@
 # build with an empty local store fetches it. usage: scripts/bench_remote_io.sh [latency ms, default 30]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker" CANTOR_FRONTEND_CODEBASE="$DEV/codebase" CANTOR_LIB_DIR="$ROOT/src"
@@ -11,7 +12,7 @@ export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 latency="${1:-30}"
 work="$(mktemp -d)"
 pids=()
-trap 'for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"' EXIT
+trap 'for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"' EXIT
 mkdir -p "$work/big" "$work/many"
 echo "# bench" > "$work/cantor.toml"
 cat > "$work/big/BUILD.u" <<'XEOF'

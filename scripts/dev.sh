@@ -22,11 +22,7 @@ fi
 
 # Guard against hung transcripts (e.g. a test that blocks on a pipe). `timeout` is not enough: ucm is a wrapper
 # script (mise), and SIGTERM to the wrapper does not reach the ucm binary, so the whole process tree is killed.
-kill_tree() {
-  local p
-  for p in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$p"; done
-  kill -TERM "$1" 2>/dev/null || true
-}
+source "$ROOT/scripts/lib/proc.sh"
 
 # usage: run_limited <seconds> <command> [argument...]; the exit status of the command, 124 on a timeout
 run_limited() {
