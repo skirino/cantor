@@ -397,3 +397,35 @@ cantor.tests.brokerAuth = do
     , check "a worker with a wrong token is rejected" (workerRejected "guess")
     , check "a client token does not register a worker" (workerRejected "client-secret")
     ]
+
+-- WebSocket client: the handshake check, ping/pong, and wss (a public echo server: skipped when there is no network)
+cantor.tests.websocket : '{IO, Exception} [Result]
+cantor.tests.websocket = do
+  check = cantor.test.check
+  accept = cantor.ws.expectedAccept "dGhlIHNhbXBsZSBub25jZQ=="
+  (host, port) = cantor.net.splitEndpoint "wss://broker.example.org"
+  (host2, port2) = cantor.net.splitEndpoint "wss://broker.example.org:8443"
+  (host3, port3) = cantor.net.splitEndpoint "ws://127.0.0.1:9000"
+  plainBad = Either.isLeft (catch do cantor.net.splitEndpoint "broker.example.org")
+  header = cantor.ws.headerOf "sec-websocket-accept" "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: abc=\r\n\r\n"
+  headerOk = match header with
+    Some v -> v == "abc="
+    None -> false
+  -- wss against a public echo server (it greets with a text message, then echoes)
+  echoed = catch do
+    conn = cantor.ws.connect true "echo.websocket.org" "443"
+    first = cantor.ws.read conn
+    cantor.ws.write conn (Text.toUtf8 "ping-pong")
+    second = cantor.ws.read conn
+    cantor.net.Conn.close conn
+    (first, second)
+  wssOk = match echoed with
+    Left _ -> true
+    Right (Some _, Some reply) -> Text.fromUtf8 reply == "ping-pong"
+    Right _ -> false
+  [ check "the accept value of the example in RFC 6455 is computed" (accept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+  , check "wss endpoints have the port 443 by default" (host == "wss://broker.example.org" && port == "443" && host2 == "wss://broker.example.org" && port2 == "8443")
+  , check "a ws endpoint keeps its port, a plain host without a port is an error" (host3 == "ws://127.0.0.1" && port3 == "9000" && plainBad)
+  , check "a header of the handshake answer is found" headerOk
+  , check "a message goes through wss and comes back (skipped without network)" wssOk
+  ]

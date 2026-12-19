@@ -11,7 +11,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
-| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP or `ws://`), token authentication per role (the pool's broker takes only its own build's processes), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action. Fair sharing of a broker among connections (round robin), a limit on jobs in flight (broker's, told at connect, and the build tool's own), jobs of a closed connection dropped and cancelled, reports of why a job waits | `src/60_worker.u`, `src/62_broker.u` |
+| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP, `ws://` or `wss://`), token authentication per role (the pool's broker takes only its own build's processes), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action. Fair sharing of a broker among connections (round robin), a limit on jobs in flight (broker's, told at connect, and the build tool's own), jobs of a closed connection dropped and cancelled, reports of why a job waits | `src/60_worker.u`, `src/62_broker.u` |
 | Cross-package typing | `EXPORTS.u` + `-- cantor-import: //pkg`: one assembled file, typed `Target P` across packages | `src/85_frontend.u` |
 | Frontend speed | BUILD.u files that are not cached compiled in parallel (`CANTOR_COMPILE_JOBS`, default 4); measured cold start, `scripts/bench_cold_start.sh` | `src/85_frontend.u` |
 | Retention | `cantor gc`: age-based removal of plan-cache and Action Cache entries, reachability from the remaining entries for the CAS, grace for young blobs, dry run | `src/56_gc.u` |
@@ -42,7 +42,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
 - Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job).
 - Client-side I/O to the remote store is concurrent with a bound (`CANTOR_IO_JOBS`, default 8: tree files, output digests, hit checks, fetching outputs; [spike](spikes/client-io.md)); loading packages and digesting sources are still one at a time.
-- Remote execution: a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs `wss://`, hibernation; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta), bulk upload of small files (cantor-xfw).
+- Remote execution: a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs hibernation and deployment; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta), bulk upload of small files (cantor-xfw).
 - Cold-start performance: a definition-hash cache key and module-level reuse are not done (measurements and parallel precompile are: `docs/development/spikes/cold-start.md`).
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 
@@ -59,7 +59,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - The `BUILD.u` bundle builds its cache key from the contents of `BUILD.u` and the library sources, not from the hash of the definition closure.
 - The frontend codebase reuses the development codebase (how it is prepared in a user's environment is undecided).
 - The sandbox is macOS `sandbox-exec` and Linux bubblewrap (verified only inside a container on macOS). The `TMPDIR` path differs per worker.
-- Broker authentication is by bearer tokens per role (no scope narrower than a role, no encryption: use a tunnel until `wss://`). A worker declares only its platform id (platform + base environment) and protocol version as its capability.
+- Broker authentication is by bearer tokens per role (no scope narrower than a role, encryption only with `wss://`; the Unison broker itself speaks TCP and `ws://`). A worker declares only its platform id (platform + base environment) and protocol version as its capability.
 
 ## Development essentials
 
