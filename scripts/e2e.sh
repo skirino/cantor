@@ -3,6 +3,7 @@
 #
 #   scripts/e2e.sh              run every case
 #   scripts/e2e.sh hello-basic  run the named case(s)
+#   E2E_JOBS=N scripts/e2e.sh   run N cases at the same time (default 4; 1 = in order)
 #   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
 # A case may have a `requires` file, or the case is skipped. One requirement per line:
@@ -37,13 +38,12 @@ fi
 
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
 
-failures=0
 # elapsed seconds (GNU date): one line per case and per step, ranked at the end
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
 timings="$(mktemp)"
 e2e_start="$(now)"
-fail() { echo "  FAIL: $1" >&2; failures=$((failures + 1)); }
+fail() { echo "  FAIL: $1"; failures=$((failures + 1)); }
 
 run_step() {
   local case_dir="$1" step="$2" work="$3"
@@ -120,9 +120,11 @@ run_step() {
   fi
 }
 
-for c in "${cases[@]}"; do
+# One case: its report goes to stdout, its failure count to $res/<case>.failures. `fail` counts into the
+# local `failures` (bash scoping is dynamic), so cases can run as parallel jobs.
+run_case() {
+  local c="$1" failures=0
   case_dir="$ROOT/e2e/$c"
-  if [ ! -d "$case_dir" ]; then echo "no such case: $c" >&2; exit 2; fi
   missing=""
   if [ -f "$case_dir/requires" ]; then
     while IFS= read -r cmd; do
@@ -134,7 +136,7 @@ for c in "${cases[@]}"; do
       esac
     done < "$case_dir/requires"
   fi
-  if [ -n "$missing" ]; then echo "case $c (skipped: needs $missing)"; continue; fi
+  if [ -n "$missing" ]; then echo "case $c (skipped: needs $missing)"; return 0; fi
   echo "case $c"
   case_start="$(now)"
   work="$(cd "$(mktemp -d)" && pwd -P)"
@@ -155,7 +157,24 @@ for c in "${cases[@]}"; do
       case "$line" in CANTOR_STORE=*) rm -rf "$(RUN_ID="$(basename "$work")" eval "echo \"${line#CANTOR_STORE=}\"")" ;; esac
     done < "$case_dir/env"
   fi
+  echo "$failures" > "$res/$c.failures"
+}
+
+for c in "${cases[@]}"; do
+  if [ ! -d "$ROOT/e2e/$c" ]; then echo "no such case: $c" >&2; exit 2; fi
 done
+# E2E_JOBS cases run at the same time (each has its own work directory and store); the report of a case is
+# printed when it has finished, so with more than one job the order of the cases varies.
+jobs_max="${E2E_JOBS:-4}"
+res="$(mktemp -d)"
+for c in "${cases[@]}"; do
+  while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do wait -n || true; done
+  ( run_case "$c" > "$res/$c.log" 2>&1; cat "$res/$c.log" ) &
+done
+wait
+failures=0
+for f in "$res"/*.failures; do [ -e "$f" ] && failures=$((failures + $(cat "$f"))); done
+rm -rf "$res"
 
 echo "slowest cases (seconds):"
 grep '^case ' "$timings" | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'

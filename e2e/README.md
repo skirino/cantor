@@ -5,13 +5,14 @@ The real executables (`cantor`, `cantor-worker`) are run against a tree of files
 ```text
 scripts/e2e.sh              run all cases
 scripts/e2e.sh hello-basic  run only the specified case
+E2E_JOBS=N scripts/e2e.sh   run N cases at the same time (default 4; 1 = one after the other, in order)
 UPDATE=1 scripts/e2e.sh     rewrite expect.out with the actual output (always review the diff)
 ```
 
 ## Layout
 
 ```text
-e2e/<case>/                      one case. An empty work directory is created for each run
+e2e/<case>/                      one case. An empty work directory (and, unless `env` sets it, its own store) is created for each run, so cases can run in parallel
   env                            optional. Environment variables set in all steps of the case (`NAME=VALUE`, one per line. `$HOME` and `$RUN_ID` are expanded). When `CANTOR_STORE` is set, that location is deleted after the case
   requires                       optional. What is required (one per line). If not satisfied, the case is skipped. A command name, `env:NAME` (the environment variable is set), `url:URL` (reachable)
   <NN-step>/                     a step. Run in name order. The same work directory continues to be used
