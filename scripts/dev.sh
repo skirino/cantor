@@ -46,9 +46,15 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
 run_transcript() {
-  local md="$1" cb="${2:-$CB}"
-  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || true
+  local md="$1" cb="${2:-$CB}" rc=0
   local out="${md%.md}.output.md"
+  # a stale output must never be taken for the result of this run (a killed or timed-out ucm writes nothing)
+  rm -f "$out"
+  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || rc=$?
+  if [ ! -s "$out" ]; then
+    echo "ucm did not run the transcript $md (exit $rc$( [ "$rc" -eq 124 ] && echo ", timed out"))" >&2
+    return 1
+  fi
   if grep -q "The transcript failed" "$out"; then
     strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
     return 1
@@ -119,7 +125,8 @@ cmd_sync_load() {
   cp "${files[@]}" "$DEV/load/"
   # hashes[k] = the key of the codebase after the first k files
   local -a hashes=()
-  hashes[0]="$(echo "$key" | sha256sum | cut -d' ' -f1)"
+  # (the "v2" salt retired the snapshots that an earlier dev.sh could have saved after a killed ucm)
+  hashes[0]="$(echo "$key v2" | sha256sum | cut -d' ' -f1)"
   for ((i = 1; i <= n; i++)); do
     hashes[i]="$( { echo "${hashes[i-1]}"; basename "${files[i-1]}"; cat "${files[i-1]}"; } | sha256sum | cut -d' ' -f1)"
   done
