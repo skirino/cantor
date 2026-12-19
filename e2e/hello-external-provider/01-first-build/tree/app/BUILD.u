@@ -1,0 +1,32 @@
+use lib.base
+use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+-- The typed public information of the externally discovered //ext:tool (its Provider "demo.info" version 1).
+unique type DemoInfo = DemoInfo Text Nat
+
+info : '{cantor.Build} DemoInfo
+info = do
+  cantor.provider.require "//ext:tool" "demo.info" 1 do
+    DemoInfo
+      (lib.unison_json_1_4_2.Decoder.object.at! "name" lib.unison_json_1_4_2.Decoder.text)
+      (lib.unison_json_1_4_2.Decoder.object.at! "count" lib.unison_json_1_4_2.Decoder.nat)
+
+greeting : cantor.Configuration ->{cantor.Build} cantor.TargetSpec
+greeting _ = match info() with
+  DemoInfo name count ->
+    TargetSpec
+      (Label "//app:greeting")
+      [Label "//ext:tool"]
+      (ActionSpec
+        ["/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > out.txt"]
+        []
+        ["out.txt"]
+        []
+        cantor.platform
+        false
+        60)
+      ["out.txt"]
+      None
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets cfg = [greeting cfg]

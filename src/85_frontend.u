@@ -87,21 +87,25 @@ cantor.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)]
+unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)] (Ref {IO} [Text])
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
--- pinned rule libraries (Share release path, namespace hash)
+-- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
+-- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded)
 
 cantor.frontend.Config.ucm : cantor.frontend.Config -> Text
-cantor.frontend.Config.ucm = cases cantor.frontend.Config.Config u _ _ _ -> u
+cantor.frontend.Config.ucm = cases cantor.frontend.Config.Config u _ _ _ _ -> u
 
 cantor.frontend.Config.codebase : cantor.frontend.Config -> Text
-cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ _ -> c
+cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ _ _ -> c
 
 cantor.frontend.Config.libDir : cantor.frontend.Config -> Text
-cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l _ -> l
+cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l _ _ -> l
 
 cantor.frontend.Config.libs : cantor.frontend.Config -> [(Text, Text)]
-cantor.frontend.Config.libs = cases cantor.frontend.Config.Config _ _ _ p -> p
+cantor.frontend.Config.libs = cases cantor.frontend.Config.Config _ _ _ p _ -> p
+
+cantor.frontend.Config.discoveriesRun : cantor.frontend.Config -> Ref {IO} [Text]
+cantor.frontend.Config.discoveriesRun = cases cantor.frontend.Config.Config _ _ _ _ r -> r
 
 -- ---------------------------------------------------------------------------------------------
 -- Pinned rule libraries (docs/design/build-sources/rule-libraries.md)
@@ -342,18 +346,32 @@ structural type cantor.frontend.Status = Compiled | FromCache | Discovered | Dis
 -- every read would still return the same (a changed or added file the evaluation looked at
 -- invalidates it, an unrelated change does not).
 cantor.frontend.instantiationMagic : Text
-cantor.frontend.instantiationMagic = "cantor-instantiation-v1"
+cantor.frontend.instantiationMagic = "cantor-instantiation-v2"
 
 cantor.frontend.configurationBytes : cantor.Configuration -> Bytes
 cantor.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env ->
   cantor.canon.text platform Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) (Map.toList env)
 
 cantor.frontend.instantiate :
-  cantor.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
+  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
   ->{IO, Exception} [cantor.TargetSpec]
-cantor.frontend.instantiate store repo bundleKey configuration f =
+cantor.frontend.instantiate config store repo bundleKey configuration f =
   keyBytes = cantor.canon.text "cantor-instantiation-key" Bytes.++ cantor.canon.digest bundleKey Bytes.++ cantor.canon.bytes (cantor.frontend.configurationBytes configuration)
   key = cantor.Digest.ofBytes keyBytes
+  -- the Provider that the external discovery of the label's package declared (the discovery is cached on its
+  -- own read set); another type or version is an error
+  providerOf : Text -> Text -> Nat ->{IO, Exception} Optional Text
+  providerOf label ty version =
+    target = cantor.label.parse label
+    match cantor.discovery.load store repo (cantor.label.package target) configuration with
+      Some (_, providers, fromCache) ->
+        if not fromCache then IO.ref.modify (cantor.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.label.package target) else ()
+        match List.find (cases (k, _) -> k == label) providers with
+          Some (_, (t, v, json)) ->
+            if t == ty && v == version then Some json
+            else cantor.failUser ("the Provider of " ++ label ++ " is " ++ t ++ " version " ++ Nat.toText v ++ ", but the rule expects " ++ ty ++ " version " ++ Nat.toText version)
+          None -> None
+      None -> None
   path = cantor.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.Digest.toHex key
   tryCached = do
     if not (FilePath.exists (FilePath path)) then None
@@ -364,7 +382,7 @@ cantor.frontend.instantiate store repo bundleKey configuration f =
       else
         (readsBytes, r1) = cantor.codec.readBytes r0
         (valueBytes, _) = cantor.codec.readBytes r1
-        if cantor.build.holds repo (cantor.build.decodeReads readsBytes) then
+        if cantor.build.holds repo providerOf (cantor.build.decodeReads readsBytes) then
           match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] [cantor.TargetSpec]) with
             Right ts -> Some ts
             Left _ -> None
@@ -372,7 +390,7 @@ cantor.frontend.instantiate store repo bundleKey configuration f =
   match catch tryCached with
     Right (Some ts) -> ts
     _ ->
-      (ts, reads) = cantor.build.eval repo f configuration
+      (ts, reads) = cantor.build.eval repo providerOf f configuration
       readsPart = cantor.canon.bytes (cantor.build.encodeReads reads)
       valuePart = cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
       entry = cantor.canon.text cantor.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
@@ -445,12 +463,12 @@ cantor.frontend.loadPackageX config store repo package configuration =
     cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
       pkg = cantor.frontend.decode (FilePath.readFile (FilePath cachePath))
-      (cantor.frontend.instantiate store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.FromCache)
+      (cantor.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.FromCache)
     else
       bundle = cantor.frontend.compile config (cantor.Store.root store ++ "/plan-cache/tmp") source
       pkg = cantor.frontend.decode bundle
       cantor.fs.writeAtomic cachePath bundle
-      (cantor.frontend.instantiate store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.Compiled)
+      (cantor.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.Compiled)
 
 -- Loads the package of `root` and, transitively, the packages of its dependencies.
 -- Every target must be defined in the package whose BUILD.u defines it.
@@ -485,7 +503,7 @@ cantor.frontend.loadPackages config store repo configuration initial =
             (bts, bexps, [shown])
           else ([], [], [])
         (dts, dstatuses) = match discovered with
-          Some (found, fromCache) -> (found, [if fromCache then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
+          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (Ref.read (cantor.frontend.Config.discoveriesRun config))) then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
           None -> ([], [])
         status = buildStatuses ++ dstatuses
         addTarget acc t =

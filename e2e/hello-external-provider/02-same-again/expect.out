@@ -1,0 +1,6 @@
+[frontend] cached   app/BUILD.u
+[discover] cached   ext/DISCOVER.json
+[cached]  //ext:tool
+[cached]  //app:greeting
+built //app:greeting
+  $WORK/cantor-out/app/greeting/out.txt

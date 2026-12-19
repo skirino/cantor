@@ -10,7 +10,7 @@ cantor.tests.frontend = do
   f : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   f c = ts
   bundle = cantor.frontend.encode f
-  (back, _) = cantor.build.eval "." (cantor.frontend.Package.targets (cantor.frontend.decode bundle)) cfg
+  (back, _) = cantor.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.frontend.decode bundle)) cfg
   wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) f
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)

@@ -7,14 +7,23 @@ use lib.base
 --   listDir path   the names in a directory, sorted by bytes; None if it is not a directory.
 --                  Entries starting with "." and "cantor-out" are not listed.
 -- Paths are relative to the repository root; absolute paths and ".." are errors.
+--   provider label type version
+--                  the public information (the Provider) that the external discovery of the target's package
+--                  declared for `label`, as JSON text, if it declared one of this type and version; None if
+--                  there is no such target or it declares none. A Provider of another type or version is
+--                  an error that names both (docs/spec/language-rules/external-rule-process.md).
+--   fail msg       stops the evaluation with a user error.
 ability cantor.Build where
   readFile : Text -> Optional Text
   listDir : Text -> Optional [Text]
+  provider : Text -> Text -> Nat -> Optional Text
+  fail : Text -> a
 
 -- One read made by an evaluation: what was asked and what came back (the content digest, or the listing).
 unique type cantor.build.Read
   = ReadFile Text (Optional cantor.Digest)
   | ListDir Text (Optional [Text])
+  | ReadProvider Text Text Nat (Optional Text)
 
 -- A dynamic graph expansion point (see docs/spec/planning/dynamic-graph.md). It belongs to the
 -- target `anchor`, which must exist before the expansion is evaluated. When `anchor` is built,

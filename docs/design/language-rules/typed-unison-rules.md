@@ -26,6 +26,8 @@ Implementation: `src/11_build.u` (the ability), `src/46_buildrun.u` (the handler
 ability cantor.Build where
   readFile : Text -> Optional Text        -- None if the file does not exist
   listDir  : Text -> Optional [Text]      -- sorted by bytes; None if it is not a directory
+  provider : Text -> Text -> Nat -> Optional Text   -- label, type, version: the Provider declared by an external discovery, as JSON
+  fail     : Text -> a                    -- stops the evaluation with a user error
 ```
 
 - `BUILD.u` defines `targets : Configuration ->{Build} [TargetSpec]`; the build tool handles the ability against the repository and records every read as the read set (a file with its content digest, a listing with its result, a missing path). Existence checks are `None` results.

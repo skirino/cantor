@@ -26,7 +26,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | packaging and the version pin | `scripts/package.sh` builds an archive (launcher, bundles, library sources, frontend codebase); the launcher checks the UCM version and prepares a writable frontend codebase in the user cache; `version = "..."` in `cantor.toml` is checked | `scripts/package.sh`, `scripts/cantor-launcher.sh`, `src/45_settings.u`, [design](../design/build-sources/packaging.md) |
 | Provider / `Target<P>` | `cantor.Target p` (a `TargetSpec` and typed public information), `Target.new` derives dependencies from the inputs; rules are ordinary functions; a wrong type is a UCM compile error. Within one `BUILD.u` | `src/12_target.u`, [design](../design/model/provider-and-action.md#unison-realization-src12_targetu) |
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
-| discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation. An external process (`DISCOVER.json`) returns versioned JSON (`cantor.command` kind) that is validated and cached with a read set | `src/11_build.u`, `src/46_buildrun.u`, `src/47_json.u`, `src/83_discovery.u` |
+| discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation. An external process (`DISCOVER.json`) returns versioned JSON (`cantor.command` kind) that is validated and cached with a read set; a target can declare a Provider (type, version, value) that a BUILD.u reads typed with `cantor.provider.require` | `src/11_build.u`, `src/46_buildrun.u`, `src/47_json.u`, `src/83_discovery.u` |
 | dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
 
 ## Not implemented (in the spec but not yet present)
@@ -35,7 +35,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 **The central idea of the spec**
 - Typed `Target<P>` across rule libraries: across packages it works through `EXPORTS.u`; a rule library pinned by `[libs]` is loaded the same way, but there is no declaration of the Provider types a library exports.
-- External discovery: the Provider declaration in the JSON, pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command` (cantor-5h5).
+- External discovery: pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command` (cantor-5h5).
 - The loader of `unison-objects/` is not used by the worker yet (no value with code reaches one); large closures are unmeasured.
 
 **Using cantor for real**

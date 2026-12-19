@@ -43,11 +43,18 @@ The tool is a path, inside the repository or absolute. The build tool runs it lo
 
 Checked by `cantor.tests.json`, `cantor.tests.discovery` (the adapter's errors) and the e2e case `hello-external-discovery` (a run, a hit, an added file and an edited file that the process read re-running the discovery, an unrelated change not doing so, an unknown protocol version and an unknown kind failing).
 
-Not done: the declaration of the Provider type in the JSON (below), tools that are fetched and pinned (cantor-94x: until then a tool's interpreter, e.g. the one a `#!/usr/bin/env python3` finds, is the host's and is not part of the key), a container for a target platform different from the host's, and kinds other than `cantor.command`.
+Not done: further kinds from rule libraries (the Provider declaration is below), tools that are fetched and pinned (cantor-94x: until then a tool's interpreter, e.g. the one a `#!/usr/bin/env python3` finds, is the host's and is not part of the key), a container for a target platform different from the host's, and kinds other than `cantor.command`.
 
-## Declaration of the Provider type (undecided)
+## Declaration of the Provider (cantor-5h5)
 
-The name of the field in which the external JSON declares the Provider type, and how type names are expressed, are undecided. See [Provider and dependencies of an external JSON target](../../spec/language-rules/external-rule-process.md#providers-and-dependencies-of-targets-from-external-json).
+Implementation: `src/83_discovery.u` (the declaration), `src/11_build.u` and `src/46_buildrun.u` (the `provider` and `fail` operations and their read), `src/85_frontend.u` (the lookup), `src/47_json.u` (`cantor.provider.require`). Checked by `cantor.tests.discovery` and the e2e case `hello-external-provider`.
+
+- **The declaration.** A target may have `"provider": {"type": "<name>", "version": <n>, "value": <JSON>}` (all three required, no other field; `version` 1 or more; `type` a non-empty name such as `python.library`; `value` any JSON in the small type of `47_json.u`: non-negative integers, strings, booleans, null, arrays, objects). It is stored with the discovery result (the discovery cache entry is v2) as `(label, (type, version, value as compact JSON text))`.
+- **The type is named, not shipped.** The JSON does not carry a Unison type. The rule library that understands `demo.info` version 1 reads the value with `@unison/json`'s `Decoder`; the type is therefore static in the rule, as the spec requires, and the declaration only says which Provider this is.
+- **Reading it.** `cantor.Build` has `provider label type version : Optional Text`: the value as JSON text if the discovery of the label's package declared a Provider of that type and version for that label; `None` if the target or the declaration does not exist; an error naming both when the declared type or version is another (a mistyped Provider). The handler asks the discovery of the package (cached on its own read set), and the read goes into the read set as `ReadProvider label type version result`, so an edit that changes the Provider invalidates the instantiation of the BUILD.u that read it, and an unrelated change does not. `cantor.provider.require label type version decoder` (a rule library function) uses it and decodes: a missing declaration and a value that does not decode (with the path of the failure) are user errors through `cantor.Build.fail`.
+- **Cycles.** The discovery process does not depend on BUILD.u, so a BUILD.u that reads a Provider cannot form a cycle through it.
+- **Ordering of the report.** A discovery that a BUILD.u triggered by asking for a Provider is reported as `ran` in its own line (the frontend config remembers the packages whose discovery ran in this process).
+- **Not done.** Registering further kinds from rule libraries (the adapter knows only `cantor.command`); Provider values with negative or fractional numbers (the small JSON type refuses them); a typed `Target<P>` value for an external target (a rule builds its own typed view from the decoded value); a container for a target platform other than the host's.
 
 ## Execution of the discovery process (undecided)
 

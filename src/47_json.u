@@ -45,3 +45,42 @@ cantor.Json.describe = cases
   cantor.Json.JStr _ -> "a string"
   cantor.Json.JArr _ -> "an array"
   cantor.Json.JObj _ -> "an object"
+
+-- The document as compact JSON text (strings escaped), so that it can be stored and decoded again later.
+cantor.json.quote : Text -> Text
+cantor.json.quote t =
+  hexDigit n = Optional.getOrElse "0" (List.at n (Text.split ?, "0,1,2,3,4,5,6,7,8,9,a,b,c,d,e,f"))
+  escape c =
+    n = Char.toNat c
+    if n == 34 then "\\\""
+    else if n == 92 then "\\\\"
+    else if n == 10 then "\\n"
+    else if n == 13 then "\\r"
+    else if n == 9 then "\\t"
+    else if n < 32 then "\\" ++ "u00" ++ hexDigit (n / 16) ++ hexDigit (n - (n / 16) * 16)
+    else Text.fromCharList [c]
+  "\"" ++ Text.join "" (List.map escape (Text.toCharList t)) ++ "\""
+
+cantor.Json.toText : cantor.Json -> Text
+cantor.Json.toText = cases
+  cantor.Json.JNull -> "null"
+  cantor.Json.JBool true -> "true"
+  cantor.Json.JBool false -> "false"
+  cantor.Json.JNat n -> Nat.toText n
+  cantor.Json.JStr s -> cantor.json.quote s
+  cantor.Json.JArr xs -> "[" ++ Text.join "," (List.map cantor.Json.toText xs) ++ "]"
+  cantor.Json.JObj fields -> "{" ++ Text.join "," (List.map (cases (k, v) -> cantor.json.quote k ++ ":" ++ cantor.Json.toText v) fields) ++ "}"
+
+-- For a BUILD.u (and rule libraries): the typed Provider that the external discovery declared for `label`.
+-- `decoder` reads the value with @unison/json's Decoder. A missing Provider, a Provider of another type or
+-- version (raised by the build tool, naming both) and a value that does not decode are errors.
+--   info = cantor.provider.require "//ext:tool" "demo.info" 1 do
+--     Info (Decoder.object.at! "name" Decoder.text) (Decoder.object.at! "count" Decoder.nat)
+cantor.provider.require : Text -> Text -> Nat -> '{lib.unison_json_1_4_2.Decoder} a ->{cantor.Build} a
+cantor.provider.require label ty version decoder =
+  what = "the Provider " ++ ty ++ " version " ++ Nat.toText version ++ " of " ++ label
+  match cantor.Build.provider label ty version with
+    None -> cantor.Build.fail (what ++ " is not declared (is the target discovered by a DISCOVER.json, and does it declare a provider?)")
+    Some text -> match lib.unison_json_1_4_2.Decoder.tryRun decoder text with
+      Left e -> cantor.Build.fail (what ++ " is malformed: " ++ lib.unison_json_1_4_2.Decoder.DecodingFailure.toText e)
+      Right v -> v

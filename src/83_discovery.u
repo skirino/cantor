@@ -76,10 +76,22 @@ cantor.discovery.env : Text -> cantor.Json ->{Exception} [(Text, Text)]
 cantor.discovery.env ctx j =
   List.map (cases (k, v) -> (k, cantor.discovery.str (ctx ++ "." ++ k) v)) (cantor.discovery.object ctx j)
 
-cantor.discovery.target : Text -> Text -> cantor.Json ->{Exception} cantor.TargetSpec
+-- (label, (type, version, the value as JSON text))
+cantor.discovery.provider : Text -> cantor.Json ->{Exception} (Text, Nat, Text)
+cantor.discovery.provider ctx j =
+  pctx = ctx ++ ": provider"
+  fields = cantor.discovery.object pctx j
+  cantor.discovery.checkKeys pctx fields ["type", "version", "value"] []
+  ty = cantor.discovery.str (pctx ++ ".type") (cantor.discovery.get fields "type")
+  version = cantor.discovery.nat (pctx ++ ".version") (cantor.discovery.get fields "version")
+  if ty == "" then cantor.fail (pctx ++ ".type is empty")
+  else if version == 0 then cantor.fail (pctx ++ ".version must be 1 or more")
+  else (ty, version, cantor.Json.toText (cantor.discovery.get fields "value"))
+
+cantor.discovery.target : Text -> Text -> cantor.Json ->{Exception} (cantor.TargetSpec, Optional (Text, Nat, Text))
 cantor.discovery.target package platform j =
   fields = cantor.discovery.object "a target" j
-  cantor.discovery.checkKeys "a target" fields ["label", "kind", "kind_version", "attributes"] []
+  cantor.discovery.checkKeys "a target" fields ["label", "kind", "kind_version", "attributes"] ["provider"]
   labelText = cantor.discovery.str "label" (cantor.discovery.get fields "label")
   label = cantor.label.parse labelText
   ctx = "target " ++ labelText
@@ -118,10 +130,13 @@ cantor.discovery.target package platform j =
           None -> 600
         List.foreach (d -> if List.contains d outputs then () else cantor.fail (actx ++ ": default output " ++ d ++ " is not a declared output")) defaults
         action = cantor.ActionSpec.ActionSpec argv inputs outputs env platform network timeout
-        cantor.Target.spec (cantor.Target.new label extra action defaults None ())
+        provider = match cantor.discovery.field fields "provider" with
+          Some pj -> Some (cantor.discovery.provider ctx pj)
+          None -> None
+        (cantor.Target.spec (cantor.Target.new label extra action defaults None ()), provider)
 
 -- (targets, the read set the process reported: files, directories, missing paths)
-cantor.discovery.adapt : Text -> Text -> cantor.Json ->{Exception} ([cantor.TargetSpec], ([Text], [Text], [Text]))
+cantor.discovery.adapt : Text -> Text -> cantor.Json ->{Exception} ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], ([Text], [Text], [Text]))
 cantor.discovery.adapt package platform j =
   top = cantor.discovery.object "the discovery output" j
   cantor.discovery.checkKeys "the discovery output" top ["protocol_version", "targets", "read_set"] []
@@ -129,7 +144,9 @@ cantor.discovery.adapt package platform j =
   if version != cantor.discovery.protocolVersion then
     cantor.fail ("the discovery output has protocol_version " ++ Nat.toText version ++ ", this build tool understands " ++ Nat.toText cantor.discovery.protocolVersion)
   else
-    targets = List.map (cantor.discovery.target package platform) (cantor.discovery.array "targets" (cantor.discovery.get top "targets"))
+    parsed = List.map (cantor.discovery.target package platform) (cantor.discovery.array "targets" (cantor.discovery.get top "targets"))
+    targets = List.map at1 parsed
+    providers = List.filterMap (cases (t, p) -> Optional.map (x -> (cantor.label.text (cantor.target.label t), x)) p) parsed
     labels = List.map (t -> cantor.label.text (cantor.target.label t)) targets
     List.foreach (l -> if List.size (List.filter (x -> x == l) labels) > 1 then cantor.fail ("the discovery returned target " ++ l ++ " more than once") else ()) labels
     rs = cantor.discovery.object "read_set" (cantor.discovery.get top "read_set")
@@ -137,7 +154,7 @@ cantor.discovery.adapt package platform j =
     paths name = match cantor.discovery.field rs name with
       Some l -> List.map cantor.build.checkPath (cantor.discovery.strings ("read_set." ++ name) l)
       None -> []
-    (targets, (paths "files", paths "directories", paths "missing"))
+    (targets, providers, (paths "files", paths "directories", paths "missing"))
 
 -- ---------------------------------------------------------------------------------------------
 -- DISCOVER.json: {"command": [<tool>, <argument>...], "timeout": <seconds, default 60>}
@@ -220,7 +237,7 @@ cantor.discovery.run repo storeRoot platform decl = match decl with
 -- ---------------------------------------------------------------------------------------------
 
 cantor.discovery.cacheMagic : Text
-cantor.discovery.cacheMagic = "cantor-discovery-v1"
+cantor.discovery.cacheMagic = "cantor-discovery-v2"
 
 -- the reads to record: what the process reported, the tool, and the declaration
 cantor.discovery.reads : Text -> Text -> Text -> ([Text], [Text], [Text]) ->{IO, Exception} [cantor.build.Read]
@@ -230,8 +247,8 @@ cantor.discovery.reads repo package tool = cases (files, directories, missing) -
   insideTool = if Text.startsWith "/" tool then [] else [fileRead tool]
   List.map fileRead (List.distinct ([cantor.discovery.declPath package] ++ files ++ missing)) ++ insideTool ++ List.map dirRead (List.distinct directories)
 
--- Some (targets, true if from the cache) when the package has a DISCOVER.json.
-cantor.discovery.load : cantor.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} Optional ([cantor.TargetSpec], Boolean)
+-- Some (targets, providers, true if from the cache) when the package has a DISCOVER.json.
+cantor.discovery.load : cantor.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} Optional ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], Boolean)
 cantor.discovery.load store repo package configuration =
   if not (FilePath.exists (FilePath (repo ++ "/" ++ cantor.discovery.declPath package))) then None
   else
@@ -260,19 +277,19 @@ cantor.discovery.load store repo package configuration =
         else
           (readsBytes, r1) = cantor.codec.readBytes r0
           (valueBytes, _) = cantor.codec.readBytes r1
-          if cantor.build.holds repo (cantor.build.decodeReads readsBytes) then
-            match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] [cantor.TargetSpec]) with
-              Right ts -> Some ts
+          if cantor.build.holds repo (_ _ _ -> None) (cantor.build.decodeReads readsBytes) then
+            match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] ([cantor.TargetSpec], [(Text, (Text, Nat, Text))])) with
+              Right found -> Some found
               Left _ -> None
           else None
     match catch tryCached with
-      Right (Some ts) -> Some (ts, true)
+      Right (Some (ts, providers)) -> Some (ts, providers, true)
       _ ->
         output = cantor.discovery.run repo (cantor.Store.root store) platform decl
-        (targets, reported) = cantor.discovery.adapt package platform (cantor.json.parse output)
+        (targets, providers, reported) = cantor.discovery.adapt package platform (cantor.json.parse output)
         reads = cantor.discovery.reads repo package tool reported
         entry =
           cantor.canon.text cantor.discovery.cacheMagic Bytes.++ cantor.canon.bytes (cantor.build.encodeReads reads)
-            Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value targets))
+            Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value (targets, providers)))
         cantor.fs.writeAtomic path entry
-        Some (targets, false)
+        Some (targets, providers, false)

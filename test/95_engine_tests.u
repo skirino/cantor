@@ -277,7 +277,7 @@ cantor.tests.snapshot = do
       Left f -> Text.contains needle (cantor.failureText f)
       Right _ -> false
     readThrough path = catch do
-      (_, _) = cantor.build.eval repo (p -> Optional.getOrElse "" (cantor.Build.readFile path)) ""
+      (_, _) = cantor.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile path)) ""
       ()
     [ cantor.test.check "a build without edits passes the snapshot check" (Either.isRight unchanged)
     , cantor.test.check "a source edited during the build fails the build" (msgHas "source changed during the build: hello/input.txt" edited)

@@ -11,10 +11,17 @@ cantor.tests.discovery = do
   failsWith needle text = match adapt text with
     Left f -> Text.contains needle (cantor.failureText f)
     Right _ -> false
+  withProvider provider = "{\"label\": \"//p:a\", \"kind\": \"cantor.command\", \"kind_version\": 1, \"attributes\": " ++ simple ++ ", \"provider\": " ++ provider ++ "}"
+  providerOk = match adapt (doc "1" [withProvider "{\"type\": \"demo.info\", \"version\": 2, \"value\": {\"name\": \"x\\ny\", \"tags\": [\"a\", \"b\"], \"n\": 3}}"] noReads) with
+    Right (_, [(label, (ty, version, json))], _) -> label == "//p:a" && ty == "demo.info" && version == 2 && json == "{\"name\":\"x\\ny\",\"tags\":[\"a\",\"b\"],\"n\":3}"
+    _ -> false
+  noProvider = match adapt (doc "1" [target "//p:a" simple] noReads) with
+    Right (_, [], _) -> true
+    _ -> false
   good = adapt (doc "1" [target "//p:a" simple, target "//p:b" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"inputs\": [{\"as\": \"x\", \"target\": \"//p:a\", \"output\": \"o\"}, {\"as\": \"y\", \"source\": \"p/y.txt\"}], \"dependencies\": [\"//q:z\"]}"]
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
   shape = match good with
-    Right ([a, b], (files, dirs, missing)) ->
+    Right ([a, b], _, (files, dirs, missing)) ->
       Text.join "," (List.map (l -> cantor.label.text l) (cantor.target.deps b)) == "//p:a,//q:z"
         && List.isEmpty (cantor.target.deps a)
         && Text.join "," files == "p/y.txt" && Text.join "," dirs == "p" && Text.join "," missing == "p/none"
@@ -36,4 +43,10 @@ cantor.tests.discovery = do
   , ok "an input with both a source and a target is an error" (failsWith "either \"source\"" (doc "1" [target "//p:a" "{\"argv\": [\"x\"], \"outputs\": [], \"inputs\": [{\"as\": \"i\", \"source\": \"a\", \"target\": \"//p:b\"}]}"] noReads))
   , ok "a path that leaves the sandbox is an error" (failsWith "escapes" (doc "1" [target "//p:a" "{\"argv\": [\"x\"], \"outputs\": [\"../o\"]}"] noReads))
   , ok "a read of a path outside the repository is an error" (failsWith "inside the repository" (doc "1" [] "{\"files\": [\"/etc/passwd\"]}"))
+  , ok "a Provider is returned with its type, version and value as JSON text" providerOk
+  , ok "a target without a Provider declares none" noProvider
+  , ok "an unknown field of a Provider is an error" (failsWith "unknown field \"colour\"" (doc "1" [withProvider "{\"type\": \"t\", \"version\": 1, \"value\": 1, \"colour\": 2}"] noReads))
+  , ok "a Provider without a value is an error" (failsWith "missing field \"value\"" (doc "1" [withProvider "{\"type\": \"t\", \"version\": 1}"] noReads))
+  , ok "a Provider version of 0 is an error" (failsWith "version must be 1 or more" (doc "1" [withProvider "{\"type\": \"t\", \"version\": 0, \"value\": 1}"] noReads))
+  , ok "a Provider that is not an object is an error" (failsWith "expected an object" (doc "1" [withProvider "[1]"] noReads))
   ]

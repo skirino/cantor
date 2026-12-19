@@ -153,7 +153,7 @@ cantor.cli.context opts =
       None -> engine.CacheMode.ReadWrite
   mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
   cantor.fs.mkdirp mainRoot
-  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList (cantor.Settings.libs settings))
+  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList (cantor.Settings.libs settings)) (IO.ref [])
   broker = match cantor.cli.Options.broker opts with
     Some b -> Some b
     None -> cantor.Settings.broker settings
