@@ -1,0 +1,15 @@
+use lib.base
+use cantor.dsl
+
+p = package "hello"
+
+greeting = target p "greeting" (copy (src p "input.txt") "greeting.txt")
+
+shout =
+  target p "shout"
+    (sh "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+
+other = target p "other" (copy (src p "other_input.txt") "other.txt")
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [greeting, shout, other]

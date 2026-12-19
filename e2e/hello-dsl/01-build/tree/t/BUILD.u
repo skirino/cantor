@@ -1,0 +1,24 @@
+use lib.base
+use cantor.dsl
+
+p = package "t"
+
+-- a program that is copied from a source and then run as the test of the same target
+tested : Text -> Text -> cantor.TargetSpec
+tested name source =
+  target p name
+    (copy (src p source) "prog.sh"
+      |> testedBy (sh "/bin/sh prog.sh" |> reads "prog.sh" (outputOf p name "prog.sh")))
+
+pass = tested "pass" "pass.sh"
+fail = tested "fail" "fail.sh"
+
+broken =
+  target p "broken"
+    (sh "exit 9" |> reads "in" (src p "pass.sh") |> out "prog.sh"
+      |> testedBy (sh "/bin/sh prog.sh" |> reads "prog.sh" (outputOf p "broken" "prog.sh")))
+
+lib = target p "lib" (cmd ["/usr/bin/true"])
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [pass, fail, broken, lib]
