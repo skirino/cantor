@@ -50,9 +50,11 @@ run_transcript() {
   local out="${md%.md}.output.md"
   # a stale output must never be taken for the result of this run (a killed or timed-out ucm writes nothing)
   rm -f "$out"
-  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || rc=$?
+  local errfile="${md%.md}.stderr"
+  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>"$errfile") || rc=$?
   if [ ! -s "$out" ]; then
     echo "ucm did not run the transcript $md (exit $rc$( [ "$rc" -eq 124 ] && echo ", timed out"))" >&2
+    strip_ansi < "$errfile" | tail -n 15 >&2
     return 1
   fi
   if grep -q "The transcript failed" "$out"; then
@@ -160,6 +162,12 @@ cmd_sync_load() {
       echo "sync failed in the files $((start + 1))..$end of $n (nothing is cached for them)" >&2
       return 1
     fi
+    # every `update` of the segment must have been applied: a snapshot is only saved for a complete segment
+    applied="$(strip_ansi < "${md%.md}.output.md" | grep -c '^ *Done\.$' || true)"
+    if [ "$applied" -ne $((end - start)) ]; then
+      echo "sync: $applied of $((end - start)) updates were applied in the files $((start + 1))..$end (nothing is cached for them)" >&2
+      return 1
+    fi
     if [ ! -d "$SYNC_CACHE/${hashes[end]}" ]; then
       rm -rf "$SYNC_CACHE/.tmp-$$"
       cp -R "$CB" "$SYNC_CACHE/.tmp-$$"
@@ -238,7 +246,21 @@ cmd_sync() {
     return 0
   fi
   rm -f "$stamp"
-  cmd_sync_load
+  # two syncs in one dev directory would overwrite each other's copies of the files and transcripts: take a lock
+  local lock="$DEV/sync.lock" waited=0
+  mkdir -p "$DEV"
+  until mkdir "$lock" 2>/dev/null; do
+    if [ -f "$lock/pid" ] && ! kill -0 "$(cat "$lock/pid")" 2>/dev/null; then rm -rf "$lock"; continue; fi
+    sleep 1; waited=$((waited + 1))
+    if [ "$waited" -ge 1800 ]; then echo "dev.sh: another sync holds $lock" >&2; return 1; fi
+  done
+  echo $$ > "$lock/pid"
+  # (another sync may have finished the same work while we waited)
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -d "$CB" ]; then rm -rf "$lock"; return 0; fi
+  local rc=0
+  cmd_sync_load || rc=$?
+  rm -rf "$lock"
+  [ "$rc" -eq 0 ] || return "$rc"
   echo "$want" > "$stamp"
 }
 
