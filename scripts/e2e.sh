@@ -38,6 +38,11 @@ fi
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
 
 failures=0
+# elapsed seconds (GNU date): one line per case and per step, ranked at the end
+now() { date +%s.%N; }
+elapsed() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'; }
+timings="$(mktemp)"
+e2e_start="$(now)"
 fail() { echo "  FAIL: $1" >&2; failures=$((failures + 1)); }
 
 run_step() {
@@ -131,12 +136,19 @@ for c in "${cases[@]}"; do
   fi
   if [ -n "$missing" ]; then echo "case $c (skipped: needs $missing)"; continue; fi
   echo "case $c"
+  case_start="$(now)"
   work="$(cd "$(mktemp -d)" && pwd -P)"
   for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do
-    echo "  $step"
+    step_start="$(now)"
     run_step "$case_dir" "$step" "$work"
+    step_time="$(elapsed "$step_start" "$(now)")"
+    echo "  $step (${step_time}s)"
+    echo "step $step_time $c/$step" >> "$timings"
   done
   rm -rf "$work"
+  case_time="$(elapsed "$case_start" "$(now)")"
+  echo "  total ${case_time}s"
+  echo "case $case_time $c" >> "$timings"
   # a case that puts the store outside the work directory (env: CANTOR_STORE=...) leaves it for us to remove
   if [ -f "$case_dir/env" ]; then
     while IFS= read -r line; do
@@ -144,6 +156,13 @@ for c in "${cases[@]}"; do
     done < "$case_dir/env"
   fi
 done
+
+echo "slowest cases (seconds):"
+grep '^case ' "$timings" | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
+echo "slowest steps (seconds):"
+grep '^step ' "$timings" | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
+echo "total: $(elapsed "$e2e_start" "$(now)")s"
+rm -f "$timings"
 
 if [ "$failures" -ne 0 ]; then echo "E2E FAILED ($failures)" >&2; exit 1; fi
 echo "E2E OK"

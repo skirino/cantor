@@ -16,15 +16,26 @@ if [ -n "$untracked" ]; then
 fi
 
 before="$(git status --porcelain src test scripts e2e)"
-"$ROOT/scripts/dev.sh" reset
-"$ROOT/scripts/dev.sh" test
-"$ROOT/scripts/launcher_test.sh"
-"$ROOT/scripts/interrupt_test.sh"
-"$ROOT/scripts/package_test.sh"
-"$ROOT/scripts/external_broker_test.sh"
-"$ROOT/scripts/remote_store_test.sh"
-"$ROOT/scripts/miniflare_broker_test.sh"
-"$ROOT/scripts/e2e.sh"
+stage_log="$(mktemp)"
+stage() {
+  local start end
+  start="$(date +%s.%N)"
+  "$@"
+  end="$(date +%s.%N)"
+  awk -v a="$start" -v b="$end" -v n="${*#"$ROOT"/scripts/}" 'BEGIN { printf "%8.1f  %s\n", b - a, n }' | tee -a "$stage_log"
+}
+stage "$ROOT/scripts/dev.sh" reset
+stage "$ROOT/scripts/dev.sh" test
+stage "$ROOT/scripts/launcher_test.sh"
+stage "$ROOT/scripts/interrupt_test.sh"
+stage "$ROOT/scripts/package_test.sh"
+stage "$ROOT/scripts/external_broker_test.sh"
+stage "$ROOT/scripts/remote_store_test.sh"
+stage "$ROOT/scripts/miniflare_broker_test.sh"
+stage "$ROOT/scripts/e2e.sh"
+echo "CI stages (seconds, in order):"
+cat "$stage_log"
+rm -f "$stage_log"
 
 after="$(git status --porcelain src test scripts e2e)"
 if [ "$before" != "$after" ]; then

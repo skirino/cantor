@@ -16,9 +16,9 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | `scripts/dev.sh setup` | Creates the development codebase (installs `@unison/base`). |
 | `scripts/dev.sh sync` | Loads `src/*.u`, then `test/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
 | `scripts/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*`. If any fail, the exit status is 1. |
-| `scripts/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. |
+| `scripts/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. `sync` and the bundles are skipped when the sources have not changed (stamps in `.cantor-dev/`: `synced`, `bin/.built`; `reset` removes them), so calling it again is instant. |
 | `scripts/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Deleting the template fetches a new `@unison/base` again. |
-| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `scripts/`, recreates the codebase from `src/*.u` and `test/*.u` only, and runs the tests and the e2e. |
+| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `scripts/`, recreates the codebase from `src/*.u` and `test/*.u` only, and runs the tests and the e2e. It prints the elapsed time of every stage; `scripts/e2e.sh` prints the time of every step and case and ranks the slowest. Run it under `caffeinate -i` on a laptop (a sleeping machine stops it). |
 | `scripts/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
 | `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
 | `scripts/e2e.sh` | Actually builds and checks the cases under `e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([e2e/README.md](../../e2e/README.md)). |

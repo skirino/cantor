@@ -74,7 +74,7 @@ cmd_setup() {
   echo "created codebase: $CB"
 }
 
-cmd_sync() {
+cmd_sync_load() {
   # After a failed sync the codebase is half-updated, and the next sync on top of it fails with a
   # misleading message ("Your scratch file has edits to lib.base...Map.insert") even when the source
   # is fixed. So a failed sync leaves a marker and the next sync starts from a fresh codebase.
@@ -135,12 +135,35 @@ cmd_test() {
   fi
 }
 
+# Loading every file into UCM takes a long time, so a stamp of the loaded files (and of whether the tests
+# are included) lets a sync of an unchanged tree be skipped; reset and a failed sync remove it.
+cmd_sync() {
+  local files=("$ROOT"/src/*.u) want stamp="$DEV/synced"
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/*.u); fi
+  want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-${CANTOR_NO_TESTS:-tests}"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ ! -e "$DEV/sync-failed" ] && [ -d "$CB" ]; then
+    return 0
+  fi
+  rm -f "$stamp"
+  cmd_sync_load
+  echo "$want" > "$stamp"
+}
+
+# The bundles depend on src/*.u only (not on test/), and `ucm bundle` takes about 40 s each, so a stamp
+# of the sources lets the many scripts that call `dev.sh build` (ci.sh runs it seven times) skip it.
 cmd_build() {
   cmd_sync
   mkdir -p "$DEV/bin"
-  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor-bin" >/dev/null)
   cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"
   chmod +x "$DEV/bin/cantor"
+  local stamp="$DEV/bin/.built" want
+  want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
+    echo "built: $DEV/bin (up to date)"
+    return 0
+  fi
+  rm -f "$stamp"
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor-bin" >/dev/null)
   echo "built: $DEV/bin/cantor (launcher) and cantor-bin"
   if grep -q '^cantor\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
     (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.broker.main" "$DEV/bin/cantor-broker" >/dev/null)
@@ -150,11 +173,12 @@ cmd_build() {
     (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
     echo "built: $DEV/bin/cantor-worker"
   fi
+  echo "$want" > "$stamp"
 }
 
 cmd_reset() {
   # The dev codebase is derived state (src/*.u is the source of truth); recreate it from scratch.
-  rm -f "$DEV/sync-failed"
+  rm -f "$DEV/sync-failed" "$DEV/bin/.built" "$DEV/synced"
   [ -n "$CB" ] && rm -rf "$CB"
   cmd_setup
 }
