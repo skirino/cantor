@@ -74,45 +74,70 @@ cmd_setup() {
   echo "created codebase: $CB"
 }
 
+# Snapshots of the codebase, keyed by the hash of the template and of the files loaded so far: a sync
+# restores the longest prefix that is cached and loads only the rest. The files are loaded in order, so a
+# snapshot after file k is exactly what a full load up to k would leave (a clean slate in content).
+# Checkpoints: every 8 files, after the last src file (that is what a package without tests needs) and at the end.
+SYNC_CACHE="${CANTOR_SYNC_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/sync}"
+SYNC_CACHE_KEEP="${CANTOR_SYNC_CACHE_KEEP:-40}"
+
 cmd_sync_load() {
-  # After a failed sync the codebase is half-updated, and the next sync on top of it fails with a
-  # misleading message ("Your scratch file has edits to lib.base...Map.insert") even when the source
-  # is fixed. So a failed sync leaves a marker and the next sync starts from a fresh codebase.
-  if [ -e "$DEV/sync-failed" ]; then
-    echo "the previous sync failed: starting from a fresh codebase" >&2
-    cmd_reset
-  fi
   [ -d "$CB" ] || cmd_setup
-  local md="$DEV/sync.md"
+  local tpl key
+  tpl="$(template_dir)"; key="$(basename "$tpl")"
   # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
   # definitions depend on. Load copies, so src/ is never touched.
   rm -rf "$DEV/load"; mkdir -p "$DEV/load"
-  local files=("$ROOT"/src/*.u)
+  local files=("$ROOT"/src/*.u) nsrc=${#files[@]}
   if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/*.u); fi
+  local n=${#files[@]} i
   cp "${files[@]}" "$DEV/load/"
-  {
-    echo '```ucm'
-    for f in "${files[@]}"; do
-      echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "$f")"
-      echo "$PROJECT/$BRANCH> update"
-    done
-    echo '```'
-  } > "$md"
-  if ! run_transcript "$md"; then
-    # "existing definitions would no longer typecheck": the old definitions of the codebase use a
-    # signature that changed. The files are loaded in order, so the codebase must start fresh:
-    # reset and load again (this failure is always a stale state, never a source error).
-    if grep -q "would no longer typecheck" "${md%.md}.output.md" 2>/dev/null; then
-      echo "a signature changed; loading again into a fresh codebase" >&2
-      cmd_reset
-      if run_transcript "$md"; then return 0; fi
-    fi
-    # Any other failure may leave a half-updated codebase; the marker makes the next sync start clean
-    # (retrying here would double the wait for every genuine error).
-    touch "$DEV/sync-failed"
-    echo "sync failed (the next sync starts from a fresh codebase)" >&2
-    return 1
+  # hashes[k] = the key of the codebase after the first k files
+  local -a hashes=()
+  hashes[0]="$(echo "$key" | sha256sum | cut -d' ' -f1)"
+  for ((i = 1; i <= n; i++)); do
+    hashes[i]="$( { echo "${hashes[i-1]}"; basename "${files[i-1]}"; cat "${files[i-1]}"; } | sha256sum | cut -d' ' -f1)"
+  done
+  mkdir -p "$SYNC_CACHE"
+  local start=0
+  for ((i = n; i >= 1; i--)); do
+    if [ -d "$SYNC_CACHE/${hashes[i]}" ]; then start=$i; break; fi
+  done
+  rm -rf "$CB"
+  if [ "$start" -gt 0 ]; then
+    cp -R "$SYNC_CACHE/${hashes[start]}" "$CB"
+    touch "$SYNC_CACHE/${hashes[start]}"
+    echo "sync: restored the snapshot after $start of $n files" >&2
+  else
+    cmd_setup >/dev/null
   fi
+  local end md="$DEV/sync.md"
+  while [ "$start" -lt "$n" ]; do
+    end=$((start + 8)); end=$((end - end % 8))
+    if [ "$start" -lt "$nsrc" ] && [ "$end" -gt "$nsrc" ]; then end=$nsrc; fi
+    if [ "$end" -gt "$n" ]; then end=$n; fi
+    {
+      echo '```ucm'
+      for ((i = start; i < end; i++)); do
+        echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "${files[i]}")"
+        echo "$PROJECT/$BRANCH> update"
+      done
+      echo '```'
+    } > "$md"
+    if ! run_transcript "$md"; then
+      echo "sync failed in the files $((start + 1))..$end of $n (nothing is cached for them)" >&2
+      return 1
+    fi
+    if [ ! -d "$SYNC_CACHE/${hashes[end]}" ]; then
+      rm -rf "$SYNC_CACHE/.tmp-$$"
+      cp -R "$CB" "$SYNC_CACHE/.tmp-$$"
+      rm -f "$SYNC_CACHE/.tmp-$$/.unison/v2/unison.lockfile"
+      mv "$SYNC_CACHE/.tmp-$$" "$SYNC_CACHE/${hashes[end]}"
+    fi
+    start=$end
+  done
+  # keep the newest snapshots only
+  (cd "$SYNC_CACHE" && ls -t | tail -n +$((SYNC_CACHE_KEEP + 1)) | xargs -r rm -rf)
 }
 
 # Rough seconds of the suites that are slow (measured); the others count 1. Only used to balance the jobs.
