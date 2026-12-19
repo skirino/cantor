@@ -33,16 +33,17 @@ A non-normative record. The spec is the authoritative source of the intended beh
 Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are for.
 
 **The central idea of the spec**
-- Typed `Target<P>` across packages and across rule libraries (cantor-zpp). Within one `BUILD.u` it works.
-- External discovery: the Provider declaration in the JSON, pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command`.
-- The loader of `unison-objects/` is not used by the worker yet (no value with code reaches one); large closures are unmeasured; authorisation of writes (cantor-06y).
+- Typed `Target<P>` across rule libraries: across packages it works through `EXPORTS.u`; a rule library pinned by `[libs]` is loaded the same way, but there is no declaration of the Provider types a library exports.
+- External discovery: the Provider declaration in the JSON, pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command` (cantor-5h5).
+- The loader of `unison-objects/` is not used by the worker yet (no value with code reaches one); large closures are unmeasured.
 
 **Using cantor for real**
 - A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
-- Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job). Parallel client-side I/O (remote store requests, package loading) is not done (see the lower-priority part of cantor-4dv).
-- Remote execution: a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs `wss://`, hibernation), bulk upload of small files (cantor-xfw).
-- Retention and GC of the stores (cantor-g7u).
-- Cold-start performance: measuring `BUILD.u` compile, module-level reuse, a definition-hash cache key (cantor-9ts).
+- Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job).
+- Parallel client-side I/O (remote store requests, package loading, digesting) is not done (cantor-4kz).
+- Remote execution: a deployed broker on Cloudflare (workerd spike done: `scripts/miniflare-broker/`; needs `wss://`, hibernation; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta), bulk upload of small files (cantor-xfw).
+- Cold-start performance: a definition-hash cache key and module-level reuse are not done (measurements and parallel precompile are: `docs/development/spikes/cold-start.md`).
+- Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 
 **Later**
 - Built-in fetch Action, mise, more toolchains (cantor-94x).
@@ -62,4 +63,4 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 ## Development essentials
 
-See [development workflow](dev-workflow.md). Unison pitfalls (structural type collisions, UCM rewriting loaded files, buffering and deadlock, syntax restrictions) are recorded in `bd remember` under `unison-pitfalls`.
+See [development workflow](dev-workflow.md). Sources are in `src/` (loaded in file-name order), Unison unit tests in `test/` (loaded after `src/`), end-to-end projects in `e2e/`. Unison pitfalls (structural type collisions, UCM rewriting loaded files, buffering and deadlock, syntax restrictions) are recorded in `bd remember` under `unison-pitfalls`.
