@@ -150,15 +150,15 @@ cantor.tests.engineParallel = do
         (cantor.ActionSpec.ActionSpec argv [] [] [] cantor.platform false 30)
         []
         None
-    timed = ["/bin/sh", "-c", "date +%s; sleep 2; date +%s"]
+    timed = ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'; sleep 0.5; /usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'"]
     a = mk "//p:a" [] timed
-    b = mk "//p:b" [] ["/bin/sh", "-c", "date +%s; sleep 2; date +%s; true"]
+    b = mk "//p:b" [] ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'; sleep 0.5; /usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'"]
     same1 = mk "//p:same1" [] ["/usr/bin/true"]
     same2 = mk "//p:same2" [] ["/usr/bin/true"]
-    bad = mk "//p:bad" [] ["/bin/sh", "-c", "sleep 1; exit 1"]
-    first = mk "//p:first" [] ["/bin/sh", "-c", "sleep 3"]
+    bad = mk "//p:bad" [] ["/bin/sh", "-c", "sleep 0.2; exit 1"]
+    first = mk "//p:first" [] ["/bin/sh", "-c", "sleep 0.2"]
     second = mk "//p:second" ["//p:first"] ["/usr/bin/true"]
-    slow = mk "//p:slow" [] ["/bin/sh", "-c", "sleep 2"]
+    slow = mk "//p:slow" [] ["/bin/sh", "-c", "sleep 0.6"]
     after = mk "//p:after" ["//p:slow"] ["/usr/bin/true"]
     all = Map.fromList [("//p:a", a), ("//p:b", b), ("//p:same1", same1), ("//p:same2", same2), ("//p:bad", bad), ("//p:first", first), ("//p:second", second), ("//p:slow", slow), ("//p:after", after)]
     lbl t = cantor.Label.Label t

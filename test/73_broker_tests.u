@@ -27,7 +27,7 @@ cantor.tests.broker = do
     failed = cantor.broker.Client.run client store cantor.platform (action ["/bin/sh", "-c", "exit 3"] [] [])
     failedOk = exitOf failed == 3
     -- two 2-second actions: with two workers they overlap in time
-    timed = action ["/bin/sh", "-c", "date +%s; sleep 2; date +%s"] [] []
+    timed = action ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'; sleep 0.5; /usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'"] [] []
     runTimed =
       promise = Promise.new()
       _ = IO.concurrent.fork do
@@ -335,7 +335,7 @@ cantor.tests.brokerSharing = do
     lines = TVar.newIO ([] : [Text])
     holder = cantor.broker.Client.connect "127.0.0.1" port4
     waiter = cantor.broker.Client.connectWith "127.0.0.1" port4 100 (line -> STM.atomically do TVar.modify lines (xs -> xs :+ line)) 5
-    h = runIn holder "why+e" ["/bin/sleep", "4"]
+    h = runIn holder "why+e" ["/bin/sleep", "2"]
     pause 500
     w = runIn waiter "why+e" ["/usr/bin/true"]
     told = waitFor 60 do (List.any (l -> Text.contains "1 of 1 workers busy" l && Text.contains "why+e" l) (TVar.readIO lines))
@@ -348,7 +348,7 @@ cantor.tests.brokerSharing = do
     pause 300
     heldLines = TVar.newIO ([] : [Text])
     narrow = cantor.broker.Client.connectWith "127.0.0.1" port5 1 (line -> STM.atomically do TVar.modify heldLines (xs -> xs :+ line)) 1
-    h1 = runIn narrow "held+e" ["/bin/sleep", "3"]
+    h1 = runIn narrow "held+e" ["/bin/sleep", "1.5"]
     pause 200
     h2 = runIn narrow "held+e" ["/usr/bin/true"]
     heldTold = waitFor 50 do (List.any (l -> Text.contains "held back by the limit of 1" l) (TVar.readIO heldLines))
