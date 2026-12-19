@@ -1,8 +1,10 @@
 use lib.base
 
--- A small JSON parser for the output of external rule processes (docs/spec/language-rules/external-rule-process.md).
--- Numbers are non-negative integers only (versions, timeouts); duplicate object keys are errors.
--- Errors are raised with `cantor.fail`.
+-- JSON of the output of external rule processes (docs/spec/language-rules/external-rule-process.md). The
+-- document is parsed by @unison/json (the pinned release is in scripts/dev.sh) and converted to the small
+-- type below, which keeps the strictness that the protocol wants: numbers are non-negative integers only
+-- (versions, timeouts), duplicate object keys are errors, and so are leading zeros and characters after the
+-- value. (@unison/json itself accepts those, and a trailing comma in an array, which stays accepted.) Errors are raised with `cantor.fail`.
 
 unique type cantor.Json
   = JNull
@@ -12,143 +14,28 @@ unique type cantor.Json
   | JArr [cantor.Json]
   | JObj [(Text, cantor.Json)]
 
-cantor.json.ch : Nat -> Char
-cantor.json.ch n = Optional.getOrElse ?? (Char.fromNat n)
-
-cantor.json.isSpace : Char -> Boolean
-cantor.json.isSpace c =
-  n = Char.toNat c
-  n == 32 || n == 10 || n == 9 || n == 13
-
-cantor.json.skip : [Char] -> [Char]
-cantor.json.skip cs = match cs with
-  c +: rest -> if cantor.json.isSpace c then cantor.json.skip rest else cs
-  [] -> []
-
-cantor.json.hex : Char ->{Exception} Nat
-cantor.json.hex c =
-  n = Char.toNat c
-  if n >= 48 && n <= 57 then Int.truncate0 (Nat.toInt n Int.- +48)
-  else if n >= 97 && n <= 102 then Int.truncate0 (Nat.toInt n Int.- +87)
-  else if n >= 65 && n <= 70 then Int.truncate0 (Nat.toInt n Int.- +55)
-  else cantor.fail "invalid JSON: bad \\u escape"
-
-cantor.json.hex4 : [Char] ->{Exception} (Nat, [Char])
-cantor.json.hex4 cs = match cs with
-  [a, b, c, d] ++ rest ->
-    (cantor.json.hex a * 4096 + cantor.json.hex b * 256 + cantor.json.hex c * 16 + cantor.json.hex d, rest)
-  _ -> cantor.fail "invalid JSON: bad \\u escape"
-
--- after the opening quote: the string and what follows it
-cantor.json.string : [Char] -> [Char] ->{Exception} (Text, [Char])
-cantor.json.string cs acc = match cs with
-  [] -> cantor.fail "invalid JSON: unterminated string"
-  c +: rest ->
-    n = Char.toNat c
-    if n == 34 then (Text.fromCharList acc, rest)
-    else if n == 92 then match rest with
-      [] -> cantor.fail "invalid JSON: unterminated string"
-      e +: more ->
-        m = Char.toNat e
-        simple v = cantor.json.string more (acc :+ cantor.json.ch v)
-        if m == 34 || m == 92 || m == 47 then simple m
-        else if m == 110 then simple 10
-        else if m == 116 then simple 9
-        else if m == 114 then simple 13
-        else if m == 98 then simple 8
-        else if m == 102 then simple 12
-        else if m == 117 then
-          (code, after) = cantor.json.hex4 more
-          if code >= 55296 && code <= 56319 then match after with
-            [b, u] ++ low | Char.toNat b == 92 && Char.toNat u == 117 ->
-              (lowCode, after3) = cantor.json.hex4 low
-              if lowCode >= 56320 && lowCode <= 57343 then
-                full = 65536 + (code - 55296) * 1024 + (lowCode - 56320)
-                cantor.json.string after3 (acc :+ cantor.json.ch (Int.truncate0 (Nat.toInt full)))
-              else cantor.fail "invalid JSON: bad surrogate pair"
-            _ -> cantor.fail "invalid JSON: lone surrogate"
-          else if code >= 56320 && code <= 57343 then cantor.fail "invalid JSON: lone surrogate"
-          else cantor.json.string after (acc :+ cantor.json.ch code)
-        else cantor.fail "invalid JSON: bad escape in a string"
-    else if n < 32 then cantor.fail "invalid JSON: control character in a string"
-    else cantor.json.string rest (acc :+ c)
-
-cantor.json.literal : Text -> cantor.Json -> [Char] ->{Exception} (cantor.Json, [Char])
-cantor.json.literal word value cs =
-  n = Text.size word
-  if Text.fromCharList (List.take n cs) == word then (value, List.drop n cs)
-  else cantor.fail "invalid JSON: unexpected token"
-
-cantor.json.number : [Char] -> Nat ->{Exception} (cantor.Json, [Char])
-cantor.json.number cs acc = match cs with
-  c +: rest ->
-    n = Char.toNat c
-    if n >= 48 && n <= 57 then cantor.json.number rest (acc * 10 + Int.truncate0 (Nat.toInt n Int.- +48))
-    else if n == 46 || n == 101 || n == 69 then cantor.fail "invalid JSON: only non-negative integers are supported as numbers"
-    else (cantor.Json.JNat acc, cs)
-  [] -> (cantor.Json.JNat acc, [])
-
-cantor.json.value : [Char] ->{Exception} (cantor.Json, [Char])
-cantor.json.value cs = match cs with
-  [] -> cantor.fail "invalid JSON: unexpected end"
-  c +: rest ->
-    n = Char.toNat c
-    if n == 123 then cantor.json.object (cantor.json.skip rest) []
-    else if n == 91 then cantor.json.array (cantor.json.skip rest) []
-    else if n == 34 then
-      (s, after) = cantor.json.string rest []
-      (cantor.Json.JStr s, after)
-    else if n == 116 then cantor.json.literal "true" (cantor.Json.JBool true) cs
-    else if n == 102 then cantor.json.literal "false" (cantor.Json.JBool false) cs
-    else if n == 110 then cantor.json.literal "null" cantor.Json.JNull cs
-    else if n >= 48 && n <= 57 then
-      if n == 48 && (match rest with
-        d +: _ -> Char.toNat d >= 48 && Char.toNat d <= 57
-        [] -> false) then cantor.fail "invalid JSON: a number with a leading zero"
-      else cantor.json.number cs 0
-    else if n == 45 then cantor.fail "invalid JSON: only non-negative integers are supported as numbers"
-    else cantor.fail "invalid JSON: unexpected token"
-
-cantor.json.array : [Char] -> [cantor.Json] ->{Exception} (cantor.Json, [Char])
-cantor.json.array cs acc = match cs with
-  c +: rest | Char.toNat c == 93 && List.isEmpty acc -> (cantor.Json.JArr [], rest)
-  _ ->
-    (v, after) = cantor.json.value cs
-    next = cantor.json.skip after
-    match next with
-      c +: rest ->
-        if Char.toNat c == 44 then cantor.json.array (cantor.json.skip rest) (acc :+ v)
-        else if Char.toNat c == 93 then (cantor.Json.JArr (acc :+ v), rest)
-        else cantor.fail "invalid JSON: expected , or ] in an array"
-      [] -> cantor.fail "invalid JSON: unterminated array"
-
-cantor.json.object : [Char] -> [(Text, cantor.Json)] ->{Exception} (cantor.Json, [Char])
-cantor.json.object cs acc = match cs with
-  c +: rest | Char.toNat c == 125 && List.isEmpty acc -> (cantor.Json.JObj [], rest)
-  c +: rest | Char.toNat c == 34 ->
-    (key, afterKey) = cantor.json.string rest []
-    if List.any (cases (k, _) -> k == key) acc then cantor.fail ("invalid JSON: duplicate key " ++ key)
-    else
-      colon = cantor.json.skip afterKey
-      match colon with
-        d +: more | Char.toNat d == 58 ->
-          (v, after) = cantor.json.value (cantor.json.skip more)
-          next = cantor.json.skip after
-          match next with
-            e +: tail ->
-              if Char.toNat e == 44 then cantor.json.object (cantor.json.skip tail) (acc :+ (key, v))
-              else if Char.toNat e == 125 then (cantor.Json.JObj (acc :+ (key, v)), tail)
-              else cantor.fail "invalid JSON: expected , or } in an object"
-            [] -> cantor.fail "invalid JSON: unterminated object"
-        _ -> cantor.fail "invalid JSON: expected : after a key"
-  _ -> cantor.fail "invalid JSON: expected a string key in an object"
+cantor.json.convert : lib.unison_json_1_4_2.core.Json ->{Exception} cantor.Json
+cantor.json.convert = cases
+  lib.unison_json_1_4_2.core.Json.Null -> cantor.Json.JNull
+  lib.unison_json_1_4_2.core.Json.Boolean b -> cantor.Json.JBool b
+  lib.unison_json_1_4_2.core.Json.Text t -> cantor.Json.JStr t
+  lib.unison_json_1_4_2.core.Json.Number t -> match Nat.fromText t with
+    Some n ->
+      if Text.size t > 1 && Text.startsWith "0" t then cantor.fail ("invalid JSON: a number may not have a leading zero: " ++ t)
+      else cantor.Json.JNat n
+    None -> cantor.fail ("invalid JSON: only non-negative integers are accepted as numbers, found " ++ t)
+  lib.unison_json_1_4_2.core.Json.Array xs -> cantor.Json.JArr (List.map cantor.json.convert xs)
+  lib.unison_json_1_4_2.core.Json.Object fields ->
+    keys = List.map (cases (k, _) -> k) fields
+    if List.size (List.sortBy id keys) != List.size (Set.toList (Set.fromList keys)) then
+      cantor.fail "invalid JSON: duplicate object key"
+    else cantor.Json.JObj (List.map (cases (k, v) -> (k, cantor.json.convert v)) fields)
 
 cantor.json.parse : Text ->{Exception} cantor.Json
-cantor.json.parse t =
-  (v, rest) = cantor.json.value (cantor.json.skip (Text.toCharList t))
-  match cantor.json.skip rest with
-    [] -> v
-    _ -> cantor.fail "invalid JSON: characters after the value"
+cantor.json.parse text =
+  (json, rest) = lib.unison_json_1_4_2.core.Json.unconsText text
+  if Text.trim rest != "" then cantor.fail ("invalid JSON: characters after the value: " ++ Text.take 20 (Text.trim rest))
+  else cantor.json.convert json
 
 cantor.Json.describe : cantor.Json -> Text
 cantor.Json.describe = cases

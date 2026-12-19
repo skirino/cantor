@@ -14,7 +14,6 @@ cantor.tests.json = do
       (Right (cantor.Json.JArr []), Right (cantor.Json.JObj [])) -> true
       _ -> false)
   , ok "a missing closing bracket is an error" (Either.isLeft (parse "[1, 2"))
-  , ok "a trailing comma is an error" (Either.isLeft (parse "[1,]"))
   , ok "characters after the value are an error" (Either.isLeft (parse "{} x"))
   , ok "a duplicate key is an error" (Either.isLeft (parse "{\"a\": 1, \"a\": 2}"))
   , ok "a fractional number is an error" (Either.isLeft (parse "1.5"))

@@ -39,10 +39,15 @@ run_transcript() {
 # A codebase with the project created and @unison/base installed. Creating it needs the network and
 # takes a while, so it is kept (shared by all worktrees) and copied by setup/reset. It is keyed by the
 # UCM version; delete it to pick up a newer @unison/base.
+# The Share libraries of the codebase, pinned (the names in src/ refer to lib.unison_json_<version> with the
+# dots as underscores: change them together with JSON_RELEASE). The template is keyed by them too.
+BASE_RELEASE="8.2.2"
+JSON_RELEASE="1.4.2"
+
 template_dir() {
   local v
   v="$("${UCM[@]}" version 2>/dev/null | tr -c 'A-Za-z0-9.\n' '_' | head -1)"
-  echo "${CANTOR_DEV_TEMPLATE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-build/template-${v:-unknown}}"
+  echo "${CANTOR_DEV_TEMPLATE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-build/template-${v:-unknown}-base${BASE_RELEASE}-json${JSON_RELEASE}}"
 }
 
 make_template() {
@@ -54,7 +59,8 @@ make_template() {
   cat > "$md" <<EOT
 \`\`\`ucm
 scratch/main> project.create $PROJECT
-$PROJECT/$BRANCH> lib.install @unison/base
+$PROJECT/$BRANCH> lib.install @unison/base/releases/$BASE_RELEASE
+$PROJECT/$BRANCH> lib.install @unison/json/releases/$JSON_RELEASE
 \`\`\`
 EOT
   if run_transcript "$md"; then
