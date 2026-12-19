@@ -52,6 +52,7 @@ bg "$ROOT/scripts/interrupt_test.sh"
 bg "$ROOT/scripts/external_broker_test.sh"
 bg "$ROOT/scripts/remote_store_test.sh"
 bg "$ROOT/scripts/miniflare_broker_test.sh"
+bg "$ROOT/scripts/concurrent_builds_test.sh"
 wait
 failed=0
 for ((i = 1; i <= ${#names[@]}; i++)); do
