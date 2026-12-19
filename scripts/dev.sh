@@ -27,8 +27,8 @@ strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
 run_transcript() {
-  local md="$1"
-  (cd "$ROOT" && "${TMO[@]}" "${UCM[@]}" -C "$CB" transcript.in-place "$md" >/dev/null 2>&1) || true
+  local md="$1" cb="${2:-$CB}"
+  (cd "$ROOT" && "${TMO[@]}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>&1) || true
   local out="${md%.md}.output.md"
   if grep -q "The transcript failed" "$out"; then
     strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
@@ -115,21 +115,57 @@ cmd_sync_load() {
   fi
 }
 
+# Rough seconds of the suites that are slow (measured); the others count 1. Only used to balance the jobs.
+suite_weight() {
+  case "$1" in
+    cantor.tests.brokerSharing) echo 17 ;;
+    cantor.tests.brokerFailures|cantor.tests.engineParallel) echo 9 ;;
+    cantor.tests.broker) echo 6 ;;
+    cantor.tests.sandbox|cantor.tests.worker|cantor.tests.brokerAuth) echo 3 ;;
+    *) echo 2 ;;
+  esac
+}
+
+# The suites run in CANTOR_TEST_JOBS (default 4) UCM processes at the same time, each on its own copy of
+# the codebase (UCM locks a codebase), and the suites are spread over the jobs by weight.
 cmd_test() {
   cmd_build >/dev/null
   export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
-  local md="$DEV/test.md"
+  local jobs="${CANTOR_TEST_JOBS:-4}" t i best
   local tests
   tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/*.u | sort -u)
-  {
-    echo '```ucm'
-    for t in $tests; do echo "$PROJECT/$BRANCH> io.test $t"; done
-    echo '```'
-  } > "$md"
-  run_transcript "$md"
-  local out="$DEV/test.output.md"
-  strip_ansi < "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
-  if strip_ansi < "$out" | grep -qE "✗|🚫"; then
+  local -a load=() lists=()
+  for ((i = 0; i < jobs; i++)); do load[i]=0; lists[i]=""; done
+  # heaviest first, each to the job with the least load so far
+  for t in $(for t in $tests; do echo "$(suite_weight "$t") $t"; done | sort -rn | cut -d' ' -f2); do
+    best=0
+    for ((i = 1; i < jobs; i++)); do if [ "${load[i]}" -lt "${load[best]}" ]; then best=$i; fi; done
+    load[best]=$((load[best] + $(suite_weight "$t")))
+    lists[best]="${lists[best]} $t"
+  done
+  local pids=() failed=0
+  for ((i = 0; i < jobs; i++)); do
+    [ -n "${lists[i]}" ] || continue
+    local md="$DEV/test-$i.md" cb="$DEV/test-codebase-$i"
+    rm -rf "$cb"; cp -R "$CB" "$cb"; rm -f "$cb/.unison/v2/unison.lockfile"
+    {
+      echo '```ucm'
+      for t in ${lists[i]}; do echo "$PROJECT/$BRANCH> io.test $t"; done
+      echo '```'
+    } > "$md"
+    ( run_transcript "$md" "$cb" ) &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p" || failed=1; done
+  local out
+  for ((i = 0; i < jobs; i++)); do
+    out="$DEV/test-$i.output.md"
+    [ -f "$out" ] || continue
+    strip_ansi < "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
+    if strip_ansi < "$out" | grep -qE "✗|🚫"; then failed=1; fi
+    rm -rf "$DEV/test-codebase-$i"
+  done
+  if [ "$failed" -ne 0 ]; then
     echo "TESTS FAILED" >&2
     return 1
   fi
