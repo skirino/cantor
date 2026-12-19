@@ -58,8 +58,10 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
 
 ## Known limitations
 
-- **The Linux sandbox was verified only with the container worker on macOS** (Linux arm64). It has not been verified on a Linux x86_64 host.
-- **On macOS, the `TMPDIR` path differs per worker.** macOS has no mount namespace, so the sandbox directory cannot be given a fixed path. The spec's "the same path regardless of the worker" cannot be satisfied on macOS. Tools that embed paths in their output harm reproducibility.
-- **On macOS, the network space cannot be isolated.** Loopback ports are shared among Actions running at the same time.
+Reviewed in cantor-woa: each is either fixed, inherent to the platform, or tracked.
+
+- **The Linux sandbox was verified only with the container worker on macOS** (Linux arm64, `hello-linux`). It has not been verified on a Linux x86_64 host: no such host is available to the development environment, and an emulated x86_64 container is not a native platform (and the bundle of the worker is built for the host architecture). Tracked in cantor-xod (an optional Linux job in CI), which is where it will be checked.
+- **On macOS, the `TMPDIR` path differs per worker** (`<store>/sandbox/<random>/.tmp`). Inherent: macOS has no mount namespace, and `sandbox-exec` cannot give a directory a fixed path. A stable name inside the store would still differ per worker, so it is not attempted. Mitigation, which the spec now says: a rule must keep such paths out of outputs (relative paths, `-ffile-prefix-map` and similar options, `PATH`-independent tools); on Linux the sandbox directory is the same for every worker.
+- **On macOS, the network space cannot be isolated.** Inherent to `sandbox-exec` (it filters, it does not virtualise). Loopback ports are shared among Actions running at the same time: a test that listens on a port must choose a free one ([network fetching](../../spec/hermeticity/network-fetch.md)); the e2e case `hello-sandbox` uses a fixed port only because it is the only case that does. On Linux the network namespace is per Action.
 - Read prohibition is limited to under the enumerated directories. Reads elsewhere (for example `/var`, `/etc`, `/Applications`) are not prohibited. The extent of the base environment (what the OS provides) has not yet been strictly defined.
 - `sandbox-exec` is deprecated. It may become unusable in a future macOS. Investigation of successors: [spike](../../development/spikes/macos-sandbox-successors.md) (there is currently no usable successor, so we continue with it).
