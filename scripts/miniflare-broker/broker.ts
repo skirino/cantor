@@ -325,6 +325,8 @@ export class Broker {
     const job = conn.current;
     conn.current = undefined;
     if (!job) return;
+    // the client is gone (its running jobs were told to stop): the job is finished, not retried
+    if (job.client.closed) return;
     job.attempt += 1;
     if (job.attempt < MAX_ATTEMPTS) {
       this.enqueue(job);

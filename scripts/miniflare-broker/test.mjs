@@ -44,8 +44,10 @@ function connect(p = port) {
       next: (ms = 8000) => new Promise((res, rej) => {
         if (inbox.length) return res(inbox.shift());
         if (closed) return res(null);
-        const t = setTimeout(() => rej(new Error("timed out waiting for a message")), ms);
-        waiting.push((m) => { clearTimeout(t); res(m); });
+        const waiter = (m) => { clearTimeout(t); res(m); };
+        // a timed out wait must not stay in the queue: it would swallow the next message
+        const t = setTimeout(() => { const i = waiting.indexOf(waiter); if (i >= 0) waiting.splice(i, 1); rej(new Error("timed out waiting for a message")); }, ms);
+        waiting.push(waiter);
       }),
       close: () => ws.close(),
       get closed() { return closed; },
@@ -237,6 +239,28 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.equal(dec.decode((await resultOf(c)).response), "ok");
   w.close(); c.close();
   ok("a connection that went away has its waiting jobs dropped and its running job cancelled");
+}
+
+// the client of a running job goes away and then the worker is lost: the job is not run again by another worker
+{
+  const w = await worker("orphan");
+  const a = await client();
+  submit(a, 0, "orphan", 60, enc.encode("orphaned"));
+  parseRun(await w.next());
+  a.close();
+  assert.equal(new Reader(await w.next()).text(), "cancel");
+  w.close();
+  await settle(200);
+  const w2 = await worker("orphan");
+  await assert.rejects(() => w2.next(700), /timed out/);
+  const c = await client();
+  submit(c, 0, "orphan", 60, enc.encode("live"));
+  const run = parseRun(await w2.next());
+  assert.equal(dec.decode(run.request), "live");
+  done(w2, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w2.close(); c.close();
+  ok("a job whose client went away is not run again when its worker is lost");
 }
 
 // a job that waits is told why

@@ -102,7 +102,8 @@ cantor.tests.brokerFailures = do
     -- a worker that answers every job at once with a successful result without running anything: the tests of a
     -- lost worker are about the broker, and a real run (sandbox and all) can take seconds on a loaded machine,
     -- longer than a lease that is short enough for a test
-    stubWorker platform =
+    stubWorker platform = stubWorkerCounting platform (TVar.newIO 0)
+    stubWorkerCounting platform served =
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
@@ -114,6 +115,7 @@ cantor.tests.brokerFailures = do
               Some m ->
                 (_, r0) = cantor.codec.readText m
                 (id, _) = cantor.codec.readNat r0
+                STM.atomically do TVar.modify served (n -> n + 1)
                 cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
                 serve()
               None -> ()
@@ -273,6 +275,26 @@ cantor.tests.brokerFailures = do
     exhaustedText = failureText (Promise.read exhausted)
     nothingInFlight = Map.size (TVar.readIO (cantor.broker.State.running state)) == 0
 
+    -- 9. the client of a running job goes away, then its worker is lost (the lease runs out): the job is finished,
+    --    it is not queued again and no other worker runs it
+    orphanTaken = Promise.new()
+    badWorkerNotify "orphan+e" true orphanTaken
+    pause 300
+    orphanClient = Socket.client (HostName "127.0.0.1") (Port port)
+    cantor.net.writeFrame orphanClient cantor.broker.helloClient
+    _ = cantor.net.readFrame orphanClient
+    orphanRef = cantor.cas.put store (cantor.codec.encodeResolved (action ["/usr/bin/true"]))
+    cantor.net.writeFrame orphanClient (cantor.broker.submit 0 "orphan+e" 2 (cantor.wire.encodeRequest orphanRef))
+    Promise.read orphanTaken
+    Socket.close orphanClient
+    orphanServed = TVar.newIO 0
+    stubWorkerCounting "orphan+e" orphanServed
+    -- the lease (2 s) runs out and the broker loses the worker; the replacement must get nothing
+    pause 4500
+    orphanNotRun = TVar.readIO orphanServed == 0
+    orphanQueueEmpty = List.isEmpty (Optional.getOrElse [] (Map.get "orphan+e" (TVar.readIO (cantor.broker.State.jobs state))))
+    orphanNotRunning = Map.size (TVar.readIO (cantor.broker.State.running state)) == 0
+
     [ check "a job whose worker crashed is run again by another worker" crashedOk
     , check "a job whose worker hangs is run again when the lease runs out" hungOk
     , check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
@@ -284,6 +306,7 @@ cantor.tests.brokerFailures = do
     , check "a worker's malformed answer makes it lost: the job is run again by a healthy worker" recoveredOk
     , check "with only malformed answers the job fails after the last attempt, naming it and the attempts" (Text.contains "malformed response" exhaustedText && Text.contains "3 attempts" exhaustedText)
     , check "nothing stays in flight after those jobs" nothingInFlight
+    , check "a job whose client went away is not run again when its worker is lost" (orphanNotRun && orphanQueueEmpty && orphanNotRunning)
     ]
 
 -- Sharing a broker (docs/spec/execution/scheduling.md#sharing-a-broker-and-workers): fairness between
