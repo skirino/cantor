@@ -1,0 +1,14 @@
+[discover] cached   ws/DISCOVER.json
+[frontend] cached   rust/BUILD.u
+[cached]  //rust:rustc-archive
+[cached]  //rust:std-archive
+[cached]  //rust:toolchain
+[cached]  //ws:macros
+[ran]     //ws:util
+[cached]  //ws:core_lib-build
+[cached]  //ws:core_lib-build-run
+[ran]     //ws:core_lib
+[ran]     //ws:app
+[ran]     //ws:app-run
+built //ws:app-run
+  $WORK/cantor-out/ws/app-run/out.txt

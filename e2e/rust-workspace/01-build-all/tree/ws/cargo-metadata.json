@@ -1,0 +1,88 @@
+{
+ "workspace_root": "/ws-root",
+ "packages": [
+  {
+   "name": "app",
+   "edition": "2021",
+   "manifest_path": "/ws-root/app/Cargo.toml",
+   "dependencies": [
+    {
+     "name": "core_lib"
+    }
+   ],
+   "targets": [
+    {
+     "kind": [
+      "bin"
+     ],
+     "name": "app",
+     "src_path": "/ws-root/app/src/main.rs",
+     "edition": "2021"
+    }
+   ]
+  },
+  {
+   "name": "core_lib",
+   "edition": "2021",
+   "manifest_path": "/ws-root/core/Cargo.toml",
+   "dependencies": [
+    {
+     "name": "macros"
+    },
+    {
+     "name": "util"
+    }
+   ],
+   "targets": [
+    {
+     "kind": [
+      "lib"
+     ],
+     "name": "core_lib",
+     "src_path": "/ws-root/core/src/lib.rs",
+     "edition": "2021"
+    },
+    {
+     "kind": [
+      "custom-build"
+     ],
+     "name": "build-script-build",
+     "src_path": "/ws-root/core/build.rs",
+     "edition": "2021"
+    }
+   ]
+  },
+  {
+   "name": "macros",
+   "edition": "2021",
+   "manifest_path": "/ws-root/macros/Cargo.toml",
+   "dependencies": [],
+   "targets": [
+    {
+     "kind": [
+      "proc-macro"
+     ],
+     "name": "macros",
+     "src_path": "/ws-root/macros/src/lib.rs",
+     "edition": "2021"
+    }
+   ]
+  },
+  {
+   "name": "util",
+   "edition": "2021",
+   "manifest_path": "/ws-root/util/Cargo.toml",
+   "dependencies": [],
+   "targets": [
+    {
+     "kind": [
+      "lib"
+     ],
+     "name": "util",
+     "src_path": "/ws-root/util/src/lib.rs",
+     "edition": "2021"
+    }
+   ]
+  }
+ ]
+}

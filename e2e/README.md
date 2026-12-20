@@ -58,6 +58,7 @@ e2e/<case>/                      one case. An empty work directory (and, unless 
 | `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |
 | `hello-modes` | Executable bits (the executable bit of a source, an executable created by a tool, a mode change alters the key) |
 | `rust-hello` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) Fetches the Rust toolchain, builds hello world, and runs it |
+| `rust-workspace` | (Slow, like `rust-hello`) A Cargo workspace (proc-macro, build script, libraries, binary) built as one Action per rustc invocation by a discovery process; editing one crate reruns only its dependents ([spike](../docs/development/spikes/rust-per-invocation-actions.md)) |
 | `hello-fetch` | The built-in fetch Action: a file pinned by URL and SHA-256 is downloaded and used, cached, and a wrong checksum fails the fetch (needs network access) |
 | `hello-toolchain` | jq pinned by `mise.lock` (read with `cantor.Build`), fetched as an executable, used by an Action; a wrong checksum in the lockfile fails (needs network access) |
 | `hello-paths` | Names in NFC, NFD (é, ï, が) and an emoji survive a tree output and an input tree byte for byte; paths that differ only in case or in normalisation form are errors (inputs, outputs) |
