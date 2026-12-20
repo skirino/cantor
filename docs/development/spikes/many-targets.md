@@ -14,7 +14,7 @@ Setup: one discovery process returns N trivial `cantor.command` targets as N/10 
 
 - **No limit in the protocol or the engine at this size.** Discovery (parsing and validating the JSON), the plan, and the execution of 2000 targets work; the time grows linearly (20 ms per target cold with 8 workers, including a sandboxed process per Action; 5 ms per target when everything is cached).
 - **Memory** grows by about 100 MB per 1000 targets above a base of about 220 MB (the frontend's JSON values and the plan are kept for the whole build). Not a problem at thousands; at tens of thousands it would be.
-- **The default is one worker.** `cantor build` without `-j` runs one Action at a time (`-j 1`): the same 1000 targets take 88 s instead of 19 s. This is a default worth revisiting (cantor-1qrw).
+- **The default is one worker.** `cantor build` without `-j` runs one Action at a time (`-j 1`): the same 1000 targets take 88 s instead of 19 s. The default has since become the number of CPUs (at most 8) (cantor-1qrw).
 - **Progress output.** Status lines are printed in dependency order at the end of the build; during a long build only the `[waiting]` reports appear (every few seconds). With thousands of targets a live counter would be more useful than per-target lines.
 - **The cached rebuild** (5 ms per target) is dominated by the per-target cache lookups, not by discovery (which is cached). It is the cost of a no-op build of a large workspace: 10 s for 2000 targets is acceptable, but it is where a daemon or an in-memory index would help first.
 

@@ -202,7 +202,9 @@ cantor.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.Store.open storeRoot
     config = engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.host()))
-    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions (cantor.cli.Context.broker ctx) cleanup (cantor.cli.Options.showOutput opts) (Optional.getOrElse 1 (cantor.cli.Options.jobs opts)) (cantor.cli.Context.maxInFlight ctx)
+    cantor.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions (cantor.cli.Context.broker ctx) cleanup (cantor.cli.Options.showOutput opts) (match cantor.cli.Options.jobs opts with
+      Some n -> n
+      None -> if cantor.container.route (cantor.Configuration.platform (cantor.cli.Context.configuration ctx)) (cantor.platform.host()) then 1 else cantor.platform.defaultJobs()) (cantor.cli.Context.maxInFlight ctx)
 
 -- The first build definition (or settings file) whose content is not what the build started with.
 cantor.cli.editedDefinition : Text -> [(Text, cantor.Digest)] ->{IO} Optional Text

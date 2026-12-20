@@ -31,3 +31,12 @@ cantor.platform.baseEnvironment = do
 cantor.platform.fullId : Text -> Text -> Text
 cantor.platform.fullId platform baseEnvironment = platform ++ "+" ++ baseEnvironment
 
+
+-- The default number of local workers: the CPUs of this machine, at most 8 (each is a sandboxed process
+-- per Action); 1 when the CPU count cannot be read.
+cantor.platform.defaultJobs : '{IO, Exception} Nat
+cantor.platform.defaultJobs = do
+  (code, out, _) = cantor.proc.runInherit "/usr/bin/getconf" ["_NPROCESSORS_ONLN"]
+  match (code, Nat.fromText (Text.trim out)) with
+    (0, Some n) -> if n == 0 then 1 else Nat.min n 8
+    _ -> 1
