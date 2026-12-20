@@ -52,7 +52,7 @@ e2e/<case>/                      one case. An empty work directory (and, unless 
 | `hello-subpaths` | Part of a tree (a file) as an input. A change to an unrelated part of the tree leaves the consumer cached. A missing subpath is an error |
 | `hello-snapshot` | A symlink inside the repository is followed. A symlink pointing outside the repository is an error |
 | `libs-pin` | `[libs]` in `cantor.toml` (a Share release and the namespace hash). A hash mismatch, and a specification that is not a release, are errors before compile (needs network access to Share) |
-| `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `scripts/linux-worker/build.sh`) |
+| `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it; the Action works in the fixed directory `/sandbox`. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `scripts/linux-worker/build.sh`) |
 | `hello-providers` | rule = ordinary function that returns `Target P`; a rule reads the typed information of another at plan time (into its command); an input that is an output of another target gives the dependency; a wrong type is a compile error |
 | `hello-discovery` | BUILD.u reads a directory with `cantor.Build` and generates targets. Adding, editing, and deleting (`remove`) an input invalidates instantiation |
 | `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |

@@ -41,7 +41,12 @@ cantor.tests.bwrap : '{IO, Exception} [Result]
 cantor.tests.bwrap = do
   withNet = cantor.bwrap.args "/s/x" ["/s/x/in"] true
   noNet = cantor.bwrap.args "/s/x" ["/s/x/in"] false
-  [ check "no network unless the policy allows it" (List.contains "--unshare-net" noNet && not (List.contains "--unshare-net" withNet))
+  atGuest = cantor.bwrap.argsAt "/store/sandbox/Xq3" "/sandbox" ["in", "d/sub"] false
+  atText = Text.join "|" atGuest
+  [ check "the sandbox directory is bound at a fixed path and the command starts there" (Text.contains "--bind|/store/sandbox/Xq3|/sandbox" atText && Text.endsWith "--chdir|/sandbox|--" atText)
+  , check "inputs are bound read-only below the fixed path, from below the real one" (Text.contains "--ro-bind|/store/sandbox/Xq3/in|/sandbox/in|--ro-bind|/store/sandbox/Xq3/d/sub|/sandbox/d/sub" atText)
+  , check "the real store path is not the working directory of the Action" (not (Text.contains "--chdir|/store" atText))
+  , check "no network unless the policy allows it" (List.contains "--unshare-net" noNet && not (List.contains "--unshare-net" withNet))
   , check "the OS directories are read-only and the sandbox is writable"
       (List.contains "--ro-bind" noNet && List.contains "--bind" noNet && List.contains "/usr" noNet)
   , check "an input is bound read-only below the writable sandbox"

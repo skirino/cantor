@@ -21,5 +21,9 @@ isolated =
     "{ if touch /usr/evil 2>/dev/null; then echo usr-writable; else echo usr-readonly; fi; if test -e /cantor; then echo worker-visible; else echo worker-hidden; fi; echo interfaces=$(tail -n +3 /proc/net/dev | wc -l); } > out.txt"
     false
 
+-- the directory the Action works in is the same path on every worker and in every store
+workdir : cantor.TargetSpec
+workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > out.txt" false
+
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [os, isolated]
+targets _ = [os, isolated, workdir]

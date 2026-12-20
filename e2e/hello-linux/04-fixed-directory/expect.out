@@ -1,0 +1,4 @@
+[frontend] cached   l/BUILD.u
+[ran]     //l:workdir
+built //l:workdir
+  $WORK/cantor-out/l/workdir/out.txt

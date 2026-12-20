@@ -151,6 +151,25 @@ cantor.bwrap.exe = "/usr/bin/bwrap"
 cantor.bwrap.available : '{IO, Exception} Boolean
 cantor.bwrap.available = do FilePath.exists (FilePath cantor.bwrap.exe)
 
+-- Where an Action sees its directory on Linux: the same path on every worker and in every store (the host
+-- directory is a random path inside the store), so that TMPDIR, HOME and the working directory do not leak
+-- the store into outputs (docs/spec/hermeticity/input-isolation.md). Not "/cantor": that is where the
+-- container worker lives, and the Action must not see it.
+cantor.bwrap.guestDir : Text
+cantor.bwrap.guestDir = "/sandbox"
+
+-- The sandbox directory `host` is bound at `guest`; `inputs` are paths relative to it that are bound read-only.
+cantor.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
+cantor.bwrap.argsAt host guest inputs network =
+  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
+  net = if network then [] else ["--unshare-net"]
+  system =
+    [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
+    , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
+  writable = ["--bind", host, guest]
+  readOnly = List.flatMap (p -> ["--ro-bind", host ++ "/" ++ p, guest ++ "/" ++ p]) inputs
+  base ++ net ++ system ++ writable ++ readOnly ++ ["--chdir", guest, "--"]
+
 cantor.bwrap.args : Text -> [Text] -> Boolean -> [Text]
 cantor.bwrap.args dir inputPaths network =
   base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
@@ -208,7 +227,10 @@ cantor.worker.executeCancellable store cancel = cases
       -- fixed variables: a temp dir and a home inside the sandbox (PATH stays unset)
       cantor.fs.mkdirp (sandbox ++ "/.tmp")
       cantor.fs.mkdirp (sandbox ++ "/.home")
-      fullEnv = [("TMPDIR", sandbox ++ "/.tmp"), ("HOME", sandbox ++ "/.home")] ++ env
+      -- on Linux the Action sees its directory at a fixed path (bubblewrap binds it there), on macOS at the real one
+      linux = not (cantor.sandbox.available()) && cantor.bwrap.available()
+      visible = if linux then cantor.bwrap.guestDir else sandbox
+      fullEnv = [("TMPDIR", visible ++ "/.tmp"), ("HOME", visible ++ "/.home")] ++ env
       wrapper = if cantor.sandbox.available() then
         real = cantor.fs.realpath sandbox
         inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
@@ -217,8 +239,7 @@ cantor.worker.executeCancellable store cancel = cases
         [cantor.sandbox.exe, "-f", profileFile]
       else if cantor.bwrap.available() then
         real = cantor.fs.realpath sandbox
-        inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
-        cantor.bwrap.exe +: cantor.bwrap.args real inputPaths network
+        cantor.bwrap.exe +: cantor.bwrap.argsAt real cantor.bwrap.guestDir (List.map (cases (p, _) -> p) inputs) network
       else []
       fetchTo = Optional.getOrElse "" (List.head outputs)
       fetched url sha256 executable =
