@@ -1,4 +1,5 @@
 use lib.base
+use lib.unison_json_1_4_2.core Json
 
 cantor.tests.json : '{IO, Exception} [Result]
 cantor.tests.json = do
@@ -6,12 +7,12 @@ cantor.tests.json = do
   parse t = catch do cantor.json.parse t
   parsed = parse "{\"a\": [1, true, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"b\": {}, \"c\": 0}"
   structure = match parsed with
-    Right (cantor.Json.JObj [("a", cantor.Json.JArr [cantor.Json.JNat 1, cantor.Json.JBool true, cantor.Json.JNull, cantor.Json.JStr s]), ("b", cantor.Json.JObj []), ("c", cantor.Json.JNat 0)]) ->
+    Right (Json.Object [("a", Json.Array [Json.Number "1", Json.Boolean true, Json.Null, Json.Text s]), ("b", Json.Object []), ("c", Json.Number "0")]) ->
       Text.join "," (List.map (c -> Nat.toText (Char.toNat c)) (Text.toCharList s)) == "120,10,233,128512"
     _ -> false
   [ ok "a document is parsed" structure
   , ok "an empty array and object" (match (parse "[ ]", parse " { } ") with
-      (Right (cantor.Json.JArr []), Right (cantor.Json.JObj [])) -> true
+      (Right (Json.Array []), Right (Json.Object [])) -> true
       _ -> false)
   , ok "a missing closing bracket is an error" (Either.isLeft (parse "[1, 2"))
   , ok "characters after the value are an error" (Either.isLeft (parse "{} x"))

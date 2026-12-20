@@ -1,4 +1,5 @@
 use lib.base
+use lib.unison_json_1_4_2.core Json
 
 -- External discovery (docs/spec/language-rules/external-rule-process.md, planning/target-discovery.md):
 -- a package with a DISCOVER.json names a command; the build tool runs it locally, in the same kind of
@@ -14,45 +15,47 @@ cantor.discovery.protocolVersion = 1
 -- Reading the JSON
 -- ---------------------------------------------------------------------------------------------
 
-cantor.discovery.object : Text -> cantor.Json ->{Exception} [(Text, cantor.Json)]
+cantor.discovery.object : Text -> Json ->{Exception} [(Text, Json)]
 cantor.discovery.object ctx = cases
-  cantor.Json.JObj fields -> fields
-  other -> cantor.fail (ctx ++ ": expected an object, found " ++ cantor.Json.describe other)
+  Json.Object fields -> fields
+  other -> cantor.fail (ctx ++ ": expected an object, found " ++ cantor.json.describe other)
 
-cantor.discovery.array : Text -> cantor.Json ->{Exception} [cantor.Json]
+cantor.discovery.array : Text -> Json ->{Exception} [Json]
 cantor.discovery.array ctx = cases
-  cantor.Json.JArr xs -> xs
-  other -> cantor.fail (ctx ++ ": expected an array, found " ++ cantor.Json.describe other)
+  Json.Array xs -> xs
+  other -> cantor.fail (ctx ++ ": expected an array, found " ++ cantor.json.describe other)
 
-cantor.discovery.str : Text -> cantor.Json ->{Exception} Text
+cantor.discovery.str : Text -> Json ->{Exception} Text
 cantor.discovery.str ctx = cases
-  cantor.Json.JStr s -> s
-  other -> cantor.fail (ctx ++ ": expected a string, found " ++ cantor.Json.describe other)
+  Json.Text s -> s
+  other -> cantor.fail (ctx ++ ": expected a string, found " ++ cantor.json.describe other)
 
-cantor.discovery.nat : Text -> cantor.Json ->{Exception} Nat
+cantor.discovery.nat : Text -> Json ->{Exception} Nat
 cantor.discovery.nat ctx = cases
-  cantor.Json.JNat n -> n
-  other -> cantor.fail (ctx ++ ": expected a number, found " ++ cantor.Json.describe other)
+  Json.Number t -> match Nat.fromText t with
+    Some n -> n
+    None -> cantor.fail (ctx ++ ": expected a non-negative integer, found " ++ t)
+  other -> cantor.fail (ctx ++ ": expected a number, found " ++ cantor.json.describe other)
 
-cantor.discovery.bool : Text -> cantor.Json ->{Exception} Boolean
+cantor.discovery.bool : Text -> Json ->{Exception} Boolean
 cantor.discovery.bool ctx = cases
-  cantor.Json.JBool b -> b
-  other -> cantor.fail (ctx ++ ": expected a boolean, found " ++ cantor.Json.describe other)
+  Json.Boolean b -> b
+  other -> cantor.fail (ctx ++ ": expected a boolean, found " ++ cantor.json.describe other)
 
-cantor.discovery.strings : Text -> cantor.Json ->{Exception} [Text]
+cantor.discovery.strings : Text -> Json ->{Exception} [Text]
 cantor.discovery.strings ctx j = List.map (cantor.discovery.str ctx) (cantor.discovery.array ctx j)
 
-cantor.discovery.field : [(Text, cantor.Json)] -> Text -> Optional cantor.Json
+cantor.discovery.field : [(Text, Json)] -> Text -> Optional Json
 cantor.discovery.field fields name = Optional.map at2 (List.head (List.filter (cases (k, _) -> k == name) fields))
 
 -- Every required field is there and no field is unknown.
-cantor.discovery.checkKeys : Text -> [(Text, cantor.Json)] -> [Text] -> [Text] ->{Exception} ()
+cantor.discovery.checkKeys : Text -> [(Text, Json)] -> [Text] -> [Text] ->{Exception} ()
 cantor.discovery.checkKeys ctx fields required optional =
   List.foreach (r -> if Optional.isSome (cantor.discovery.field fields r) then () else cantor.fail (ctx ++ ": missing field \"" ++ r ++ "\"")) required
   List.foreach (cases (k, _) -> if List.contains k (required ++ optional) then () else cantor.fail (ctx ++ ": unknown field \"" ++ k ++ "\"")) fields
 
-cantor.discovery.get : [(Text, cantor.Json)] -> Text -> cantor.Json
-cantor.discovery.get fields name = Optional.getOrElse cantor.Json.JNull (cantor.discovery.field fields name)
+cantor.discovery.get : [(Text, Json)] -> Text -> Json
+cantor.discovery.get fields name = Optional.getOrElse Json.Null (cantor.discovery.field fields name)
 
 -- ---------------------------------------------------------------------------------------------
 -- Kind `cantor.command` version 1: a target that runs one command (the generic kind of the engine)
@@ -61,7 +64,7 @@ cantor.discovery.get fields name = Optional.getOrElse cantor.Json.JNull (cantor.
 --        | {"as": ..., "target": <label>, "output": <path>}
 -- ---------------------------------------------------------------------------------------------
 
-cantor.discovery.input : Text -> cantor.Json ->{Exception} (Text, cantor.ArtifactRef)
+cantor.discovery.input : Text -> Json ->{Exception} (Text, cantor.ArtifactRef)
 cantor.discovery.input ctx j =
   o = cantor.discovery.object ctx j
   cantor.discovery.checkKeys ctx o ["as"] ["source", "target", "output"]
@@ -72,12 +75,12 @@ cantor.discovery.input ctx j =
       (as, cantor.ArtifactRef.OutputRef (cantor.label.parse (cantor.discovery.str (ctx ++ ".target") t)) (cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".output") out)))
     _ -> cantor.fail (ctx ++ ": an input has either \"source\", or \"target\" and \"output\"")
 
-cantor.discovery.env : Text -> cantor.Json ->{Exception} [(Text, Text)]
+cantor.discovery.env : Text -> Json ->{Exception} [(Text, Text)]
 cantor.discovery.env ctx j =
   List.map (cases (k, v) -> (k, cantor.discovery.str (ctx ++ "." ++ k) v)) (cantor.discovery.object ctx j)
 
 -- (label, (type, version, the value as JSON text))
-cantor.discovery.provider : Text -> cantor.Json ->{Exception} (Text, Nat, Text)
+cantor.discovery.provider : Text -> Json ->{Exception} (Text, Nat, Text)
 cantor.discovery.provider ctx j =
   pctx = ctx ++ ": provider"
   fields = cantor.discovery.object pctx j
@@ -86,9 +89,9 @@ cantor.discovery.provider ctx j =
   version = cantor.discovery.nat (pctx ++ ".version") (cantor.discovery.get fields "version")
   if ty == "" then cantor.fail (pctx ++ ".type is empty")
   else if version == 0 then cantor.fail (pctx ++ ".version must be 1 or more")
-  else (ty, version, cantor.Json.toText (cantor.discovery.get fields "value"))
+  else (ty, version, Json.toText (cantor.discovery.get fields "value"))
 
-cantor.discovery.target : Text -> Text -> cantor.Json ->{Exception} (cantor.TargetSpec, Optional (Text, Nat, Text))
+cantor.discovery.target : Text -> Text -> Json ->{Exception} (cantor.TargetSpec, Optional (Text, Nat, Text))
 cantor.discovery.target package platform j =
   fields = cantor.discovery.object "a target" j
   cantor.discovery.checkKeys "a target" fields ["label", "kind", "kind_version", "attributes"] ["provider"]
@@ -136,7 +139,7 @@ cantor.discovery.target package platform j =
         (cantor.Target.spec (cantor.Target.new label extra action defaults None ()), provider)
 
 -- (targets, the read set the process reported: files, directories, missing paths)
-cantor.discovery.adapt : Text -> Text -> cantor.Json ->{Exception} ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], ([Text], [Text], [Text]))
+cantor.discovery.adapt : Text -> Text -> Json ->{Exception} ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], ([Text], [Text], [Text]))
 cantor.discovery.adapt package platform j =
   top = cantor.discovery.object "the discovery output" j
   cantor.discovery.checkKeys "the discovery output" top ["protocol_version", "targets", "read_set"] []
