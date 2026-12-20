@@ -41,3 +41,17 @@ The development layout (binaries side by side, variables set by `scripts/e2e.sh`
 - A launcher that obtains the pinned version by itself (like Bazel's bazelisk) and a place to publish archives (cantor-gja).
 - Archives for other platforms; signing.
 - The frontend codebase is the full development codebase (about 20 MB). A smaller one with only what `BUILD.u` needs is possible.
+
+## Obtaining the pinned version (cantor-gja)
+
+When a repository pins another version (`version = "x"` in the `cantor.toml` of its root), the installed launcher runs that version instead of failing, like bazelisk:
+
+1. it finds the pin by walking up from the working directory to the first `cantor.toml`; a pin equal to its own version, or no pin, changes nothing;
+2. it looks for `${XDG_CACHE_HOME:-~/.cache}/cantor/dist/<version>-<os>-<arch>/cantor-<version>/bin/cantor`; when that is missing it downloads `cantor-<version>-<os>-<arch>.tar.gz` and `.sha256` from **`CANTOR_DIST_URL`** (an `https://` or `file://` base; without it the launcher exits with status 2 and says what to set), checks the SHA-256, unpacks into a temporary directory and moves it into place; a download whose checksum does not match is refused and nothing is installed;
+3. it runs that launcher with `CANTOR_NO_FETCH=1`: if the pin still differs there (a release that does not know its own version), the program ends with its own "requires cantor-build x" error instead of looping.
+
+`CANTOR_NO_FETCH=1` also turns the lookup off for a build tool that must run as it is. The development layout (binaries side by side) never fetches.
+
+**Publishing.** `scripts/package.sh` writes `dist/cantor-<version>-<os>-<arch>.tar.gz` and the `.sha256` file next to it (checked by `scripts/package_test.sh`). Publishing is putting those two files, for every platform, under one URL prefix that users set as `CANTOR_DIST_URL`: a GitHub release (`gh release upload v<version> dist/*`), a public R2 or S3 bucket (`aws s3 cp dist/ s3://bucket/cantor/ --recursive`, and the bucket of `deploy/cloudflare/` can serve it), or any static host. There is no official place yet: the repository has no remote, so the choice is left to whoever distributes cantor. Tested without a network by `scripts/launcher_test.sh` (a `file://` source, a cache hit, a wrong checksum, no source).
+
+Not done: signatures (the checksum travels with the archive, so it guards against a corrupt download, not against a compromised host: pin the checksum in the repository or sign the files when that matters), a download progress display, an automatic `latest`.

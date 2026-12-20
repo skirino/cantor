@@ -30,4 +30,6 @@ rm -f "$d/share/codebase/.unison/v2/unison.lockfile"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"
 mkdir -p "$out"
 tar -C "$stage" -czf "$out/$name-$target.tar.gz" "$name"
+# the checksum next to the archive: the launcher of another version checks the download against it
+(cd "$out" && shasum -a 256 "$name-$target.tar.gz" > "$name-$target.tar.gz.sha256")
 echo "$out/$name-$target.tar.gz"

@@ -18,6 +18,49 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
   bin="$root/libexec/cantor-bin"
   version="$(sed -n 's/^cantor //p' "$root/share/VERSION")"
   ucm_wanted="$(sed -n 's/^ucm //p' "$root/share/VERSION")"
+  # The repository may pin another version (version = "x" in the cantor.toml of its root): run that one,
+  # downloaded from CANTOR_DIST_URL on first use (bazelisk-like). CANTOR_NO_FETCH=1 turns this off; the
+  # launched launcher sets it, so a mismatch that remains ends in the pin error of cantor-bin, not in a loop.
+  if [ -z "${CANTOR_NO_FETCH:-}" ]; then
+    pin=""
+    d="$PWD"
+    while [ -n "$d" ]; do
+      if [ -f "$d/cantor.toml" ]; then
+        pin="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$d/cantor.toml" | head -n 1)"
+        break
+      fi
+      [ "$d" = "/" ] && break
+      d="$(dirname "$d")"
+    done
+    if [ -n "$pin" ] && [ "$pin" != "$version" ]; then
+      target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
+      dist="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/dist/$pin-$target"
+      other="$dist/cantor-$pin/bin/cantor"
+      if [ ! -x "$other" ]; then
+        if [ -z "${CANTOR_DIST_URL:-}" ]; then
+          echo "this repository requires cantor $pin (this is $version): set CANTOR_DIST_URL to where the archives (cantor-$pin-$target.tar.gz) are published, or install that version" >&2
+          exit 2
+        fi
+        archive="cantor-$pin-$target.tar.gz"
+        tmp="$(mktemp -d)"
+        if ! curl -fsSL "${CANTOR_DIST_URL%/}/$archive" -o "$tmp/$archive" || ! curl -fsSL "${CANTOR_DIST_URL%/}/$archive.sha256" -o "$tmp/$archive.sha256"; then
+          echo "cannot download cantor $pin from $CANTOR_DIST_URL ($archive and $archive.sha256)" >&2; rm -rf "$tmp"; exit 2
+        fi
+        want="$(awk '{print $1}' "$tmp/$archive.sha256")"
+        got="$(shasum -a 256 "$tmp/$archive" | awk '{print $1}')"
+        if [ -z "$want" ] || [ "$want" != "$got" ]; then
+          echo "the checksum of $archive does not match ($archive.sha256): not installing it" >&2; rm -rf "$tmp"; exit 2
+        fi
+        mkdir -p "$tmp/x" && tar -C "$tmp/x" -xzf "$tmp/$archive" || { echo "cannot unpack $archive" >&2; rm -rf "$tmp"; exit 2; }
+        [ -x "$tmp/x/cantor-$pin/bin/cantor" ] || { echo "$archive does not contain cantor-$pin/bin/cantor" >&2; rm -rf "$tmp"; exit 2; }
+        mkdir -p "$(dirname "$dist")"
+        rm -rf "$dist"
+        mv "$tmp/x" "$dist"
+        rm -rf "$tmp"
+      fi
+      CANTOR_NO_FETCH=1 exec "$other" "$@"
+    fi
+  fi
   export CANTOR_UCM="${CANTOR_UCM:-$(command -v ucm || true)}"
   if [ -z "$CANTOR_UCM" ]; then
     echo "cantor $version needs UCM $ucm_wanted on the PATH (or CANTOR_UCM)" >&2; exit 2
