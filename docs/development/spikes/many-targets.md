@@ -19,3 +19,14 @@ Setup: one discovery process returns N trivial `cantor.command` targets as N/10 
 - **The cached rebuild** (5 ms per target) is dominated by the per-target cache lookups, not by discovery (which is cached). It is the cost of a no-op build of a large workspace: 10 s for 2000 targets is acceptable, but it is where a daemon or an in-memory index would help first.
 
 A real workspace (the 200-600 units of a Rust workspace with registry crates) is inside this range; no core change is needed for it.
+
+## One target out of many packages
+
+`scripts/bench_one_of_many.sh`: N independent packages (one `BUILD.u` and one target each), an empty store, `-j 4`.
+
+| N | build one target | build all N targets |
+| --- | --- | --- |
+| 10 | 4.9 s | 7.6 s |
+| 60 | 2.5 s | 37.7 s |
+
+Building one target takes the same time whatever the size of the repository (the 4.9 s at N=10 is the first UCM start of the run): only the `BUILD.u` of the packages in the closure of the requested label is compiled. The cost of the whole repository appears only when all of it is requested.
