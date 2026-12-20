@@ -1,0 +1,37 @@
+use lib.base
+
+-- A Unison function as an Action (spike cantor-olk): the worker runs it from the store.
+cantor.tests.fnAction : '{IO, Exception} [Result]
+cantor.tests.fnAction = do
+  cantor.test.withStore cases store ->
+    shout : Text -> [Text]
+    shout t = List.map Text.toUppercase (Text.split ?\n t)
+    other : Text -> [Text]
+    other t = List.map (l -> l ++ "!") (Text.split ?\n t)
+    inD = cantor.cas.put store (Text.toUtf8 "ab\ncd")
+    fnD = cantor.fn.publish store shout
+    otherD = cantor.fn.publish store other
+    run d = cantor.test.exec store [cantor.fn.marker, cantor.Digest.toHex d] [("in", inD)] ["out"] [] 30
+    ran = run fnD
+    outText = match ran with
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      _ -> "<failed>"
+    -- a digest that names nothing: a failed Action with a message, not a crash
+    absent = run (cantor.Digest.ofBytes (Text.toUtf8 "no such function"))
+    absentOk = match absent with
+      cantor.ActionResult.ActionResult 1 [] _ e -> Text.contains "no object" (cantor.test.textOf store e)
+      _ -> false
+    -- the Action key follows the function and the input: the same two give the same key, another function another key
+    spec d = cantor.fn.spec d (cantor.ArtifactRef.SourceRef "x") "macos-arm64"
+    resolved d i = cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, cantor.Digest.toHex d] [("in", i)] ["out"] [] "macos-arm64" false 60 1
+    keyOf d i = cantor.Digest.toHex (cantor.ActionKey.of (resolved d i))
+    otherIn = cantor.cas.put store (Text.toUtf8 "xy")
+    [ cantor.test.check "a published function runs as an Action on the content of its input" (outText == "AB\nCD\n")
+    , cantor.test.check "an unknown function is a failed Action with a message" absentOk
+    , cantor.test.check "the same function and input have the same Action key" (keyOf fnD inD == keyOf fnD inD)
+    , cantor.test.check "another function has another key" (keyOf fnD inD != keyOf otherD inD)
+    , cantor.test.check "another input has another key" (keyOf fnD inD != keyOf fnD otherIn)
+    , cantor.test.check "the Action spec is data: marker and the digest of the function, the input, the output" (match spec fnD with
+        cantor.ActionSpec.ActionSpec [m, h] [("in", _)] ["out"] _ _ false _ -> m == cantor.fn.marker && h == cantor.Digest.toHex fnD
+        _ -> false)
+    ]

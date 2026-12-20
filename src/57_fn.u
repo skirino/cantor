@@ -1,0 +1,36 @@
+use lib.base
+
+-- Spike (cantor-olk, docs/development/spikes/unison-function-actions.md): a Unison function as an Action.
+-- The function `Text -> [Text]` is published to unison-objects/ with its code closure (cantor.uo.publish) and
+-- an Action names it by the digest of its envelope; whoever runs the Action loads it (fetching the code that
+-- its process lacks), applies it to the content of the Action's input file `in` and writes the lines to `out`.
+-- No process is started and nothing but the typed function runs: the type of the entry point is the
+-- permission (no IO, only Exception for a failed load).
+
+cantor.fn.marker : Text
+cantor.fn.marker = "cantor:fn"
+
+cantor.fn.tag : Bytes
+cantor.fn.tag = Text.toUtf8 "cantor-fn-text-to-lines-v1"
+
+cantor.fn.publish : cantor.Store -> (Text -> [Text]) ->{IO, Exception} cantor.Digest
+cantor.fn.publish store f = cantor.uo.publish store cantor.fn.tag f
+
+cantor.fn.digestOfHex : Text ->{Exception} cantor.Digest
+cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) with
+  Right b -> cantor.Digest.Digest b
+  Left _ -> cantor.fail ("not a digest: " ++ hex)
+
+-- The Action form: argv = [marker, hex digest of the published function]; input "in", output "out".
+cantor.fn.spec : cantor.Digest -> cantor.ArtifactRef -> Text -> cantor.ActionSpec
+cantor.fn.spec fnDigest input platform =
+  cantor.ActionSpec.ActionSpec [cantor.fn.marker, cantor.Digest.toHex fnDigest] [("in", input)] ["out"] [] platform false 60
+
+-- Loads the function and runs it on `inPath`, writing `outPath`; returns the number of lines.
+cantor.fn.runFile : cantor.Store -> Text -> Text -> Text ->{IO, Exception} Nat
+cantor.fn.runFile store hex inPath outPath =
+  f : Text -> [Text]
+  f = cantor.uo.load store cantor.fn.tag (cantor.fn.digestOfHex hex)
+  lines = f (Text.fromUtf8 (FilePath.readFile (FilePath inPath)))
+  FilePath.writeFileUtf8 (FilePath outPath) (Text.join "\n" lines ++ "\n")
+  List.size lines

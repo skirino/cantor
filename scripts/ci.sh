@@ -72,7 +72,8 @@ if [ "$failed" -ne 0 ]; then echo "CI FAILED: a stage failed (see its log above)
 
 # the stages start brokers, workers and servers: none of them may outlive its script
 sleep 2
-leftover="$(ps -eo pid,command | grep -E "cantor-broker|cantor-worker|workerd|s3_test_server" | grep -F "$ROOT" | grep -v grep || true)"
+# (shells are left out: the command line of the shell that runs ci.sh, or of whoever started it, can mention these names)
+leftover="$(ps -eo pid,comm,command | awk '$2 !~ /(^|\/)(zsh|bash|sh|dash|fish)$/' | grep -E "cantor-broker|cantor-worker|workerd|s3_test_server" | grep -F "$ROOT" | grep -v grep || true)"
 if [ -n "$leftover" ]; then
   echo "CI FAILED: processes of the tests are still running (a test script did not clean up):" >&2
   echo "$leftover" >&2

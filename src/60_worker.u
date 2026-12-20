@@ -248,6 +248,11 @@ cantor.worker.executeCancellable store cancel = cases
       (code, out, err) = match argv with
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
+        [marker, hex] | marker == cantor.fn.marker ->
+          -- a Unison function as an Action (spike cantor-olk): run in this process, no command, no sandbox
+          match catch do cantor.fn.runFile store hex (sandbox ++ "/in") (sandbox ++ "/out") with
+            Right _ -> (0, Bytes.empty, Bytes.empty)
+            Left (Failure _ msg _) -> (1, Bytes.empty, Text.toUtf8 ("cantor fn: " ++ msg ++ "\n"))
         _ -> match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
           cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out
