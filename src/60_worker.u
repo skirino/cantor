@@ -122,10 +122,8 @@ cantor.worker.materialize store sandbox inputs =
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     if cantor.Digest.isTree d then cantor.tree.get store d full
     else
-      bytes = match cantor.cas.get store d with
-        Some b -> b
-        None -> cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
-      FilePath.writeFile (FilePath full) bytes
+      if cantor.cas.copyTo store d full then ()
+      else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
       if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
 
 -- ---------------------------------------------------------------------------------------------

@@ -25,9 +25,21 @@ cantor.tests.store = do
     -- corrupt the stored blob
     FilePath.writeFile (FilePath (cantor.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
     corrupted = catch do cantor.cas.get store d1
+    -- copyTo: an independent file (writing the copy leaves the object alone); absent object -> False
+    b2 = Text.toUtf8 "world"
+    d2 = cantor.cas.put store b2
+    dest = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ())) ++ "/copy"
+    copied = cantor.cas.copyTo store d2 dest
+    copyOk = FilePath.readFile (FilePath dest) == b2
+    FilePath.writeFile (FilePath dest) (Text.toUtf8 "changed")
+    objectKept = FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store d2)) == b2
+    copiedAbsent = cantor.cas.copyTo store (Digest.ofBytes (Text.toUtf8 "absent2")) (dest ++ "2")
     [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
     , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)
     , cantor.test.check "cas get returns content" gotOk
     , cantor.test.check "cas get of absent digest is None" (Optional.isNone missing)
     , cantor.test.check "cas detects corruption" (Either.isLeft corrupted)
+    , cantor.test.check "cas copyTo copies the content" (copied && copyOk)
+    , cantor.test.check "cas copyTo makes an independent file" objectKept
+    , cantor.test.check "cas copyTo of an absent object is False" (not copiedAbsent)
     ]

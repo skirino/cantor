@@ -111,16 +111,17 @@ cantor.tree.get store d dest =
   cantor.fs.mkdirp dest
   write = cases (rel, fd) ->
     path = dest ++ "/" ++ cantor.tree.checkPath rel
-    bytes = match cantor.cas.get store fd with
-      Some b -> b
-      None -> cantor.fail ("tree file is not in the store: " ++ rel)
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
     if Digest.isSymlink fd then
+      bytes = match cantor.cas.get store fd with
+        Some b -> b
+        None -> cantor.fail ("tree file is not in the store: " ++ rel)
       target = cantor.tree.checkLink rel (Text.fromUtf8 bytes)
       (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", target, path]
       ()
     else
-      FilePath.writeFile (FilePath path) bytes
+      if cantor.cas.copyTo store fd path then ()
+      else cantor.fail ("tree file is not in the store: " ++ rel)
       if Digest.isExecutable fd then cantor.fs.setExecutable path else ()
   cantor.par.foreach write (cantor.tree.entries store d)
 

@@ -99,6 +99,25 @@ cantor.cas.verified d b =
   if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then b
   else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
 
+-- Writes the object at `dest` as an independent file (a copy-on-write clone where the file system has
+-- them: APFS, btrfs, xfs) without reading it into memory and hashing it again. Only an object that is
+-- in the local directory is copied this way: it was verified when it was stored or fetched
+-- (docs/spec/storage/cas.md: verification is at the boundaries of fetching and storing). Anything else goes
+-- through `cas.get` (fetch from the remote store, verification). Returns False if the object is absent.
+cantor.cas.copyTo : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} Boolean
+cantor.cas.copyTo store d dest =
+  path = cantor.Store.objectPath "cas" store d
+  if FilePath.exists (FilePath path) then
+    -- BSD cp (macOS) clones with -c, GNU cp with --reflink=auto; the plist exists only on macOS (no process to ask)
+    flag = if FilePath.exists (FilePath "/System/Library/CoreServices/SystemVersion.plist") then "-c" else "--reflink=auto"
+    (code, _, err) = cantor.proc.runInherit "/bin/cp" [flag, path, dest]
+    if code == 0 then true else cantor.fail ("cannot copy " ++ path ++ ": " ++ Text.trim err)
+  else match cantor.cas.get store d with
+    Some b ->
+      FilePath.writeFile (FilePath dest) b
+      true
+    None -> false
+
 -- Returns None if absent. Raises if the stored content does not match its digest (corruption); what
 -- comes from the remote store is verified before it is used and kept locally.
 cantor.cas.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
