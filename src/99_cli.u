@@ -264,9 +264,9 @@ cantor.cli.withLocalPool session f =
   onContainer = cantor.container.route platform (cantor.platform.host())
   -- a Linux worker on a macOS host runs in a container that sees only the store (and the host through its name)
   containerCmd =
-    [ "/usr/bin/env", "docker", "run", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
+    [ "/usr/bin/env", "docker", "run", "-i", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
     , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ engine.Config.baseEnvironment config
-    , "-e", "CANTOR_WORKER_TOKEN", "-e", "CANTOR_REMOTE_STORE", "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION"
+    , "-e", "CANTOR_REMOTE_STORE", "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION"
     , cantor.container.workerImage(), "/cantor/cantor-worker" ]
   -- the container shares the store through the VM's mount of the home directory: check that it sees it
   if onContainer then

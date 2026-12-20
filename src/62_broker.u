@@ -638,21 +638,31 @@ cantor.worker.connectLoopWith store host port platformId version token =
         else loop()
   loop()
 
--- Entry point of the worker executable: cantor-worker <store root> <broker host:port> <platform>
+-- Entry point of the worker executable: cantor-worker <store root> <broker host:port> <platform> [--token-from-stdin]
+-- The token comes from CANTOR_WORKER_TOKEN, or with --token-from-stdin from the first line of the standard input:
+-- the local pool uses that, because an argument list is visible to every user of the machine.
 cantor.worker.main : '{IO, Exception} ()
 cantor.worker.main = do
-  match IO.getArgs() with
+  args = IO.getArgs()
+  fromStdin = List.contains "--token-from-stdin" args
+  match List.filter (a -> a != "--token-from-stdin") args with
     [root, endpoint, platform] ->
       (host, port) = cantor.net.splitEndpoint endpoint
-      cantor.worker.connectLoop (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment()))
-    _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform>"
+      token = if fromStdin then Text.trim (cantor.pool.readLine Handle.stdIn) else cantor.broker.envToken "CANTOR_WORKER_TOKEN"
+      cantor.worker.connectLoopWith (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
+    _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin]"
 
--- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds>.
--- Prints "listening <port>" and runs until its standard input is closed (the parent went away).
+-- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]
+-- [--tokens-from-stdin]. Prints "listening <port>" and runs until its standard input is closed (the parent
+-- went away). With --tokens-from-stdin the first two lines of the standard input are the client tokens and the
+-- worker tokens (comma separated), instead of the environment: the local pool does that because an argument
+-- list is visible to every user of the machine.
 cantor.broker.main : '{IO, Exception} ()
 cantor.broker.main = do
   Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
-  match IO.getArgs() with
+  args = IO.getArgs()
+  fromStdin = List.contains "--tokens-from-stdin" args
+  match List.filter (a -> a != "--tokens-from-stdin") args with
     [host, port, waitText] ++ more ->
       waitSeconds = Optional.getOrElse 5 (Nat.fromText waitText)
       limit = match more with
@@ -663,9 +673,11 @@ cantor.broker.main = do
         _ -> 3
       -- tokens: CANTOR_BROKER_CLIENT_TOKENS and CANTOR_BROKER_WORKER_TOKENS, comma separated (the environment,
       -- so that they are not on the command line). Both or neither: with none the broker is open.
-      tokens name = List.filter (t -> t != "") (List.map Text.trim (Text.split ?, (cantor.broker.envToken name)))
-      clientTokens = tokens "CANTOR_BROKER_CLIENT_TOKENS"
-      workerTokens = tokens "CANTOR_BROKER_WORKER_TOKENS"
+      split t = List.filter (x -> x != "") (List.map Text.trim (Text.split ?, t))
+      clientLine = if fromStdin then cantor.pool.readLine Handle.stdIn else cantor.broker.envToken "CANTOR_BROKER_CLIENT_TOKENS"
+      workerLine = if fromStdin then cantor.pool.readLine Handle.stdIn else cantor.broker.envToken "CANTOR_BROKER_WORKER_TOKENS"
+      clientTokens = split clientLine
+      workerTokens = split workerLine
       base = cantor.broker.State.newWith limit reportSeconds
       state =
         if List.isEmpty clientTokens && List.isEmpty workerTokens then base
@@ -713,17 +725,20 @@ cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers wait
   -- the machine could otherwise connect to the port)
   clientToken = cantor.pool.newToken()
   workerToken = cantor.pool.newToken()
-  brokerArgs = ["CANTOR_BROKER_CLIENT_TOKENS=" ++ clientToken, "CANTOR_BROKER_WORKER_TOKENS=" ++ workerToken, brokerExe, "127.0.0.1", "0", Nat.toText waitSeconds]
-  (stdin, stdout, _, broker) = IO.Process.start "/usr/bin/env" brokerArgs
+  -- (the tokens go through standard input, never on a command line)
+  (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds, "--tokens-from-stdin"]
   Handle.setBuffering stdin BufferMode.NoBuffering
+  Handle.putText stdin (clientToken ++ "\n" ++ workerToken ++ "\n")
   line = cantor.pool.readLine stdout
   port = match Text.split ?\s line with
     ["listening", p] -> p
     _ -> cantor.fail ("the broker did not start: " ++ line)
   startWorker _ =
     (wi, _, _, p) = match workerCmd with
-      exe +: leading -> IO.Process.start "/usr/bin/env" (["CANTOR_WORKER_TOKEN=" ++ workerToken, exe] ++ leading ++ [storeRoot, workerHost ++ ":" ++ port, platform])
+      exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform, "--token-from-stdin"])
       [] -> cantor.fail "no worker command"
+    Handle.setBuffering wi BufferMode.NoBuffering
+    Handle.putText wi (workerToken ++ "\n")
     p
   procs = List.map startWorker (List.range 0 workers)
   client = cantor.broker.Client.connectAs "127.0.0.1" port ownLimit notify 5 clientToken

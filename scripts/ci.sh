@@ -49,6 +49,7 @@ bg "$ROOT/scripts/e2e.sh"
 bg "$ROOT/scripts/dev.sh" test
 bg "$ROOT/scripts/launcher_test.sh"
 bg "$ROOT/scripts/interrupt_test.sh"
+bg "$ROOT/scripts/pool_args_test.sh"
 bg "$ROOT/scripts/external_broker_test.sh"
 bg "$ROOT/scripts/remote_store_test.sh"
 bg "$ROOT/scripts/miniflare_broker_test.sh"
