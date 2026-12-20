@@ -13,7 +13,11 @@ trap 'rm -rf "$tmp"' EXIT
 { echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"
 script='tar -C /tmp -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
 # privileged: the sandbox of the Linux worker (bubblewrap) needs namespaces
-out="$(tar -cf - -C "$DEV" codebase -C "$tmp" t.md | docker run --rm -i --privileged "$BASE" sh -c "$script")"
+# (from a copy: other stages of ci.sh use the codebase at the same time, and tar fails on a file that changes)
+mkdir -p "$tmp/snapshot"
+cp -R "$DEV/codebase" "$tmp/snapshot/codebase"
+rm -f "$tmp/snapshot/codebase/.unison/v2/unison.lockfile"
+out="$(tar -cf - -C "$tmp/snapshot" codebase -C "$tmp" t.md | docker run --rm -i --privileged "$BASE" sh -c "$script")"
 echo "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
 if echo "$out" | grep -qE "✗|🚫"; then echo "LINUX TESTS FAILED" >&2; exit 1; fi
 if ! echo "$out" | grep -q "✅"; then echo "LINUX TESTS DID NOT RUN" >&2; echo "$out" | tail -20 >&2; exit 1; fi

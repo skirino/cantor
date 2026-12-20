@@ -4,6 +4,7 @@
 #   2. recreate the dev codebase from src/*.u and test/*.u only (no stale definitions)
 #   3. unit tests, launcher and interruption tests
 #   4. end-to-end check with the real executables
+#   5. with CANTOR_CI_LINUX=1: the Linux worker image, its unit tests and hello-linux (docker needed)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -54,6 +55,8 @@ bg "$ROOT/scripts/external_broker_test.sh"
 bg "$ROOT/scripts/remote_store_test.sh"
 bg "$ROOT/scripts/miniflare_broker_test.sh"
 bg "$ROOT/scripts/concurrent_builds_test.sh"
+# opt-in: needs docker and the Linux worker image (a few minutes)
+if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then bg "$ROOT/scripts/linux_ci.sh"; fi
 wait
 failed=0
 for ((i = 1; i <= ${#names[@]}; i++)); do
