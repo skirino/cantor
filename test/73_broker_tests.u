@@ -86,15 +86,38 @@ cantor.tests.brokerFailures = do
         _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
-    -- connects, takes one job, then crashes (closes) or hangs (answers nothing)
-    badWorker platform hang =
+    -- connects, takes one job (and tells so through `taken`), then crashes (closes) or hangs (answers nothing)
+    badWorkerNotify platform hang taken =
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
           cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
           _ = cantor.net.readFrame socket
-          if hang then pause 10000 else ()
+          Promise.write_ taken ()
+          if hang then pause 20000 else ()
           Socket.close socket
+        ()
+      ()
+    badWorker platform hang = badWorkerNotify platform hang (Promise.new())
+    -- a worker that answers every job at once with a successful result without running anything: the tests of a
+    -- lost worker are about the broker, and a real run (sandbox and all) can take seconds on a loaded machine,
+    -- longer than a lease that is short enough for a test
+    stubWorker platform =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          emptyD = cantor.cas.put store Bytes.empty
+          answer = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [] emptyD emptyD))
+          serve = do
+            match cantor.net.readFrame socket with
+              Some m ->
+                (_, r0) = cantor.codec.readText m
+                (id, _) = cantor.codec.readNat r0
+                cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+                serve()
+              None -> ()
+          serve()
         ()
       ()
     action argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 1
@@ -118,19 +141,23 @@ cantor.tests.brokerFailures = do
       _ -> ""
 
     -- 1. a worker crashes with the job: it is run again by another worker
-    badWorker "crash+e" false
+    -- (the next worker is started when the bad one holds the job, not after a guessed time: on a slow or
+    -- suspended machine a fixed pause lets the broker's wait for a worker run out first)
+    crashTaken = Promise.new()
+    badWorkerNotify "crash+e" false crashTaken
     pause 300
     crashed = submit "crash+e" 30 ["/usr/bin/true"]
-    pause 300
-    goodWorker "crash+e"
+    Promise.read crashTaken
+    stubWorker "crash+e"
     crashedOk = okResult (Promise.read crashed)
 
     -- 2. a worker hangs with the job: the lease runs out, then another worker runs it
-    badWorker "hang+e" true
+    hangTaken = Promise.new()
+    badWorkerNotify "hang+e" true hangTaken
     pause 300
-    hung = submit "hang+e" 1 ["/usr/bin/true"]
-    pause 300
-    goodWorker "hang+e"
+    hung = submit "hang+e" 2 ["/usr/bin/true"]
+    Promise.read hangTaken
+    stubWorker "hang+e"
     hungOk = okResult (Promise.read hung)
 
     -- 3. every worker crashes: after the last attempt the job fails
