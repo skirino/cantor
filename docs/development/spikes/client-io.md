@@ -42,12 +42,42 @@ Cost per small file against a remote store (one object each; the tree of 200 fil
 | upload, now | 1 | objects up to 256 KB (`cantor.cas.smallObject`) skip the `HEAD`; a larger one is still looked for first so that its bytes are not sent for nothing |
 | download | 2 | the check of an Action Cache hit (`HEAD` of every blob, `hasAll`) and the `GET` that restores the file |
 
-The whole benchmark build (a 200-file tree and 40 targets, 60 ms of latency, `-j 8`, 8 requests at a time): 740 -> 488 requests; the wall time is 8.1 s instead of 8.4 s because the requests overlap, so the saving is in the number of requests (what a rate limit and a bill count), not in this wall time. With concurrency 8 a tree of N files costs about N x latency / 8 each way: 1000 files at 60 ms are 7.5 s up and 7.5 s down; the Rust toolchain tree of the slow e2e has thousands of files.
+The whole benchmark build (a 200-file tree and 40 targets, 60 ms of latency, `-j 8`, 8 requests at a time): 740 -> 488 requests; the wall time is 8.1 s instead of 8.4 s because the requests overlap, so the saving is in the number of requests (what a rate limit and a bill count), not in this wall time. With concurrency 8 a tree of N files costs about N x latency / 8 each way: 1000 files at 60 ms are 7.5 s up and 7.5 s down. The currently pinned Rust toolchain is the large-binary counterpart measured below (108 file/symlink entries, about 429 MiB), while the synthetic benchmark supplies the many-small-files case.
 
-**The archive (pack) path is not implemented.** The idea: for a tree of at least ~32 files, upload one pack object (the files of the tree concatenated) next to the manifest, and fetch that one object instead of every file. It would turn N requests into 1-2. What makes it more than a loop, found while looking at the code:
+**The archive (pack) path is cantor-cuc2.** For a tree of at least 32 files, upload one pack object next to the manifest and fetch that object instead of every file. The important constraints found before implementation were:
 
-- the per-file objects are what `cantor.cas.get`/`has`, the Action Cache hit check, partial-path inputs (`OutputRef l "out/sub"`: a new manifest for a part of a tree) and remote workers use; a pack that *replaces* them breaks those paths unless each of them learns to fall back to a pack, and a sub-tree manifest has no pack of its own (it would need a reference to the parent's pack);
+- the per-file objects are what `cantor.cas.get`/`has`, the Action Cache hit check, partial-path inputs (`OutputRef l "out/sub"`: a new manifest for a part of a tree) and remote workers use; a pack that *replaces* them breaks those paths unless each of them learns to obtain the content through the tree, and a sub-tree manifest has no pack of its own;
 - a pack that is only *added* keeps everything working but saves no uploads (the per-file objects are still sent), only downloads;
 - a pack of a tree that changes in one file is a new object of the full size (no sharing): a trade against the per-file dedup.
 
-So the saving is real for big trees and high latency, and the change touches the store interface; it is a separate piece of work (issue created) rather than part of this one.
+The decision is replacement for large remote trees, with legacy per-file read fallback, pack-aware Action Cache checks, promotion of a selected file to a standalone CAS object, and an independent pack for a selected directory. This keeps manifests and Action keys unchanged. The format, rollout and memory trade-offs are recorded in `docs/design/storage/cloudflare.md`.
+
+### 2000-file measurement (cantor-cuc2)
+
+One run of each mode on macOS arm64 against the local signature-verifying S3 server, with 60 ms artificial delay per request (the current client opens one connection per request): 2000 small text files, no other targets, one build job and eight I/O jobs. BUILD compilation is outside the timed phases. Request counts include the manifest, Action Cache and stdout/stderr fixed costs, not only the tree's files.
+
+| `CANTOR_TREE_PACKS` | First build: runs and uploads | Empty local store: cache check and restoration | Warm local store |
+| --- | --- | --- | --- |
+| 0 | 24.1 s, 2007 requests | 38.2 s, 4005 requests | 2.2 s, 0 requests |
+| 1 | 6.9 s, 8 requests | 5.0 s, 7 requests | 2.4 s, 0 requests |
+
+The restoration phase combines the Action Cache completeness `HEAD`s and the download `GET`s; it is not only the file transfer stream. The warm phase confirms that a completely local tree does not keep fetching its pack. These are single-run local-latency measurements (command below), not an R2 throughput or variance claim.
+
+```sh
+BENCH_TREE_FILES=2000 BENCH_MANY_TARGETS=0 BENCH_JOBS=1 CANTOR_IO_JOBS=8 \
+  CANTOR_TREE_PACKS=0 caffeinate -i scripts/bench_remote_io.sh 60
+# Repeat with CANTOR_TREE_PACKS=1.
+```
+
+### Pinned Rust toolchain measurement (cantor-cuc2)
+
+The `//rust:toolchain` target from `e2e/rust-hello` was also built against the same delayed S3 setup, once per pack mode with fresh stores. Its installed tree has 108 file/symlink entries and 429,452 KiB of disk usage (about 429 MiB); the earlier expectation of thousands of files does not describe the currently pinned toolchain. One build job and eight I/O jobs were used.
+
+| `CANTOR_TREE_PACKS` | Build archives + install/upload | Empty local store: cache check and restoration |
+| --- | --- | --- |
+| 0 | 21.3 s, 169 requests | 5.7 s, 224 requests |
+| 1 | 21.8 s, 25 requests | 5.2 s, 16 requests |
+
+The first phase includes downloading two upstream Rust archives and extracting/installing them, so its wall time is not a controlled store-only comparison. `/usr/bin/time -l` reported maximum RSS for the build invocation of 1.61 GB versus 1.94 GB in that phase (packs off/on), and 1.49 GB versus 1.03 GB for empty-local restoration. This RSS is a coarse invocation-level figure, not an isolated per-worker measurement. Both warm-local builds made two requests, unrelated to pack materialization. The real gain here is the large reduction in billable/rate-limited object operations; it does not justify a throughput claim from the one-run wall times.
+
+Whole trees, large/small directory subpaths, file promotion, old-format fallback and workers with empty independent local stores are checked by `scripts/remote_tree_pack_test.sh`. The v1 whole-pack representation still holds a pack and decoded members in memory and rewrites the full pack after a change; streaming or bounded chunks are follow-up cantor-qbpj.
