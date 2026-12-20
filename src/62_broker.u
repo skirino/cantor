@@ -693,6 +693,12 @@ cantor.pool.readLine h =
       if b == Text.toUtf8 "\n" then acc else go (acc Bytes.++ b)
   Text.fromUtf8 (go Bytes.empty)
 
+-- A secret for the local pool: 256 bits from the operating system's cryptographically secure source
+-- (IO.randomBytes), as hexadecimal text. It must not depend on the clock, a counter or a fixed salt (the
+-- helper cantor.ws.randomBytes is for the non-secret masking keys of WebSocket frames only).
+cantor.pool.newToken : '{IO, Exception} Text
+cantor.pool.newToken = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 32))
+
 -- brokerExe workerCmd workerHost storeRoot platform workers waitSeconds
 -- workerCmd: the command (program and leading arguments) that starts a worker; the store root, the
 -- broker endpoint and the platform are appended. workerHost: how the worker reaches the broker
@@ -701,8 +707,8 @@ cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat -> Nat 
 cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds ownLimit notify =
   -- the pool's broker only takes connections that know a token made for this build (another process of
   -- the machine could otherwise connect to the port)
-  clientToken = Text.fromUtf8 (Bytes.toBase16 (cantor.ws.randomBytes 11 16))
-  workerToken = Text.fromUtf8 (Bytes.toBase16 (cantor.ws.randomBytes 12 16))
+  clientToken = cantor.pool.newToken()
+  workerToken = cantor.pool.newToken()
   brokerArgs = ["CANTOR_BROKER_CLIENT_TOKENS=" ++ clientToken, "CANTOR_BROKER_WORKER_TOKENS=" ++ workerToken, brokerExe, "127.0.0.1", "0", Nat.toText waitSeconds]
   (stdin, stdout, _, broker) = IO.Process.start "/usr/bin/env" brokerArgs
   Handle.setBuffering stdin BufferMode.NoBuffering

@@ -495,3 +495,17 @@ cantor.tests.websocket = do
   , check "a header of the handshake answer is found" headerOk
   , check "a message goes through wss and comes back (skipped without network)" wssOk
   ]
+
+-- The secrets of a local pool come from the operating system's random source (cantor.pool.newToken)
+cantor.tests.poolTokens : '{IO, Exception} [Result]
+cantor.tests.poolTokens = do
+  tokens = List.map (_ -> cantor.pool.newToken()) (List.range 0 200)
+  allHex = List.all (t -> Text.size t == 64 && List.all (c -> (Char.toNat c >= 48 && Char.toNat c <= 57) || (Char.toNat c >= 97 && Char.toNat c <= 102)) (Text.toCharList t)) tokens
+  distinct = Set.size (Set.fromList tokens) == List.size tokens
+  -- the helper of the masking keys is deterministic for a given instant and salt: a token must not be built from it
+  maskingKey = cantor.ws.randomBytes 11 16
+  notMasking = not (List.any (t -> Text.contains (Text.fromUtf8 (Bytes.toBase16 maskingKey)) t) tokens)
+  [ cantor.test.check "a token has 256 bits written as 64 hexadecimal digits" allHex
+  , cantor.test.check "200 tokens are all different (the pool makes two per build)" distinct
+  , cantor.test.check "a token is not derived from the masking-key helper" notMasking
+  ]
