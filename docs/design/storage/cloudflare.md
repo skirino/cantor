@@ -66,7 +66,7 @@ Including scaling up to 10,000 to 100,000 targets and measuring it, at least the
 - The local store directory stays: it holds scratch space and sandboxes and is a read-through copy. `cas.get` reads locally, then from the bucket (the content digest is verified before use, then it is kept locally); `cas.put` writes locally and uploads with `If-None-Match: *` after a HEAD (a 412 means it is there); the Action Cache entry is uploaded after its outputs. With no remote store configured nothing changes.
 - `plan-cache/` is not uploaded (the spec keeps it local). `unison-objects/` does not exist yet (the frontend codebase is local), so nothing goes to it.
 - Verified against `scripts/s3_test_server.py`, a test server that verifies the signatures (`scripts/remote_store_test.sh`), and against the worked example of the AWS documentation for the signature. Not verified against R2 itself or over TLS: that needs an account; the first check there is a build with `CANTOR_REMOTE_STORE=https://<account>.r2.cloudflarestorage.com/<bucket>`.
-- Not done (cantor-xfw): bulk upload of small files, which matters for the number of requests.
+- A small object (up to 256 KB) is uploaded with one create-only `PUT`, without a `HEAD` first (cantor-xfw); the requests of a tree's files run with a bound (`CANTOR_IO_JOBS`). Not done: a pack (archive) object per tree, which would turn thousands of requests into one: see the notes in `docs/development/spikes/client-io.md`.
 
 ## Limits of local development
 

@@ -30,6 +30,8 @@ cd "$work"
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //hello:shout >"$work/a.out" 2>&1 || { echo "FAIL: first build"; cat "$work/a.out"; exit 1; }
 grep -q "\[ran\]     //hello:greeting" "$work/a.out" || { echo "FAIL: first build did not run"; cat "$work/a.out"; exit 1; }
 grep -q "^PUT cas/" "$work/s3.log" || { echo "FAIL: no object was uploaded"; cat "$work/s3.log"; exit 1; }
+# a small object is uploaded with one create-only PUT, without a HEAD first
+! grep -q "^HEAD cas/" "$work/s3.log" || { echo "FAIL: a small object was looked for before it was uploaded"; grep "^HEAD cas/" "$work/s3.log"; exit 1; }
 grep -q "^PUT action-cache/" "$work/s3.log" || { echo "FAIL: no Action result was uploaded"; cat "$work/s3.log"; exit 1; }
 
 # a second build with an empty local store: nothing runs, the result comes from the bucket

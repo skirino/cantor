@@ -31,3 +31,23 @@ The slope of the second build over the latency was about 260 serial requests bef
 - **Loading packages** one after another (BUILD.u compile is already parallel: cantor-9ts; the instantiation and discovery of cached packages take about 1 s for the 41 targets here) and **digesting sources** (they are local reads, concurrent between targets already): no remote request is involved, and no measurement showed them as the bottleneck. Revisit with a repository of many packages.
 - Batching small files into one request: cantor-xfw.
 - Retrying and limiting the requests per second of a real R2: cantor-inp.
+
+## Many small files (cantor-xfw)
+
+Cost per small file against a remote store (one object each; the tree of 200 files and the 40 small targets of the benchmark):
+
+| | requests per file | note |
+| --- | --- | --- |
+| upload, before | 2 | `HEAD` (does it exist?) and `PUT` (already create-only: an existing object answers 412) |
+| upload, now | 1 | objects up to 256 KB (`cantor.cas.smallObject`) skip the `HEAD`; a larger one is still looked for first so that its bytes are not sent for nothing |
+| download | 2 | the check of an Action Cache hit (`HEAD` of every blob, `hasAll`) and the `GET` that restores the file |
+
+The whole benchmark build (a 200-file tree and 40 targets, 60 ms of latency, `-j 8`, 8 requests at a time): 740 -> 488 requests; the wall time is 8.1 s instead of 8.4 s because the requests overlap, so the saving is in the number of requests (what a rate limit and a bill count), not in this wall time. With concurrency 8 a tree of N files costs about N x latency / 8 each way: 1000 files at 60 ms are 7.5 s up and 7.5 s down; the Rust toolchain tree of the slow e2e has thousands of files.
+
+**The archive (pack) path is not implemented.** The idea: for a tree of at least ~32 files, upload one pack object (the files of the tree concatenated) next to the manifest, and fetch that one object instead of every file. It would turn N requests into 1-2. What makes it more than a loop, found while looking at the code:
+
+- the per-file objects are what `cantor.cas.get`/`has`, the Action Cache hit check, partial-path inputs (`OutputRef l "out/sub"`: a new manifest for a part of a tree) and remote workers use; a pack that *replaces* them breaks those paths unless each of them learns to fall back to a pack, and a sub-tree manifest has no pack of its own (it would need a reference to the parent's pack);
+- a pack that is only *added* keeps everything working but saves no uploads (the per-file objects are still sent), only downloads;
+- a pack of a tree that changes in one file is a new object of the full size (no sharing): a trade against the per-file dedup.
+
+So the saving is real for big trees and high latency, and the change touches the store interface; it is a separate piece of work (issue created) rather than part of this one.

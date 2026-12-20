@@ -73,6 +73,10 @@ cantor.cas.has store d =
     None -> false
     Some r -> cantor.s3.has r (cantor.Store.objectKey "cas" d)
 
+-- Objects up to this size are uploaded without asking whether they exist.
+cantor.cas.smallObject : Nat
+cantor.cas.smallObject = 262144
+
 -- Stored locally, and in the remote store when there is one (create-only: the key is the content).
 cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
 cantor.cas.put store bytes =
@@ -83,7 +87,11 @@ cantor.cas.put store bytes =
     None -> ()
     Some r ->
       key = cantor.Store.objectKey "cas" d
-      if cantor.s3.has r key then () else cantor.s3.put r key true bytes
+      -- a small object is sent with a create-only PUT at once (an existing object answers 412, which is fine):
+      -- one request instead of a HEAD and a PUT. A large one is looked for first, so that its bytes are not sent
+      -- for nothing.
+      if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
+      else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
   d
 
 cantor.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
