@@ -1,1 +1,1 @@
-build --platform linux-arm64 //l:os
+build --platform linux-arm64 //l:mixed

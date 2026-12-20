@@ -20,7 +20,7 @@ The key is built from the command, the inputs (resolved to content digests), the
 | inputs (resolved to content digests) | resource requests such as CPU and memory |
 | declared output paths / ArtifactTree | worker / broker selection, routing |
 | environment (variables passed to the Action), cwd | |
-| platform (corresponding to the configuration) and the identifier of the [base environment](../execution/platform.md#base-environment) | |
+| platform (the configuration's target, or the host for a host-pinned Action) and the identifier of the [base environment](../execution/platform.md#base-environment) | |
 | network access policy | |
 | executor / tool identity, Action protocol version | |
 | execution policy (Normal / Deterministic / Chaos and their settings) | |

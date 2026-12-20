@@ -33,6 +33,7 @@ targets = targetsOf [greeting, shout]
 | `\|> needs other "path"` | an output of another target as an input of the same name |
 | `\|> after other` | run after another target without using its outputs |
 | `\|> env "K" "V"`, `\|> timeout 120`, `\|> network` | environment variable, time limit in seconds (default 60), network access (default none) |
+| `\|> onHost` | run on the build-tool host instead of the configuration's target (for proc-macros, build scripts, and other build-time tools) |
 | `\|> testedBy testCmd` | a test: `cantor test //pkg:name` runs `testCmd` (use `outputOf here "name" "path"` for the target's outputs) |
 | `fetch here "name" url sha256 "file"` | a file downloaded and checked against its SHA-256 |
 | `locked here "name" "aqua:owner/tool" "file"` | a tool pinned by `mise.lock` (see below), downloaded as an executable |

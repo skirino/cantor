@@ -26,8 +26,8 @@ cantor.engine.Config.repo = cases cantor.engine.Config.Config _ r _ _ _ -> r
 cantor.engine.Config.mode : cantor.engine.Config -> cantor.engine.CacheMode
 cantor.engine.Config.mode = cases cantor.engine.Config.Config _ _ m _ _ -> m
 
--- The target platform of the build (from the configuration; it overrides the platform written in a
--- BUILD.u, because the platform of an Action is determined by the configuration).
+-- The default target platform of the build. An Action may explicitly select the build-tool host with
+-- the platform selector "host"; every other authored value retains the configuration default.
 cantor.engine.Config.platform : cantor.engine.Config -> Text
 cantor.engine.Config.platform = cases cantor.engine.Config.Config _ _ _ p _ -> p
 
@@ -38,6 +38,16 @@ cantor.engine.Config.baseEnvironment = cases cantor.engine.Config.Config _ _ _ _
 -- Platform and base environment: what the Action key contains and the broker matches workers on.
 cantor.engine.Config.platformId : cantor.engine.Config -> Text
 cantor.engine.Config.platformId config = cantor.platform.fullId (cantor.engine.Config.platform config) (cantor.engine.Config.baseEnvironment config)
+
+-- Host and target Actions in one build need different base environments as well as different platform
+-- names (for example the macOS version versus a Linux container image id).
+cantor.engine.Config.actionPlatformId : cantor.engine.Config -> Text ->{IO, Exception} Text
+cantor.engine.Config.actionPlatformId config authored =
+  if authored == "host" then
+    host = cantor.platform.host()
+    base = cantor.platform.baseEnvironment()
+    cantor.platform.fullId host base
+  else cantor.engine.Config.platformId config
 
 cantor.engine.cacheLookup : cantor.engine.Config -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
 cantor.engine.cacheLookup config key = match cantor.engine.Config.mode config with
@@ -158,10 +168,10 @@ cantor.engine.resolve config outputs action =
 cantor.engine.resolveRecording :
   cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolveRecording config record outputs = cases
-  cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
+  cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
     cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
     cantor.path.requireDistinct "the outputs of an Action" outs
-    platform = cantor.engine.Config.platformId config
+    platform = cantor.engine.Config.actionPlatformId config authoredPlatform
     store = cantor.engine.Config.store config
     repo = cantor.engine.Config.repo config
     resolveOne = cases (path, ref) -> match ref with

@@ -33,12 +33,13 @@ unique type cantor.dsl.Cmd =
   , env : [(Text, Text)]
   , network : Boolean
   , timeout : Nat
+  , platform : Optional Text
   , test : Optional cantor.ActionSpec
   , after : [cantor.Label]
   }
 
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
-cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] false 60 None []
+cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] false 60 None None []
 
 -- A shell script (sh -c).
 cantor.dsl.sh : Text -> cantor.dsl.Cmd
@@ -76,9 +77,13 @@ cantor.dsl.timeout = cantor.dsl.Cmd.timeout.set
 cantor.dsl.network : cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.network = cantor.dsl.Cmd.network.set true
 
+-- Run build-time tools for the build-tool host instead of the configuration's target platform.
+cantor.dsl.onHost : cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.onHost = cantor.dsl.Cmd.platform.set (Some "host")
+
 cantor.dsl.toAction : cantor.dsl.Cmd -> cantor.ActionSpec
-cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs env network timeout _ _ ->
-  cantor.ActionSpec.ActionSpec argv inputs outputs env cantor.platform network timeout
+cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs env network timeout platform _ _ ->
+  cantor.ActionSpec.ActionSpec argv inputs outputs env (Optional.getOrElse cantor.platform platform) network timeout
 
 -- The test of a target: `testCmd` runs after the target is built; it normally takes the target's outputs
 -- (`needs`) and has no outputs of its own.

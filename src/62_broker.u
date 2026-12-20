@@ -574,11 +574,12 @@ cantor.broker.Client.call client platform lease request = match client with
       Left msg -> cantor.fail msg
 
 -- Runs an Action through the broker: a reference to the Action object goes in, an ActionResult comes out.
-cantor.broker.Client.run : cantor.broker.Client -> cantor.Store -> Text -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-cantor.broker.Client.run client store platform action =
+-- The resolved platform includes the base environment and can differ between Actions of one build.
+cantor.broker.Client.run : cantor.broker.Client -> cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
+cantor.broker.Client.run client store action =
   ref = cantor.cas.put store (cantor.codec.encodeResolved action)
-  lease = match action with
-    cantor.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ -> timeout + cantor.broker.leaseGrace
+  (platform, lease) = match action with
+    cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ timeout _ -> (platform, timeout + cantor.broker.leaseGrace)
   response = cantor.broker.Client.call client platform lease (cantor.wire.encodeRequest ref)
   match cantor.wire.decodeResponse response with
     Right r -> r
@@ -725,6 +726,12 @@ cantor.pool.newToken = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 32))
 -- ("127.0.0.1", or the host's name from inside a container).
 cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
 cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds ownLimit notify =
+  cantor.pool.startGroups brokerExe [(workerCmd, workerHost, platform, workers)] storeRoot waitSeconds ownLimit notify
+
+-- A cross build can require build tools on the host as well as target workers. All groups share one
+-- broker; each tuple is the worker command, broker host, platform and number of workers.
+cantor.pool.startGroups : Text -> [([Text], Text, Text, Nat)] -> Text -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
+cantor.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit notify =
   -- the pool's broker only takes connections that know a token made for this build (another process of
   -- the machine could otherwise connect to the port)
   clientToken = cantor.pool.newToken()
@@ -737,14 +744,16 @@ cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers wait
   port = match Text.split ?\s line with
     ["listening", p] -> p
     _ -> cantor.fail ("the broker did not start: " ++ line)
-  startWorker _ =
-    (wi, _, _, p) = match workerCmd with
-      exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform, "--token-from-stdin"])
-      [] -> cantor.fail "no worker command"
-    Handle.setBuffering wi BufferMode.NoBuffering
-    Handle.putText wi (workerToken ++ "\n")
-    p
-  procs = List.map startWorker (List.range 0 workers)
+  startWorker group _ = match group with
+    (workerCmd, workerHost, platform) ->
+      (wi, _, _, p) = match workerCmd with
+        exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform, "--token-from-stdin"])
+        [] -> cantor.fail "no worker command"
+      Handle.setBuffering wi BufferMode.NoBuffering
+      Handle.putText wi (workerToken ++ "\n")
+      p
+  startGroup = cases (workerCmd, workerHost, platform, workers) -> List.map (startWorker (workerCmd, workerHost, platform)) (List.range 0 workers)
+  procs = List.flatMap startGroup groups
   client = cantor.broker.Client.connectAs "127.0.0.1" port ownLimit notify 5 clientToken
   cantor.pool.Pool.Pool stdin broker procs client
 

@@ -1,17 +1,41 @@
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
 
-sh : Text -> Text -> Boolean -> cantor.TargetSpec
-sh name script network =
+shOn : Text -> Text -> Text -> Boolean -> cantor.TargetSpec
+shOn platform name script network =
   TargetSpec
     (Label ("//l:" ++ name))
     []
-    (ActionSpec ["/bin/sh", "-c", script] [] ["out.txt"] [] cantor.platform network 60)
+    (ActionSpec ["/bin/sh", "-c", script] [] ["out.txt"] [] platform network 60)
     ["out.txt"]
     None
 
+sh : Text -> Text -> Boolean -> cantor.TargetSpec
+sh = shOn cantor.platform
+
 os : cantor.TargetSpec
 os = sh "os" "uname -s > out.txt" false
+
+hostOs : cantor.TargetSpec
+hostOs = shOn "host" "host-os" "uname -s > out.txt" false
+
+mixed : cantor.TargetSpec
+mixed =
+  TargetSpec
+    (Label "//l:mixed")
+    [Label "//l:host-os", Label "//l:os"]
+    (ActionSpec
+      ["/bin/sh", "-c", "cat host-os.txt target-os.txt > out.txt"]
+      [ ("host-os.txt", OutputRef (Label "//l:host-os") "out.txt")
+      , ("target-os.txt", OutputRef (Label "//l:os") "out.txt")
+      ]
+      ["out.txt"]
+      []
+      cantor.platform
+      false
+      60)
+    ["out.txt"]
+    None
 
 -- inside the sandbox: the OS is read-only, the worker's own files are not visible, and the network
 -- has nothing but the loopback interface
@@ -26,4 +50,4 @@ workdir : cantor.TargetSpec
 workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > out.txt" false
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [os, isolated, workdir]
+targets _ = [os, hostOs, mixed, isolated, workdir]

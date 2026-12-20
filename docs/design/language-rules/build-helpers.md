@@ -19,6 +19,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `\|> out "path"` | a declared (and default) output |
 | `\|> after other` | a dependency that no input implies |
 | `\|> env "K" "V"`, `timeout n`, `network` | environment, time limit, network policy (defaults: none, 60 s, off) |
+| `\|> onHost` | build-tool host platform and base environment instead of the configuration's target |
 | `\|> testedBy testCmd`, `outputOf p "name" "path"` | the test of the target, which takes the target's outputs |
 
 ## Before and after

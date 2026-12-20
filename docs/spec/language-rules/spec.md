@@ -42,6 +42,15 @@ A Unison-based typed rule builds the common representation for the core while ke
 
 An external process + JSON needs runtime schema validation and a versioned protocol. This protocol is needed for the boundary of an external plugin and is not required when rules are implemented in Unison alone. Whichever is chosen, the common representation and responsibilities of the core do not change.
 
+## Host and target Actions
+
+The build configuration selects the default target platform of its Actions. A rule may additionally set an Action's platform selector to `host` to pin that Action to the platform and base environment of the machine running the build tool. This supports tools that execute while producing the target, such as compiler plugins, proc-macros, and build scripts. An Action without that explicit selector uses the configuration's target platform.
+
+- Host and target Actions may belong to one dependency graph, and an Action on either platform may consume Artifacts produced on the other.
+- The engine resolves the full platform and base-environment identifier separately for each Action. This identifier enters the Action key and is the requirement used for worker dispatch; the build-wide target is not substituted for a host-pinned Action.
+- Selecting `host` does not select an arbitrary worker or disable isolation. It requires a worker for the build-tool host platform and base environment, reached through the same broker and execution rules as a target Action.
+- Deciding which language-specific units are host or target units is a rule responsibility. The core interprets only the common Action platform selector.
+
 ## Small specs
 
 - [Unison-based typed rule](typed-unison-rules.md): the responsibilities of ordinary library functions that return `Target<P>` and of a `Build`-equivalent ability that restricts plan construction.

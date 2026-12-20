@@ -108,7 +108,7 @@ cantor.discovery.target package platform j =
     else
       actx = ctx ++ ": attributes"
       attrs = cantor.discovery.object actx (cantor.discovery.get fields "attributes")
-      cantor.discovery.checkKeys actx attrs ["argv", "outputs"] ["inputs", "env", "dependencies", "default_outputs", "network", "timeout"]
+      cantor.discovery.checkKeys actx attrs ["argv", "outputs"] ["inputs", "env", "dependencies", "default_outputs", "network", "timeout", "platform"]
       argv = cantor.discovery.strings (actx ++ ".argv") (cantor.discovery.get attrs "argv")
       if List.isEmpty argv then cantor.fail (actx ++ ": argv is empty")
       else
@@ -131,8 +131,14 @@ cantor.discovery.target package platform j =
         timeout = match cantor.discovery.field attrs "timeout" with
           Some t -> cantor.discovery.nat (actx ++ ".timeout") t
           None -> 600
+        actionPlatform = match cantor.discovery.field attrs "platform" with
+          Some p ->
+            selector = cantor.discovery.str (actx ++ ".platform") p
+            if selector == "host" || selector == "target" then selector
+            else cantor.fail (actx ++ ".platform must be \"host\" or \"target\"")
+          None -> platform
         List.foreach (d -> if List.contains d outputs then () else cantor.fail (actx ++ ": default output " ++ d ++ " is not a declared output")) defaults
-        action = cantor.ActionSpec.ActionSpec argv inputs outputs env platform network timeout
+        action = cantor.ActionSpec.ActionSpec argv inputs outputs env actionPlatform network timeout
         provider = match cantor.discovery.field fields "provider" with
           Some pj -> Some (cantor.discovery.provider ctx pj)
           None -> None
