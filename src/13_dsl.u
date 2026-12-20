@@ -3,10 +3,10 @@ use lib.base
 -- Helpers that make a BUILD.u short (docs/design/language-rules/build-helpers.md). They are ordinary functions
 -- that build the same TargetSpec/ActionSpec values as writing them out: nothing here is known to the engine.
 --
---   p = package "hello"
---   greeting = target p "greeting" (copy (src p "input.txt") "greeting.txt")
---   shout    = target p "shout" (sh "tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
---   targets _ = [greeting, shout]
+--   greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
+--   shout    = target here "shout" (sh "tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+--   targets = targetsOf [greeting, shout]
+-- `here` is the package of the BUILD.u: the frontend appends its definition to the file it compiles.
 
 -- The package a BUILD.u belongs to, as its path ("" is the root package).
 unique type cantor.dsl.Pkg = Pkg Text
@@ -95,3 +95,7 @@ cantor.dsl.target pkg name command =
 -- The output `path` of the target `name` of the package (for the test of that very target, or for a forward reference).
 cantor.dsl.outputOf : cantor.dsl.Pkg -> Text -> Text -> cantor.ArtifactRef
 cantor.dsl.outputOf pkg name path = cantor.ArtifactRef.OutputRef (cantor.dsl.Pkg.label pkg name) path
+
+-- What `targets` of a BUILD.u is when it is just a list: `targets = targetsOf [a, b, c]`.
+cantor.dsl.targetsOf : [cantor.TargetSpec] -> cantor.Configuration -> [cantor.TargetSpec]
+cantor.dsl.targetsOf specs _ = specs

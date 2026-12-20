@@ -36,6 +36,10 @@ Each document is the authoritative source for the entry point of its area and fo
 
 The [glossary](docs/spec/glossary.md) has the main terms with links to their authoritative specs.
 
+## Using cantor
+
+- [Writing a BUILD.u](docs/guide/build-files.md): targets, inputs and outputs, tests, fetched tools.
+
 ## Development and background
 
 - [design](docs/design/README.md): how to realise the spec (API shapes, types, backend candidates). It is examined after the spec is settled

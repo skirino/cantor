@@ -8,7 +8,9 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 
 | | |
 | --- | --- |
-| `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`) |
+| `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
+| `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
+| `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"` | a pinned download, a tool pinned by `mise.lock` (`src/89_dsl_tools.u`, which needs `88_fetch.u`) |
 | `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the declared outputs |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
 | `copy (src p "in.txt") "out.txt"` | `/bin/cp`, with the input and the output |
@@ -25,21 +27,23 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 
 | package | lines written out | lines with the helpers |
 | --- | --- | --- |
-| hello (greeting, shout, other) | 53 | 15 |
-| p (a, b, c) | 53 | 11 |
-| t (pass, fail, broken, lib; tests) | 89 | 24 |
+| hello (greeting, shout, other) | 53 | 12 |
+| p (a, b, c) | 53 | 8 |
+| t (pass, fail, broken, lib; tests) | 89 | 21 |
+| tc (jq pinned by mise.lock, one use) | 35 | 15 |
 
 ```unison
-p = package "hello"
-greeting = target p "greeting" (copy (src p "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
 shout =
-  target p "shout"
+  target here "shout"
     (sh "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+targets = targetsOf [greeting, shout]
 ```
+
+The user-facing description is [Writing a BUILD.u](../../guide/build-files.md).
 
 ## What is still boilerplate, and ideas
 
-- `use lib.base`, `use cantor.dsl` and `targets : cantor.Configuration -> [cantor.TargetSpec]; targets _ = [...]` (about 5 lines): a `targets` that takes the list directly would save the signature.
-- `package "hello"` repeats the directory: the frontend knows the package of the file it compiles and could provide it (`here`).
+- The two `use` lines (`use lib.base` is needed for the base library; a prelude that imports both is possible).
 - Rule-library level helpers (fetch + extract a toolchain, a tree of outputs, `cargo_workspace` of cantor-3ii) belong in libraries, written on top of these.
 - Layout pitfall: an argument of `target` on the line after `shout = target p "shout"` does not parse; start a new line after `=`.

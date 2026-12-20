@@ -289,7 +289,10 @@ cantor.frontend.assemble segs = match segs with
 cantor.frontend.sourceOf : Text -> Text ->{IO, Exception} (Bytes, Text, Text)
 cantor.frontend.sourceOf repo package =
   (combined, own, note) = cantor.frontend.assemble (cantor.frontend.segments repo package)
-  (Text.toUtf8 combined, own, note)
+  -- `here` (cantor.dsl.here) is the package that is compiled; it is appended, so that the lines of the files
+  -- and the compile errors keep their numbers
+  hereDef = "\ncantor.dsl.here : cantor.dsl.Pkg\ncantor.dsl.here = cantor.dsl.package \"" ++ package ++ "\"\n"
+  (Text.toUtf8 (if Text.isEmpty combined then combined else combined ++ hereDef), own, note)
 
 -- Compiles BUILD.u (as bytes) to a bundle by running UCM on BUILD.u + the driver.
 cantor.frontend.compile : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes

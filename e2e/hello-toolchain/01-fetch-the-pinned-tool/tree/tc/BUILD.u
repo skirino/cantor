@@ -1,38 +1,15 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor.dsl
 
 -- jq is pinned by mise.lock (URL and SHA-256 per platform); the built-in fetch Action downloads it.
-jq : cantor.Configuration ->{cantor.Build} cantor.TargetSpec
-jq cfg =
-  platform = cantor.Configuration.platform cfg
-  lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
-  (url, sha) = match cantor.mise.locked lock "aqua:jqlang/jq" (cantor.mise.key platform) with
-    Some p -> p
-    None -> ("", "")
-  TargetSpec
-    (Label "//tc:jq")
-    []
-    (cantor.fetch.specExecutable url sha "jq" platform)
-    ["jq"]
-    None
+jq : '{cantor.Build} cantor.TargetSpec
+jq = do locked here "jq" "aqua:jqlang/jq" "jq"
 
 -- A tool fetched this way is a plain input: here it extracts a field of a JSON source.
-version : cantor.Configuration -> cantor.TargetSpec
-version cfg =
-  TargetSpec
-    (Label "//tc:version")
-    [Label "//tc:jq"]
-    (ActionSpec
-      ["/bin/sh", "-c", "./jq -r .version data.json > version.txt"]
-      [ ("jq", OutputRef (Label "//tc:jq") "jq")
-      , ("data.json", SourceRef "tc/data.json") ]
-      ["version.txt"]
-      []
-      (cantor.Configuration.platform cfg)
-      false
-      60)
-    ["version.txt"]
-    None
+version : '{cantor.Build} cantor.TargetSpec
+version = do
+  target here "version"
+    (sh "./jq -r .version data.json > version.txt" |> needs (jq()) "jq" |> reads "data.json" (src here "data.json") |> out "version.txt")
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
-targets cfg = [jq cfg, version cfg]
+targets _ = [jq(), version()]

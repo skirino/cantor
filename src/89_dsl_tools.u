@@ -1,0 +1,18 @@
+use lib.base
+
+-- Helpers of cantor.dsl for fetched tools (they need src/88_fetch.u, which is loaded after src/13_dsl.u).
+
+-- A file downloaded by the built-in fetch Action (url and SHA-256 pinned): the target `name` with the output `file`.
+cantor.dsl.fetch : cantor.dsl.Pkg -> Text -> Text -> Text -> Text -> cantor.TargetSpec
+cantor.dsl.fetch pkg name url sha256 file =
+  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.spec url sha256 file cantor.platform) [file] None
+
+-- A tool that `mise.lock` pins (`mise lock` records a URL and a SHA-256 per platform), fetched as an executable
+-- file: the target `name` with the output `file`. Reading the lockfile is part of the read set.
+cantor.dsl.locked : cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
+cantor.dsl.locked pkg name tool file =
+  lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
+  (url, sha) = match cantor.mise.locked lock tool (cantor.mise.key cantor.platform) with
+    Some p -> p
+    None -> ("", "")
+  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.specExecutable url sha file cantor.platform) [file] None
