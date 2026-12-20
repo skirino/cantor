@@ -11,7 +11,15 @@ DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 BASE="${CANTOR_LINUX_BASE_IMAGE:-cantor-linux-base:current}"
 WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-linux-worker:current}"
 
-docker build -q -t "$BASE" "$ROOT/scripts/linux-worker" >/dev/null
+# The base image is rebuilt only when the Dockerfile changes. Its id is part of the platform id (the base
+# environment of the worker), and BuildKit gives an image a new id on every build even when every layer is
+# cached (the config has the time of the build), so building it again would make every Linux result of the
+# Action Cache a miss. The Dockerfile's hash is kept as a label to tell.
+dockerfile_hash="$(sha256sum "$ROOT/scripts/linux-worker/Dockerfile" | cut -d' ' -f1)"
+have="$(docker image inspect --format '{{index .Config.Labels "cantor.dockerfile"}}' "$BASE" 2>/dev/null || true)"
+if [ "$have" != "$dockerfile_hash" ]; then
+  docker build -q --label "cantor.dockerfile=$dockerfile_hash" -t "$BASE" "$ROOT/scripts/linux-worker" >/dev/null
+fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/ctx"
