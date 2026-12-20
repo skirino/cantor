@@ -237,6 +237,42 @@ cantor.tests.brokerFailures = do
     second = submit "gone+e" 30 ["/usr/bin/true"]
     secondText = failureText (Promise.read second)
 
+    -- 8. a worker answers with a malformed done frame (the payload is missing): that worker is lost, the job
+    --    is run again by a healthy one, and with nothing but such workers it fails after the last attempt
+    --    naming the attempts; nothing stays in flight
+    malformedWorker platform taken =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          match cantor.net.readFrame socket with
+            Some m ->
+              (_, r0) = cantor.codec.readText m
+              (id, _) = cantor.codec.readNat r0
+              cantor.net.writeFrame socket (cantor.canon.text "done" Bytes.++ cantor.canon.nat id)
+              Promise.write_ taken ()
+              pause 20000
+            None -> ()
+        ()
+      ()
+    malformedTaken = Promise.new()
+    malformedWorker "mal+e" malformedTaken
+    pause 300
+    recovered = submit "mal+e" 30 ["/usr/bin/true"]
+    Promise.read malformedTaken
+    stubWorker "mal+e"
+    recoveredOk = okResult (Promise.read recovered)
+    malOnly1 = Promise.new()
+    malOnly2 = Promise.new()
+    malOnly3 = Promise.new()
+    malformedWorker "malonly+e" malOnly1
+    malformedWorker "malonly+e" malOnly2
+    malformedWorker "malonly+e" malOnly3
+    pause 300
+    exhausted = submit "malonly+e" 30 ["/usr/bin/true"]
+    exhaustedText = failureText (Promise.read exhausted)
+    nothingInFlight = Map.size (TVar.readIO (cantor.broker.State.running state)) == 0
+
     [ check "a job whose worker crashed is run again by another worker" crashedOk
     , check "a job whose worker hangs is run again when the lease runs out" hungOk
     , check "a job fails after the last attempt, naming the attempts" (Text.contains "3 attempts" deadText)
@@ -245,6 +281,9 @@ cantor.tests.brokerFailures = do
     , check "a worker that served a job is used" firstOk
     , check "after it went away the next job fails for want of a worker instead of hanging" (Text.contains "no worker is registered" secondText)
     , check "a closed connection kills the running command" killedPromptly
+    , check "a worker's malformed answer makes it lost: the job is run again by a healthy worker" recoveredOk
+    , check "with only malformed answers the job fails after the last attempt, naming it and the attempts" (Text.contains "malformed response" exhaustedText && Text.contains "3 attempts" exhaustedText)
+    , check "nothing stays in flight after those jobs" nothingInFlight
     ]
 
 -- Sharing a broker (docs/spec/execution/scheduling.md#sharing-a-broker-and-workers): fairness between

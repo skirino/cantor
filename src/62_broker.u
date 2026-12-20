@@ -338,16 +338,20 @@ cantor.broker.serveWorker state waitSeconds platform socket =
             STM.atomically do
               TVar.write finished true
               TVar.modify running (m -> Map.delete key m)
+            -- a worker that is gone or that answered with something that is not a done frame is lost: the job
+            -- is tried again (bounded), and the connection of that worker is closed
+            lost reason =
+              _ = catch do Socket.close socket
+              next = attempt + 1
+              if next < cantor.broker.maxAttempts then
+                again = cantor.broker.Job.Job id request reply next lease key conn
+                cantor.broker.enqueue state platform again
+                cantor.broker.watchNoWorker state waitSeconds platform again
+              else
+                _ = catch do reply (cantor.wire.encodeResponse (Left (reason ++ " (" ++ Nat.toText next ++ " attempts)")))
+                ()
             match received with
-              None ->
-                next = attempt + 1
-                if next < cantor.broker.maxAttempts then
-                  again = cantor.broker.Job.Job id request reply next lease key conn
-                  cantor.broker.enqueue state platform again
-                  cantor.broker.watchNoWorker state waitSeconds platform again
-                else
-                  _ = catch do reply (cantor.wire.encodeResponse (Left ("the worker was lost while running the job (" ++ Nat.toText next ++ " attempts)")))
-                  ()
+              None -> lost "the worker was lost while running the job"
               Some msg ->
                 r = catch do
                   (_, r0) = cantor.codec.readText msg
@@ -358,7 +362,7 @@ cantor.broker.serveWorker state waitSeconds platform socket =
                   Right response ->
                     _ = catch do reply response
                     loop()
-                  Left _ -> ()
+                  Left _ -> lost "the worker answered with a malformed response to the job"
   loop()
   cantor.broker.addWorkers state platform -1
 
