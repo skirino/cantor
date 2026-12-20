@@ -147,11 +147,13 @@ cantor.frontend.ensureLib config workRoot release pinned =
   md = dir ++ "/libs.md"
   FilePath.writeFileUtf8 (FilePath md)
     ("```ucm\ncantor/main> lib.install " ++ release ++ "\ncantor/main> history lib." ++ name ++ "\n```\n")
-  (_, _, _) = cantor.proc.runInherit (cantor.frontend.Config.ucm config) ["-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
+  -- lib.install talks to Share: without a limit a stalled connection hangs the build forever (cantor-4coo)
+  watchdog = "\"$@\" & p=$!; (sleep 300; kill $p 2>/dev/null) & w=$!; wait $p; kill $w 2>/dev/null; exit 0"
+  (_, _, _) = cantor.proc.runInherit "/bin/sh" ["-c", watchdog, "sh", cantor.frontend.Config.ucm config, "-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
   outFile = dir ++ "/libs.output.md"
   out = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
   cantor.worker.rmrf dir
-  if Text.contains "The transcript failed" out then
+  if out == "" || Text.contains "The transcript failed" out then
     cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
   else match cantor.frontend.parseHash out with
     None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)

@@ -94,7 +94,10 @@ run_step() {
 
   if [ -f "$sdir/expect.err" ]; then
     while IFS= read -r line; do
-      if [ -n "$line" ] && ! grep -qF -- "$line" "$err"; then fail "$step: stderr lacks: $line"; fi
+      if [ -n "$line" ] && ! grep -qF -- "$line" "$err"; then
+        fail "$step: stderr lacks: $line"
+        sed "s/^/    | actual stderr: /" "$err" | head -20   # the cause of a flaky failure is lost otherwise (cantor-4coo)
+      fi
     done < "$sdir/expect.err"
   fi
 
