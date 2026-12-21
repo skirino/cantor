@@ -64,7 +64,7 @@ cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
     -- setsid gives Linux commands a process group; job control does the same on macOS shells without
     -- setsid. A group includes already-reparented descendants and remains killable after the direct
     -- command exits. Fall back to a parent-tree snapshot only where neither facility is available.
-    script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; grouped=0; own_pgid=$(ps -o pgid= -p $$ | tr -d ' '); cleanup_group() { if /bin/kill -TERM -- \"-$child\" 2>/dev/null; then (sleep 1; /bin/kill -KILL -- \"-$child\" 2>/dev/null) & killer=$!; wait \"$killer\"; fi; }; cleanup_tree() { pids=$(tree_pids \"$child\"); for p in $pids; do /bin/kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do /bin/kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; }; cleanup() { if [ \"$grouped\" = 1 ]; then cleanup_group; else cleanup_tree; fi; }; child=; trap 'cleanup; exit 143' TERM INT; if command -v setsid >/dev/null 2>&1; then grouped=1; setsid \"$@\" & child=$!; else set -m 2>/dev/null || :; \"$@\" & child=$!; pgid=$(ps -o pgid= -p \"$child\" 2>/dev/null | tr -d ' '); if [ -n \"$pgid\" ] && [ \"$pgid\" != \"$own_pgid\" ]; then grouped=1; fi; set +m 2>/dev/null || :; fi; wait \"$child\"; rc=$?; cleanup; exit \"$rc\""
+    script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; grouped=0; cleanup_group() { if /bin/kill -TERM -- \"-$child\" 2>/dev/null; then (sleep 1; /bin/kill -KILL -- \"-$child\" 2>/dev/null) & killer=$!; wait \"$killer\"; fi; }; cleanup_tree() { pids=$(tree_pids \"$child\"); for p in $pids; do /bin/kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do /bin/kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; }; cleanup() { if [ \"$grouped\" = 1 ]; then cleanup_group; else cleanup_tree; fi; }; child=; trap 'cleanup; exit 143' TERM INT; if command -v setsid >/dev/null 2>&1; then grouped=1; setsid \"$@\" & child=$!; else if set -m 2>/dev/null; then grouped=1; \"$@\" & child=$!; set +m 2>/dev/null || :; else \"$@\" & child=$!; fi; fi; wait \"$child\"; rc=$?; cleanup; exit \"$rc\""
     envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
     -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
     -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.
@@ -73,29 +73,42 @@ cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
     Handle.close stdin
     po = IO.concurrent.Promise.new()
     pe = IO.concurrent.Promise.new()
+    processFinished = IO.concurrent.Promise.new()
     finished = IO.concurrent.Promise.new()
     timedOut = IO.concurrent.Promise.new()
     cancelled = IO.concurrent.Promise.new()
     cantor.proc.drainInto stdout po
     cantor.proc.drainInto stderr pe
     _ = IO.concurrent.fork do
+      stop outcome =
+        IO.concurrent.Promise.write_ outcome ()
+        if Optional.isSome (IO.concurrent.Promise.tryRead processFinished) then () else IO.Process.kill p
       watch recurse =
-        if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then
-          IO.concurrent.Promise.write_ cancelled ()
-          if Optional.isSome (IO.concurrent.Promise.tryRead finished) then () else IO.Process.kill p
-        else if Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline then
-          IO.concurrent.Promise.write_ timedOut ()
-          if Optional.isSome (IO.concurrent.Promise.tryRead finished) then () else IO.Process.kill p
-        else if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
+        if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
+        else if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then stop cancelled
+        else if Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline then stop timedOut
         else
           IO.concurrent.sleepMicroseconds 50000
           watch ()
       _ = catch do watch ()
       ()
     code = IO.Process.wait p
-    IO.concurrent.Promise.write_ finished ()
-    out = IO.concurrent.Promise.read po
-    err = IO.concurrent.Promise.read pe
+    IO.concurrent.Promise.write_ processFinished ()
+    collect recurse =
+      abandoned =
+        ( Optional.getOrElse Bytes.empty (IO.concurrent.Promise.tryRead po)
+        , Optional.getOrElse Bytes.empty (IO.concurrent.Promise.tryRead pe) )
+      if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) || Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then abandoned
+      else match (IO.concurrent.Promise.tryRead po, IO.concurrent.Promise.tryRead pe) with
+        (Some out, Some err) ->
+          IO.concurrent.Promise.write_ finished ()
+          (out, err)
+        _ ->
+          -- Do not wait on a pipe owned by a descendant that escaped the execution group after the
+          -- deadline or cancellation. Its OS-level teardown is deliberately a separate host concern.
+          IO.concurrent.sleepMicroseconds 50000
+          collect ()
+    (out, err) = collect ()
     exitCode =
       if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) then 143
       else if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124

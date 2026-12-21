@@ -18,7 +18,7 @@ cantor.tests.fnAction = do
     hungry _ = [Text.repeat 1100000000 "x"]
     leaking : Text ->{IO} [Text]
     leaking _ =
-      _ = IO.Process.call "/bin/sh" ["-c", "(trap '' TERM; echo $$; while :; do sleep 60; done) &"]
+      _ = IO.Process.call "/bin/sh" ["-c", "(trap '' TERM; while :; do sleep 60; done) & # cantor-fn-action-leak-61"]
       ["returned"]
     audit : Text ->{IO} [Text]
     audit _ =
@@ -85,11 +85,10 @@ cantor.tests.fnAction = do
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
       _ -> "<failed>"
     leaked = runWithTimeout 10 leakD
-    leakPid = match leaked with
-      cantor.ActionResult.ActionResult _ _ o _ ->
-        Optional.getOrElse "" (List.head (Text.split ?\n (Text.trim (cantor.test.textOf store o))))
+    -- The descendant lives in another PID namespace on Linux. Match its command line from this PID
+    -- namespace instead of interpreting a namespace-local or potentially unrelated numeric PID.
     waitForLeakedExit remaining =
-      alive = leakPid != "" && IO.Process.call "/bin/kill" ["-0", leakPid] == 0
+      alive = IO.Process.call "/usr/bin/pgrep" ["-f", "cantor-fn-action-leak-61"] == 0
       if not alive then true
       else if remaining == 0 then false
       else
@@ -97,9 +96,9 @@ cantor.tests.fnAction = do
         waitForLeakedExit (remaining - 1)
     leakedStopped = waitForLeakedExit 100
     _ =
-      if leakedStopped || leakPid == "" then ()
+      if leakedStopped then ()
       else
-        _ = IO.Process.call "/bin/kill" ["-KILL", leakPid]
+        _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-fn-action-leak-61"]
         ()
     leakedOk = match leaked with
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d == "returned\n" && leakedStopped
