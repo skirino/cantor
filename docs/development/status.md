@@ -48,7 +48,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 
 **Later**
-- Toolchains: a Python environment from a lockfile (form (b)), archives from `mise.lock` extracted by a rule, large downloads streamed to disk, proxies and credentials for fetching.
+- Toolchains: proxies and credentials for fetching.
 - Isolation gaps: macOS `TMPDIR` per worker, network namespace, a Linux x86_64 host (cantor-woa).
 - Pipelining: not worthwhile on the measured cold 30-package build (optimistic saving 13%; [measurement and decision](spikes/graph-load-pipelining.md)). Revisit only with a profile where uncached Actions dominate package loading.
 - Hermit and ExecutionPolicy (cantor-des).

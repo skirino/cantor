@@ -222,22 +222,32 @@ cantor.fs.fileDigestCommand path =
   , ("/usr/bin/openssl", ["dgst", "-sha256", "-r", path])
   ]
 
--- Base exposes only whole-byte-string hashing. Incremental output therefore uses the SHA-256 tool in
--- the supported Unix base environments, rather than reloading a potentially large restored file.
-cantor.fs.verifyFileDigest : cantor.Digest -> Text ->{IO, Exception} ()
-cantor.fs.verifyFileDigest d path =
-  expected = Digest.toHex (Digest.content d)
+-- Base exposes only whole-byte-string hashing. Incremental files therefore use the SHA-256 tool in
+-- the supported Unix base environments, rather than reloading a potentially large file.
+cantor.fs.fileSha256With : Text -> (Text -> Text) -> Text ->{IO, Exception} Text
+cantor.fs.fileSha256With unavailable failure path =
   run commands = match commands with
-    [] -> cantor.fail "cannot verify a restored file: no SHA-256 command is available"
+    [] -> cantor.fail unavailable
     (exe, args) +: more ->
       if not (FilePath.exists (FilePath exe)) then run more
       else
         (code, out, err) = cantor.proc.runInherit exe args
         actual = Optional.getOrElse "" (List.head (Text.split ?\s (Text.trim out)))
-        if code == 0 && actual == expected then ()
-        else if code == 0 then cantor.fail ("cas: restored content does not match digest " ++ expected)
-        else cantor.fail ("cannot verify restored file " ++ path ++ ": " ++ Text.trim err)
+        if code == 0 then actual else cantor.fail (failure (Text.trim err))
   run (cantor.fs.fileDigestCommand path)
+
+cantor.fs.fileSha256 : Text ->{IO, Exception} Text
+cantor.fs.fileSha256 path =
+  unavailable = "cannot compute SHA-256 for " ++ path ++ ": no SHA-256 command is available"
+  failure err = "cannot compute SHA-256 for " ++ path ++ ": " ++ err
+  cantor.fs.fileSha256With unavailable failure path
+
+cantor.fs.verifyFileDigest : cantor.Digest -> Text ->{IO, Exception} ()
+cantor.fs.verifyFileDigest d path =
+  expected = Digest.toHex (Digest.content d)
+  failure err = "cannot verify restored file " ++ path ++ ": " ++ err
+  actual = cantor.fs.fileSha256With "cannot verify a restored file: no SHA-256 command is available" failure path
+  if actual == expected then () else cantor.fail ("cas: restored content does not match digest " ++ expected)
 
 cantor.fs.rmrf : Text ->{IO, Exception} ()
 cantor.fs.rmrf path =

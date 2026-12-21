@@ -1,5 +1,82 @@
 use lib.base
 
+-- Exercise the real head/body parser through arbitrary transport fragments. `failAtEof` distinguishes a
+-- receive exception from a clean connection close, including after a close-delimited body.
+cantor.test.decodeHttp : [Bytes] -> Boolean ->{IO, Exception} Bytes
+cantor.test.decodeHttp fragments failAtEof =
+  remaining = IO.ref fragments
+  receive _ = match Ref.read remaining with
+    [] -> if failAtEof then cantor.fail "injected receive failure" else Bytes.empty
+    bytes +: more ->
+      Ref.write remaining more
+      bytes
+  input0 = cantor.http.Input.Input receive Bytes.empty
+  (head, input1) = cantor.http.Head.read input0
+  decoded = IO.ref Bytes.empty
+  cantor.http.Body.consume (bytes -> Ref.write decoded (Ref.read decoded Bytes.++ bytes)) (cantor.http.Body.forHead head) input1
+  Ref.read decoded
+
+cantor.test.httpFailure : ('{IO, Exception} a) ->{IO} Text
+cantor.test.httpFailure action =
+  match catch action with
+    Left failure -> cantor.failureText failure
+    Right _ -> ""
+
+cantor.test.readHttpRequest : Socket -> Bytes ->{IO, Exception} Bytes
+cantor.test.readHttpRequest socket acc =
+  match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") acc with
+    Some _ -> acc
+    None ->
+      bytes = Socket.receiveAtMost socket 65536
+      if Bytes.size bytes == 0 then cantor.fail "loopback client closed before sending its request"
+      else cantor.test.readHttpRequest socket (acc Bytes.++ bytes)
+
+cantor.test.serveResponses : ListeningServerSocket -> [[Bytes]] ->{IO, Exception} ()
+cantor.test.serveResponses listening responses = match responses with
+  [] -> ()
+  fragments +: more ->
+    socket = Socket.accept listening
+    send fragment =
+      Socket.send socket fragment
+      IO.concurrent.sleepMicroseconds 1000
+    result = catch do
+      _ = cantor.test.readHttpRequest socket Bytes.empty
+      List.foreach send fragments
+    _ = catch do Socket.close socket
+    match result with
+      Left failure -> Exception.raise failure
+      Right () -> cantor.test.serveResponses listening more
+
+-- A loopback server with one response per accepted request. Responses can be fragmented at chosen byte
+-- boundaries; `makeResponses` sees the ephemeral base URL, so redirects need no fixed port.
+cantor.test.serveHttp : (Text -> [[Bytes]]) ->{IO, Exception} (Text, IO.concurrent.Promise (Either Failure ()))
+cantor.test.serveHttp makeResponses =
+  bound = Socket.server (Some (HostName "127.0.0.1")) (Port "0")
+  portNumber = match bound with BoundServerSocket.BoundServerSocket socket -> Socket.portNumber socket
+  listening = Socket.listen bound
+  base = "http://127.0.0.1:" ++ Nat.toText portNumber
+  done = Promise.new()
+  serve = do cantor.test.serveResponses listening (makeResponses base)
+  _ = IO.concurrent.fork do Promise.write_ done (catch serve)
+  (base, done)
+
+-- (exit code, stderr, output content, staging file exists, executable bit, server outcome)
+cantor.test.localFetch : (Text -> [[Bytes]]) -> Text -> Boolean -> Optional Bytes ->{IO, Exception} (Nat, Text, Optional Bytes, Boolean, Optional Boolean, Either Failure ())
+cantor.test.localFetch responses sha256 executable existing =
+  (base, done) = cantor.test.serveHttp responses
+  root = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  path = root ++ "/artifact"
+  match existing with
+    Some bytes -> FilePath.writeFile (FilePath path) bytes
+    None -> ()
+  (code, _, stderr) = cantor.fetch.run (base ++ "/first/old") sha256 path executable
+  body = if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
+  staged = FilePath.exists (FilePath (path ++ ".cantor-fetch.part"))
+  mode = if FilePath.exists (FilePath path) then Some (Permissions.executable (FilePath.getPermissions (FilePath path))) else None
+  server = Promise.read done
+  _ = catch do cantor.fs.rmrf root
+  (code, Text.fromUtf8 stderr, body, staged, mode, server)
+
 cantor.tests.fetch : '{IO, Exception} [Result]
 cantor.tests.fetch = do
   good = cantor.fetch.spec "https://example.org/a-b_c.tar.xz" "ab12" "a.tar.xz" "macos-arm64"
@@ -13,6 +90,82 @@ cantor.tests.fetch = do
   [ cantor.test.check "a fetch Action has the network policy on" (networkOf good)
   , cantor.test.check "a fetch Action is the worker's built-in one, with the checksum as data" (Text.contains "cantor:fetch" (scriptOf good) && Text.contains "ab12" (scriptOf good))
   , cantor.test.check "an unsafe url never reaches a shell command" (not (networkOf bad) && not (Text.contains "rm -rf" (scriptOf bad)))
+  ]
+
+cantor.tests.fetchStream : '{IO, Exception} [Result]
+cantor.tests.fetchStream = do
+  large = Bytes.fromList (List.map (n -> Nat.mod n 251) (List.range 0 65538))
+  coalescedRaw = Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello world"
+  coalesced = cantor.test.decodeHttp [coalescedRaw] false
+  fragmentedRaw = List.map (n -> Bytes.take 1 (Bytes.drop n coalescedRaw)) (List.range 0 (Bytes.size coalescedRaw))
+  fragmented = cantor.test.decodeHttp fragmentedRaw false
+  chunkText = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4;name=value\r\nWiki\r\n5\r\npedia\r\n0\r\nX-Trailer: yes\r\n\r\n"
+  chunked = cantor.test.decodeHttp [Text.toUtf8 chunkText] false
+  largeChunked = cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10002;large=yes\r\n" Bytes.++ large Bytes.++ Text.toUtf8 "\r\n0\r\n\r\n"] false
+  largeFixed = cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 65538\r\n\r\n" Bytes.++ large] false
+  empty = cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"] false
+  closeBody = cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nuntil close"] false
+  truncatedFixed = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"] false
+  truncatedChunk = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nabc"] false
+  badChunkSize = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n"] false
+  overflowChunk = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10000000000000000\r\n"] false
+  badStatus = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/2 200 OK\r\nContent-Length: 0\r\n\r\n"] false
+  badStatusDigits = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 2000 OK\r\nContent-Length: 0\r\n\r\n"] false
+  badChunkEnding = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naXX0\r\n\r\n"] false
+  conflicting = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"] false
+  badLength = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 12x\r\n\r\n"] false
+  receiveFailure = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nbody"] true
+  longLine = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 ("HTTP/1.1 200 OK\r\nX: " ++ Text.repeat 9000 "a" ++ "\r\n\r\n")] false
+  bigHead = Text.join "" (List.map (_ -> "X: " ++ Text.repeat 100 "a" ++ "\r\n") (List.range 0 700))
+  oversizedHead = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 ("HTTP/1.1 200 OK\r\n" ++ bigHead ++ "\r\n")] false
+  [ cantor.test.check "coalesced response head and Content-Length body" (coalesced == Text.toUtf8 "hello world")
+  , cantor.test.check "every response byte can arrive in a separate read" (fragmented == Text.toUtf8 "hello world")
+  , cantor.test.check "chunk extensions and trailers are parsed without retaining chunks" (chunked == Text.toUtf8 "Wikipedia")
+  , cantor.test.check "a chunk and a fixed body larger than the 64KiB read size stream correctly" (largeChunked == large && largeFixed == large)
+  , cantor.test.check "empty fixed and close-delimited bodies" (Bytes.size empty == 0 && closeBody == Text.toUtf8 "until close")
+  , cantor.test.check "truncated fixed and chunked bodies fail" (Text.contains "truncated" truncatedFixed && Text.contains "truncated" truncatedChunk)
+  , cantor.test.check "invalid chunk sizes and endings fail" (Text.contains "chunk size" badChunkSize && Text.contains "chunk size" overflowChunk && Text.contains "chunk ending" badChunkEnding)
+  , cantor.test.check "unsupported versions and malformed status codes fail" (Text.contains "status" badStatus && Text.contains "status" badStatusDigits)
+  , cantor.test.check "conflicting and malformed response framing fails" (Text.contains "both" conflicting && Text.contains "Content-Length" badLength)
+  , cantor.test.check "a receive exception is not mistaken for EOF" (Text.contains "injected receive failure" receiveFailure)
+  , cantor.test.check "response lines and total head size are bounded" (Text.contains "line is too long" longLine && Text.contains "head is too large" oversizedHead)
+  ]
+
+cantor.tests.fetchHttp : '{IO, Exception} [Result]
+cantor.tests.fetchHttp = do
+  large = Bytes.fromList (List.map (n -> Nat.mod n 251) (List.range 0 65538))
+  sha256 = cantor.s3.sha256Hex large
+  largeHead = "HTTP/1.1 200 OK\r\nContent-Length: 65538\r\n\r\n"
+  largePieces = List.map (n -> Bytes.take 16384 (Bytes.drop (n * 16384) large)) (List.range 0 5)
+  successResponses _ = [[Text.toUtf8 (Text.take 25 largeHead), Text.toUtf8 (Text.drop 25 largeHead)] ++ largePieces]
+  (okCode, _, okBody, okPart, okMode, okServer) = cantor.test.localFetch successResponses sha256 true None
+  mismatchResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
+  original = Text.toUtf8 "original"
+  (badCode, badError, badBody, badPart, _, badServer) = cantor.test.localFetch mismatchResponses (Text.repeat 64 "0") false (Some original)
+  truncatedResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\nshort"]]
+  (truncatedCode, truncatedError, truncatedBody, truncatedPart, _, truncatedServer) = cantor.test.localFetch truncatedResponses (Text.repeat 64 "0") false None
+  closeResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nclosed cleanly"]]
+  (closeCode, _, closeBody, closePart, _, closeServer) = cantor.test.localFetch closeResponses (cantor.s3.sha256Hex (Text.toUtf8 "closed cleanly")) false None
+  redirectResponses _ =
+    [ [Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: next\r\nContent-Length: 0\r\n\r\n"]
+    , [Text.toUtf8 "HTTP/1.1 307 Temporary Redirect\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n"]
+    , [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nredirected"]
+    ]
+  (redirectCode, _, redirectBody, redirectPart, _, redirectServer) = cantor.test.localFetch redirectResponses (cantor.s3.sha256Hex (Text.toUtf8 "redirected")) false None
+  loopResponses _ = List.map (_ -> [Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n"]) (List.range 0 6)
+  (loopCode, loopError, _, loopPart, _, loopServer) = cantor.test.localFetch loopResponses (Text.repeat 64 "0") false None
+  bodyIs expected actual = match actual with
+    Some bytes -> (Bytes.==) bytes expected
+    None -> false
+  executable = match okMode with
+    Some yes -> yes
+    None -> false
+  [ cantor.test.check "loopback fetch streams >64KiB, sets executable mode and publishes" (okCode == 0 && bodyIs large okBody && not okPart && executable && Either.isRight okServer)
+  , cantor.test.check "checksum mismatch cleans staging and preserves an existing output" (badCode != 0 && Text.contains "checksum mismatch" badError && bodyIs original badBody && not badPart && Either.isRight badServer)
+  , cantor.test.check "a truncated network response cleans staging without publishing" (truncatedCode != 0 && Text.contains "truncated" truncatedError && Optional.isNone truncatedBody && not truncatedPart && Either.isRight truncatedServer)
+  , cantor.test.check "a close-delimited loopback response succeeds" (closeCode == 0 && bodyIs (Text.toUtf8 "closed cleanly") closeBody && not closePart && Either.isRight closeServer)
+  , cantor.test.check "root and path-relative redirects are followed" (redirectCode == 0 && bodyIs (Text.toUtf8 "redirected") redirectBody && not redirectPart && Either.isRight redirectServer)
+  , cantor.test.check "more than five redirects fail and clean staging" (loopCode != 0 && Text.contains "too many redirects" loopError && not loopPart && Either.isRight loopServer)
   ]
 
 cantor.tests.http : '{IO, Exception} [Result]

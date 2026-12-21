@@ -1,0 +1,7 @@
+[frontend] compiled python/BUILD.u
+[ran]     //python:uv-archive
+[ran]     //python:uv-tool
+[ran]     //python:environment
+[ran]     //python:validate
+built //python:validate
+  $WORK/cantor-out/python/validate/validation.txt

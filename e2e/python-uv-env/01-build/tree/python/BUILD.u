@@ -1,0 +1,64 @@
+use lib.base
+use cantor.dsl
+
+uvArchive : Text -> '{cantor.Build} cantor.TargetSpec
+uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
+
+uvTool : cantor.TargetSpec -> cantor.TargetSpec
+uvTool archive =
+  target here "uv-tool"
+    (sh "set -eu; /bin/mkdir -p uv; /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1; ./uv/uv --version >/dev/null"
+      |> needs archive "uv.tar.gz" |> out "uv")
+
+environment : cantor.TargetSpec -> cantor.TargetSpec
+environment tool =
+  script = Text.join "\n" [ "set -eu"
+    , "work=$PWD/work"
+    , "/bin/mkdir -p \"$work/project\""
+    , "/bin/cp pyproject.toml uv.lock \"$work/project/\""
+    , "uv=$PWD/uv/uv"
+    , "export UV_CACHE_DIR=\"$work/uv-cache\" UV_PYTHON_INSTALL_DIR=\"$work/python-install\" UV_NO_CONFIG=1 UV_NO_PROGRESS=1 UV_PYTHON_DOWNLOADS=automatic"
+    , "\"$uv\" --no-config --managed-python python install 3.13.17 --no-bin"
+    , "python_exe=$(\"$uv\" --no-config --managed-python python find --no-project 3.13.17)"
+    , "python_prefix=$(CDPATH= cd -- \"$(/usr/bin/dirname -- \"$python_exe\")/..\" && pwd -P)"
+    , "export UV_PROJECT_ENVIRONMENT=\"$python_prefix\""
+    , "(cd \"$work/project\" && \"$uv\" --no-config --managed-python sync --locked --no-install-project --no-default-groups --no-build --link-mode=copy)"
+    , "test -x \"$python_prefix/bin/python3.13\""
+    , "test ! -e \"$python_prefix/pyvenv.cfg\""
+    , "/bin/cp -R \"$python_prefix/.\" python"
+    ]
+  target here "environment"
+    (sh script |> needs tool "uv" |> reads "pyproject.toml" (src here "pyproject.toml")
+      |> reads "uv.lock" (src here "uv.lock") |> out "python" |> network |> timeout 900)
+
+validate : cantor.TargetSpec
+validate =
+  assertion = Text.join " " [ "import pathlib, six, sys;"
+    , "root = pathlib.Path(sys.prefix).resolve();"
+    , "executable = pathlib.Path(sys.executable).resolve();"
+    , "module = pathlib.Path(six.__file__).resolve();"
+    , "stdlib = pathlib.Path(pathlib.__file__).resolve();"
+    , "paths = [pathlib.Path(p).resolve() for p in sys.path if p];"
+    , "assert sys.version_info[:3] == (3, 13, 17);"
+    , "assert six.__version__ == \"1.17.0\";"
+    , "assert sys.prefix == sys.base_prefix;"
+    , "assert executable.parent == root / \"bin\";"
+    , "assert root in module.parents;"
+    , "assert root in stdlib.parents;"
+    , "assert all(p == root or root in p.parents for p in paths), paths;"
+    , "print(\"CPython 3.13.17; six 1.17.0; relocated direct prefix\")"
+    ]
+  script = Text.join "\n" [ "set -eu"
+    , "test ! -e relocated-python/pyvenv.cfg"
+    , "./relocated-python/bin/python3.13 -I -c '" ++ assertion ++ "' > validation.txt"
+    ]
+  target here "validate"
+    (sh script |> reads "relocated-python" (outputOf here "environment" "python")
+      |> out "validation.txt" |> timeout 120)
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  platform = cantor.Configuration.platform config
+  archive = uvArchive platform
+  tool = uvTool archive()
+  [archive(), tool, environment tool, validate]

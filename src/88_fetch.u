@@ -1,9 +1,9 @@
 use lib.base
 
 -- Fetching from the network: an Action with the network policy on that the worker itself executes
--- (src/58_http.u): it downloads the URL and verifies the SHA-256, so a changed or tampered file never
--- becomes an input. No curl or shasum is needed on the worker. Once the result is cached, the source
--- may disappear. The argv is data: [marker, url, sha256].
+-- (src/58_http.u): it streams the URL to a staging file, then verifies the SHA-256 before publishing
+-- the output. Staging keeps incomplete or tampered downloads out of subsequent Actions. Once the
+-- result is cached, the source may disappear. The argv is data: [marker, url, sha256].
 
 cantor.fetch.safe : Text -> Boolean
 cantor.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+ || c == ?% || c == ?= || c == ?? || c == ?&) (Text.toCharList t)
