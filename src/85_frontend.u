@@ -137,6 +137,20 @@ cantor.frontend.parseHash out =
 cantor.frontend.hashesAgree : Text -> Text -> Boolean
 cantor.frontend.hashesAgree a b = Text.startsWith a b || Text.startsWith b a
 
+-- Concurrent UCM processes can contend for the process-local credentials lock before doing any work.
+-- Retry only that startup failure, with backoff; compilation errors and other IO failures keep their meaning.
+cantor.frontend.ucmRetry : Nat -> '{IO, Exception} (Nat, Text, Text) ->{IO, Exception} (Nat, Text, Text)
+cantor.frontend.ucmRetry attempts operation =
+  go remaining delay =
+    result = operation()
+    (code, _, err) = result
+    credentialLock = code != 0 && Text.contains "Unable to acquire lock file:" err && Text.contains "credentials.json.lock" err
+    if remaining > 1 && credentialLock then
+      IO.concurrent.sleepMicroseconds delay
+      go (remaining - 1) (delay + 250000)
+    else result
+  go attempts 250000
+
 -- Installs the pinned library if the codebase has not got it (an installed release is not installed
 -- again), and checks that its namespace hash is the pinned one. UCM does not check this itself.
 cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} ()
@@ -147,10 +161,14 @@ cantor.frontend.ensureLib config workRoot release pinned =
   md = dir ++ "/libs.md"
   FilePath.writeFileUtf8 (FilePath md)
     ("```ucm\ncantor/main> lib.install " ++ release ++ "\ncantor/main> history lib." ++ name ++ "\n```\n")
-  -- lib.install talks to Share: without a limit a stalled connection hangs the build forever (cantor-4coo)
-  watchdog = "\"$@\" & p=$!; (sleep 300; kill $p 2>/dev/null) & w=$!; wait $p; kill $w 2>/dev/null; exit 0"
-  (_, _, _) = cantor.proc.runInherit "/bin/sh" ["-c", watchdog, "sh", cantor.frontend.Config.ucm config, "-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
+  -- The watchdog's descriptors must not keep runInherit's captured pipes open after UCM exits. It
+  -- kills UCM's descendants too, and preserves UCM's status for the startup retry below.
+  watchdog = "tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; kill_tree() { for c in $(tree_pids \"$1\"); do kill -TERM \"$c\" 2>/dev/null; done; }; flag=$(mktemp) || exit 1; \"$@\" & p=$!; (sleep 300; echo timeout > $flag; pids=$(tree_pids $p); for c in $pids; do kill -TERM $c 2>/dev/null; done; sleep 5; for c in $pids; do kill -KILL $c 2>/dev/null; done) </dev/null >/dev/null 2>&1 & w=$!; wait $p; rc=$?; if [ -s $flag ]; then wait $w 2>/dev/null; else kill_tree $w; wait $w 2>/dev/null; fi; rm -f $flag; exit $rc"
   outFile = dir ++ "/libs.output.md"
+  runOnce _ =
+    if FilePath.exists (FilePath outFile) then FilePath.removeFile (FilePath outFile) else ()
+    cantor.proc.runInherit "/bin/sh" ["-c", watchdog, "sh", cantor.frontend.Config.ucm config, "-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
+  (_, _, _) = cantor.frontend.ucmRetry 20 runOnce
   out = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
   cantor.worker.rmrf dir
   if out == "" || Text.contains "The transcript failed" out then
@@ -312,7 +330,7 @@ cantor.frontend.compileChecked config workRoot source =
   outFile = dir ++ "/bundle"
   FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.frontend.driverSource ownSource)
   ucmArgs = ["-C", cantor.frontend.Config.codebase config, "run.file", driverFile, "cantor.frontend.driver", outFile]
-  (code, out, err) = cantor.proc.runInherit (cantor.frontend.Config.ucm config) ucmArgs
+  (code, out, err) = cantor.frontend.ucmRetry 20 do cantor.proc.runInherit (cantor.frontend.Config.ucm config) ucmArgs
   result =
     if code == 0 && FilePath.exists (FilePath outFile) then Right (FilePath.readFile (FilePath outFile))
     else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ out ++ err ++ (if note == "" then "" else "\n" ++ note))

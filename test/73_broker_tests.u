@@ -16,6 +16,7 @@ cantor.tests.broker = do
       ()
     startWorker cantor.platform
     startWorker cantor.platform
+    workersReady = cantor.pool.awaitWorkers "127.0.0.1" port "" cantor.platform 2
     client = cantor.broker.Client.connect "127.0.0.1" port
     action argv inputs outputs =
       cantor.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 30 1
@@ -62,7 +63,8 @@ cantor.tests.broker = do
     rejectedOk = match wrongVersion with
       Left f -> Text.contains "rejected this worker" (cantor.failureText f) && Text.contains "protocol version 999" (cantor.failureText f)
       Right _ -> false
-    [ check "an Action runs through the broker on a worker" copiedOk
+    [ check "the readiness client observes registered workers" workersReady
+    , check "an Action runs through the broker on a worker" copiedOk
     , check "a worker of the same platform and base environment gets the job" (Either.isRight sameEnv)
     , check "a worker of another base environment gets no job" otherEnvOk
     , check "a worker with another protocol version is rejected" rejectedOk
@@ -341,35 +343,58 @@ cantor.tests.brokerSharing = do
         pause 100
         waitFor (n - 1) check
 
-    -- 1. fairness: one worker; A queues four 1-second jobs, then B submits one: B's job is served right
-    --    after the job that A has running, not after all of A's
-    port1 = startBroker 100 3 30
-    startWorker port1 "fair+e"
-    pause 300
+    -- 1. fairness: the controlled worker holds A's first job while the other four jobs queue. Dispatch
+    --    order, rather than completion-callback timing, must then be A, B, and the remaining A jobs.
+    state1 = cantor.broker.State.newWith 100 3
+    (listening1, portNumber1) = cantor.broker.listen "127.0.0.1" "0"
+    port1 = Nat.toText portNumber1
+    _ = IO.concurrent.fork do cantor.broker.acceptLoop state1 30 listening1
     order = TVar.newIO ([] : [Text])
-    note name p =
-      _ = IO.concurrent.fork do
-        _ = Promise.read p
-        STM.atomically do TVar.modify order (xs -> xs :+ name)
+    firstTaken = Promise.new()
+    releaseFirst = Promise.new()
+    bRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (action "fair+e" ["/usr/bin/true"])))
+    emptyD = cantor.cas.put store Bytes.empty
+    answer = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [] emptyD emptyD))
+    _ = IO.concurrent.fork do
+      _ = catch do
+        socket = Socket.client (HostName "127.0.0.1") (Port port1)
+        cantor.net.writeFrame socket (cantor.broker.helloWorker "fair+e" cantor.broker.protocolVersion)
+        serve = do
+          match cantor.net.readFrame socket with
+            None -> ()
+            Some m ->
+              (_, r0) = cantor.codec.readText m
+              (id, r1) = cantor.codec.readNat r0
+              (request, _) = cantor.codec.readBytes r1
+              previous = List.size (TVar.readIO order)
+              name = if request == bRequest then "b1" else "a"
+              STM.atomically do TVar.modify order (xs -> xs :+ name)
+              if previous == 0 then
+                Promise.write_ firstTaken ()
+                Promise.read releaseFirst
+              else ()
+              cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+              serve()
+        serve()
       ()
     clientA = cantor.broker.Client.connect "127.0.0.1" port1
     clientB = cantor.broker.Client.connect "127.0.0.1" port1
     a1 = runIn clientA "fair+e" ["/bin/sleep", "1"]
-    pause 300
+    tookFirst = waitFor 300 do (Optional.isSome (Promise.tryRead firstTaken))
     a2 = runIn clientA "fair+e" ["/bin/sleep", "1"]
     a3 = runIn clientA "fair+e" ["/bin/sleep", "1"]
     a4 = runIn clientA "fair+e" ["/bin/sleep", "1"]
-    pause 300
-    b1 = runIn clientB "fair+e" ["/bin/sleep", "1"]
-    note "a1" a1
-    note "a2" a2
-    note "a3" a3
-    note "a4" a4
-    note "b1" b1
-    allDone = waitFor 120 do (List.size (TVar.readIO order) == 5)
-    finished = Text.join "," (TVar.readIO order)
+    b1 = runIn clientB "fair+e" ["/usr/bin/true"]
+    allQueued = waitFor 300 do
+      queue = Optional.getOrElse [] (Map.get "fair+e" (TVar.readIO (cantor.broker.State.jobs state1)))
+      List.size queue == 4
+    Promise.write_ releaseFirst ()
+    jobs = [a1, a2, a3, a4, b1]
+    allDone = waitFor 300 do
+      List.size (TVar.readIO order) == 5 && List.all (p -> Optional.isSome (Promise.tryRead p)) jobs
+    allSucceeded = List.all (p -> Optional.getOrElse false (Promise.tryRead p)) jobs
     positionOfB = List.size (List.takeWhile (n -> n != "b1") (TVar.readIO order))
-    fairOk = allDone && positionOfB <= 1
+    fairOk = tookFirst && allQueued && allDone && allSucceeded && positionOfB == 1
 
     -- 2. the limit on jobs in flight: told at connect, the lower of the two is in force; a submission
     --    beyond the broker's limit is refused with an error that names it
@@ -472,13 +497,13 @@ cantor.tests.brokerAuth = do
     _ = IO.concurrent.fork do
       _ = catch do cantor.worker.connectLoopWith store "127.0.0.1" port cantor.platform cantor.broker.protocolVersion "worker-secret"
       ()
-    IO.concurrent.sleepMicroseconds 300000
+    workerReady = cantor.pool.awaitWorkers "127.0.0.1" port "ci-secret" cantor.platform 1
     served = match connect "ci-secret" with
       Right client ->
         action = cantor.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform false 30 1
         Either.isRight (catch do cantor.broker.Client.run client store cantor.platform action)
       Left _ -> false
-    [ check "a client with a token of the broker is welcomed and its job is served by a worker with a token" served
+    [ check "a client with a token of the broker is welcomed and its job is served by a worker with a token" (workerReady && served)
     , check "a client without a token is rejected" (rejectedWith "")
     , check "a client with a wrong token is rejected" (rejectedWith "guess")
     , check "a worker token does not make a client" (rejectedWith "worker-secret")
@@ -531,4 +556,86 @@ cantor.tests.poolTokens = do
   [ cantor.test.check "a token has 256 bits written as 64 hexadecimal digits" allHex
   , cantor.test.check "200 tokens are all different (the pool makes two per build)" distinct
   , cantor.test.check "a token is not derived from the masking-key helper" notMasking
+  ]
+
+-- Expiry either removes a queued job without a worker or leaves it for a registered worker. Both the
+-- registration inspection and removal are the atomic operation used by the watchdog.
+cantor.tests.brokerNoWorkerWatchdog : '{IO, Exception} [Result]
+cantor.tests.brokerNoWorkerWatchdog = do
+  state = cantor.broker.State.newWith 100 3
+  platform = "watchdog+p"
+  job key = cantor.broker.Job.Job 0 Bytes.empty (_ -> ()) 0 30 key 0
+  key1 = cantor.broker.State.newKey state
+  cantor.broker.enqueue state platform (job key1)
+  cantor.broker.addWorkers state platform +1
+  registeredTimedOut = cantor.broker.timeoutNoWorker state platform key1
+  served = cantor.broker.dequeue state platform
+  key2 = cantor.broker.State.newKey state
+  cantor.broker.addWorkers state platform (-1)
+  cantor.broker.enqueue state platform (job key2)
+  absentTimedOut = cantor.broker.timeoutNoWorker state platform key2
+  queue = Optional.getOrElse [] (Map.get platform (TVar.readIO (cantor.broker.State.jobs state)))
+  [ cantor.test.check "a registered worker keeps a queued job when the no-worker watchdog expires" (not registeredTimedOut && cantor.broker.Job.key served == key1)
+  , cantor.test.check "an expired queue entry is atomically removed only when no worker is registered" (absentTimedOut && List.isEmpty queue)
+  ]
+
+-- The first readiness answer is not a cached answer: registration can appear after it.
+cantor.tests.poolReadiness : '{IO, Exception} [Result]
+cantor.tests.poolReadiness = do
+  (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+  port = Nat.toText portNumber
+  queries = TVar.newIO 0
+  requested = TVar.newIO ([] : [Text])
+  _ = IO.concurrent.fork do
+    _ = catch do
+      socket = Socket.accept listening
+      match cantor.net.readFrame socket with
+        None -> ()
+        Some _ ->
+          cantor.net.writeFrame socket (cantor.broker.welcome 100)
+          respond _ =
+            match cantor.net.readFrame socket with
+              None -> ()
+              Some msg ->
+                (tag, r0) = cantor.codec.readText msg
+                (platform, _) = cantor.codec.readText r0
+                if tag == "workers" then
+                  n = TVar.readIO queries
+                  STM.atomically do TVar.modify requested (ps -> ps :+ platform)
+                  cantor.net.writeFrame socket (cantor.broker.workerCountReply n)
+                  STM.atomically do TVar.write queries (n + 1)
+                  respond()
+                else ()
+          respond()
+    ()
+  ready = cantor.pool.awaitWorkersWithLimit "127.0.0.1" port "" "ready+p" 1 20
+  (slowListening, slowPortNumber) = cantor.broker.listen "127.0.0.1" "0"
+  slowPort = Nat.toText slowPortNumber
+  slowQueries = TVar.newIO 0
+  _ = IO.concurrent.fork do
+    _ = catch do
+      socket = Socket.accept slowListening
+      _ = cantor.net.readFrame socket
+      cantor.net.writeFrame socket (cantor.broker.welcome 100)
+      _ = cantor.net.readFrame socket
+      STM.atomically do TVar.write slowQueries 1
+      IO.concurrent.sleepMicroseconds 200000
+      cantor.net.writeFrame socket (cantor.broker.workerCountReply 0)
+    ()
+  slowReady = cantor.pool.awaitWorkersWithLimit "127.0.0.1" slowPort "" "ready+p" 1 2
+  (welcomeListening, welcomePortNumber) = cantor.broker.listen "127.0.0.1" "0"
+  welcomePort = Nat.toText welcomePortNumber
+  welcomeAccepted = TVar.newIO false
+  _ = IO.concurrent.fork do
+    _ = catch do
+      socket = Socket.accept welcomeListening
+      STM.atomically do TVar.write welcomeAccepted true
+      IO.concurrent.sleepMicroseconds 200000
+      cantor.net.writeFrame socket (cantor.broker.welcome 100)
+    ()
+  welcomeReady = cantor.pool.awaitWorkersWithLimit "127.0.0.1" welcomePort "" "ready+p" 1 2
+  [ cantor.test.check "readiness queries again after the first answer has no registered worker" (ready && TVar.readIO queries >= 2)
+  , cantor.test.check "readiness asks for exactly the configured platform id" (List.all (p -> p == "ready+p") (TVar.readIO requested))
+  , cantor.test.check "an unanswered readiness query reaches its failure bound" (not slowReady && TVar.readIO slowQueries == 1)
+  , cantor.test.check "a missing welcome reaches the same failure bound" (not welcomeReady && TVar.readIO welcomeAccepted)
   ]

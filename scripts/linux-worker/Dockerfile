@@ -2,7 +2,7 @@
 # the base environment of the worker (docs/spec/execution/platform.md#base-environment).
 FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git \
+ && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git procps \
  && rm -rf /var/lib/apt/lists/*
 ARG UCM_URL=https://github.com/unisonweb/unison/releases/download/release%2F2.0.2/ucm-linux-arm64.tar.gz
 RUN mkdir -p /opt/ucm && curl -fsSL "$UCM_URL" | tar -xz -C /opt/ucm \

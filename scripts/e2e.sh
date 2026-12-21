@@ -4,6 +4,7 @@
 #   scripts/e2e.sh              run every case
 #   scripts/e2e.sh hello-basic  run the named case(s)
 #   E2E_JOBS=N scripts/e2e.sh   run N cases at the same time (default 4; 1 = in order)
+#   CANTOR_E2E_TIMEOUT=N        fail a foreground step after N seconds (default 600)
 #   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
 # A case may have a `requires` file, or the case is skipped. One requirement per line:
@@ -22,6 +23,7 @@
 #   e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/scripts/lib/proc.sh"
 if [ -n "${CANTOR_E2E_BIN:-}" ]; then
   # an installed cantor (scripts/package.sh): its launcher sets the rest up itself
   CANTOR="$CANTOR_E2E_BIN"
@@ -73,7 +75,8 @@ run_step() {
   # shellcheck disable=SC2046
   local cwd="."
   if [ -f "$sdir/cwd" ]; then cwd="$(tr -d '[:space:]' < "$sdir/cwd")"; fi
-  (cd "$work/$cwd" && env ${envs[@]+"${envs[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  (cd "$work/$cwd" && run_limited "${CANTOR_E2E_TIMEOUT:-600}" env ${envs[@]+"${envs[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  if [ "$code" -eq 124 ]; then printf 'cantor step timed out after %s seconds\n' "${CANTOR_E2E_TIMEOUT:-600}" >> "$err"; fi
   local actual
   actual="$(sed "s|$work|\$WORK|g" "$out")"
 

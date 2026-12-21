@@ -49,13 +49,30 @@ clobber =
     []
     None
 
+loopbackProgram = Text.join "\n" [
+  "import http.server",
+  "import threading",
+  "import urllib.request",
+  "from pathlib import Path",
+  "server = http.server.HTTPServer(('127.0.0.1', 0), http.server.SimpleHTTPRequestHandler)",
+  "thread = threading.Thread(target=server.serve_forever)",
+  "thread.start()",
+  "try:",
+  "    with urllib.request.urlopen('http://127.0.0.1:' + str(server.server_port) + '/', timeout=10) as response:",
+  "        Path('out.txt').write_text(str(response.status))",
+  "finally:",
+  "    server.shutdown()",
+  "    thread.join()",
+  "    server.server_close()"
+]
+
 loopback : cantor.TargetSpec
 loopback =
   TargetSpec
     (Label "//s:loopback")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "(/usr/bin/python3 -m http.server 18772 --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > pid); sleep 1.5; /usr/bin/curl -s -m 5 -o /dev/null -w \"%{http_code}\" http://127.0.0.1:18772/ > out.txt; kill $(cat pid)"]
+      ["/usr/bin/python3", "-c", loopbackProgram]
       []
       ["out.txt"]
       []

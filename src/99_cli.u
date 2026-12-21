@@ -281,7 +281,7 @@ cantor.cli.withLocalPool session f =
   else ()
   workerCmd = if onContainer then containerCmd else [workerExe]
   workerHost = if onContainer then "host.docker.internal" else "127.0.0.1"
-  pool = cantor.pool.start brokerExe workerCmd workerHost storeRoot platform (cantor.cli.Session.jobs session) 10 (cantor.cli.Session.maxInFlight session) cantor.cli.notice
+  pool = cantor.pool.start brokerExe workerCmd workerHost storeRoot platform (engine.Config.platformId config) (cantor.cli.Session.jobs session) 10 (cantor.cli.Session.maxInFlight session) cantor.cli.notice
   run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session) (engine.Config.platformId config)
   result = catch do f run
   cantor.pool.stop pool
