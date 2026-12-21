@@ -1,7 +1,7 @@
 use lib.base
 
--- A Unison function as an Action. The function `Text -> [Text]` is published to unison-objects/ with
--- its code closure (cantor.uo.publish), and an Action names it by the digest of its envelope.
+-- A Unison function as an Action. The function `Text -> [Text]` and its code closure are published
+-- as one object in unison-objects/, and an Action names that object by its content digest.
 -- Execution is deliberately outside the worker: the serialized value and code are not a type or effect
 -- security boundary (docs/spec/execution/action-semantics.md).
 
@@ -12,32 +12,35 @@ cantor.fn.tag : Bytes
 cantor.fn.tag = Text.toUtf8 "cantor-fn-text-to-lines-v1"
 
 cantor.fn.publish : cantor.Store -> (Text -> [Text]) ->{IO, Exception} cantor.Digest
-cantor.fn.publish store f = cantor.uo.publish store cantor.fn.tag f
+cantor.fn.publish store f = cantor.uo.publishClosure store cantor.fn.tag f
 
--- A BUILD.u keeps the function itself in the pure plan. The engine publishes and erases this form
--- before resolution; only the digest-based ActionSpec crosses the broker/worker boundary.
+-- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
+-- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
 cantor.fn.action : (Text -> [Text]) -> cantor.ArtifactRef -> Text -> cantor.ActionSpec
 cantor.fn.action f input platform = cantor.ActionSpec.FunctionAction (cantor.uo.digest cantor.fn.tag f) f input platform
 
 -- Successful publication is shared by all Actions prepared with one Publisher. The lock also keeps
 -- accidental concurrent preparation from walking and writing the same closure twice.
-unique type cantor.fn.Publisher = Publisher cantor.Store (MVar (Set Text))
+unique type cantor.fn.Publisher = Publisher cantor.Store (MVar (Map Text cantor.Digest))
 
 cantor.fn.Publisher.new : cantor.Store ->{IO} cantor.fn.Publisher
-cantor.fn.Publisher.new store = cantor.fn.Publisher.Publisher store (MVar.new Set.empty)
+cantor.fn.Publisher.new store = cantor.fn.Publisher.Publisher store (MVar.new Map.empty)
 
 cantor.fn.publishAction : cantor.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
 cantor.fn.publishAction publisher action = match (publisher, action) with
   (_, cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _) -> action
   (cantor.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f input platform) ->
-    hex = cantor.Digest.toHex expected
-    MVar.modify lock (published ->
-      if Set.contains hex published then (published, ())
-      else
-        actual = cantor.fn.publish store f
-        if cantor.Digest.toHex actual != hex then cantor.fail "internal error: function digest changed during publication"
-        else (Set.insert hex published, ()))
-    cantor.fn.spec expected input platform
+    declaration = cantor.uo.digest cantor.fn.tag f
+    if cantor.Digest.toHex declaration != cantor.Digest.toHex expected then
+      cantor.fail "internal error: function declaration ID does not match its function"
+    else
+      hex = cantor.Digest.toHex declaration
+      actual = MVar.modify lock (published -> match Map.lookup hex published with
+        Some digest -> (published, digest)
+        None ->
+          digest = cantor.fn.publish store f
+          (Map.insert hex digest published, digest))
+      cantor.fn.spec actual input platform
 
 cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
 cantor.fn.publishTarget publisher = cases cantor.TargetSpec.TargetSpec label deps action defaults test ->
@@ -76,12 +79,17 @@ cantor.fn.workerExecutable = do
 -- read-only access and the destination lives inside that child's sandbox.
 cantor.fn.stage : cantor.Store -> cantor.Store -> cantor.Digest ->{IO, Exception} ()
 cantor.fn.stage source destination expected =
-  f : Text -> [Text]
-  f = cantor.uo.loadWithCaching false source cantor.fn.tag expected
-  actual = cantor.uo.publish destination cantor.fn.tag f
-  if cantor.Digest.toHex actual != cantor.Digest.toHex expected then
-    cantor.fail "function digest changed while staging its closure"
-  else ()
+  match cantor.uo.getWithCaching false source expected with
+    None -> cantor.fail ("unison-objects: no object " ++ cantor.Digest.toHex expected)
+    Some bytes ->
+      if cantor.Digest.toHex (cantor.Digest.ofBytes bytes) != cantor.Digest.toHex expected then
+        cantor.fail ("unison-objects: the content does not match its digest " ++ cantor.Digest.toHex expected)
+      else
+        -- Deserialize and install before exposing the destination. Copying the verified bytes avoids
+        -- making code serialization after Code.cache_ part of the staging identity.
+        f : Text -> [Text]
+        f = cantor.uo.loadClosure cantor.fn.tag bytes
+        cantor.uo.put destination expected bytes
 
 -- Runs the function from an already staged local store, reading `inPath` and writing `outPath`.
 cantor.fn.runFile : cantor.Store -> Text -> Text -> Text ->{IO, Exception} ()

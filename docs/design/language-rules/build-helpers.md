@@ -46,7 +46,38 @@ The user-facing description is [Writing a BUILD.u](../../guide/build-files.md).
 
 ## Function declarations
 
-`cantor.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by envelope digest, and erases each declaration to the ordinary data Action `['cantor:fn', digest]` before input resolution and broker dispatch. Code definitions are written before the envelope; an envelope already present in the remote store is the durable completion record, so later builds do not walk or upload the closure again. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
+`cantor.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
+
+The first vertical slice keeps `cantor.fn.action : (Text -> [Text]) -> ArtifactRef -> ActionSpec`, `fnAction f a`, and `function pkg name f a`; the replacement byte-file ABI below is decided in `cantor-hpvk` and implemented by `cantor-mvu1`.
+
+### Decided byte-file ABI
+
+```unison
+cantor.fn.action :
+  (Map Text Bytes -> Either Text (Map Text Bytes))
+  -> [(Text, cantor.ArtifactRef)]
+  -> [Text]
+  -> Text
+  -> cantor.ActionSpec
+
+cantor.dsl.fnAction :
+  (Map Text Bytes -> Either Text (Map Text Bytes))
+  -> [(Text, cantor.ArtifactRef)]
+  -> [Text]
+  -> cantor.ActionSpec
+
+cantor.dsl.function :
+  cantor.dsl.Pkg
+  -> Text
+  -> (Map Text Bytes -> Either Text (Map Text Bytes))
+  -> [(Text, cantor.ArtifactRef)]
+  -> [Text]
+  -> cantor.TargetSpec
+```
+
+The list of input path/reference pairs fixes the paths visible to the function, and the output list declares them before execution. `Right outputs` succeeds only if every declared output has an entry; missing entries fail, and entries outside that set are ignored. `Left message` is value-level failure with `message` on diagnostic stderr and no successful outputs. These are regular-file bytes; typed values are decoded by ordinary wrapper functions rather than by making the core Action ABI generic. Directory inputs, executable outputs, symlinks, and streaming are not part of this ABI.
+
+The function code does not choose the runtime identity: BUILD declarations are pure. Publication/resolution injects the identity of the detected UCM runtime, the code and value codecs, the ABI, and the Cantor executor into the erased argv. The mapping to the Action key and worker check is specified in [Function Actions](../execution/action-spec.md#function-actions-implementation).
 
 ## What is still boilerplate, and ideas
 

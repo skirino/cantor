@@ -20,7 +20,7 @@ cantor.query.actionOutputs = cases
 cantor.query.actionArgv : cantor.ActionSpec -> [Text]
 cantor.query.actionArgv = cases
   cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
-  cantor.ActionSpec.FunctionAction d _ _ _ -> ["cantor:fn", cantor.Digest.toHex d]
+  cantor.ActionSpec.FunctionAction d _ _ _ -> ["cantor:fn-declaration", cantor.Digest.toHex d]
 
 cantor.query.sortedLabels : [cantor.TargetSpec] -> [Text]
 cantor.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.label.text (cantor.target.label t)) ts)

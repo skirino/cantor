@@ -39,17 +39,21 @@ grep '^PUT unison-objects/' "$work/s3.log" >"$work/first-puts"
 duplicates="$(awk '{print $2}' "$work/first-puts" | sort | uniq -d)"
 [ -z "$duplicates" ] || { echo "FAIL: closure objects were uploaded more than once: $duplicates"; exit 1; }
 uploads="$(wc -l <"$work/first-puts" | tr -d ' ')"
+[ "$uploads" = "1" ] || { echo "FAIL: one function was not uploaded as exactly one closure object (got $uploads)"; cat "$work/first-puts"; exit 1; }
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper //f:again >"$work/cached.out" 2>&1 || { echo "FAIL: cached function build"; cat "$work/cached.out"; exit 1; }
 now="$(grep -c '^PUT unison-objects/' "$work/s3.log" || true)"
 [ "$now" = "$uploads" ] || { echo "FAIL: a cached build republished the closure"; grep '^PUT unison-objects/' "$work/s3.log"; exit 1; }
 
 # Force an execution with no local objects. The remote Action Cache is read-only, this input is new,
-# and the worker must fetch both the envelope and missing definitions from the bucket.
+# and the worker must fetch the one packed function object without per-definition requests.
 printf 'Xy\nZz' >f/input.txt
+before_gets="$(grep -c '^GET unison-objects/' "$work/s3.log" || true)"
 CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build --cache=ro //f:upper >"$work/empty.out" 2>&1 || { echo "FAIL: function build from an empty local store"; cat "$work/empty.out"; exit 1; }
 grep -q '\[ran\]     //f:upper' "$work/empty.out" || { echo "FAIL: the empty worker store did not execute"; cat "$work/empty.out"; exit 1; }
 printf 'XY\nZZ\n' >"$work/expected"
 cmp -s "$work/expected" cantor-out/f/upper/out || { echo "FAIL: wrong output after remote closure loading"; cat "$work/empty.out"; exit 1; }
+after_gets="$(grep -c '^GET unison-objects/' "$work/s3.log" || true)"
+[ "$((after_gets - before_gets))" = "1" ] || { echo "FAIL: cold closure loading used $((after_gets - before_gets)) object GETs instead of one"; grep '^GET unison-objects/' "$work/s3.log"; exit 1; }
 
 # A semantic edit creates another function digest, another key and another execution.
 sed -i 's/Text.toUppercase/Text.toLowercase/' f/BUILD.u
