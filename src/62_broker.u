@@ -64,6 +64,13 @@ cantor.broker.done tag id response = cantor.canon.text tag Bytes.++ cantor.canon
 cantor.broker.welcome : Nat -> Bytes
 cantor.broker.welcome limit = cantor.canon.text "welcome" Bytes.++ cantor.canon.nat limit
 
+-- A local pool asks how many workers of one platform are registered before it submits its first job.
+cantor.broker.workerCountQuery : Text -> Bytes
+cantor.broker.workerCountQuery platform = cantor.canon.text "workers" Bytes.++ cantor.canon.text platform
+
+cantor.broker.workerCountReply : Nat -> Bytes
+cantor.broker.workerCountReply count = cantor.canon.text "workers" Bytes.++ cantor.canon.nat count
+
 -- to a worker: stop the running command (its client went away); the worker stays connected
 cantor.broker.cancel : Bytes
 cantor.broker.cancel = cantor.canon.text "cancel"
@@ -211,6 +218,21 @@ cantor.broker.addWorkers state platform delta =
     current = Nat.toInt (Optional.getOrElse 0 (Map.get platform m))
     TVar.write workers (Map.insert platform (Int.truncate0 (current + delta)) m)
 
+-- Registration and removal are one transaction: a worker arriving between two snapshots must not
+-- have its queued job failed by the old watchdog.
+cantor.broker.timeoutNoWorker : cantor.broker.State -> Text -> Nat ->{IO} Boolean
+cantor.broker.timeoutNoWorker state platform key =
+  STM.atomically do
+    registered = Optional.getOrElse 0 (Map.get platform (TVar.read (cantor.broker.State.workers state)))
+    jobs = cantor.broker.State.jobs state
+    m = TVar.read jobs
+    queue = Optional.getOrElse [] (Map.get platform m)
+    queued = List.any (j -> cantor.broker.Job.key j == key) queue
+    if registered == 0 && queued then
+      TVar.write jobs (Map.insert platform (List.filter (j -> not (cantor.broker.Job.key j == key)) queue) m)
+      true
+    else false
+
 -- If no worker is registered for the platform within `waitSeconds`, the queued job fails (workers
 -- that are only busy are waited for).
 cantor.broker.watchNoWorker : cantor.broker.State -> Nat -> Text -> cantor.broker.Job ->{IO} ()
@@ -219,7 +241,7 @@ cantor.broker.watchNoWorker state waitSeconds platform job = match job with
     _ = IO.concurrent.fork do
       _ = catch do
         IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
-        if cantor.broker.workerCount state platform == 0 && cantor.broker.dequeueByKey state platform key then
+        if cantor.broker.timeoutNoWorker state platform key then
           reply (cantor.wire.encodeResponse (Left ("no worker is registered for platform " ++ platform ++ " (waited " ++ Nat.toText waitSeconds ++ "s)")))
         else ()
       ()
@@ -286,12 +308,20 @@ cantor.broker.serveClient state waitSeconds socket =
       Some msg ->
         r = catch do
           (tag, r0) = cantor.codec.readText msg
-          (id, r1) = cantor.codec.readNat r0
-          (platform, r2) = cantor.codec.readText r1
-          (lease, r3) = cantor.codec.readNat r2
-          (request, _) = cantor.codec.readBytes r3
-          (tag, id, platform, lease, request)
+          if tag == "workers" then
+            (platform, _) = cantor.codec.readText r0
+            (tag, 0, platform, 0, Bytes.empty)
+          else
+            (id, r1) = cantor.codec.readNat r0
+            (platform, r2) = cantor.codec.readText r1
+            (lease, r3) = cantor.codec.readNat r2
+            (request, _) = cantor.codec.readBytes r3
+            (tag, id, platform, lease, request)
         match r with
+          Right ("workers", _, platform, _, _) ->
+            count = cantor.broker.workerCount state platform
+            _ = catch do cantor.net.Out.send out (cantor.broker.workerCountReply count)
+            loop()
           Right ("submit", id, platform, lease, request) ->
             admitted = STM.atomically do
               n = TVar.read inflight
@@ -714,23 +744,104 @@ cantor.pool.readLine h =
       if b == Text.toUtf8 "\n" then acc else go (acc Bytes.++ b)
   Text.fromUtf8 (go Bytes.empty)
 
+-- Wait for actual broker registration, not merely for worker processes to have been forked. The retry
+-- bound also closes a socket whose broker stopped answering. It is independent of the shorter
+-- no-worker watchdog for jobs that have already been queued.
+cantor.pool.awaitWorkers : Text -> Text -> Text -> Text -> Nat ->{IO, Exception} Boolean
+cantor.pool.awaitWorkers host port token platform workers =
+  cantor.pool.awaitWorkersWithLimit host port token platform workers 2400
+
+cantor.pool.awaitWorkersWithLimit : Text -> Text -> Text -> Text -> Nat -> Nat ->{IO, Exception} Boolean
+cantor.pool.awaitWorkersWithLimit host port token platform workers retries =
+  if workers == 0 then true
+  else
+    -- The whole exchange, including connect, is in a worker thread. On the failure bound the calling
+    -- thread returns even if the OS connect itself is stalled; a later connection is closed immediately.
+    socketRef = TVar.newIO (None : Optional Socket)
+    answer = Promise.new()
+    expired = Promise.new()
+    closeSocket _ =
+      match TVar.readIO socketRef with
+        None -> ()
+        Some socket ->
+          _ = catch do Socket.close socket
+          ()
+    _ = IO.concurrent.fork do
+      outcome = catch do
+        socket = Socket.client (HostName host) (Port port)
+        STM.atomically do TVar.write socketRef (Some socket)
+        if Optional.isSome (Promise.tryRead expired) then
+          closeSocket()
+          cantor.fail "the local pool readiness connection exceeded its startup deadline"
+        else ()
+        cantor.net.writeFrame socket (cantor.broker.helloClientWith token)
+        welcomed = match cantor.net.readFrame socket with
+          None -> cantor.fail "the broker closed the local pool readiness connection before the welcome"
+          Some msg -> match catch do cantor.codec.readText msg with
+            Right ("welcome", _) -> true
+            _ -> false
+        if not welcomed then cantor.fail "the broker did not welcome the local pool's readiness client"
+        else
+          query _ =
+            cantor.net.writeFrame socket (cantor.broker.workerCountQuery platform)
+            msg = match cantor.net.readFrame socket with
+              None -> cantor.fail "the broker closed the local pool readiness connection"
+              Some m -> m
+            parsed = catch do
+              (tag, r0) = cantor.codec.readText msg
+              (n, _) = cantor.codec.readNat r0
+              if tag == "workers" then n else cantor.fail "the broker answered a readiness query with the wrong message"
+            match parsed with
+              Right n -> n
+              Left f -> Exception.raise f
+          go remaining =
+            registered = query()
+            if registered >= workers then true
+            else if remaining == 0 then false
+            else
+              IO.concurrent.sleepMicroseconds 50000
+              go (remaining - 1)
+          go retries
+      closeSocket()
+      Promise.write_ answer outcome
+    await remaining =
+      match Promise.tryRead answer with
+        Some (Right ready) -> ready
+        Some (Left f) -> Exception.raise f
+        None ->
+          if remaining == 0 then
+            Promise.write_ expired ()
+            closeSocket()
+            false
+          else
+            IO.concurrent.sleepMicroseconds 50000
+            await (remaining - 1)
+    await retries
+
 -- A secret for the local pool: 256 bits from the operating system's cryptographically secure source
 -- (IO.randomBytes), as hexadecimal text. It must not depend on the clock, a counter or a fixed salt (the
 -- helper cantor.ws.randomBytes is for the non-secret masking keys of WebSocket frames only).
 cantor.pool.newToken : '{IO, Exception} Text
 cantor.pool.newToken = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 32))
 
--- brokerExe workerCmd workerHost storeRoot platform workers waitSeconds
+cantor.pool.killAndWait : IO.Process ->{IO} ()
+cantor.pool.killAndWait p =
+  _ = catch do IO.Process.kill p
+  _ = catch do IO.Process.wait p
+  ()
+
+-- brokerExe workerCmd workerHost storeRoot platform platformId workers waitSeconds
 -- workerCmd: the command (program and leading arguments) that starts a worker; the store root, the
--- broker endpoint and the platform are appended. workerHost: how the worker reaches the broker
+-- broker endpoint and the platform are appended. platformId includes the configured base environment
+-- and is the registration that the build expects. workerHost is how the worker reaches the broker
 -- ("127.0.0.1", or the host's name from inside a container).
-cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Nat -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
-cantor.pool.start brokerExe workerCmd workerHost storeRoot platform workers waitSeconds ownLimit notify =
-  cantor.pool.startGroups brokerExe [(workerCmd, workerHost, platform, workers)] storeRoot waitSeconds ownLimit notify
+cantor.pool.start : Text -> [Text] -> Text -> Text -> Text -> Text -> Nat -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
+cantor.pool.start brokerExe workerCmd workerHost storeRoot platform platformId workers waitSeconds ownLimit notify =
+  cantor.pool.startGroups brokerExe [(workerCmd, workerHost, platform, platformId, workers)] storeRoot waitSeconds ownLimit notify
 
 -- A cross build can require build tools on the host as well as target workers. All groups share one
--- broker; each tuple is the worker command, broker host, platform and number of workers.
-cantor.pool.startGroups : Text -> [([Text], Text, Text, Nat)] -> Text -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
+-- broker; each tuple is the worker command, broker host, platform, expected platform id and worker count.
+cantor.pool.startGroups : Text -> [([Text], Text, Text, Text, Nat)] -> Text -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.pool.Pool
 cantor.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit notify =
   -- the pool's broker only takes connections that know a token made for this build (another process of
   -- the machine could otherwise connect to the port)
@@ -738,24 +849,42 @@ cantor.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit notify =
   workerToken = cantor.pool.newToken()
   -- (the tokens go through standard input, never on a command line)
   (stdin, stdout, _, broker) = IO.Process.start brokerExe ["127.0.0.1", "0", Nat.toText waitSeconds, "--tokens-from-stdin"]
-  Handle.setBuffering stdin BufferMode.NoBuffering
-  Handle.putText stdin (clientToken ++ "\n" ++ workerToken ++ "\n")
-  line = cantor.pool.readLine stdout
-  port = match Text.split ?\s line with
-    ["listening", p] -> p
-    _ -> cantor.fail ("the broker did not start: " ++ line)
-  startWorker group _ = match group with
-    (workerCmd, workerHost, platform) ->
-      (wi, _, _, p) = match workerCmd with
-        exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform, "--token-from-stdin"])
-        [] -> cantor.fail "no worker command"
-      Handle.setBuffering wi BufferMode.NoBuffering
-      Handle.putText wi (workerToken ++ "\n")
-      p
-  startGroup = cases (workerCmd, workerHost, platform, workers) -> List.map (startWorker (workerCmd, workerHost, platform)) (List.range 0 workers)
-  procs = List.flatMap startGroup groups
-  client = cantor.broker.Client.connectAs "127.0.0.1" port ownLimit notify 5 clientToken
-  cantor.pool.Pool.Pool stdin broker procs client
+  started = TVar.newIO ([] : [IO.Process])
+  startup = catch do
+    Handle.setBuffering stdin BufferMode.NoBuffering
+    Handle.putText stdin (clientToken ++ "\n" ++ workerToken ++ "\n")
+    line = cantor.pool.readLine stdout
+    port = match Text.split ?\s line with
+      ["listening", p] -> p
+      _ -> cantor.fail ("the broker did not start: " ++ line)
+    startGroup group = match group with
+      (workerCmd, workerHost, platform, _, workers) ->
+        startWorker _ =
+          (wi, _, _, p) = match workerCmd with
+            exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, workerHost ++ ":" ++ port, platform, "--token-from-stdin"])
+            [] -> cantor.fail "no worker command"
+          STM.atomically do TVar.modify started (ps -> ps :+ p)
+          Handle.setBuffering wi BufferMode.NoBuffering
+          Handle.putText wi (workerToken ++ "\n")
+        List.foreach startWorker (List.range 0 workers)
+    List.foreach startGroup groups
+    awaitGroup group = match group with
+      (_, _, _, platformId, workers) ->
+        ready = cantor.pool.awaitWorkers "127.0.0.1" port clientToken platformId workers
+        if not ready then
+          cantor.fail ("the local workers did not register for platform " ++ platformId ++ " (waited 120s)")
+        else ()
+    List.foreach awaitGroup groups
+    procs = TVar.readIO started
+    client = cantor.broker.Client.connectAs "127.0.0.1" port ownLimit notify 5 clientToken
+    cantor.pool.Pool.Pool stdin broker procs client
+  match startup with
+    Right pool -> pool
+    Left f ->
+      _ = catch do Handle.close stdin
+      cantor.pool.killAndWait broker
+      List.foreach cantor.pool.killAndWait (TVar.readIO started)
+      Exception.raise f
 
 cantor.pool.client : cantor.pool.Pool -> cantor.broker.Client
 cantor.pool.client = cases cantor.pool.Pool.Pool _ _ _ c -> c
@@ -764,4 +893,4 @@ cantor.pool.stop : cantor.pool.Pool ->{IO, Exception} ()
 cantor.pool.stop = cases cantor.pool.Pool.Pool stdin broker procs _ ->
   Handle.close stdin
   _ = IO.Process.wait broker
-  List.foreach (p -> IO.Process.kill p) procs
+  List.foreach cantor.pool.killAndWait procs

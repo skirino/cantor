@@ -15,6 +15,35 @@ cantor.tests.frontend = do
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
   notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
+  retryCalls = TVar.newIO 0
+  recovered = cantor.frontend.ucmRetry 5 do
+    STM.atomically do TVar.modify retryCalls (n -> n + 1)
+    calls = TVar.readIO retryCalls
+    if calls < 3 then (1, "", "Unable to acquire lock file: credentials.json.lock") else (0, "compiled", "")
+  ordinaryCalls = TVar.newIO 0
+  ordinaryFailure = cantor.frontend.ucmRetry 20 do
+    STM.atomically do TVar.modify ordinaryCalls (n -> n + 1)
+    (2, "", "BUILD.u has an error")
+  successCalls = TVar.newIO 0
+  success = cantor.frontend.ucmRetry 20 do
+    STM.atomically do TVar.modify successCalls (n -> n + 1)
+    (0, "compiled", "Unable to acquire lock file: credentials.json.lock")
+  exhaustedCalls = TVar.newIO 0
+  exhausted = cantor.frontend.ucmRetry 2 do
+    STM.atomically do TVar.modify exhaustedCalls (n -> n + 1)
+    (1, "", "Unable to acquire lock file: credentials.json.lock")
+  retryOk = match recovered with
+    (0, "compiled", "") -> TVar.readIO retryCalls == 3
+    _ -> false
+  ordinaryFailureOk = match ordinaryFailure with
+    (2, "", "BUILD.u has an error") -> TVar.readIO ordinaryCalls == 1
+    _ -> false
+  successOk = match success with
+    (0, "compiled", _) -> TVar.readIO successCalls == 1
+    _ -> false
+  exhaustedOk = match exhausted with
+    (1, "", _) -> TVar.readIO exhaustedCalls == 2
+    _ -> false
   fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.SourceRef "f/input.txt")
   fnTargets = [fnTarget]
   fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
@@ -26,6 +55,10 @@ cantor.tests.frontend = do
   , check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
   , check "truncated bundle is rejected" (Either.isLeft truncated)
   , check "non-bundle input is rejected" (Either.isLeft notABundle)
+  , check "a transient UCM credentials lock is retried until the operation succeeds" retryOk
+  , check "an ordinary UCM error is returned without a retry" ordinaryFailureOk
+  , check "a successful UCM command is never repeated because of its stderr" successOk
+  , check "a persistent UCM credentials lock stops at the retry bound" exhaustedOk
   , check "cache key depends on BUILD.u content"
       (Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
         != Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))

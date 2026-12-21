@@ -34,6 +34,38 @@ cantor.tests.worker = do
       _ -> false
     missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
     timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
+    -- Coordinate on the descendant's pid file, not on how long a sleep happens to take. Cancellation
+    -- and timeout share this process-tree kill path; a survivor would also keep the output pipes open.
+    descendantDir = FilePath.toText (FilePath.createTempDirectory (FilePath (cantor.Store.root store)))
+    cancelDescendant = Promise.new()
+    descendantDone = Promise.new()
+    _ = IO.concurrent.fork do
+      result = catch do
+        cantor.proc.runCancellable [] ["/bin/sh", "-c", "(trap '' TERM; echo $$ > descendant.pid; while :; do sleep 60; done) & wait"] [] descendantDir 300 cancelDescendant
+      match result with
+        Right r -> Promise.write_ descendantDone (Some r)
+        Left _ -> Promise.write_ descendantDone None
+    waitForPid remaining =
+      if FilePath.exists (FilePath (descendantDir ++ "/descendant.pid")) then true
+      else if remaining == 0 then false
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        waitForPid (remaining - 1)
+    descendantStarted = waitForPid 200
+    Promise.write_ cancelDescendant ()
+    descendantPid = if FilePath.exists (FilePath (descendantDir ++ "/descendant.pid")) then Text.trim (FilePath.readFileUtf8 (FilePath (descendantDir ++ "/descendant.pid"))) else ""
+    descendantCancelledOk = match Promise.read descendantDone with
+      Some (cantor.ProcOutcome.ProcOutcome 143 out _) -> out == Bytes.empty
+      _ -> false
+    waitForDescendantExit remaining =
+      alive = IO.Process.call "/bin/kill" ["-0", descendantPid] == 0
+      if not alive then true
+      else if remaining == 0 then false
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        waitForDescendantExit (remaining - 1)
+    descendantStopped = descendantPid != "" && waitForDescendantExit 100
+    cantor.worker.rmrf descendantDir
     escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
     nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
     [ cantor.test.check "cp copies the input to the declared output" copiedOk
@@ -41,6 +73,7 @@ cantor.tests.worker = do
     , cantor.test.check "only the declared environment (plus TMPDIR and HOME) is visible" envOk
     , cantor.test.check "missing declared output is a failure" (cantor.test.exitOf missingOut == 1)
     , cantor.test.check "timeout kills the command (exit 124)" (cantor.test.exitOf timedOut == 124)
+    , cantor.test.check "cancellation kills TERM-resistant descendants that hold the output pipes" (descendantStarted && descendantCancelledOk && descendantStopped)
     , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
     , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
     ]

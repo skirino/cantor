@@ -281,10 +281,13 @@ cantor.cli.withLocalPool session f =
   workerCmd = if onContainer then containerCmd else [workerExe]
   workerHost = if onContainer then "host.docker.internal" else "127.0.0.1"
   jobs = cantor.cli.Session.jobs session
+  hostPlatform = cantor.platform.host()
+  targetPlatformId = engine.Config.platformId config
+  hostPlatformId = engine.Config.actionPlatformId config "host"
   groups =
     if onContainer then
-      [(workerCmd, workerHost, platform, jobs), ([workerExe], "127.0.0.1", cantor.platform.host(), jobs)]
-    else [(workerCmd, workerHost, platform, jobs)]
+      [(workerCmd, workerHost, platform, targetPlatformId, jobs), ([workerExe], "127.0.0.1", hostPlatform, hostPlatformId, jobs)]
+    else [(workerCmd, workerHost, platform, targetPlatformId, jobs)]
   -- -j is a build-wide concurrency limit, not a quota for each platform's worker group.
   ownLimit = Nat.min jobs (cantor.cli.Session.maxInFlight session)
   pool = cantor.pool.startGroups brokerExe groups storeRoot 10 ownLimit cantor.cli.notice

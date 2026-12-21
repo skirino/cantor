@@ -44,7 +44,10 @@ cantor.proc.run wrapper argv env cwd timeoutSeconds =
 -- Like run; the command is killed when `cancel` is written (exit code 143).
 cantor.proc.runCancellable : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
 cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
-  script = "cd \"$1\" || exit 127; shift; exec \"$@\""
+  -- Keep this shell as the parent while the Action runs: when the timeout kills it, its trap also
+  -- kills descendants which otherwise keep the captured stdout/stderr pipes open. Record the tree
+  -- before TERM, because a surviving orphan is no longer reachable through its original parent.
+  script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; child=; trap 'pids=$(tree_pids \"$child\"); for p in $pids; do kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; exit 143' TERM INT; \"$@\" & child=$!; wait $child"
   envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
   -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
   -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.

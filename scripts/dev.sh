@@ -20,38 +20,29 @@ else
   UCM=(mise exec -- ucm)
 fi
 
-# Guard against hung transcripts (e.g. a test that blocks on a pipe). `timeout` is not enough: ucm is a wrapper
-# script (mise), and SIGTERM to the wrapper does not reach the ucm binary, so the whole process tree is killed.
+# Guard against hung transcripts (e.g. a test that blocks on a pipe) with the shared process-tree runner.
 source "$ROOT/scripts/lib/proc.sh"
-
-# usage: run_limited <seconds> <command> [argument...]; the exit status of the command, 124 on a timeout
-run_limited() {
-  local limit="$1" pid watcher flag rc
-  shift
-  flag="$(mktemp)"
-  "$@" &
-  pid=$!
-  ( sleep "$limit"; echo timeout > "$flag"; kill_tree "$pid" ) &
-  watcher=$!
-  rc=0
-  wait "$pid" || rc=$?
-  kill "$watcher" 2>/dev/null || true
-  wait "$watcher" 2>/dev/null || true
-  if [ -s "$flag" ]; then rc=124; fi
-  rm -f "$flag"
-  return "$rc"
-}
 
 strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
 
 # Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
 run_transcript() {
-  local md="$1" cb="${2:-$CB}" rc=0
+  local md="$1" cb="${2:-$CB}" rc=0 attempt=1
   local out="${md%.md}.output.md"
-  # a stale output must never be taken for the result of this run (a killed or timed-out ucm writes nothing)
-  rm -f "$out"
   local errfile="${md%.md}.stderr"
-  (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>"$errfile") || rc=$?
+  while true; do
+    # a stale output must never be taken for the result of this run (a killed or timed-out ucm writes nothing)
+    rm -f "$out"
+    rc=0
+    (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>"$errfile") || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -s "$out" ] && [ "$attempt" -lt 20 ] && grep -q "Unable to acquire lock file:.*credentials.json.lock" "$errfile"; then
+      # Concurrent UCM processes can contend for this startup-only lock; do not retry a transcript failure.
+      sleep "$(awk -v n="$attempt" 'BEGIN { printf "%.2f", n * 0.25 }')"
+      attempt=$((attempt + 1))
+    else
+      break
+    fi
+  done
   if [ ! -s "$out" ]; then
     echo "ucm did not run the transcript $md (exit $rc$( [ "$rc" -eq 124 ] && echo ", timed out"))" >&2
     strip_ansi < "$errfile" | tail -n 15 >&2
