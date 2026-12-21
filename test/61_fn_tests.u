@@ -8,9 +8,35 @@ cantor.tests.fnAction = do
     shout t = List.map Text.toUppercase (Text.split ?\n t)
     other : Text -> [Text]
     other t = List.map (l -> l ++ "!") (Text.split ?\n t)
+    looping : Text -> [Text]
+    looping t = looping t
+    -- The object tag is not a type check: a hostile closure can carry an unexpected effect.
+    -- Publishing this value directly verifies that even it cannot raise in the parent worker.
+    crashing : Text ->{Exception} [Text]
+    crashing _ = cantor.fail "intentional Function Action crash"
+    hungry : Text -> [Text]
+    hungry _ = [Text.repeat 1100000000 "x"]
+    leaking : Text ->{IO} [Text]
+    leaking _ =
+      _ = IO.Process.call "/bin/sh" ["-c", "(trap '' TERM; echo $$; while :; do sleep 60; done) &"]
+      ["returned"]
+    audit : Text ->{IO} [Text]
+    audit _ =
+      writeDenied path = match catch do FilePath.writeFileUtf8 (FilePath path) "attacker" with
+        Right _ -> "writable"
+        Left _ -> "denied"
+      absent name = match catch do IO.getEnv name with
+        Right _ -> "visible"
+        Left _ -> "absent"
+      [ writeDenied "in", writeDenied ".fn-store/denied", absent "CANTOR_REMOTE_STORE", absent "CANTOR_S3_ACCESS_KEY", absent "CANTOR_S3_SECRET_KEY", absent "CANTOR_S3_REGION" ]
     inD = cantor.cas.put store (Text.toUtf8 "ab\ncd")
     fnD = cantor.fn.publish store shout
     otherD = cantor.fn.publish store other
+    loopD = cantor.fn.publish store looping
+    crashD = cantor.fn.publish store crashing
+    hungryD = cantor.fn.publish store hungry
+    leakD = cantor.fn.publish store leaking
+    auditD = cantor.fn.publish store audit
     declared = cantor.fn.action shout (cantor.ArtifactRef.SourceRef "x") "macos-arm64"
     declarationNamesDigest = match declared with
       cantor.ActionSpec.FunctionAction d _ _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex fnD
@@ -27,7 +53,13 @@ cantor.tests.fnAction = do
     _ = cantor.fn.publishAction secondPublisher declared
     secondLoaded : Text -> [Text]
     secondLoaded = cantor.uo.load secondStore cantor.fn.tag fnD
-    run d = cantor.test.exec store [cantor.fn.marker, cantor.Digest.toHex d] [("in", inD)] ["out"] [] 30
+    resolvedForRunEnv timeout d env = cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, cantor.Digest.toHex d] [("in", inD)] ["out"] env "macos-arm64" false timeout 1
+    resolvedForRun timeout d = resolvedForRunEnv timeout d []
+    runWithTimeout timeout d = cantor.worker.execute store (resolvedForRun timeout d)
+    hostileTransport =
+      [ ("CANTOR_REMOTE_STORE", "http://127.0.0.1:1/attacker"), ("CANTOR_S3_ACCESS_KEY", "attacker")
+      , ("CANTOR_S3_SECRET_KEY", "attacker"), ("CANTOR_S3_REGION", "attacker") ]
+    run d = runWithTimeout 30 d
     ran = run fnD
     outText = match ran with
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
@@ -37,6 +69,56 @@ cantor.tests.fnAction = do
     absentOk = match absent with
       cantor.ActionResult.ActionResult 1 [] _ e -> Text.contains "no object" (cantor.test.textOf store e)
       _ -> false
+    timedOut = runWithTimeout 1 loopD
+    crashed = run crashD
+    crashReported = match crashed with
+      cantor.ActionResult.ActionResult c [] _ e -> c != 0 && Text.contains "intentional Function Action crash" (cantor.test.textOf store e)
+      _ -> false
+    heapExhausted = cantor.worker.execute store (resolvedForRunEnv 30 hungryD (("GHCRTS", "-M100g") +: hostileTransport))
+    heapReported = match heapExhausted with
+      cantor.ActionResult.ActionResult c [] _ e ->
+        message = cantor.test.textOf store e
+        c != 0 && (Text.contains "Heap exhausted" message || Text.contains "heap overflow" message)
+      _ -> false
+    audited = cantor.worker.execute store (resolvedForRunEnv 30 auditD hostileTransport)
+    auditText = match audited with
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      _ -> "<failed>"
+    leaked = runWithTimeout 10 leakD
+    leakPid = match leaked with
+      cantor.ActionResult.ActionResult _ _ o _ ->
+        Optional.getOrElse "" (List.head (Text.split ?\n (Text.trim (cantor.test.textOf store o))))
+    waitForLeakedExit remaining =
+      alive = leakPid != "" && IO.Process.call "/bin/kill" ["-0", leakPid] == 0
+      if not alive then true
+      else if remaining == 0 then false
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        waitForLeakedExit (remaining - 1)
+    leakedStopped = waitForLeakedExit 100
+    _ =
+      if leakedStopped || leakPid == "" then ()
+      else
+        _ = IO.Process.call "/bin/kill" ["-KILL", leakPid]
+        ()
+    leakedOk = match leaked with
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d == "returned\n" && leakedStopped
+      _ -> false
+    cancel = IO.concurrent.Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        IO.concurrent.sleepMicroseconds 200000
+        IO.concurrent.Promise.write_ cancel ()
+      ()
+    cancelled = cantor.worker.executeCancellable store cancel (resolvedForRun 30 loopD)
+    preCancel = IO.concurrent.Promise.new()
+    Promise.write_ preCancel ()
+    preCancelled = cantor.worker.executeCancellable store preCancel (resolvedForRun 30 fnD)
+    -- A later ordinary function must still run in this same worker after every child-level failure.
+    healthyAfterFailures = run otherD
+    healthyText = match healthyAfterFailures with
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      _ -> "<failed>"
     -- the Action key follows the function and the input: the same two give the same key, another function another key
     spec d = cantor.fn.spec d (cantor.ArtifactRef.SourceRef "x") "macos-arm64"
     resolved d i = cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, cantor.Digest.toHex d] [("in", i)] ["out"] [] "macos-arm64" false 60 1
@@ -44,6 +126,15 @@ cantor.tests.fnAction = do
     otherIn = cantor.cas.put store (Text.toUtf8 "xy")
     [ cantor.test.check "a published function runs as an Action on the content of its input" (outText == "AB\nCD\n")
     , cantor.test.check "an unknown function is a failed Action with a message" absentOk
+    , cantor.test.check "a function timeout stops the child (exit 124)" (cantor.test.exitOf timedOut == 124)
+    , cantor.test.check "cancelling a function stops its loader or execution child (exit 143)" (cantor.test.exitOf cancelled == 143)
+    , cantor.test.check "a function crash is an Action failure, not a worker crash" crashReported
+    , cantor.test.check "exhausting the function heap is an Action failure, not a worker crash" heapReported
+    , cantor.test.check "Action env cannot replace the heap limit or loader transport" (heapReported && auditText != "<failed>")
+    , cantor.test.check "function inputs and staged store are read-only and remote credentials are hidden" (auditText == "denied\ndenied\nabsent\nabsent\nabsent\nabsent\n")
+    , cantor.test.check "a returned function cannot leave a pipe-holding descendant running" leakedOk
+    , cantor.test.check "a cancellation already signalled before launch wins over a short-lived function" (cantor.test.exitOf preCancelled == 143)
+    , cantor.test.check "the same worker remains usable after function failures" (healthyText == "ab!\ncd!\n")
     , cantor.test.check "the same function and input have the same Action key" (keyOf fnD inD == keyOf fnD inD)
     , cantor.test.check "another function has another key" (keyOf fnD inD != keyOf otherD inD)
     , cantor.test.check "another input has another key" (keyOf fnD inD != keyOf fnD otherIn)

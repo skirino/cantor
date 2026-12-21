@@ -27,7 +27,12 @@ cantor.uo.put store key bytes =
       if cantor.s3.has r objectKey then () else cantor.s3.put r objectKey true bytes
 
 cantor.uo.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
-cantor.uo.get store key =
+cantor.uo.get = cantor.uo.getWithCaching true
+
+-- The isolated Function Action loader must not mutate its read-only source store. Its fetched objects
+-- go only to the Action-local destination store, so it disables this read-through cache write.
+cantor.uo.getWithCaching : Boolean -> cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.uo.getWithCaching caching store key =
   path = cantor.Store.objectPath "unison-objects" store key
   if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path))
   else match cantor.Store.remote store with
@@ -35,7 +40,7 @@ cantor.uo.get store key =
     Some r -> match cantor.s3.get r (cantor.Store.objectKey "unison-objects" key) with
       None -> None
       Some b ->
-        cantor.fs.writeAtomic path b
+        if caching then cantor.fs.writeAtomic path b else ()
         Some b
 
 -- The definitions that a code closure consists of, starting from the links `pending`.
@@ -94,20 +99,26 @@ cantor.uo.publish store tag x =
 -- The code of the links that this process lacks, with the code of what that code depends on and lacks,
 -- fetched from the store; and the names of the definitions that the store does not have.
 cantor.uo.gather : cantor.Store -> [Link.Term] -> [(Link.Term, Code)] -> [Text] ->{IO, Exception} ([(Link.Term, Code)], [Text])
-cantor.uo.gather store pending acc absent = match pending with
+cantor.uo.gather = cantor.uo.gatherWithCaching true
+
+cantor.uo.gatherWithCaching : Boolean -> cantor.Store -> [Link.Term] -> [(Link.Term, Code)] -> [Text] ->{IO, Exception} ([(Link.Term, Code)], [Text])
+cantor.uo.gatherWithCaching caching store pending acc absent = match pending with
   [] -> (acc, absent)
   l +: rest ->
-    if List.contains l (List.map at1 acc) || Optional.isSome (reflection.Code.lookup l) then cantor.uo.gather store rest acc absent
-    else match cantor.uo.get store (cantor.uo.codeKey (Link.Term.toText l)) with
-      None -> cantor.uo.gather store rest acc (absent :+ Link.Term.toText l)
+    if List.contains l (List.map at1 acc) || Optional.isSome (reflection.Code.lookup l) then cantor.uo.gatherWithCaching caching store rest acc absent
+    else match cantor.uo.getWithCaching caching store (cantor.uo.codeKey (Link.Term.toText l)) with
+      None -> cantor.uo.gatherWithCaching caching store rest acc (absent :+ Link.Term.toText l)
       Some b ->
         c = reflection.Code.deserialize b
-        cantor.uo.gather store (rest ++ reflection.Code.dependencies c) (acc :+ (l, c)) absent
+        cantor.uo.gatherWithCaching caching store (rest ++ reflection.Code.dependencies c) (acc :+ (l, c)) absent
 
 -- Loads a published value. Definitions that this process does not have are fetched from the store and
 -- installed (`Code.cache_`) until the value loads; a definition that is not in the store is an error.
 cantor.uo.load : cantor.Store -> Bytes -> cantor.Digest ->{IO, Exception} a
-cantor.uo.load store tag key = match cantor.uo.get store key with
+cantor.uo.load = cantor.uo.loadWithCaching true
+
+cantor.uo.loadWithCaching : Boolean -> cantor.Store -> Bytes -> cantor.Digest ->{IO, Exception} a
+cantor.uo.loadWithCaching caching store tag key = match cantor.uo.getWithCaching caching store key with
   None -> cantor.fail ("unison-objects: no object " ++ cantor.Digest.toHex key)
   Some bytes ->
     if cantor.Digest.toHex (cantor.Digest.ofBytes bytes) != cantor.Digest.toHex key then
@@ -125,7 +136,7 @@ cantor.uo.load store tag key = match cantor.uo.get store key with
           Left missing ->
             -- the whole closure of what is missing is gathered first: `Code.cache_` installs code only
             -- together with the definitions it depends on
-            (pairs, absent) = cantor.uo.gather store missing [] []
+            (pairs, absent) = cantor.uo.gatherWithCaching caching store missing [] []
             if not (List.isEmpty absent) then
               cantor.fail ("unison-objects: " ++ Nat.toText (List.size absent) ++ " definitions are not in the store, first " ++ Optional.getOrElse "" (List.head absent))
             else
