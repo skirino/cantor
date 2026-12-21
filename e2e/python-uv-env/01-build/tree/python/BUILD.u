@@ -1,17 +1,17 @@
 use lib.base
 use cantor.dsl
 
-uvArchive : '{cantor.Build} cantor.TargetSpec
-uvArchive = do lockedFile here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
+uvArchive : Text -> '{cantor.Build} cantor.TargetSpec
+uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
 
-uvTool : '{cantor.Build} cantor.TargetSpec
-uvTool = do
+uvTool : cantor.TargetSpec -> cantor.TargetSpec
+uvTool archive =
   target here "uv-tool"
     (sh "set -eu; /bin/mkdir -p uv; /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1; ./uv/uv --version >/dev/null"
-      |> needs (uvArchive()) "uv.tar.gz" |> out "uv")
+      |> needs archive "uv.tar.gz" |> out "uv")
 
-environment : '{cantor.Build} cantor.TargetSpec
-environment = do
+environment : cantor.TargetSpec -> cantor.TargetSpec
+environment tool =
   script = Text.join "\n" [ "set -eu"
     , "work=$PWD/work"
     , "/bin/mkdir -p \"$work/project\""
@@ -28,11 +28,11 @@ environment = do
     , "/bin/cp -R \"$python_prefix/.\" python"
     ]
   target here "environment"
-    (sh script |> needs (uvTool()) "uv" |> reads "pyproject.toml" (src here "pyproject.toml")
+    (sh script |> needs tool "uv" |> reads "pyproject.toml" (src here "pyproject.toml")
       |> reads "uv.lock" (src here "uv.lock") |> out "python" |> network |> timeout 900)
 
-validate : '{cantor.Build} cantor.TargetSpec
-validate = do
+validate : cantor.TargetSpec
+validate =
   assertion = Text.join " " [ "import pathlib, six, sys;"
     , "root = pathlib.Path(sys.prefix).resolve();"
     , "executable = pathlib.Path(sys.executable).resolve();"
@@ -57,4 +57,8 @@ validate = do
       |> out "validation.txt" |> timeout 120)
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
-targets _ = [uvArchive(), uvTool(), environment(), validate()]
+targets config =
+  platform = cantor.Configuration.platform config
+  archive = uvArchive platform
+  tool = uvTool archive()
+  [archive(), tool, environment tool, validate]

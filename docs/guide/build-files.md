@@ -38,6 +38,7 @@ targets = targetsOf [greeting, shout]
 | `fetch here "name" url sha256 "file"` | a file downloaded and checked against its SHA-256 |
 | `locked here "name" "aqua:owner/tool" "file"` | a tool pinned by `mise.lock` (see below), downloaded as an executable |
 | `lockedFile here "name" "aqua:owner/tool" "file"` | a non-executable file such as an archive pinned by `mise.lock` |
+| `lockedOn platform ...`, `lockedFileOn platform ...` | either form with the `mise.lock` platform selected explicitly, normally from `Configuration.platform` |
 | `targets = targetsOf [a, b]` | the targets of the package |
 
 ## Tests
@@ -69,14 +70,18 @@ Targets that read the lockfile are `'{cantor.Build}` computations (a `Build` ope
 Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree:
 
 ```unison
-uvArchive : '{cantor.Build} cantor.TargetSpec
-uvArchive = do lockedFile here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
+uvArchive : Text -> '{cantor.Build} cantor.TargetSpec
+uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
 
-uvTool : '{cantor.Build} cantor.TargetSpec
-uvTool = do
+uvTool : cantor.TargetSpec -> cantor.TargetSpec
+uvTool archive =
   target here "uv-tool"
     (sh "/bin/mkdir -p uv && /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1"
-      |> needs (uvArchive()) "uv.tar.gz" |> out "uv")
+      |> needs archive "uv.tar.gz" |> out "uv")
+
+targets config =
+  archive = uvArchive (Configuration.platform config)
+  [archive(), uvTool archive()]
 ```
 
 The complete `e2e/python-uv-env` rule uses this pattern to run `uv sync --locked` into an exact managed CPython prefix. It publishes that prefix, including Python and locked packages, without retaining uv's cache or depending on a host interpreter.

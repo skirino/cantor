@@ -29,7 +29,7 @@ mise was investigated (cantor-94x) and is used **only as the lockfile format and
 
 `e2e/python-uv-env/` combines built-in fetch for the uv archive with form (b) for Python distribution and package acquisition.
 
-- `mise.lock` pins the platform-specific uv archive. An ordinary extraction rule supplies `uv/uv`; neither mise nor uv is read from the worker.
+- `mise.lock` pins the platform-specific uv archive. The BUILD.u passes `Configuration.platform` to `lockedFileOn`. An ordinary extraction rule supplies `uv/uv`; neither mise nor uv is read from the worker.
 - `pyproject.toml` pins CPython 3.13.17 and `six==1.17.0`; `uv.lock` pins package hashes. `UV_NO_CONFIG=1` prevents host configuration discovery. `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR` are fresh paths inside the Action sandbox and are not outputs.
 - `uv python install 3.13.17 --no-bin --managed-python` selects the managed standalone interpreter. The uv archive pin also fixes the code and embedded metadata used to select and verify the managed-Python archive.
 - `UV_PROJECT_ENVIRONMENT=<managed CPython prefix>` directs `uv sync --locked --no-install-project --no-default-groups --no-build --link-mode=copy` to install packages into that prefix. This is a direct CPython environment, not a PEP 405 virtual environment. It avoids converting a venv's absolute base-interpreter link and `pyvenv.cfg` into worker-path-independent content.
