@@ -11,6 +11,22 @@ cantor.tests.fnAction = do
     inD = cantor.cas.put store (Text.toUtf8 "ab\ncd")
     fnD = cantor.fn.publish store shout
     otherD = cantor.fn.publish store other
+    declared = cantor.fn.action shout (cantor.ArtifactRef.SourceRef "x") "macos-arm64"
+    declarationNamesDigest = match declared with
+      cantor.ActionSpec.FunctionAction d _ _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex fnD
+      _ -> false
+    publisher = cantor.fn.Publisher.new store
+    erased = cantor.fn.publishAction publisher declared
+    erasedAgain = cantor.fn.publishAction publisher declared
+    erasedOk = match erased with
+      cantor.ActionSpec.ActionSpec [m, h] [("in", _)] ["out"] _ _ false _ -> m == cantor.fn.marker && h == cantor.Digest.toHex fnD
+      _ -> false
+    -- A cache hit retains the function value and can therefore populate a different execution store.
+    secondStore = cantor.Store.local (cantor.Store.root store ++ "/second")
+    secondPublisher = cantor.fn.Publisher.new secondStore
+    _ = cantor.fn.publishAction secondPublisher declared
+    secondLoaded : Text -> [Text]
+    secondLoaded = cantor.uo.load secondStore cantor.fn.tag fnD
     run d = cantor.test.exec store [cantor.fn.marker, cantor.Digest.toHex d] [("in", inD)] ["out"] [] 30
     ran = run fnD
     outText = match ran with
@@ -31,6 +47,10 @@ cantor.tests.fnAction = do
     , cantor.test.check "the same function and input have the same Action key" (keyOf fnD inD == keyOf fnD inD)
     , cantor.test.check "another function has another key" (keyOf fnD inD != keyOf otherD inD)
     , cantor.test.check "another input has another key" (keyOf fnD inD != keyOf fnD otherIn)
+    , cantor.test.check "a pure declaration names the digest that publication returns" declarationNamesDigest
+    , cantor.test.check "the engine-facing declaration is erased to the data Action after publication" erasedOk
+    , cantor.test.check "one Publisher reuses the same prepared Action" (Text.join "," (cantor.query.actionArgv erased) == Text.join "," (cantor.query.actionArgv erasedAgain))
+    , cantor.test.check "a retained function declaration can publish into a second empty store" (Text.join "," (secondLoaded "ab") == "AB")
     , cantor.test.check "the Action spec is data: marker and the digest of the function, the input, the output" (match spec fnD with
         cantor.ActionSpec.ActionSpec [m, h] [("in", _)] ["out"] _ _ false _ -> m == cantor.fn.marker && h == cantor.Digest.toHex fnD
         _ -> false)

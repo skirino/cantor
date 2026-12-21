@@ -1,0 +1,4 @@
+[frontend] cached   f/BUILD.u
+[cached]  //f:upper
+built //f:upper
+  $WORK/cantor-out/f/upper/out

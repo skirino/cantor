@@ -15,7 +15,14 @@ cantor.tests.frontend = do
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
   notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
+  fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.SourceRef "f/input.txt")
+  fnTargets = [fnTarget]
+  fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+  fnf c = fnTargets
+  fnBundle = cantor.frontend.encode fnf
+  (fnBack, _) = cantor.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.frontend.decode fnBundle)) cfg
   [ check "bundle round trip keeps the targets" (same ts back)
+  , check "a bundle round trip retains a function declaration and its code" (same fnTargets fnBack)
   , check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
   , check "truncated bundle is rejected" (Either.isLeft truncated)
   , check "non-bundle input is rejected" (Either.isLeft notABundle)
@@ -39,19 +46,27 @@ cantor.tests.expansion = do
     runner action = cantor.worker.execute store action
     extra name = match cantor.fixture.shout with
       cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps a outs t
+    generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt")
+    generatedLabel = cantor.target.label generated
     fn : Text -> [cantor.TargetSpec]
-    fn text = List.map extra (Text.split ?, text)
+    fn text = List.map extra (Text.split ?, text) ++ [generated]
     expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
     targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
     progress = noProgress
     (merged, reported) = cantor.engine.expand config runner targets [expansion] progress
+    generatedReport = cantor.engine.build config runner merged false progress [generatedLabel]
+    generatedStatuses = match generatedReport with cantor.engine.Report.Report s _ _ -> s
+    generatedRan = match cantor.engine.statusOf generatedStatuses generatedLabel with
+      Some cantor.engine.Status.Ran -> true
+      _ -> false
     dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
     missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
     [ check "an expansion adds the targets computed from the anchor's output"
-        (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 3)
+        (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 4)
     , check "the anchors were reported by the first phase" (listEq reported [cantor.label.text anchorLabel])
     , check "an added target that already exists is an error" (Either.isLeft dup)
     , check "an undeclared output is an error" (Either.isLeft missingOutput)
+    , check "a dynamically expanded function Action is published and executed" generatedRan
     ]
 
 cantor.tests.libpins : '{IO, Exception} [Result]

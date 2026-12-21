@@ -61,15 +61,35 @@ cantor.uo.putEnvelope store tag valueBytes =
   cantor.uo.put store key bytes
   key
 
--- Publishes a value and the code it depends on.  names the type of the value: whoever loads it
+-- The envelope digest is computable without publishing, so a pure plan can name its function.
+cantor.uo.digest : Bytes -> a -> cantor.Digest
+cantor.uo.digest tag x = cantor.Digest.ofBytes (cantor.uo.envelope tag (reflection.Value.serialize_v4 (Value.value x)))
+
+-- Whether the commit record of a completed publication is present where a worker can load it.
+cantor.uo.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.uo.has store key =
+  match cantor.Store.remote store with
+    None -> FilePath.exists (FilePath (cantor.Store.objectPath "unison-objects" store key))
+    -- A local plan cache may predate this remote configuration; its local envelope alone does not
+    -- make the closure available to another worker.
+    Some r -> cantor.s3.has r (cantor.Store.objectKey "unison-objects" key)
+
+-- Publishes a value and the code it depends on. The tag names the type of the value: whoever loads it
 -- states the tag it expects, because `Value.load` does not check types (a value of another type with
--- the same shape loads, and a different shape fails inside the runtime).
+-- the same shape loads, and a different shape fails inside the runtime). Code precedes the envelope:
+-- an existing envelope is therefore the durable record that its whole closure was published.
 cantor.uo.publish : cantor.Store -> Bytes -> a ->{IO, Exception} cantor.Digest
 cantor.uo.publish store tag x =
   v = Value.value x
-  pairs = cantor.uo.closure (reflection.Value.dependencies v) []
-  List.foreach (cases (l, c) -> cantor.uo.put store (cantor.uo.codeKey (Link.Term.toText l)) (reflection.Code.serialize 4 c)) pairs
-  cantor.uo.putEnvelope store tag (reflection.Value.serialize_v4 v)
+  valueBytes = reflection.Value.serialize_v4 v
+  bytes = cantor.uo.envelope tag valueBytes
+  key = cantor.Digest.ofBytes bytes
+  if cantor.uo.has store key then key
+  else
+    pairs = cantor.uo.closure (reflection.Value.dependencies v) []
+    List.foreach (cases (l, c) -> cantor.uo.put store (cantor.uo.codeKey (Link.Term.toText l)) (reflection.Code.serialize 4 c)) pairs
+    cantor.uo.put store key bytes
+    key
 
 -- The code of the links that this process lacks, with the code of what that code depends on and lacks,
 -- fetched from the store; and the names of the definitions that the store does not have.

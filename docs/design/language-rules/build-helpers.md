@@ -11,6 +11,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
 | `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"` | a pinned download, a tool pinned by `mise.lock` (`src/89_dsl_tools.u`, which needs `88_fetch.u`) |
+| `function here "n" f input` | a pure `Text -> [Text]` Action: it reads `input` as Text and writes the returned lines to `out` (`src/89_dsl_tools.u`) |
 | `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the declared outputs |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
 | `copy (src p "in.txt") "out.txt"` | `/bin/cp`, with the input and the output |
@@ -42,6 +43,10 @@ targets = targetsOf [greeting, shout]
 ```
 
 The user-facing description is [Writing a BUILD.u](../../guide/build-files.md).
+
+## Function declarations
+
+`cantor.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by envelope digest, and erases each declaration to the ordinary data Action `['cantor:fn', digest]` before input resolution and broker dispatch. Code definitions are written before the envelope; an envelope already present in the remote store is the durable completion record, so later builds do not walk or upload the closure again. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
 
 ## What is still boilerplate, and ideas
 

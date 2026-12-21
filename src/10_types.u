@@ -20,6 +20,7 @@ structural type cantor.ArtifactRef
 --   platform id, network allowed, timeout in seconds (not part of the Action key)
 structural type cantor.ActionSpec
   = ActionSpec [Text] [(Text, cantor.ArtifactRef)] [Text] [(Text, Text)] Text Boolean Nat
+  | FunctionAction cantor.Digest (Text -> [Text]) cantor.ArtifactRef Text
 
 -- Action object: an ActionSpec whose inputs are resolved to content digests.
 --   argv, inputs (sandbox path, digest), declared outputs, env, platform, network, timeout,

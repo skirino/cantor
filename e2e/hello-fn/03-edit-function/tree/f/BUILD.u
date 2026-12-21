@@ -1,0 +1,10 @@
+use lib.base
+use cantor.dsl
+
+shout : Text -> [Text]
+shout t = List.map Text.toLowercase (Text.split ?\n t)
+
+targets = targetsOf [
+  function here "upper" shout (src here "input.txt"),
+  function here "again" shout (src here "input.txt")
+]

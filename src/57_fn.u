@@ -16,6 +16,38 @@ cantor.fn.tag = Text.toUtf8 "cantor-fn-text-to-lines-v1"
 cantor.fn.publish : cantor.Store -> (Text -> [Text]) ->{IO, Exception} cantor.Digest
 cantor.fn.publish store f = cantor.uo.publish store cantor.fn.tag f
 
+-- A BUILD.u keeps the function itself in the pure plan. The engine publishes and erases this form
+-- before resolution; only the digest-based ActionSpec crosses the broker/worker boundary.
+cantor.fn.action : (Text -> [Text]) -> cantor.ArtifactRef -> Text -> cantor.ActionSpec
+cantor.fn.action f input platform = cantor.ActionSpec.FunctionAction (cantor.uo.digest cantor.fn.tag f) f input platform
+
+-- Successful publication is shared by all Actions prepared with one Publisher. The lock also keeps
+-- accidental concurrent preparation from walking and writing the same closure twice.
+unique type cantor.fn.Publisher = Publisher cantor.Store (MVar (Set Text))
+
+cantor.fn.Publisher.new : cantor.Store ->{IO} cantor.fn.Publisher
+cantor.fn.Publisher.new store = cantor.fn.Publisher.Publisher store (MVar.new Set.empty)
+
+cantor.fn.publishAction : cantor.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
+cantor.fn.publishAction publisher action = match (publisher, action) with
+  (_, cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _) -> action
+  (cantor.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f input platform) ->
+    hex = cantor.Digest.toHex expected
+    MVar.modify lock (published ->
+      if Set.contains hex published then (published, ())
+      else
+        actual = cantor.fn.publish store f
+        if cantor.Digest.toHex actual != hex then cantor.fail "internal error: function digest changed during publication"
+        else (Set.insert hex published, ()))
+    cantor.fn.spec expected input platform
+
+cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
+cantor.fn.publishTarget publisher = cases cantor.TargetSpec.TargetSpec label deps action defaults test ->
+  -- A build does not run TestInfo. Its function remains in the raw plan until runTest requests it,
+  -- so an unrequested test cannot cause closure traversal or remote-store writes.
+  prepared = cantor.fn.publishAction publisher action
+  cantor.TargetSpec.TargetSpec label deps prepared defaults test
+
 cantor.fn.digestOfHex : Text ->{Exception} cantor.Digest
 cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) with
   Right b -> cantor.Digest.Digest b

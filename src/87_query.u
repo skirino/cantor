@@ -8,13 +8,19 @@ cantor.query.refText = cases
   cantor.ArtifactRef.OutputRef l n -> cantor.label.text l ++ " " ++ n
 
 cantor.query.actionInputs : cantor.ActionSpec -> [(Text, cantor.ArtifactRef)]
-cantor.query.actionInputs = cases cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
+cantor.query.actionInputs = cases
+  cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
+  cantor.ActionSpec.FunctionAction _ _ input _ -> [("in", input)]
 
 cantor.query.actionOutputs : cantor.ActionSpec -> [Text]
-cantor.query.actionOutputs = cases cantor.ActionSpec.ActionSpec _ _ outs _ _ _ _ -> outs
+cantor.query.actionOutputs = cases
+  cantor.ActionSpec.ActionSpec _ _ outs _ _ _ _ -> outs
+  cantor.ActionSpec.FunctionAction _ _ _ _ -> ["out"]
 
 cantor.query.actionArgv : cantor.ActionSpec -> [Text]
-cantor.query.actionArgv = cases cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
+cantor.query.actionArgv = cases
+  cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
+  cantor.ActionSpec.FunctionAction d _ _ _ -> ["cantor:fn", cantor.Digest.toHex d]
 
 cantor.query.sortedLabels : [cantor.TargetSpec] -> [Text]
 cantor.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.label.text (cantor.target.label t)) ts)
