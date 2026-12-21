@@ -98,12 +98,12 @@ The pinned Rust 1.100.1 `aarch64-apple-darwin` installation has 108 file/symlink
 
 | Operation | Wall time | All S3 requests | Chunk PUTs | Peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| v1 whole-pack upload | 5.80 s | 3 | 0 | 1,297 MiB |
-| v1 whole-pack restore | 2.86 s | 3 | 0 | 978 MiB |
-| v2 chunked upload | 5.36 s | 56 | 27 | 626 MiB |
-| v2 chunked restore | 5.27 s | 29 | 0 | 199 MiB |
-| v2 upload after a one-byte same-length edit to `bin/rust-gdb` | 3.57 s | 30 | 1 | 626 MiB |
+| v1 whole-pack upload | 13.93 s | 3 | 0 | 1,184 MiB |
+| v1 whole-pack restore | 12.42 s | 3 | 0 | 827 MiB |
+| v2 chunked upload | 15.15 s | 56 | 27 | 627 MiB |
+| v2 chunked restore | 20.31 s | 29 | 0 | 235 MiB |
+| v2 upload after a one-byte same-length edit to `bin/rust-gdb` | 5.55 s | 30 | 1 | 627 MiB |
 
 Each v1 operation transferred the full 419 MiB logical pack. The v2 pack had 27 chunks; uploading it used one HEAD plus one PUT per new chunk, and restoring it used one GET per chunk. The edit reused 26 of those 27 chunks: its 30 requests were 27 chunk HEADs, one replacement chunk PUT, the small index PUT, and the manifest PUT. Request counts include every method logged by the test server, not just payload transfers. The v1 and v2 tree digests were identical and both restored trees passed bytewise `diff -qr`.
 
-The 626 MiB upload RSS is not all pack assembly: the pre-existing source ingestion hashes one ordinary file as a whole `Bytes` value, and a Rust toolchain contains very large individual files. The chunk buffer adds only a bounded amount to that per-file cost. Restore avoids that ingestion path and shows the isolated decoder improvement from 978 to 199 MiB. These are single-run developer measurements, not latency benchmarks or a claim that every individual file is streamed during ingestion.
+The 627 MiB upload RSS is not all pack assembly: the pre-existing source ingestion hashes one ordinary file as a whole `Bytes` value, and a Rust toolchain contains very large individual files. The chunk buffer adds only a bounded amount to that per-file cost. Restore avoids that ingestion path and shows the isolated decoder improvement from 827 to 235 MiB in this run. These are single-run developer measurements on a host with varying background load, not controlled latency benchmarks or a claim that every individual file is streamed during ingestion.
