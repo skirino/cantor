@@ -65,6 +65,38 @@ cantor.tests.worker = do
         IO.concurrent.sleepMicroseconds 50000
         waitForDescendantExit (remaining - 1)
     descendantStopped = descendantPid != "" && waitForDescendantExit 100
+    -- The direct command exits immediately. Group setup must be complete before launch; probing its
+    -- PGID afterwards races this case and cannot find an already-reparented descendant through ppid.
+    fastLeakCommand = "(trap '' TERM; while :; do sleep 60; done) & # cantor-worker-fast-leak-60"
+    fastLeaked = cantor.proc.runCancellable [] ["/bin/sh", "-c", fastLeakCommand] [] descendantDir 10 (Promise.new())
+    waitForFastLeakExit remaining =
+      alive = IO.Process.call "/usr/bin/pgrep" ["-f", "cantor-worker-fast-leak-60"] == 0
+      if not alive then true
+      else if remaining == 0 then false
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        waitForFastLeakExit (remaining - 1)
+    fastLeakStopped = waitForFastLeakExit 100
+    _ =
+      if fastLeakStopped then ()
+      else
+        _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-worker-fast-leak-60"]
+        ()
+    fastLeakOk = match fastLeaked with
+      cantor.ProcOutcome.ProcOutcome 0 out _ -> out == Bytes.empty && fastLeakStopped
+      _ -> false
+    -- Deliberately detach a pipe owner from the Action's process group. The platform cannot always
+    -- kill it, but closing the capture handles at the deadline must still let the worker finish.
+    detachCommand =
+      if FilePath.exists (FilePath "/usr/bin/setsid") then
+        "/usr/bin/setsid /bin/sh -c 'trap \"\" TERM; while :; do :; done' & # cantor-worker-detached-leak-60"
+      else
+        "set -m 2>/dev/null; (trap '' TERM; while :; do :; done) & # cantor-worker-detached-leak-60"
+    detached = cantor.proc.runCancellable [] ["/bin/sh", "-c", detachCommand] [] descendantDir 2 (Promise.new())
+    _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-worker-detached-leak-60"]
+    detachedDrainOk = match detached with
+      cantor.ProcOutcome.ProcOutcome 124 _ _ -> true
+      _ -> false
     cantor.worker.rmrf descendantDir
     escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
     nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
@@ -74,6 +106,8 @@ cantor.tests.worker = do
     , cantor.test.check "missing declared output is a failure" (cantor.test.exitOf missingOut == 1)
     , cantor.test.check "timeout kills the command (exit 124)" (cantor.test.exitOf timedOut == 124)
     , cantor.test.check "cancellation kills TERM-resistant descendants that hold the output pipes" (descendantStarted && descendantCancelledOk && descendantStopped)
+    , cantor.test.check "cleanup catches descendants whose direct parent exits immediately" fastLeakOk
+    , cantor.test.check "a detached pipe owner cannot block completion beyond the timeout" detachedDrainOk
     , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
     , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
     ]

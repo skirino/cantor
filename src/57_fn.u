@@ -1,11 +1,9 @@
 use lib.base
 
--- Spike (cantor-olk, docs/development/spikes/unison-function-actions.md): a Unison function as an Action.
--- The function `Text -> [Text]` is published to unison-objects/ with its code closure (cantor.uo.publish) and
--- an Action names it by the digest of its envelope; whoever runs the Action loads it (fetching the code that
--- its process lacks), applies it to the content of the Action's input file `in` and writes the lines to `out`.
--- No process is started and nothing but the typed function runs: the type of the entry point is the
--- permission (no IO, only Exception for a failed load).
+-- A Unison function as an Action. The function `Text -> [Text]` is published to unison-objects/ with
+-- its code closure (cantor.uo.publish), and an Action names it by the digest of its envelope.
+-- Execution is deliberately outside the worker: the serialized value and code are not a type or effect
+-- security boundary (docs/spec/execution/action-semantics.md).
 
 cantor.fn.marker : Text
 cantor.fn.marker = "cantor:fn"
@@ -58,11 +56,37 @@ cantor.fn.spec : cantor.Digest -> cantor.ArtifactRef -> Text -> cantor.ActionSpe
 cantor.fn.spec fnDigest input platform =
   cantor.ActionSpec.ActionSpec [cantor.fn.marker, cantor.Digest.toHex fnDigest] [("in", input)] ["out"] [] platform false 60
 
--- Loads the function and runs it on `inPath`, writing `outPath`; returns the number of lines.
-cantor.fn.runFile : cantor.Store -> Text -> Text -> Text ->{IO, Exception} Nat
+-- The installed worker path is available in embedded/unit-test processes too. A directly started
+-- worker without that setting discovers its own path through /proc (Linux) or ps (macOS).
+cantor.fn.workerExecutable : '{IO, Exception} Text
+cantor.fn.workerExecutable = do
+  found = match catch do IO.getEnv "CANTOR_WORKER_BIN" with
+    Right path | path != "" -> path
+    _ ->
+      command = "if [ -e /proc/$PPID/exe ]; then readlink /proc/$PPID/exe; else ps -p $PPID -o comm=; fi"
+      (code, out, err) = cantor.proc.runInherit "/bin/sh" ["-c", command]
+      if code == 0 && Text.trim out != "" then Text.trim out
+      else cantor.fail ("cannot locate cantor-worker; set CANTOR_WORKER_BIN: " ++ err)
+  if FilePath.exists (FilePath found) then cantor.repo.realpath found
+  else cantor.fail ("cantor-worker is not a file: " ++ found)
+
+-- Copies exactly one function closure into a fresh local store, without applying the function. This
+-- runs in a loader child, not in the worker: deserialization and code installation of an untrusted
+-- object must be just as contained as applying the function. The caller gives the source store only
+-- read-only access and the destination lives inside that child's sandbox.
+cantor.fn.stage : cantor.Store -> cantor.Store -> cantor.Digest ->{IO, Exception} ()
+cantor.fn.stage source destination expected =
+  f : Text -> [Text]
+  f = cantor.uo.loadWithCaching false source cantor.fn.tag expected
+  actual = cantor.uo.publish destination cantor.fn.tag f
+  if cantor.Digest.toHex actual != cantor.Digest.toHex expected then
+    cantor.fail "function digest changed while staging its closure"
+  else ()
+
+-- Runs the function from an already staged local store, reading `inPath` and writing `outPath`.
+cantor.fn.runFile : cantor.Store -> Text -> Text -> Text ->{IO, Exception} ()
 cantor.fn.runFile store hex inPath outPath =
   f : Text -> [Text]
   f = cantor.uo.load store cantor.fn.tag (cantor.fn.digestOfHex hex)
   lines = f (Text.fromUtf8 (FilePath.readFile (FilePath inPath)))
   FilePath.writeFileUtf8 (FilePath outPath) (Text.join "\n" lines ++ "\n")
-  List.size lines

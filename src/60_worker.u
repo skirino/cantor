@@ -41,49 +41,79 @@ cantor.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Excep
 cantor.proc.run wrapper argv env cwd timeoutSeconds =
   cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds (IO.concurrent.Promise.new())
 
+cantor.proc.deadlineAfter : Nat ->{IO, Exception} Int
+cantor.proc.deadlineAfter timeoutSeconds =
+  now = Duration.countMicrosecondsInt (Clock.monotonic())
+  now Int.+ Nat.toInt (timeoutSeconds * 1000000)
+
 -- Like run; the command is killed when `cancel` is written (exit code 143).
 cantor.proc.runCancellable : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
 cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
-  -- Keep this shell as the parent while the Action runs: when the timeout kills it, its trap also
-  -- kills descendants which otherwise keep the captured stdout/stderr pipes open. Record the tree
-  -- before TERM, because a surviving orphan is no longer reachable through its original parent.
-  script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; child=; trap 'pids=$(tree_pids \"$child\"); for p in $pids; do kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; exit 143' TERM INT; \"$@\" & child=$!; wait $child"
-  envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
-  -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
-  -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.
-  args = ["-c", script, "sh", cwd] ++ wrapper ++ ["/usr/bin/env", "-i"] ++ envArgs ++ argv
-  (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" args
-  Handle.close stdin
-  po = IO.concurrent.Promise.new()
-  pe = IO.concurrent.Promise.new()
-  finished = IO.concurrent.Promise.new()
-  timedOut = IO.concurrent.Promise.new()
-  cancelled = IO.concurrent.Promise.new()
-  cantor.proc.drainInto stdout po
-  cantor.proc.drainInto stderr pe
-  _ = IO.concurrent.fork do
-    watch waited =
-      if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
-      else if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then
-        IO.concurrent.Promise.write_ cancelled ()
-        IO.Process.kill p
-      else if waited >= timeoutSeconds * 1000000 then
-        IO.concurrent.Promise.write_ timedOut ()
-        IO.Process.kill p
-      else
-        IO.concurrent.sleepMicroseconds 50000
-        watch (waited + 50000)
-    _ = catch do watch 0
-    ()
-  code = IO.Process.wait p
-  IO.concurrent.Promise.write_ finished ()
-  out = IO.concurrent.Promise.read po
-  err = IO.concurrent.Promise.read pe
-  exitCode =
-    if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) then 143
-    else if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124
-    else code
-  cantor.ProcOutcome.ProcOutcome exitCode out err
+  deadline = cantor.proc.deadlineAfter timeoutSeconds
+  cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel
+
+-- `deadline` is a monotonic-clock microsecond reading. Function Actions use this form for both their
+-- children, so loader setup and execution cannot each receive a fresh timeout or exceed it by rounding.
+cantor.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
+  cancelledBeforeStart = Optional.isSome (IO.concurrent.Promise.tryRead cancel)
+  expiredBeforeStart = Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline
+  if cancelledBeforeStart then cantor.ProcOutcome.ProcOutcome 143 Bytes.empty Bytes.empty
+  else if expiredBeforeStart then cantor.ProcOutcome.ProcOutcome 124 Bytes.empty Bytes.empty
+  else
+    -- setsid gives Linux commands a process group; job control does the same on macOS shells without
+    -- setsid. A group includes already-reparented descendants and remains killable after the direct
+    -- command exits. Fall back to a parent-tree snapshot only where neither facility is available.
+    script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; grouped=0; cleanup_group() { if /bin/kill -TERM -- \"-$child\" 2>/dev/null; then (sleep 1; /bin/kill -KILL -- \"-$child\" 2>/dev/null) & killer=$!; wait \"$killer\"; fi; }; cleanup_tree() { pids=$(tree_pids \"$child\"); for p in $pids; do /bin/kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do /bin/kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; }; cleanup() { if [ \"$grouped\" = 1 ]; then cleanup_group; else cleanup_tree; fi; }; child=; trap 'cleanup; exit 143' TERM INT; if command -v setsid >/dev/null 2>&1; then grouped=1; setsid \"$@\" & child=$!; else if set -m 2>/dev/null; then grouped=1; \"$@\" & child=$!; set +m 2>/dev/null || :; else \"$@\" & child=$!; fi; fi; wait \"$child\"; rc=$?; cleanup; exit \"$rc\""
+    envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
+    -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
+    -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.
+    args = ["-c", script, "sh", cwd] ++ wrapper ++ ["/usr/bin/env", "-i"] ++ envArgs ++ argv
+    (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" args
+    Handle.close stdin
+    po = IO.concurrent.Promise.new()
+    pe = IO.concurrent.Promise.new()
+    processFinished = IO.concurrent.Promise.new()
+    finished = IO.concurrent.Promise.new()
+    timedOut = IO.concurrent.Promise.new()
+    cancelled = IO.concurrent.Promise.new()
+    cantor.proc.drainInto stdout po
+    cantor.proc.drainInto stderr pe
+    _ = IO.concurrent.fork do
+      stop outcome =
+        IO.concurrent.Promise.write_ outcome ()
+        if Optional.isSome (IO.concurrent.Promise.tryRead processFinished) then () else IO.Process.kill p
+      watch recurse =
+        if Optional.isSome (IO.concurrent.Promise.tryRead finished) then ()
+        else if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then stop cancelled
+        else if Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline then stop timedOut
+        else
+          IO.concurrent.sleepMicroseconds 50000
+          watch ()
+      _ = catch do watch ()
+      ()
+    code = IO.Process.wait p
+    IO.concurrent.Promise.write_ processFinished ()
+    collect recurse =
+      abandoned =
+        ( Optional.getOrElse Bytes.empty (IO.concurrent.Promise.tryRead po)
+        , Optional.getOrElse Bytes.empty (IO.concurrent.Promise.tryRead pe) )
+      if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) || Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then abandoned
+      else match (IO.concurrent.Promise.tryRead po, IO.concurrent.Promise.tryRead pe) with
+        (Some out, Some err) ->
+          IO.concurrent.Promise.write_ finished ()
+          (out, err)
+        _ ->
+          -- Do not wait on a pipe owned by a descendant that escaped the execution group after the
+          -- deadline or cancellation. Its OS-level teardown is deliberately a separate host concern.
+          IO.concurrent.sleepMicroseconds 50000
+          collect ()
+    (out, err) = collect ()
+    exitCode =
+      if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) then 143
+      else if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124
+      else code
+    cantor.ProcOutcome.ProcOutcome exitCode out err
 
 -- ---------------------------------------------------------------------------------------------
 -- Executing an Action object against the store.
@@ -161,7 +191,12 @@ cantor.bwrap.guestDir = "/sandbox"
 
 -- The sandbox directory `host` is bound at `guest`; `inputs` are paths relative to it that are bound read-only.
 cantor.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
-cantor.bwrap.argsAt host guest inputs network =
+cantor.bwrap.argsAt host guest inputs network = cantor.bwrap.argsAtWithAccess host guest inputs [] [] network
+
+-- Extra read-only host paths used by the isolated Function Action loader and its executable. The
+-- paths are deliberately explicit: granting a store or executable must not make the whole host visible.
+cantor.bwrap.argsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
+cantor.bwrap.argsAtWithAccess host guest inputs readPaths executables network =
   base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
@@ -169,7 +204,8 @@ cantor.bwrap.argsAt host guest inputs network =
     , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
   writable = ["--bind", host, guest]
   readOnly = List.flatMap (p -> ["--ro-bind", host ++ "/" ++ p, guest ++ "/" ++ p]) inputs
-  base ++ net ++ system ++ writable ++ readOnly ++ ["--chdir", guest, "--"]
+  bind p = ["--ro-bind", p, p]
+  base ++ net ++ system ++ writable ++ readOnly ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", guest, "--"]
 
 cantor.bwrap.args : Text -> [Text] -> Boolean -> [Text]
 cantor.bwrap.args dir inputPaths network =
@@ -199,7 +235,10 @@ cantor.sandbox.quote p =
   else "\"" ++ p ++ "\""
 
 cantor.sandbox.profile : Text -> [Text] -> Boolean ->{Exception} Text
-cantor.sandbox.profile dir inputPaths network =
+cantor.sandbox.profile dir inputPaths network = cantor.sandbox.profileWithAccess dir inputPaths [] [] network
+
+cantor.sandbox.profileWithAccess : Text -> [Text] -> [Text] -> [Text] -> Boolean ->{Exception} Text
+cantor.sandbox.profileWithAccess dir inputPaths readPaths executables network =
   q = cantor.sandbox.quote
   base =
     [ "(version 1)"
@@ -208,9 +247,65 @@ cantor.sandbox.profile dir inputPaths network =
     , "(allow file-write* (subpath " ++ q dir ++ ") (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))"
     , "(deny file-read-data (subpath \"/Users\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/opt\") (subpath \"/usr/local\") (subpath \"/Volumes\"))"
     , "(allow file-read-data (subpath " ++ q dir ++ "))" ]
+  readPathsAllowed = List.map (p -> "(allow file-read-data (subpath " ++ q p ++ "))") readPaths
+  executablesAllowed = List.map (p -> "(allow file-read-data (literal " ++ q p ++ "))") executables
   readOnly = List.map (p -> "(deny file-write* (subpath " ++ q p ++ "))") inputPaths
   net = if network then [] else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
-  Text.join "\n" (base ++ readOnly ++ net) ++ "\n"
+  Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ net) ++ "\n"
+
+cantor.worker.functionReservedEnv : [Text]
+cantor.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION"]
+
+-- Store settings, rather than user-authored Action environment variables, for the loader child only.
+-- The final Function Action child receives no remote configuration or credentials.
+cantor.worker.functionTransportEnv : '{IO} [(Text, Text)]
+cantor.worker.functionTransportEnv = do
+  value name = match catch do IO.getEnv name with
+    Right v -> [(name, v)]
+    Left _ -> []
+  List.flatMap value (List.drop 1 cantor.worker.functionReservedEnv)
+
+cantor.worker.functionWrapper : Text -> Text -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.worker.functionWrapper sandbox executable readOnlyRelative readPaths network =
+  if cantor.sandbox.available() then
+    real = cantor.fs.realpath sandbox
+    inputPaths = List.map (p -> real ++ "/" ++ p) readOnlyRelative
+    profileFile = sandbox ++ (if List.isEmpty readPaths then "/.fn-run.sb" else "/.fn-stage.sb")
+    profile = cantor.sandbox.profileWithAccess real inputPaths readPaths [executable] network
+    FilePath.writeFileUtf8 (FilePath profileFile) profile
+    [cantor.sandbox.exe, "-f", profileFile]
+  else if cantor.bwrap.available() then
+    real = cantor.fs.realpath sandbox
+    args = cantor.bwrap.argsAtWithAccess real cantor.bwrap.guestDir readOnlyRelative readPaths [executable] network
+    cantor.bwrap.exe +: args
+  else []
+
+-- Loads a closure into an Action-local store, then applies it from that store without the original
+-- store or network. Both children have a 1 GiB runtime heap and share one timeout/cancellation scope.
+cantor.worker.executeFunction :
+  cantor.Store -> Text -> Text -> [(Text, cantor.Digest)] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFunction store hex visible inputs env sandbox timeout cancel =
+  executable = cantor.fn.workerExecutable()
+  sourceRoot = cantor.fs.realpath (cantor.Store.root store)
+  stagedRoot = visible ++ "/.fn-store"
+  inputPath = visible ++ "/in"
+  outputPath = visible ++ "/out"
+  -- GHCRTS, unlike +RTS ... -RTS arguments, does not leak into the worker's IO.getArgs CLI parser.
+  -- Reserved Action variables cannot replace the runtime limit or the source store's loader settings.
+  limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
+  remote = Optional.isSome (cantor.Store.remote store)
+  transport = if remote then cantor.worker.functionTransportEnv() else []
+  deadline = cantor.proc.deadlineAfter timeout
+  stageWrapper = cantor.worker.functionWrapper sandbox executable [] [sourceRoot] remote
+  stageArgv = [executable, "--stage-fn", sourceRoot, stagedRoot, hex]
+  staged = cantor.proc.runCancellableUntil stageWrapper stageArgv (limitedEnv ++ transport) sandbox deadline cancel
+  match staged with
+    cantor.ProcOutcome.ProcOutcome 0 out err ->
+      runWrapper = cantor.worker.functionWrapper sandbox executable (List.map (cases (p, _) -> p) inputs ++ [".fn-store"]) [] false
+      runArgv = [executable, "--run-fn", stagedRoot, hex, inputPath, outputPath]
+      outcome = cantor.proc.runCancellableUntil runWrapper runArgv limitedEnv sandbox deadline cancel
+      match outcome with cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
+    cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
 
 cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
 cantor.worker.execute store = cantor.worker.executeCancellable store (IO.concurrent.Promise.new())
@@ -250,10 +345,7 @@ cantor.worker.executeCancellable store cancel = cases
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
         [marker, hex] | marker == cantor.fn.marker ->
-          -- a Unison function as an Action (spike cantor-olk): run in this process, no command, no sandbox
-          match catch do cantor.fn.runFile store hex (sandbox ++ "/in") (sandbox ++ "/out") with
-            Right _ -> (0, Bytes.empty, Bytes.empty)
-            Left (Failure _ msg _) -> (1, Bytes.empty, Text.toUtf8 ("cantor fn: " ++ msg ++ "\n"))
+          cantor.worker.executeFunction store hex visible inputs fullEnv sandbox timeout cancel
         _ -> match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
           cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out

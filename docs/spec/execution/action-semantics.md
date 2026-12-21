@@ -27,6 +27,16 @@ What is passed to the broker is not the inline payload of the whole ActionSpec b
 
 The [Action Cache key](../caching/action-cache-identity.md) is the Action key above and uses a stable canonical representation intended for long-term storage. The object references and definition hashes used to distribute type definitions are not treated as identical to the long-term Action identity.
 
+## Function Actions
+
+A plan may declare a Unison function as its Action. The build tool publishes the function and its code closure, but the resolved Action object remains data: it contains only the function envelope's digest and its declared inputs and outputs.
+
+- Serialized Unison values, code closures, and their declared entry-point type are **not a type or effect security boundary**. The worker must treat both repository-authored and externally supplied functions as untrusted code. There is no trusted in-process execution exception for code originating in the repository's own build.
+- The worker executes every Function Action in a separate child process. Loading or deserializing untrusted code must not occur in the worker process either. A crash, fatal runtime error, or exhausted memory allowance in either the loader or the function's execution child is an unsuccessful Action, not a worker crash, and the worker remains able to serve subsequent Actions.
+- Before the function runs, its required closure is staged into an Action-local object store. The function execution child sees only that store, its declared inputs, and its writable execution area. The staged store and inputs are read-only, it receives no remote-store credentials, and external network access remains disabled by its Action network policy. Only the loader may use the configured store connection and may not apply the loaded function.
+- Timeout and cancellation cover closure staging and execution together, including output collection. Process cleanup covers descendants in each child's execution group. A descendant that deliberately detaches into another session or process group is killed only where the host provides subtree containment, but it must not be able to keep the Action waiting for output collection beyond timeout or cancellation. The memory allowance applies independently to each child.
+- A timeout, cancellation, crash, or memory-limit failure produces no cacheable successful ActionResult. The mechanism used to establish the memory ceiling is an execution-runtime concern and does not change the function's declaration or input identity.
+
 ## timeout
 
 Every Action has a timeout. A default timeout is also applied to Actions for which the rule does not specify one. The default value is decided in the [design](../../design/execution/action-spec.md). A rule can override the default per Action.

@@ -681,10 +681,10 @@ cantor.worker.main = do
       (host, port) = cantor.net.splitEndpoint endpoint
       token = if fromStdin then Text.trim (cantor.pool.readLine Handle.stdIn) else cantor.broker.envToken "CANTOR_WORKER_TOKEN"
       cantor.worker.connectLoopWith (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
+    ["--stage-fn", sourceRoot, destinationRoot, hex] ->
+      cantor.fn.stage (cantor.Store.open sourceRoot) (cantor.Store.local destinationRoot) (cantor.fn.digestOfHex hex)
     ["--run-fn", root, hex, inPath, outPath] ->
-      -- the spike of cantor-olk: run one published function on a file, in this process (which lacks its code)
-      n = cantor.fn.runFile (cantor.Store.open root) hex inPath outPath
-      printLine ("lines: " ++ Nat.toText n)
+      cantor.fn.runFile (cantor.Store.local root) hex inPath outPath
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin]"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]
