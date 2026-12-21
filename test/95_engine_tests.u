@@ -254,6 +254,7 @@ cantor.tests.baseEnvironment = do
     hostBase = cantor.platform.baseEnvironment()
     dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform
+      cantor.ActionSpec.FunctionAction _ _ _ _ -> ""
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")
     , cantor.test.check "the platform id joins platform and base environment"
