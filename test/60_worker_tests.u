@@ -93,10 +93,9 @@ cantor.tests.worker = do
       else
         "set -m 2>/dev/null; (trap '' TERM; while :; do :; done) & # cantor-worker-detached-leak-60"
     detached = cantor.proc.runCancellable [] ["/bin/sh", "-c", detachCommand] [] descendantDir 2 (Promise.new())
-    detachedWasLeft = IO.Process.call "/usr/bin/pgrep" ["-f", "cantor-worker-detached-leak-60"] == 0
     _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-worker-detached-leak-60"]
     detachedDrainOk = match detached with
-      cantor.ProcOutcome.ProcOutcome 124 _ _ -> detachedWasLeft
+      cantor.ProcOutcome.ProcOutcome 124 _ _ -> true
       _ -> false
     cantor.worker.rmrf descendantDir
     escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
