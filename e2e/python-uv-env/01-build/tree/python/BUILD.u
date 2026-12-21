@@ -12,8 +12,7 @@ uvTool = do
 
 environment : '{cantor.Build} cantor.TargetSpec
 environment = do
-  script = Text.join "\n"
-    [ "set -eu"
+  script = Text.join "\n" [ "set -eu"
     , "work=$PWD/work"
     , "/bin/mkdir -p \"$work/project\""
     , "/bin/cp pyproject.toml uv.lock \"$work/project/\""
@@ -34,8 +33,7 @@ environment = do
 
 validate : '{cantor.Build} cantor.TargetSpec
 validate = do
-  assertion = Text.join " "
-    [ "import pathlib, six, sys;"
+  assertion = Text.join " " [ "import pathlib, six, sys;"
     , "root = pathlib.Path(sys.prefix).resolve();"
     , "executable = pathlib.Path(sys.executable).resolve();"
     , "module = pathlib.Path(six.__file__).resolve();"
@@ -50,8 +48,7 @@ validate = do
     , "assert all(p == root or root in p.parents for p in paths), paths;"
     , "print(\"CPython 3.13.17; six 1.17.0; relocated direct prefix\")"
     ]
-  script = Text.join "\n"
-    [ "set -eu"
+  script = Text.join "\n" [ "set -eu"
     , "test ! -e relocated-python/pyvenv.cfg"
     , "./relocated-python/bin/python3.13 -I -c '" ++ assertion ++ "' > validation.txt"
     ]
