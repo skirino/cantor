@@ -26,11 +26,10 @@ mkdir -p "$work/ctx"
 # UCM on Linux bundles a Linux executable from the same codebase. The codebase goes in as a tar
 # stream and the executable comes out on stdout: a bind mount is not used because a directory just
 # written on the host is not reliably visible in the VM (virtiofs), and SQLite dislikes it anyway.
-# (from a copy: other stages of ci.sh use the codebase at the same time, and tar fails on a file that changes)
+# (from a snapshot: other stages of ci.sh use the codebase at the same time)
 snap="$work/snapshot"
 mkdir -p "$snap"
-cp -R "$DEV/codebase" "$snap/codebase"
-rm -f "$snap/codebase/.unison/v2/unison.lockfile"
+"$ROOT/scripts/codebase_snapshot.sh" "$DEV/codebase" "$snap/codebase"
 tar -C "$snap" -cf - codebase | docker run --rm -i "$BASE" sh -c \
   'tar -C /tmp -xf - && ucm -C /tmp/codebase bundle cantor/main:cantor.worker.main /tmp/cantor-worker >&2 && cat /tmp/cantor-worker' \
   > "$work/ctx/cantor-worker"

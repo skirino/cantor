@@ -57,6 +57,7 @@ bg "$ROOT/scripts/remote_tree_pack_test.sh"
 bg "$ROOT/scripts/fn_action_test.sh"
 bg "$ROOT/scripts/miniflare_broker_test.sh"
 bg "$ROOT/scripts/concurrent_builds_test.sh"
+bg "$ROOT/scripts/codebase_snapshot_test.sh"
 # opt-in: needs docker and the Linux worker image (a few minutes)
 if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then bg "$ROOT/scripts/linux_ci.sh"; fi
 wait
