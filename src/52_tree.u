@@ -207,11 +207,13 @@ cantor.tree.pack.readChunkNat store state =
     Some (n, trailing) -> if Bytes.size trailing == 0 then (n, rest) else cantor.fail "tree pack: invalid length"
     None -> cantor.fail "tree pack: truncated length"
 
-cantor.tree.pack.readChunkText : cantor.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Text, (Bytes, Nat, [(cantor.Digest, Nat)]))
-cantor.tree.pack.readChunkText store state =
+cantor.tree.pack.readChunkMagic : cantor.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Text, (Bytes, Nat, [(cantor.Digest, Nat)]))
+cantor.tree.pack.readChunkMagic store state =
   (size, withLength) = cantor.tree.pack.readChunkNat store state
-  (bytes, rest) = cantor.tree.pack.takeChunkBytes store withLength size
-  (Text.fromUtf8 bytes, rest)
+  if size != Bytes.size (Text.toUtf8 cantor.tree.pack.magic) then cantor.fail "tree pack: not a tree pack"
+  else
+    (bytes, rest) = cantor.tree.pack.takeChunkBytes store withLength size
+    (Text.fromUtf8 bytes, rest)
 
 cantor.fs.fileDigestCommand : Text -> [(Text, [Text])]
 cantor.fs.fileDigestCommand path =
@@ -252,7 +254,7 @@ cantor.tree.pack.installChunked store entries index =
   -- Do not let a partially decoded pack become a complete trusted local tree after a later failure.
   result = catch do
     initial = (Bytes.empty, total, chunks)
-    (magic, counted) = cantor.tree.pack.readChunkText store initial
+    (magic, counted) = cantor.tree.pack.readChunkMagic store initial
     if magic != cantor.tree.pack.magic then cantor.fail "tree pack: not a tree pack"
     else
       (count, body) = cantor.tree.pack.readChunkNat store counted

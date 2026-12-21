@@ -130,6 +130,33 @@ class Handler(BaseHTTPRequestHandler):
             saved[object_key] = index
             objects[new_key] = changed
             objects[object_key] = index[:pos] + new_digest + index[pos + 32:]
+        elif operation == "__test-oversized-magic":
+            # Declare an enormous stream-magic length without changing chunk-level integrity.
+            index = objects[object_key]
+            magic_size = int.from_bytes(index[:8], "big")
+            if index[8:8 + magic_size] != b"cantor-tree-pack-index-v2":
+                return self.reply(400)
+            pos = 8 + magic_size + 8
+            count = int.from_bytes(index[pos:pos + 8], "big")
+            pos += 8
+            digest_size = int.from_bytes(index[pos:pos + 8], "big")
+            pos += 8
+            if count == 0 or digest_size != 32:
+                return self.reply(400)
+            old_digest = index[pos:pos + 32]
+            old_key = "pack-chunks/%s/%s" % (old_digest.hex()[:2], old_digest.hex())
+            if old_key not in objects:
+                return self.reply(404)
+            body = objects[old_key]
+            stream_magic = b"cantor-tree-pack-v1"
+            if body[8:8 + len(stream_magic)] != stream_magic:
+                return self.reply(400)
+            changed = (2**64 - 1).to_bytes(8, "big") + body[8:]
+            new_digest = hashlib.sha256(changed).digest()
+            new_key = "pack-chunks/%s/%s" % (new_digest.hex()[:2], new_digest.hex())
+            saved[object_key] = index
+            objects[new_key] = changed
+            objects[object_key] = index[:pos] + new_digest + index[pos + 32:]
         elif operation == "__test-trailing":
             # Add one logical byte after the final member while keeping the index internally valid.
             index = objects[object_key]

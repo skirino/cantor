@@ -166,6 +166,19 @@ fi
 grep -q 'restored content does not match digest' "$work/corrupt-member.out" || { echo "FAIL: member-digest diagnostic missing" >&2; cat "$work/corrupt-member.out"; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$index_key" >/dev/null
 
+# A corrupt stream length must be rejected from the fixed-size magic header without reading later chunks.
+/usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-oversized-magic/$index_key" >/dev/null
+rm -rf cantor-out
+before=$(wc -l < "$work/s3.log")
+if CANTOR_TREE_PACKS=1 CANTOR_STORE="$work/store-oversized-magic" "$DEV/bin/cantor" build //pack:packed > "$work/oversized-magic.out" 2>&1; then
+  echo "FAIL: an oversized stream-magic length was accepted" >&2; exit 1
+fi
+tail -n "+$((before + 1))" "$work/s3.log" > "$work/oversized-magic.requests"
+grep -q 'tree pack: not a tree pack' "$work/oversized-magic.out" || { echo "FAIL: oversized-magic diagnostic missing" >&2; cat "$work/oversized-magic.out"; exit 1; }
+chunk_reads="$(awk '/^GET pack-chunks\/.* 200$/ {n++} END {print n+0}' "$work/oversized-magic.requests")"
+[ "$chunk_reads" = 1 ] || { echo "FAIL: oversized magic caused $chunk_reads chunk reads instead of 1" >&2; cat "$work/oversized-magic.requests"; exit 1; }
+/usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$index_key" >/dev/null
+
 # A syntactically valid stream with trailing data must not become a hit after its members were staged.
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-trailing/$index_key" >/dev/null
 rm -rf cantor-out
@@ -196,7 +209,7 @@ fi
 grep -q 'chunk is not in the store' "$work/missing-chunk.out" || { echo "FAIL: missing-chunk diagnostic missing" >&2; cat "$work/missing-chunk.out"; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$chunk_key" >/dev/null
 
-for store in store-corrupt-member store-trailing store-corrupt store-missing-chunk; do
+for store in store-corrupt-member store-oversized-magic store-trailing store-corrupt store-missing-chunk; do
   leftovers="$(find "$work/$store/pack-staging" -mindepth 1 -print -quit)"
   [ -z "$leftovers" ] || { echo "FAIL: rejected restore left staged data in $store: $leftovers" >&2; exit 1; }
 done
