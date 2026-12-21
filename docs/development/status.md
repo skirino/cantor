@@ -50,7 +50,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 **Later**
 - Toolchains: a Python environment from a lockfile (form (b)), archives from `mise.lock` extracted by a rule, large downloads streamed to disk, proxies and credentials for fetching.
 - Isolation gaps: macOS `TMPDIR` per worker, network namespace, a Linux x86_64 host (cantor-woa).
-- Pipelining: Actions of a frozen partial graph starting while other packages are still being loaded (the whole closure is loaded first).
+- Pipelining: not worthwhile on the measured cold 30-package build (optimistic saving 13%; [measurement and decision](spikes/graph-load-pipelining.md)). Revisit only with a profile where uncached Actions dominate package loading.
 - Hermit and ExecutionPolicy (cantor-des).
 - An optional Linux job in `scripts/ci.sh` (cantor-xod).
 - Limits of dynamic graph expansion: a statically declared target cannot depend on an added one; no separate cache for expansion results.

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Baseline for cantor-it2: separate cold package loading from Action execution in a repository whose
+# packages have three dependent, short Actions each. A cold query has the same compile/load work as a
+# cold build but runs no Actions. The warm --cache=off build then measures execution/materialization
+# without BUILD.u compilation. See docs/development/spikes/graph-load-pipelining.md.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+"$ROOT/scripts/dev.sh" build >/dev/null
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+export CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+CANTOR="$DEV/bin/cantor"
+N="${1:-30}"
+TRIALS="${2:-3}"
+
+now() { python3 -c 'import time; print(time.time())'; }
+elapsed() { python3 -c "print(f'{$2 - $1:.2f}')"; }
+run() {
+  local log="$1"
+  shift
+  "$@" >"$log" 2>&1 || { cat "$log" >&2; return 1; }
+}
+
+gen_package() {
+  local dir="$1" i="$2"
+  mkdir -p "$dir/p$i"
+  echo "input $i" > "$dir/p$i/input.txt"
+  cat > "$dir/p$i/BUILD.u" <<EOT
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+copy : cantor.TargetSpec
+copy =
+  TargetSpec (Label "//p$i:copy") []
+    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "p$i/input.txt")] ["out.txt"] [] cantor.platform false 60)
+    ["out.txt"] None
+
+upper : cantor.TargetSpec
+upper =
+  TargetSpec (Label "//p$i:upper") [Label "//p$i:copy"]
+    (ActionSpec ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < in.txt > out.txt"] [("in.txt", OutputRef (Label "//p$i:copy") "out.txt")] ["out.txt"] [] cantor.platform false 60)
+    ["out.txt"] None
+
+twice : cantor.TargetSpec
+twice =
+  TargetSpec (Label "//p$i:twice") [Label "//p$i:upper"]
+    (ActionSpec ["/bin/sh", "-c", "/bin/cat in.txt in.txt > out.txt"] [("in.txt", OutputRef (Label "//p$i:upper") "out.txt")] ["out.txt"] [] cantor.platform false 60)
+    ["out.txt"] None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [copy, upper, twice]
+EOT
+}
+
+printf '%-6s %12s %12s %14s %10s\n' trial cold-query cold-build warm-actions warm-hit
+for trial in $(seq 1 "$TRIALS"); do
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  : > "$work/cantor.toml"
+  for i in $(seq 1 "$N"); do gen_package "$work" "$i"; done
+  export CANTOR_STORE="$work/.store"
+  cd "$work"
+  t0=$(now)
+  run "$work/query.out" "$CANTOR" query validate
+  t1=$(now)
+  rm -rf "$CANTOR_STORE" "$work/cantor-out"
+  t2=$(now)
+  run "$work/build.out" "$CANTOR" build //...
+  t3=$(now)
+  t4=$(now)
+  run "$work/actions.out" "$CANTOR" build --cache=off //...
+  t5=$(now)
+  t6=$(now)
+  run "$work/hit.out" "$CANTOR" build //...
+  t7=$(now)
+  printf '%-6s %12s %12s %14s %10s\n' "$trial" "$(elapsed "$t0" "$t1")" "$(elapsed "$t2" "$t3")" "$(elapsed "$t4" "$t5")" "$(elapsed "$t6" "$t7")"
+  cd "$ROOT"
+  rm -rf "$work"
+done
