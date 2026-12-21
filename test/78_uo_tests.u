@@ -13,11 +13,18 @@ cantor.tests.unisonObjects = do
     fixtureValue = cantor.fixture.hex "000000040001210035f68c8116b423680726a43fc484af63667d66d4ce692a85df8211b6c4b41c5200000000000000000000"
     fixtureCode = cantor.fixture.hex "0000000403010501014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f500000000000000000002030036233030717664333431327171323671303734716933766834346c74686d63766236716a373669616b357275313133646d346d6765353401014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f500000000000000000002030401c10100000004020007426f6f6c65616e01406acc785c9b538f6c14b406af7bc14b1f7763a11b361e0fec0fb205d2b866ef8c541e8a413225bf80ba03cee0266a42e443f0066296c5c138779a74adc6690251000200054e61742e3c01210020dbba394228744cab27c7ce96aaf72b643f26ab3af94484aa38f92a18e3f6cb000001010a01010c01000000000000000a0b000101010301000201000b00020101060004000100000a01010703036269670303010002030001030301010102030101010000010140002ff1530b43f210e9b4d9ca0dd7397a02c6a925b0f40bcb119873facef3a93638eb71fe43eb8b24067b0a463cbb8f1c330d48363d36bee261e97e2798f4cd020000000000000000000001014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f50000000000000000000203000723234e61742e3c01014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f50000000000000000000203040112000000040000000201010305008b02010000010140002ff1530b43f210e9b4d9ca0dd7397a02c6a925b0f40bcb119873facef3a93638eb71fe43eb8b24067b0a463cbb8f1c330d48363d36bee261e97e2798f4cd020000000000000000000001014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f50000000000000000000203003623303067646e65687038386b37386a35623476337374356c6175736c6d386670366c637466696834346c3873666961676f736672636d01014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f500000000000000000002030401c401000000040101406acc785c9b538f6c14b406af7bc14b1f7763a11b361e0fec0fb205d2b866ef8c541e8a413225bf80ba03cee0266a42e443f0066296c5c138779a74adc66902510002000a4e61742e746f546578740007546578742e2b2b0001010600040002000201010a010107030572656374200b0002010103010001020b000301010301010201000a0101070301200b000401010301010201000301010200050101010a0101070307636972636c65200b0001010103010001010301010201000000010140002ff1530b43f210e9b4d9ca0dd7397a02c6a925b0f40bcb119873facef3a93638eb71fe43eb8b24067b0a463cbb8f1c330d48363d36bee261e97e2798f4cd020000000000000000000001014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f50000000000000000000203000c23234e61742e746f5465787401014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f5000000000000000000020304011000000004000000010103050060010000010140002ff1530b43f210e9b4d9ca0dd7397a02c6a925b0f40bcb119873facef3a93638eb71fe43eb8b24067b0a463cbb8f1c330d48363d36bee261e97e2798f4cd020000000000000000000001014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f5000000000000000000020300092323546578742e2b2b01014015604544d2d9ba1126c31b4f0e72f28299b55469d3556c0816b9b62fb9f59797976af38ba6a925d49b29f06afe4dabe1d1375e5f1a8b8c8b9846e2373ee719f50000000000000000000203040112000000040000000201010305003f02010000010140002ff1530b43f210e9b4d9ca0dd7397a02c6a925b0f40bcb119873facef3a93638eb71fe43eb8b24067b0a463cbb8f1c330d48363d36bee261e97e2798f4cd0200000000000000000000"
     tag = Text.toUtf8 "test"
+    data = ("a", 1, [true, false])
     -- 1. a value of plain data needs no definitions
-    dataKey = cantor.uo.publish store tag ("a", 1, [true, false])
+    dataKey = cantor.uo.publish store tag data
     dataBack : (Text, Nat, [Boolean])
     dataBack = cantor.uo.load store tag dataKey
     dataOk = match dataBack with
+      ("a", 1, [true, false]) -> true
+      _ -> false
+    packedDataKey = cantor.uo.publishClosure store tag data
+    packedDataBack : (Text, Nat, [Boolean])
+    packedDataBack = cantor.uo.load store tag packedDataKey
+    packedDataOk = match packedDataBack with
       ("a", 1, [true, false]) -> true
       _ -> false
     -- 2. another expected type is refused
@@ -31,6 +38,82 @@ cantor.tests.unisonObjects = do
     missingText = match withoutCode with
       Left f -> cantor.failureText f
       Right _ -> ""
+    packedBytes = cantor.uo.closureBytes tag fixtureValue entries
+    sortedEntries = List.sortBy (cases (definition, _, _) -> cantor.Digest.toHex definition) (List.map cantor.uo.closureEntry entries)
+    rawClosure packedEntries =
+      cantor.canon.text cantor.uo.closureMagic
+        Bytes.++ cantor.canon.bytes tag
+        Bytes.++ cantor.canon.bytes fixtureValue
+        Bytes.++ cantor.canon.list cantor.uo.encodeClosureEntry packedEntries
+    duplicateEntries = match sortedEntries with
+      entry +: rest -> entry +: (entry +: rest)
+      [] -> []
+    badCodeEntries = match sortedEntries with
+      (definition, _, codeBytes) +: rest ->
+        (definition, cantor.Digest.ofBytes (Text.toUtf8 "wrong code"), codeBytes) +: rest
+      [] -> []
+    badCodeBytes = rawClosure badCodeEntries
+    packedResults =
+      withStore cases packedStore ->
+        shuffledEntries = List.reverse entries
+        shuffledBytes = cantor.uo.closureBytes tag fixtureValue shuffledEntries
+        packedKey = cantor.uo.putClosure packedStore tag fixtureValue entries
+        shuffledKey = cantor.uo.putClosure packedStore tag fixtureValue shuffledEntries
+        got = cantor.uo.get packedStore packedKey
+        gotOk = match got with
+          Some bytes -> bytes == packedBytes
+          None -> false
+        -- Incomplete input must be rejected before the successful load installs any fixture code.
+        trailing = catch do (cantor.uo.loadClosure tag (packedBytes Bytes.++ Bytes.fromList [0]) : Nat -> Text)
+        duplicate = catch do (cantor.uo.loadClosure tag (rawClosure duplicateEntries) : Nat -> Text)
+        unsorted = catch do (cantor.uo.loadClosure tag (rawClosure (List.reverse sortedEntries)) : Nat -> Text)
+        incompleteBytes = cantor.uo.closureBytes tag fixtureValue (List.drop 1 entries)
+        incomplete = catch do (cantor.uo.loadClosure tag incompleteBytes : Nat -> Text)
+        closureWrongTag = catch do (cantor.uo.loadClosure (Text.toUtf8 "other") packedBytes : Nat -> Text)
+        wrongMagic = catch do (cantor.uo.loadClosure tag (cantor.uo.envelope tag fixtureValue) : Nat -> Text)
+        packedBack : Nat -> Text
+        packedBack = cantor.uo.load packedStore tag packedKey
+        directBack : Nat -> Text
+        directBack = cantor.uo.loadClosure tag packedBytes
+        (findStatus, findOut, _) =
+          cantor.proc.runInherit "/usr/bin/find" [cantor.Store.root packedStore ++ "/unison-objects", "-type", "f"]
+        objectCount = List.size (List.filter (line -> line != "") (Text.split ?\n findOut))
+        deterministic =
+          packedBytes == shuffledBytes
+            && cantor.Digest.toHex packedKey == cantor.Digest.toHex shuffledKey
+            && cantor.Digest.toHex packedKey == cantor.Digest.toHex (cantor.Digest.ofBytes packedBytes)
+        [ check "closure packs have canonical bytes and digests despite shuffled entries" deterministic
+        , check "a packed object can be fetched by its digest" gotOk
+        , check "a packed object loads unknown fixture code and runs" (packedBack 3 == "circle 3" && packedBack 12 == "rect 12 big")
+        , check "a closure pack can be loaded directly from bytes" (directBack 3 == "circle 3" && directBack 12 == "rect 12 big")
+        , check "the packed fixture occupies exactly one unison object" (findStatus == 0 && objectCount == 1)
+        , check "trailing bytes after a closure pack are refused" (Either.isLeft trailing)
+        , check "duplicate closure entries are refused" (Either.isLeft duplicate)
+        , check "unsorted closure entries are refused" (Either.isLeft unsorted)
+        , check "an incomplete closure pack is refused" (Either.isLeft incomplete)
+        , check "a closure pack is refused when another type is expected" (Either.isLeft closureWrongTag)
+        , check "a value with the wrong magic is not accepted as a closure pack" (Either.isLeft wrongMagic)
+        ]
+    outerTamperResults =
+      withStore cases packedStore ->
+        packedKey = cantor.uo.putClosure packedStore tag fixtureValue entries
+        path = cantor.Store.objectPath "unison-objects" packedStore packedKey
+        FilePath.writeFile (FilePath path) (packedBytes Bytes.++ Bytes.fromList [0])
+        outerTampered = catch do (cantor.uo.load packedStore tag packedKey : Nat -> Text)
+        outerText = match outerTampered with
+          Left f -> cantor.failureText f
+          Right _ -> ""
+        [check "outer tampering with a packed object is detected" (Text.contains "content does not match its digest" outerText)]
+    innerDigestResults =
+      withStore cases packedStore ->
+        -- Re-root the malformed pack at its own outer digest so only the inner digest check can reject it.
+        badCodeKey = cantor.Digest.ofBytes badCodeBytes
+        cantor.uo.put packedStore badCodeKey badCodeBytes
+        innerTampered = catch do (cantor.uo.load packedStore tag badCodeKey : Nat -> Text)
+        innerText = match innerTampered with
+          Left f -> cantor.failureText f
+          Right _ -> ""
+        [check "re-rooted packed code with a stale inner digest is refused" (Text.contains "closure code entry does not match its digest" innerText)]
     List.foreach (cases (linkText, code) -> cantor.uo.put store (cantor.uo.codeKey linkText) code) entries
     fetched : Nat -> Text
     fetched = cantor.uo.load store tag fnKey
@@ -39,12 +122,13 @@ cantor.tests.unisonObjects = do
     FilePath.writeFile (FilePath path) (Text.toUtf8 "tampered")
     tampered = catch do (cantor.uo.load store tag dataKey : (Text, Nat, [Boolean]))
     [ check "a value of plain data is published and loaded back" dataOk
+    , check "plain data is published and loaded as one closure pack" packedDataOk
     , check "a value is refused when another type is expected" (Either.isLeft wrongTag)
     , check "a function whose code is not in the store cannot be loaded, and the error says so" (Text.contains "definitions are not in the store" missingText)
     , check "the missing definitions are fetched from the store and the function runs" (fetched 3 == "circle 3" && fetched 12 == "rect 12 big")
     , check "tampered content is detected" (Either.isLeft tampered)
     , check "the closure of the fixture has 5 definitions" (List.size entries == 5)
-    ]
+    ] ++ packedResults ++ outerTamperResults ++ innerDigestResults
 
 cantor.fixture.hex : Text -> Bytes
 cantor.fixture.hex t = match catch do Bytes.fromBase16 (Text.toUtf8 t) with

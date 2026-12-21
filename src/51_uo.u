@@ -4,12 +4,14 @@ use lib.base
 -- (docs/spec/storage/logical-stores.md, docs/design/distribution/definition-loading.md). Same layout and
 -- same place as the cas (local directory, then the remote store when one is configured):
 --   unison-objects/<hex[0:2]>/<hex>
--- A published value is an envelope (magic, a tag that names the expected type, the serialized value)
--- under the digest of the envelope; the code that the value needs is stored per definition, under the
--- digest of the definition's link text, and is fetched by whoever loads the value when it is missing.
+-- Legacy v1 values are an envelope plus per-definition code objects. Function Actions use a v2 pack:
+-- one content-addressed object with the serialized value and its complete canonical code closure.
 
 cantor.uo.envelopeMagic : Text
 cantor.uo.envelopeMagic = "cantor-unison-object-v1"
+
+cantor.uo.closureMagic : Text
+cantor.uo.closureMagic = "cantor-unison-object-v2"
 
 cantor.uo.codeKey : Text -> cantor.Digest
 cantor.uo.codeKey linkText = cantor.Digest.ofBytes (Text.toUtf8 ("code:" ++ linkText))
@@ -70,6 +72,25 @@ cantor.uo.putEnvelope store tag valueBytes =
 cantor.uo.digest : Bytes -> a -> cantor.Digest
 cantor.uo.digest tag x = cantor.Digest.ofBytes (cantor.uo.envelope tag (reflection.Value.serialize_v4 (Value.value x)))
 
+-- A v2 closure object contains the value and every code definition it can need. The definition key
+-- remains the deterministic link-text lookup key; the inner digest gives a direct integrity check,
+-- while the outer object digest authenticates the complete pack.
+cantor.uo.closureEntry : (Text, Bytes) -> (cantor.Digest, cantor.Digest, Bytes)
+cantor.uo.closureEntry = cases (linkText, codeBytes) ->
+  (cantor.uo.codeKey linkText, cantor.Digest.ofBytes codeBytes, codeBytes)
+
+cantor.uo.encodeClosureEntry : (cantor.Digest, cantor.Digest, Bytes) -> Bytes
+cantor.uo.encodeClosureEntry = cases (definition, codeDigest, codeBytes) ->
+  cantor.canon.digest definition Bytes.++ cantor.canon.digest codeDigest Bytes.++ cantor.canon.bytes codeBytes
+
+cantor.uo.closureBytes : Bytes -> Bytes -> [(Text, Bytes)] -> Bytes
+cantor.uo.closureBytes tag valueBytes entries =
+  packed = List.sortBy (cases (definition, _, _) -> cantor.Digest.toHex definition) (List.map cantor.uo.closureEntry entries)
+  cantor.canon.text cantor.uo.closureMagic
+    Bytes.++ cantor.canon.bytes tag
+    Bytes.++ cantor.canon.bytes valueBytes
+    Bytes.++ cantor.canon.list cantor.uo.encodeClosureEntry packed
+
 -- Whether the commit record of a completed publication is present where a worker can load it.
 cantor.uo.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
 cantor.uo.has store key =
@@ -78,6 +99,25 @@ cantor.uo.has store key =
     -- A local plan cache may predate this remote configuration; its local envelope alone does not
     -- make the closure available to another worker.
     Some r -> cantor.s3.has r (cantor.Store.objectKey "unison-objects" key)
+
+-- Publishes one self-contained closure object from an already serialized value and code entries.
+-- Entry order is canonical, so staging and independent publication produce the same object bytes.
+cantor.uo.putClosure : cantor.Store -> Bytes -> Bytes -> [(Text, Bytes)] ->{IO, Exception} cantor.Digest
+cantor.uo.putClosure store tag valueBytes entries =
+  bytes = cantor.uo.closureBytes tag valueBytes entries
+  key = cantor.Digest.ofBytes bytes
+  if cantor.uo.has store key then key
+  else
+    cantor.uo.put store key bytes
+    key
+
+cantor.uo.publishClosure : cantor.Store -> Bytes -> a ->{IO, Exception} cantor.Digest
+cantor.uo.publishClosure store tag x =
+  v = Value.value x
+  valueBytes = reflection.Value.serialize_v4 v
+  pairs = cantor.uo.closure (reflection.Value.dependencies v) []
+  entries = List.map (cases (link, code) -> (Link.Term.toText link, reflection.Code.serialize 4 code)) pairs
+  cantor.uo.putClosure store tag valueBytes entries
 
 -- Publishes a value and the code it depends on. The tag names the type of the value: whoever loads it
 -- states the tag it expects, because `Value.load` does not check types (a value of another type with
@@ -112,6 +152,72 @@ cantor.uo.gatherWithCaching caching store pending acc absent = match pending wit
         c = reflection.Code.deserialize b
         cantor.uo.gatherWithCaching caching store (rest ++ reflection.Code.dependencies c) (acc :+ (l, c)) absent
 
+cantor.uo.validateClosureEntries : Optional Text -> [(cantor.Digest, cantor.Digest, Bytes)] ->{Exception} ()
+cantor.uo.validateClosureEntries previous entries = match entries with
+  [] -> ()
+  (definition, codeDigest, codeBytes) +: rest ->
+    hex = cantor.Digest.toHex definition
+    unmarked = match (definition, codeDigest) with
+      (cantor.Digest.Digest a, cantor.Digest.Digest b) -> Bytes.size a == 32 && Bytes.size b == 32
+    ordered = match previous with
+      None -> true
+      Some p -> p < hex
+    if not unmarked then cantor.fail "unison-objects: a closure entry has an invalid digest"
+    else if not ordered then cantor.fail "unison-objects: closure entries are duplicated or not sorted"
+    else if cantor.Digest.toHex (cantor.Digest.ofBytes codeBytes) != cantor.Digest.toHex codeDigest then
+      cantor.fail "unison-objects: a closure code entry does not match its digest"
+    else cantor.uo.validateClosureEntries (Some hex) rest
+
+cantor.uo.decodeClosure : Bytes -> Bytes ->{Exception} (Bytes, [(cantor.Digest, cantor.Digest, Bytes)])
+cantor.uo.decodeClosure expectedTag bytes =
+  (magic, r0) = cantor.codec.readText bytes
+  if magic != cantor.uo.closureMagic then cantor.fail "unison-objects: not a closure pack"
+  else
+    (tag, r1) = cantor.codec.readBytes r0
+    if not (tag == expectedTag) then cantor.fail "unison-objects: the object is of another type than expected"
+    else
+      (valueBytes, r2) = cantor.codec.readBytes r1
+      readEntry b =
+        (definition, r) = cantor.codec.readDigest b
+        (codeDigest, r') = cantor.codec.readDigest r
+        (codeBytes, rest) = cantor.codec.readBytes r'
+        ((definition, codeDigest, codeBytes), rest)
+      (entries, trailing) = cantor.codec.readList readEntry r2
+      if not (trailing == Bytes.empty) then cantor.fail "unison-objects: trailing bytes after the closure pack"
+      else
+        cantor.uo.validateClosureEntries None entries
+        (valueBytes, entries)
+
+cantor.uo.gatherPacked : [(cantor.Digest, cantor.Digest, Bytes)] -> [Link.Term] -> [(Link.Term, Code)] -> [Text] ->{IO, Exception} ([(Link.Term, Code)], [Text])
+cantor.uo.gatherPacked entries pending acc absent = match pending with
+  [] -> (acc, absent)
+  link +: rest ->
+    if List.contains link (List.map at1 acc) || Optional.isSome (reflection.Code.lookup link) then
+      cantor.uo.gatherPacked entries rest acc absent
+    else
+      key = cantor.uo.codeKey (Link.Term.toText link)
+      match List.find (cases (definition, _, _) -> cantor.Digest.toHex definition == cantor.Digest.toHex key) entries with
+        None -> cantor.uo.gatherPacked entries rest acc (absent :+ Link.Term.toText link)
+        Some (_, _, codeBytes) ->
+          code = reflection.Code.deserialize codeBytes
+          cantor.uo.gatherPacked entries (rest ++ reflection.Code.dependencies code) (acc :+ (link, code)) absent
+
+cantor.uo.loadClosure : Bytes -> Bytes ->{IO, Exception} a
+cantor.uo.loadClosure tag bytes =
+  (valueBytes, entries) = cantor.uo.decodeClosure tag bytes
+  v = reflection.Value.deserialize valueBytes
+  match (Value.load v : Either [Link.Term] a) with
+    Right x -> x
+    Left missing ->
+      (pairs, absent) = cantor.uo.gatherPacked entries missing [] []
+      if not (List.isEmpty absent) then
+        cantor.fail ("unison-objects: " ++ Nat.toText (List.size absent) ++ " definitions are not in the closure pack, first " ++ Optional.getOrElse "" (List.head absent))
+      else
+        _ = reflection.Code.cache_ pairs
+        match (Value.load v : Either [Link.Term] a) with
+          Right x -> x
+          Left stillMissing -> cantor.fail ("unison-objects: " ++ Nat.toText (List.size stillMissing) ++ " definitions could not be installed")
+
 -- Loads a published value. Definitions that this process does not have are fetched from the store and
 -- installed (`Code.cache_`) until the value loads; a definition that is not in the store is an error.
 cantor.uo.load : cantor.Store -> Bytes -> cantor.Digest ->{IO, Exception} a
@@ -125,22 +231,24 @@ cantor.uo.loadWithCaching caching store tag key = match cantor.uo.getWithCaching
       cantor.fail ("unison-objects: the content does not match its digest " ++ cantor.Digest.toHex key)
     else
       (magic, r0) = cantor.codec.readText bytes
-      (gotTag, r1) = cantor.codec.readBytes r0
-      (valueBytes, _) = cantor.codec.readBytes r1
-      if magic != cantor.uo.envelopeMagic then cantor.fail "unison-objects: not an object of cantor"
-      else if not (gotTag == tag) then cantor.fail "unison-objects: the object is of another type than expected"
+      if magic == cantor.uo.closureMagic then cantor.uo.loadClosure tag bytes
       else
-        v = reflection.Value.deserialize valueBytes
-        match (Value.load v : Either [Link.Term] a) with
-          Right x -> x
-          Left missing ->
-            -- the whole closure of what is missing is gathered first: `Code.cache_` installs code only
-            -- together with the definitions it depends on
-            (pairs, absent) = cantor.uo.gatherWithCaching caching store missing [] []
-            if not (List.isEmpty absent) then
-              cantor.fail ("unison-objects: " ++ Nat.toText (List.size absent) ++ " definitions are not in the store, first " ++ Optional.getOrElse "" (List.head absent))
-            else
-              _ = reflection.Code.cache_ pairs
-              match (Value.load v : Either [Link.Term] a) with
-                Right x -> x
-                Left stillMissing -> cantor.fail ("unison-objects: " ++ Nat.toText (List.size stillMissing) ++ " definitions could not be installed")
+        (gotTag, r1) = cantor.codec.readBytes r0
+        (valueBytes, _) = cantor.codec.readBytes r1
+        if magic != cantor.uo.envelopeMagic then cantor.fail "unison-objects: not an object of cantor"
+        else if not (gotTag == tag) then cantor.fail "unison-objects: the object is of another type than expected"
+        else
+          v = reflection.Value.deserialize valueBytes
+          match (Value.load v : Either [Link.Term] a) with
+            Right x -> x
+            Left missing ->
+              -- the whole closure of what is missing is gathered first: `Code.cache_` installs code only
+              -- together with the definitions it depends on
+              (pairs, absent) = cantor.uo.gatherWithCaching caching store missing [] []
+              if not (List.isEmpty absent) then
+                cantor.fail ("unison-objects: " ++ Nat.toText (List.size absent) ++ " definitions are not in the store, first " ++ Optional.getOrElse "" (List.head absent))
+              else
+                _ = reflection.Code.cache_ pairs
+                match (Value.load v : Either [Link.Term] a) with
+                  Right x -> x
+                  Left stillMissing -> cantor.fail ("unison-objects: " ++ Nat.toText (List.size stillMissing) ++ " definitions could not be installed")

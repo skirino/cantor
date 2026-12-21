@@ -6,26 +6,30 @@ Implementation: `src/51_uo.u`, tests `test/78_uo_tests.u`.
 
 ## What needs filling in
 
-Nothing for data. A serialized Unison data value has no dependencies, and loads in a process that lacks its types. What a process can lack is the **code** that a value refers to (a value that contains a function). Action objects are data and are read by the worker's own code, so a worker needs no filling in to run an Action; the store and the loader below are for values that carry functions (for example rule values passed between processes) and for what is shared through the remote store later.
+Nothing for data. A serialized Unison data value has no dependencies, and loads in a process that lacks its types. What a process can lack is the **code** that a value refers to (a value that contains a function). Ordinary Action objects are data and are read by the worker's own code. Function Action values carry code; their isolated loader child fills in that code before the isolated runner child applies the function.
 
 ## The store
 
-`unison-objects/<hex[0:2]>/<hex>`: the same layout, the same local directory and the same remote store as `cas/` (`cantor.uo.put` / `get`: local first, then the bucket, create-only, a read-through copy). Two kinds of entry:
+`unison-objects/<hex[0:2]>/<hex>` uses the same layout, local directory, and remote store as `cas/` (`cantor.uo.put` / `get`: local first, then the bucket, create-only, an optional read-through copy). Readers accept two object forms:
 
-- **Envelope** (the root of a published value), under the digest of the envelope: `text "cantor-unison-object-v1"`, `bytes tag`, `bytes value` (the value serialized with `Value.serialize_v4`). Verified against its digest when read.
-- **Code**, under the digest of `"code:" ++ <the definition's link text>`: the definition serialized with `Code.serialize 4`. The key does not let the reader verify the content; see the trust note below.
+- **Legacy v1 envelope**, under the digest of `text "cantor-unison-object-v1"`, `bytes tag`, `bytes value` (the value serialized with `Value.serialize_v4`). Missing definitions are fetched separately under `SHA256("code:" ++ link text)`. Existing v1 objects remain readable; new Function Actions are not published in this form.
+- **V2 closure pack**, one self-contained object under the SHA-256 digest of its complete encoding: `text "cantor-unison-object-v2"`, `bytes tag`, `bytes value`, then a canonical list of `(definitionRef, codeDigest, serializedCode)`. `definitionRef` is `SHA256("code:" ++ link text)`, `codeDigest` is the SHA-256 of `Code.serialize 4` bytes, and entries have strictly increasing `definitionRef` hex order. Both inner digests are exactly 32 bytes.
+
+The v2 reader verifies the requested outer digest, magic and expected tag, canonical entry order, each inner code digest, complete decoding, and absence of trailing bytes. It resolves missing links from the in-memory table, including recursive `Code.dependencies`, and checks that nothing is absent before `Code.cache_`. No per-definition object request or v1 fallback is made for a v2 pack.
 
 ## Publishing and loading
 
-- `cantor.uo.publish store tag x`: serialize `x`, collect the closure of the code it depends on (`cantor.uo.closure`, through `Code.lookup` and `Code.dependencies`), put every definition, put the envelope; returns the digest.
-- `cantor.uo.load store tag digest`: fetch the envelope, verify digest, magic and **tag** (the loader states the type it expects: `Value.load` does not check types, and a wrong type crashes or misreads), then `Value.load`; on `Left missing`, `cantor.uo.gather` fetches the closure of what is missing (a definition that this process has is not fetched; one that the store lacks is reported by name and count), installs it with a single `Code.cache_` and loads again.
-- The frontend bundle of `BUILD.u` stays self-contained (the closure is in the bundle): the plan cache must not refer to other stores ([logical stores](../../spec/storage/logical-stores.md)). It uses `cantor.uo.closure` for the collection.
+- `cantor.uo.publishClosure store tag x` serializes `x`, collects its complete code closure (`cantor.uo.closure`, through `Code.lookup` and `Code.dependencies`), canonically encodes one pack, and creates it if absent. The pack itself is the durable completion record. `cantor.uo.publish` retains the legacy v1 writer for generic values and compatibility fixtures.
+- `cantor.uo.load store tag digest` fetches one object and verifies its outer content digest before loading the value. V1 loading can gather separately stored definitions; v2 loading uses only the pack. A wrong tag fails because `Value.load` does not check types and a wrong type can crash or misread.
+- A pure BUILD declaration precomputes only the v1-style **declaration ID** of its function value. It cannot predict the v2 pack digest without an effectful closure walk. `cantor.fn.publishAction` maps that internal ID to the published pack digest and puts the latter in executable argv; query display labels the former as a declaration rather than an executable object reference.
+- The isolated Function Action loader obtains exactly one v2 object without writing to its source store, installs and validates the closure, and copies the verified bytes unchanged into its Action-local store. The sealed runner reads only that packed object. Legacy v1 Function Actions still require their separately stored definitions and are not mixed with v2 publication during an upgrade.
+- The frontend bundle of `BUILD.u` remains an independent self-contained format. The plan cache must not refer to other stores ([logical stores](../../spec/storage/logical-stores.md)).
 
 ## Trust
 
-`Code.cache_` installs whatever it is given under a link. The code in `unison-objects/` is therefore as trusted as whoever can write there: write access to the store must be authorised (cantor-06y, with the broker). A worker runs only code that the Action object cannot name; this store is not used for Actions today.
+`Code.cache_` installs whatever it is given under a link. The outer and inner digests detect modification of an existing object reference, but `definitionRef` does not prove that arbitrary serialized code implements a particular link. Write access to the store must therefore be authorised (cantor-06y, with the broker). Function Action code runs only in the two isolated children required by the Action semantics; publication or digest validation never makes repository code trusted for in-worker execution.
 
 ## Not done
 
-- The loader is not used by the worker (no value that carries code reaches a worker today).
-- No measurement of large closures, no garbage collection of the store ([retention and GC](../../spec/storage/retention-and-gc.md), cantor-g7u).
+- No garbage collection of the store ([retention and GC](../../spec/storage/retention-and-gc.md), cantor-g7u).
+- Large packs are held in memory like the existing whole-object transport. The measured small Function Action closures are appropriate for this form; chunking would be a separate large-closure design.

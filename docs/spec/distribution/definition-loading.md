@@ -4,7 +4,7 @@
 
 This defines the model for fetching from object storage and filling in the **data type definitions** needed to deserialize the serialized Unison values (Action objects, etc.) that a worker receives.
 
-What the worker runs is the worker's own code (the bootstrap and the Action execution foundation). The build tool does not distribute terms (functions / code) to the worker for it to run.
+What the worker process itself runs is the worker's own code (the bootstrap and the Action execution foundation). The build tool does not distribute terms for the worker process to apply. A Function Action is the explicit exception for isolated child processes: its declared code closure is distributed and run only under [Function Action isolation](../execution/action-semantics.md#function-actions).
 
 ## Action objects are data only
 

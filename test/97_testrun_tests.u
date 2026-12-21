@@ -31,7 +31,9 @@ cantor.tests.testrun = do
     targets = Map.fromList [("//t:pass", pass), ("//t:fail", failing), ("//t:broken", broken), ("//t:plain", plain)]
     testFn : Text -> [Text]
     testFn t = List.map Text.toUppercase (Text.split ?\n t)
-    testFnDigest = cantor.uo.digest cantor.fn.tag testFn
+    -- A separate probe store reveals the deterministic packed object ID without pre-publishing into
+    -- the build store, whose absence before runTests is the behavior under test.
+    testFnDigest = cantor.fn.publish (cantor.Store.local (cantor.Store.root store ++ "/probe")) testFn
     fnLabel = cantor.Label.Label "//t:fn"
     fnTarget =
       cantor.TargetSpec.TargetSpec

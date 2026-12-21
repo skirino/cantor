@@ -29,6 +29,10 @@ The start of the bundle alone is 0.24-0.27 s (`cantor-worker` without arguments)
 7. **Versioning.** Serialisation version 4 (`Value.serialize_v4`, `Code.serialize 4`) and the UCM version belong in the key or in the platform id; not done: cantor-hpvk.
 8. **Cost.** Tens of milliseconds for load + apply in a running worker; ~0.25 s when a process has to be started.
 
+## Outcome after the prototype
+
+The build now publishes selected Function Actions and runs them in the isolated loader/runner children described by the Action spec; it no longer applies them inside the worker. `cantor-hpvk` adds a v2 pack containing the value and its full code closure under one whole-object content digest. The pure plan retains a separate declaration ID because closure collection requires IO. Cold remote loading and Action-local staging each transfer/store one object, with canonical entries, inner digest checks, strict framing, and legacy v1 read coverage. The byte-file map ABI, value failures, and runtime/codec identity decided by `cantor-hpvk` are implemented separately by `cantor-mvu1`.
+
 ## Recommendation
 
 **Go, in a limited form**, later: worth it for build-time computations written in Unison (generators, manifests, lockfile resolution, targets computed from JSON) where today an external process or a dynamic expansion is needed, with trusted code (the repository's own) in the worker and a child process for anything else. It needs four things before it is a feature: the build tool publishes closures (BUILD.u is pure: cantor-bey6), limits and isolation (cantor-m1sx), typed multi-file inputs and outputs with the runtime version in the key and the spec text (cantor-hpvk), and the closure as one object (cantor-hpvk). The prototype stays in the tree (marker `cantor:fn`, small and inert without it).

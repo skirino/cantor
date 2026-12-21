@@ -39,7 +39,7 @@ cantor.tests.fnAction = do
     auditD = cantor.fn.publish store audit
     declared = cantor.fn.action shout (cantor.ArtifactRef.SourceRef "x") "macos-arm64"
     declarationNamesDigest = match declared with
-      cantor.ActionSpec.FunctionAction d _ _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex fnD
+      cantor.ActionSpec.FunctionAction d _ _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex (cantor.uo.digest cantor.fn.tag shout)
       _ -> false
     publisher = cantor.fn.Publisher.new store
     erased = cantor.fn.publishAction publisher declared
@@ -53,6 +53,8 @@ cantor.tests.fnAction = do
     _ = cantor.fn.publishAction secondPublisher declared
     secondLoaded : Text -> [Text]
     secondLoaded = cantor.uo.load secondStore cantor.fn.tag fnD
+    (_, secondObjects, _) = cantor.proc.runInherit "/usr/bin/find" [cantor.Store.root secondStore ++ "/unison-objects", "-type", "f"]
+    secondStoreHasOneObject = List.size (Text.split ?\n (Text.trim secondObjects)) == 1 && Text.trim secondObjects != ""
     resolvedForRunEnv timeout d env = cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, cantor.Digest.toHex d] [("in", inD)] ["out"] env "macos-arm64" false timeout 1
     resolvedForRun timeout d = resolvedForRunEnv timeout d []
     runWithTimeout timeout d = cantor.worker.execute store (resolvedForRun timeout d)
@@ -137,10 +139,11 @@ cantor.tests.fnAction = do
     , cantor.test.check "the same function and input have the same Action key" (keyOf fnD inD == keyOf fnD inD)
     , cantor.test.check "another function has another key" (keyOf fnD inD != keyOf otherD inD)
     , cantor.test.check "another input has another key" (keyOf fnD inD != keyOf fnD otherIn)
-    , cantor.test.check "a pure declaration names the digest that publication returns" declarationNamesDigest
+    , cantor.test.check "a pure declaration has a stable ID distinct from the packed object" (declarationNamesDigest && cantor.Digest.toHex (cantor.uo.digest cantor.fn.tag shout) != cantor.Digest.toHex fnD)
     , cantor.test.check "the engine-facing declaration is erased to the data Action after publication" erasedOk
     , cantor.test.check "one Publisher reuses the same prepared Action" (Text.join "," (cantor.query.actionArgv erased) == Text.join "," (cantor.query.actionArgv erasedAgain))
     , cantor.test.check "a retained function declaration can publish into a second empty store" (Text.join "," (secondLoaded "ab") == "AB")
+    , cantor.test.check "a retained function publishes as exactly one object" secondStoreHasOneObject
     , cantor.test.check "the Action spec is data: marker and the digest of the function, the input, the output" (match spec fnD with
         cantor.ActionSpec.ActionSpec [m, h] [("in", _)] ["out"] _ _ false _ -> m == cantor.fn.marker && h == cantor.Digest.toHex fnD
         _ -> false)
