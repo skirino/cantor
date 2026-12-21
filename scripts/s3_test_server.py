@@ -2,7 +2,7 @@
 """A small S3-compatible server for tests (not for use outside them): path-style PUT/GET/HEAD on one
 bucket, AWS Signature Version 4 verified (a wrong key or a tampered request is a 403), and
 `If-None-Match: *` honoured (412 when the object exists). Objects live in memory; every request is
-logged to stdout as "<METHOD> <key> <status>". POST __test-corrupt/remove/restore/<key> is unsigned local-test fault injection.
+logged to stdout as "<METHOD> <key> <status>". POST __test-* operations are unsigned local-test fault injection.
 
 usage: s3_test_server.py <bucket> <access key> <secret key> [region]   (prints "listening <port>")
 S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).

@@ -196,6 +196,11 @@ fi
 grep -q 'chunk is not in the store' "$work/missing-chunk.out" || { echo "FAIL: missing-chunk diagnostic missing" >&2; cat "$work/missing-chunk.out"; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$chunk_key" >/dev/null
 
+for store in store-corrupt-member store-trailing store-corrupt store-missing-chunk; do
+  leftovers="$(find "$work/$store/pack-staging" -mindepth 1 -print -quit)"
+  [ -z "$leftovers" ] || { echo "FAIL: rejected restore left staged data in $store: $leftovers" >&2; exit 1; }
+done
+
 # A separate worker starts without any local objects. It consumes a promoted file and a whole pack and
 # publishes another large tree; the client then restores that output from its pack.
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"

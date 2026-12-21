@@ -237,10 +237,17 @@ cantor.fs.verifyFileDigest d path =
         else cantor.fail ("cannot verify restored file " ++ path ++ ": " ++ Text.trim err)
   run (cantor.fs.fileDigestCommand path)
 
+cantor.fs.rmrf : Text ->{IO, Exception} ()
+cantor.fs.rmrf path =
+  (code, _, err) = cantor.proc.runInherit "/bin/rm" ["-rf", path]
+  if code == 0 then () else cantor.fail ("cannot remove " ++ path ++ ": " ++ Text.trim err)
+
 cantor.tree.pack.installChunked : cantor.Store -> [(Text, cantor.Digest)] -> Bytes ->{IO, Exception} ()
 cantor.tree.pack.installChunked store entries index =
   (total, chunks) = cantor.tree.pack.decodeIndex index
-  stagingDir = FilePath.createTempDirectory (FilePath (cantor.Store.root store))
+  stagingRoot = cantor.Store.root store ++ "/pack-staging"
+  cantor.fs.mkdirp stagingRoot
+  stagingDir = FilePath.createTempDirectory (FilePath stagingRoot)
   staging = FilePath.toText stagingDir
   -- Do not let a partially decoded pack become a complete trusted local tree after a later failure.
   result = catch do
@@ -259,16 +266,14 @@ cantor.tree.pack.installChunked store entries index =
           (_, fd) +: more ->
             (size, bytesState) = cantor.tree.pack.readChunkNat store state
             tmp = staging ++ "/" ++ Nat.toText n
-            h = FilePath.open (FilePath tmp) FileMode.Write
-            write remaining current =
+            write h remaining current =
               if remaining == 0 then current
               else
                 amount = Nat.min remaining 65536
                 (bytes, next) = cantor.tree.pack.takeChunkBytes store current amount
                 Handle.putBytes h bytes
-                write (remaining - amount) next
-            written = write size bytesState
-            Handle.close h
+                write h (remaining - amount) next
+            written = Exception.bracket (do FilePath.open (FilePath tmp) FileMode.Write) (h -> Handle.close h) (h -> write h size bytesState)
             cantor.fs.verifyFileDigest fd tmp
             stage (n + 1) more written ((fd, tmp) +: staged)
         staged = stage 0 entries body []
@@ -282,10 +287,13 @@ cantor.tree.pack.installChunked store entries index =
             else FilePath.renameFile (FilePath tmp) (FilePath path)
             publish more
         publish staged
-  _ = catch do FilePath.removeDirectory stagingDir
+  cleanup = catch do cantor.fs.rmrf staging
+  _ = cleanup
   match result with
-    Right () -> ()
     Left f -> Exception.raise f
+    Right () -> match cleanup with
+      Right () -> ()
+      Left f -> Exception.raise f
 
 -- Cache every member locally after verification. False means that this tree has an old, unpacked
 -- representation; its caller can retain the per-file remote fallback.
@@ -326,13 +334,10 @@ cantor.tree.pack.uploadChunked store d entries =
     path = cantor.Store.objectPath "cas" store fd
     size = FilePath.getSize (FilePath path)
     withPrefix = cantor.tree.pack.appendChunk store limit state (cantor.canon.nat size)
-    h = FilePath.open (FilePath path) FileMode.Read
-    read state2 =
+    read h state2 =
       if Handle.isEOF h then state2
-      else read (cantor.tree.pack.appendChunk store limit state2 (Handle.getBytes h 65536))
-    final = read withPrefix
-    Handle.close h
-    final
+      else read h (cantor.tree.pack.appendChunk store limit state2 (Handle.getBytes h 65536))
+    Exception.bracket (do FilePath.open (FilePath path) FileMode.Read) (h -> Handle.close h) (h -> read h withPrefix)
   initial = cantor.tree.pack.appendChunk store limit (Bytes.empty, []) (cantor.canon.text cantor.tree.pack.magic Bytes.++ cantor.canon.nat (List.size entries))
   (buffer, chunks) = List.foldLeft (acc pair -> putFile acc (at2 pair)) initial entries
   all =
