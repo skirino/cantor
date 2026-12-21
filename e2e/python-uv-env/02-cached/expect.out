@@ -1,0 +1,7 @@
+[frontend] cached   python/BUILD.u
+[cached]  //python:uv-archive
+[cached]  //python:uv-tool
+[cached]  //python:environment
+[cached]  //python:validate
+built //python:validate
+  $WORK/cantor-out/python/validate/validation.txt

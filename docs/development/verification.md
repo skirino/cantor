@@ -83,6 +83,8 @@ Targets:
 
 Build the environment ArtifactTree from `pyproject.toml + uv.lock + pinned toolchain`, and pass it to the validation / manifest Actions and subsequent builds / tests. When file names or manifest contents in the environment are reflected in targets / graph edges, confirm that the invariants of dynamic graph expansion are kept.
 
+The opt-in `e2e/python-uv-env` case pins the uv archive per platform with `mise.lock`, extracts it in a non-network Action, and uses `uv sync --locked` to install `six` into an exact uv-managed CPython prefix. The prefix itself is the output ArtifactTree; the consumer maps it under another name and invokes its Python with no host Python, uv, network access, or external cache. Cold and cached steps verify both forms. Run it with `CANTOR_E2E_SLOW=1 scripts/e2e.sh python-uv-env`.
+
 ### 7. Deterministic / chaos execution
 
 Targets:

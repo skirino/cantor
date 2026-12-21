@@ -37,6 +37,7 @@ targets = targetsOf [greeting, shout]
 | `\|> testedBy testCmd` | a test: `cantor test //pkg:name` runs `testCmd` (use `outputOf here "name" "path"` for the target's outputs) |
 | `fetch here "name" url sha256 "file"` | a file downloaded and checked against its SHA-256 |
 | `locked here "name" "aqua:owner/tool" "file"` | a tool pinned by `mise.lock` (see below), downloaded as an executable |
+| `lockedFile here "name" "aqua:owner/tool" "file"` | a non-executable file such as an archive pinned by `mise.lock` |
 | `targets = targetsOf [a, b]` | the targets of the package |
 
 ## Tests
@@ -64,6 +65,21 @@ targets _ = [jq(), version()]
 ```
 
 Targets that read the lockfile are `'{cantor.Build}` computations (a `Build` operation reads a file of the repository, and the read is recorded, so editing `mise.lock` rebuilds what depends on it).
+
+Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree:
+
+```unison
+uvArchive : '{cantor.Build} cantor.TargetSpec
+uvArchive = do lockedFile here "uv-archive" "aqua:astral-sh/uv" "uv.tar.gz"
+
+uvTool : '{cantor.Build} cantor.TargetSpec
+uvTool = do
+  target here "uv-tool"
+    (sh "/bin/mkdir -p uv && /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1"
+      |> needs (uvArchive()) "uv.tar.gz" |> out "uv")
+```
+
+The complete `e2e/python-uv-env` rule uses this pattern to run `uv sync --locked` into an exact managed CPython prefix. It publishes that prefix, including Python and locked packages, without retaining uv's cache or depending on a host interpreter.
 
 ## Pitfalls
 

@@ -16,12 +16,22 @@ cantor.dsl.fetch : cantor.dsl.Pkg -> Text -> Text -> Text -> Text -> cantor.Targ
 cantor.dsl.fetch pkg name url sha256 file =
   cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.spec url sha256 file cantor.platform) [file] None
 
--- A tool that `mise.lock` pins (`mise lock` records a URL and a SHA-256 per platform), fetched as an executable
--- file: the target `name` with the output `file`. Reading the lockfile is part of the read set.
-cantor.dsl.locked : cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
-cantor.dsl.locked pkg name tool file =
+-- A file that `mise.lock` pins. The executable flag distinguishes single-file tools from archives that
+-- a later ordinary Action extracts. Reading the lockfile is part of the read set in both cases.
+cantor.dsl.lockedWith : Boolean -> cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
+cantor.dsl.lockedWith executable pkg name tool file =
   lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
   (url, sha) = match cantor.mise.locked lock tool (cantor.mise.key cantor.platform) with
     Some p -> p
     None -> ("", "")
-  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.specExecutable url sha file cantor.platform) [file] None
+  fetchSpec = if executable then cantor.fetch.specExecutable else cantor.fetch.spec
+  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (fetchSpec url sha file cantor.platform) [file] None
+
+-- A tool that `mise.lock` pins (`mise lock` records a URL and a SHA-256 per platform), fetched as an executable
+-- file: the target `name` with the output `file`. Reading the lockfile is part of the read set.
+cantor.dsl.locked : cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
+cantor.dsl.locked = cantor.dsl.lockedWith true
+
+-- A file such as a tar.gz archive pinned by `mise.lock`, for extraction by a subsequent non-network Action.
+cantor.dsl.lockedFile : cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
+cantor.dsl.lockedFile = cantor.dsl.lockedWith false
