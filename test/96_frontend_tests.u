@@ -15,7 +15,14 @@ cantor.tests.frontend = do
   mismatch = catch do cantor.frontend.decode wrongTag
   truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
   notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
+  fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.SourceRef "f/input.txt")
+  fnTargets = [fnTarget]
+  fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+  fnf c = fnTargets
+  fnBundle = cantor.frontend.encode fnf
+  (fnBack, _) = cantor.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.frontend.decode fnBundle)) cfg
   [ check "bundle round trip keeps the targets" (same ts back)
+  , check "a bundle round trip retains a function declaration and its code" (same fnTargets fnBack)
   , check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
   , check "truncated bundle is rejected" (Either.isLeft truncated)
   , check "non-bundle input is rejected" (Either.isLeft notABundle)

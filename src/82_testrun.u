@@ -23,7 +23,9 @@ cantor.engine.runTest :
   -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec
   ->{IO, Exception} (cantor.engine.TestStatus, cantor.ActionResult)
 cantor.engine.runTest config run outputs spec =
-  action = cantor.engine.resolve config outputs spec
+  publisher = cantor.fn.Publisher.new (cantor.engine.Config.store config)
+  prepared = cantor.fn.publishAction publisher spec
+  action = cantor.engine.resolve config outputs prepared
   key = cantor.ActionKey.of action
   match cantor.engine.cacheLookup config key with
     Some r -> (cantor.engine.TestStatus.TestPassed true, r)

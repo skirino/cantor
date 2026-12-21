@@ -11,7 +11,10 @@ unique type cantor.Target p = Target cantor.TargetSpec p
 -- where an Artifact is added to the command's inputs, not where it is merely mentioned in a
 -- Provider), each once, in the order of first use.
 cantor.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
-cantor.ActionSpec.upstream = cases cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ ->
+cantor.ActionSpec.upstream action =
+  inputs = match action with
+    cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
+    cantor.ActionSpec.FunctionAction _ _ input _ -> [("in", input)]
   texts = List.filterMap (cases (_, ref) -> match ref with
     cantor.ArtifactRef.OutputRef (cantor.Label.Label t) _ -> Some t
     cantor.ArtifactRef.SourceRef _ -> None) inputs

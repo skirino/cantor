@@ -1,6 +1,15 @@
 use lib.base
 
--- Helpers of cantor.dsl for fetched tools (they need src/88_fetch.u, which is loaded after src/13_dsl.u).
+-- Helpers of cantor.dsl whose implementations are loaded after src/13_dsl.u.
+
+-- A function Action reads one input as Text and writes its returned lines to `out`. The build tool,
+-- not the pure BUILD.u evaluation, publishes the function and its code closure before execution.
+cantor.dsl.fnAction : (Text -> [Text]) -> cantor.ArtifactRef -> cantor.ActionSpec
+cantor.dsl.fnAction f input = cantor.fn.action f input cantor.platform
+
+cantor.dsl.function : cantor.dsl.Pkg -> Text -> (Text -> [Text]) -> cantor.ArtifactRef -> cantor.TargetSpec
+cantor.dsl.function pkg name f input =
+  cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] (cantor.dsl.fnAction f input) ["out"] None ())
 
 -- A file downloaded by the built-in fetch Action (url and SHA-256 pinned): the target `name` with the output `file`.
 cantor.dsl.fetch : cantor.dsl.Pkg -> Text -> Text -> Text -> Text -> cantor.TargetSpec

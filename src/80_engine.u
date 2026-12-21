@@ -158,6 +158,7 @@ cantor.engine.resolve config outputs action =
 cantor.engine.resolveRecording :
   cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolveRecording config record outputs = cases
+  cantor.ActionSpec.FunctionAction _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
   cantor.ActionSpec.ActionSpec argv inputs outs env _authoredPlatform network timeout ->
     cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
     cantor.path.requireDistinct "the outputs of an Action" outs
@@ -262,7 +263,9 @@ cantor.engine.build :
   ->{IO, Exception} cantor.engine.Report
 cantor.engine.build config run targets keepGoing progress roots =
   store = cantor.engine.Config.store config
-  order = cantor.engine.closure targets roots
+  rawOrder = cantor.engine.closure targets roots
+  publisher = cantor.fn.Publisher.new store
+  order = List.map (cantor.fn.publishTarget publisher) rawOrder
   keyOf t = cantor.label.text (cantor.target.label t)
   promises = List.map (t -> (keyOf t, Promise.new())) order
   promiseOf label = match List.find (cases (k, _) -> k == cantor.label.text label) promises with

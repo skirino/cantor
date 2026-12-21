@@ -53,6 +53,7 @@ bg "$ROOT/scripts/interrupt_test.sh"
 bg "$ROOT/scripts/pool_args_test.sh"
 bg "$ROOT/scripts/external_broker_test.sh"
 bg "$ROOT/scripts/remote_store_test.sh"
+bg "$ROOT/scripts/fn_action_test.sh"
 bg "$ROOT/scripts/miniflare_broker_test.sh"
 bg "$ROOT/scripts/concurrent_builds_test.sh"
 # opt-in: needs docker and the Linux worker image (a few minutes)
