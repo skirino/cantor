@@ -109,23 +109,55 @@ cantor.cas.put store bytes =
 cantor.pack.key : cantor.Digest -> Text
 cantor.pack.key d = cantor.Store.objectKey "packs" (Digest.content d)
 
+cantor.pack.indexKey : cantor.Digest -> Text
+cantor.pack.indexKey d = cantor.Store.objectKey "pack-indexes" (Digest.content d)
+
 cantor.pack.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
 cantor.pack.has store d = match cantor.Store.remote store with
   None -> false
-  Some r -> cantor.s3.has r (cantor.pack.key d)
+  Some r -> if cantor.s3.has r (cantor.pack.indexKey d) then true else cantor.s3.has r (cantor.pack.key d)
 
 cantor.pack.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
 cantor.pack.get store d = match cantor.Store.remote store with
   None -> None
-  Some r -> cantor.s3.get r (cantor.pack.key d)
+  Some r -> match cantor.s3.get r (cantor.pack.indexKey d) with
+    Some bytes -> Some bytes
+    None -> cantor.s3.get r (cantor.pack.key d)
+
+cantor.pack.putObject : Text -> cantor.Remote -> Bytes ->{IO, Exception} ()
+cantor.pack.putObject key r bytes =
+  if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
+  else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
 
 cantor.pack.put : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
 cantor.pack.put store d bytes = match cantor.Store.remote store with
   None -> ()
-  Some r ->
-    key = cantor.pack.key d
-    if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
-    else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
+  Some r -> cantor.pack.putObject (cantor.pack.indexKey d) r bytes
+
+cantor.pack.putLegacy : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.pack.putLegacy store d bytes = match cantor.Store.remote store with
+  None -> ()
+  Some r -> cantor.pack.putObject (cantor.pack.key d) r bytes
+
+cantor.pack.chunkKey : cantor.Digest -> Text
+cantor.pack.chunkKey d = cantor.Store.objectKey "pack-chunks" d
+
+cantor.pack.chunkPut : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.pack.chunkPut store bytes =
+  d = Digest.ofBytes bytes
+  match cantor.Store.remote store with
+    None -> cantor.fail "tree pack: chunks need a remote store"
+    Some r ->
+      key = cantor.pack.chunkKey d
+      if not (cantor.s3.has r key) then cantor.s3.put r key true bytes else ()
+      d
+
+cantor.pack.chunkGet : cantor.Store -> cantor.Digest ->{IO, Exception} Bytes
+cantor.pack.chunkGet store d = match cantor.Store.remote store with
+  None -> cantor.fail "tree pack: chunks need a remote store"
+  Some r -> match cantor.s3.get r (cantor.pack.chunkKey d) with
+    None -> cantor.fail ("tree pack: chunk is not in the store: " ++ Digest.toHex d)
+    Some bytes -> cantor.cas.verified d bytes
 
 cantor.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
 cantor.cas.verified d b =

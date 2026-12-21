@@ -179,9 +179,38 @@ cantor.tests.treePack = do
     wrongCount = catch do cantor.tree.pack.decode (dropLast entries) encoded
     swapped = catch do cantor.tree.pack.decode (List.reverse entries) encoded
     wrongMagic = catch do cantor.tree.pack.decode entries (cantor.canon.text "not-a-pack")
+    chunkA = Digest.ofBytes a
+    chunkB = Digest.ofBytes b
+    index = cantor.tree.pack.encodeIndex 11 [(chunkA, 6), (chunkB, 5)]
+    indexRoundTrip = match cantor.tree.pack.decodeIndex index with
+      (total, [(da, na), (db, nb)]) ->
+        total == 11 && na == 6 && nb == 5 && Digest.toHex da == Digest.toHex chunkA && Digest.toHex db == Digest.toHex chunkB
+      _ -> false
+    indexTrailing = catch do cantor.tree.pack.decodeIndex (index Bytes.++ Bytes.fromList [0])
+    badTotal = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex 12 [(chunkA, 6), (chunkB, 5)])
+    emptyChunk = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex 0 [(chunkA, 0)])
+    oversizedChunk = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex (cantor.tree.pack.maxChunkBytes + 1) [(chunkA, cantor.tree.pack.maxChunkBytes + 1)])
     [ check "tree pack members round trip in manifest order" roundTrip
     , check "tree pack rejects trailing bytes" (Either.isLeft trailing)
     , check "tree pack rejects a count different from its manifest" (Either.isLeft wrongCount)
     , check "tree pack verifies each member against its manifest" (Either.isLeft swapped)
     , check "tree pack rejects an invalid header" (Either.isLeft wrongMagic)
+    , check "tree pack chunk index round trips" indexRoundTrip
+    , check "tree pack chunk index rejects trailing bytes" (Either.isLeft indexTrailing)
+    , check "tree pack chunk index validates total length" (Either.isLeft badTotal)
+    , check "tree pack chunk index rejects empty chunks" (Either.isLeft emptyChunk)
+    , check "tree pack chunk index rejects an oversized chunk" (Either.isLeft oversizedChunk)
     ]
+
+-- A store-only driver for scripts/bench_tree_pack.sh; it is not a unit-test entry point.
+cantor.bench.treePack : '{IO, Exception} ()
+cantor.bench.treePack = do
+  match IO.getArgs() with
+    ["put", root, source] ->
+      d = cantor.tree.put (cantor.Store.open root) source
+      printLine (Digest.toHex d)
+    ["get", root, hex, dest] ->
+      store = cantor.Store.open root
+      d = cantor.Digest.Digest (Bytes.fromBase16 (Text.toUtf8 hex))
+      cantor.tree.get store d dest
+    _ -> cantor.fail "usage: treePack put STORE DIR | get STORE TREE-DIGEST DEST"
