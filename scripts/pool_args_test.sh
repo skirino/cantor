@@ -13,7 +13,22 @@ export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 
 work="$(mktemp -d)"
 marker="27.5183"
-cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; rm -rf "$work"; }
+build_pid=""
+stop_build() {
+  pkill -TERM -f "cantor-bin build //pw:pwait" 2>/dev/null || true
+  if [ -n "$build_pid" ]; then
+    # SIGTERM lets the build tear down its local broker/worker and finish store writes. Reap the
+    # launcher before removing its directory, with a hard bound if its own cleanup ever gets stuck.
+    for _ in $(seq 1 100); do
+      kill -0 "$build_pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$build_pid" 2>/dev/null; then kill_tree "$build_pid" KILL; fi
+    wait "$build_pid" 2>/dev/null || true
+    build_pid=""
+  fi
+}
+cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; stop_build; rm -rf "$work"; }
 trap cleanup EXIT
 mkdir -p "$work/pw"
 echo "# pool args test" > "$work/cantor.toml"
@@ -35,6 +50,7 @@ targets _ = [pwait]
 XEOF
 
 (cd "$work"; "$DEV/bin/cantor" build //pw:pwait >/dev/null 2>&1 || true) &
+build_pid=$!
 for _ in $(seq 1 600); do
   if pgrep -f "sleep $marker" >/dev/null; then break; fi
   sleep 0.2
@@ -52,5 +68,5 @@ fi
 grep -q "cantor-broker.*--tokens-from-stdin" <<< "$args" || { echo "FAIL: the broker was not started with --tokens-from-stdin" >&2; exit 1; }
 grep -q "cantor-worker.*--token-from-stdin" <<< "$args" || { echo "FAIL: the worker was not started with --token-from-stdin" >&2; exit 1; }
 # (not //s:slow: scripts/interrupt_test.sh runs at the same time and pkills its own build by that name)
-pkill -TERM -f "cantor-bin build //pw:pwait" || true
+stop_build
 echo "POOL ARGS OK"
