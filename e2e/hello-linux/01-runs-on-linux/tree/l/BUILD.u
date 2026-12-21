@@ -13,11 +13,12 @@ shOn platform name script network =
 sh : Text -> Text -> Boolean -> cantor.TargetSpec
 sh = shOn cantor.platform
 
+-- Two independent slow Actions make the build-wide -j 1 limit observable across both worker groups.
 os : cantor.TargetSpec
-os = sh "os" "uname -s > out.txt" false
+os = sh "os" "sleep 6; uname -s > out.txt" false
 
 hostOs : cantor.TargetSpec
-hostOs = shOn "host" "host-os" "uname -s > out.txt" false
+hostOs = shOn "host" "host-os" "sleep 6; uname -s > out.txt" false
 
 mixed : cantor.TargetSpec
 mixed =
