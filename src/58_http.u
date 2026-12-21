@@ -1,8 +1,7 @@
 use lib.base
 
--- A plain HTTP(S) GET for the built-in fetch Action. It reuses the connection and response code
--- of the object store client (src/49_s3.u); redirects are followed, the body is held in memory.
--- Integrity comes from the checksum that the caller verifies, not from the transport.
+-- A plain HTTP(S) GET for the built-in fetch Action. Response bodies are streamed to a staging file;
+-- no response framing is shared with the object store client, whose protocol has different requirements.
 
 -- (secure, host, port, path)
 cantor.http.parseUrl : Text ->{Exception} (Boolean, Text, Nat, Text)
@@ -24,7 +23,253 @@ cantor.http.parseUrl url =
     _ -> bad()
   if host == "" then bad() else (secure, host, port, path)
 
--- The Location header of a response, if any.
+unique type cantor.http.Connection = Plain Socket | Secure Socket TlsSocket
+
+-- The input's unconsumed bytes are essential for TLS: one record can extend beyond the requested line
+-- or body chunk. A custom receive function also makes framing tests independent of a real socket.
+unique type cantor.http.Input = Input (Nat ->{IO, Exception} Bytes) Bytes
+
+unique type cantor.http.Head = Head Nat [(Text, Text)]
+
+unique type cantor.http.Body = Empty | ContentLength Nat | Chunked | UntilClose
+
+cantor.http.Connection.open : Boolean -> Text -> Nat ->{IO, Exception} cantor.http.Connection
+cantor.http.Connection.open secure host port =
+  socket = Socket.client (HostName host) (Port (Nat.toText port))
+  if secure then
+    attempt = catch do
+      tls = Tls.handshake (Tls.newClient (Tls.ClientConfig.default (HostName host) "") socket)
+      cantor.http.Connection.Secure socket tls
+    match attempt with
+      Right connection -> connection
+      Left failure ->
+        _ = catch do Socket.close socket
+        Exception.raise failure
+  else cantor.http.Connection.Plain socket
+
+cantor.http.Connection.close : cantor.http.Connection ->{IO} ()
+cantor.http.Connection.close = cases
+  cantor.http.Connection.Plain socket -> match catch do Socket.close socket with
+    _ -> ()
+  cantor.http.Connection.Secure socket tls ->
+    _ = catch do TlsSocket.terminate tls
+    match catch do Socket.close socket with
+      _ -> ()
+
+cantor.http.Connection.receive : cantor.http.Connection -> Nat ->{IO, Exception} Bytes
+cantor.http.Connection.receive = cases
+  cantor.http.Connection.Plain socket -> Socket.receiveAtMost socket
+  cantor.http.Connection.Secure _ tls -> _ -> TlsSocket.receive tls
+
+cantor.http.Connection.input : cantor.http.Connection -> cantor.http.Input
+cantor.http.Connection.input connection =
+  cantor.http.Input.Input (n -> cantor.http.Connection.receive connection n) Bytes.empty
+
+-- Read no more than n bytes and retain any excess delivered by the transport.
+cantor.http.Input.readAtMost : cantor.http.Input -> Nat ->{IO, Exception} (Bytes, cantor.http.Input)
+cantor.http.Input.readAtMost input n = match input with
+  cantor.http.Input.Input receive buffered ->
+    if n == 0 then (Bytes.empty, input)
+    else if Bytes.size buffered > 0 then
+      (Bytes.take n buffered, cantor.http.Input.Input receive (Bytes.drop n buffered))
+    else
+      bytes = receive n
+      (Bytes.take n bytes, cantor.http.Input.Input receive (Bytes.drop n bytes))
+
+-- A line excludes CRLF. Both the line and its transport reads are bounded; EOF and read failures differ.
+cantor.http.Input.readLine : cantor.http.Input -> Nat ->{IO, Exception} (Text, cantor.http.Input)
+cantor.http.Input.readLine input limit = match input with
+  cantor.http.Input.Input receive buffered ->
+    match Bytes.indexOf (Text.toUtf8 "\r\n") buffered with
+      Some i ->
+        if i > limit then cantor.fail "HTTP response line is too long"
+        else
+          line = Text.fromUtf8 (Bytes.take i buffered)
+          (line, cantor.http.Input.Input receive (Bytes.drop (i + 2) buffered))
+      None ->
+        if Bytes.size buffered > limit then cantor.fail "HTTP response line is too long"
+        else
+          bytes = receive 65536
+          if Bytes.size bytes == 0 then cantor.fail "truncated HTTP response line"
+          else cantor.http.Input.readLine (cantor.http.Input.Input receive (buffered Bytes.++ bytes)) limit
+
+cantor.http.Head.header : Text -> cantor.http.Head -> Optional Text
+cantor.http.Head.header name = cases cantor.http.Head.Head _ headers ->
+  List.head (List.filterMap (cases (n, v) -> if n == name then Some v else None) headers)
+
+cantor.http.Head.headers : Text -> cantor.http.Head -> [Text]
+cantor.http.Head.headers name = cases cantor.http.Head.Head _ headers ->
+  List.filterMap (cases (n, v) -> if n == name then Some v else None) headers
+
+cantor.http.Head.status : cantor.http.Head -> Nat
+cantor.http.Head.status = cases cantor.http.Head.Head status _ -> status
+
+cantor.http.Head.parse : [Text] ->{Exception} cantor.http.Head
+cantor.http.Head.parse lines = match lines with
+  [] -> cantor.fail "empty HTTP response"
+  statusLine +: headerLines ->
+    fields = Text.split ?\s statusLine
+    version = Optional.getOrElse "" (List.head fields)
+    status = Optional.flatMap Nat.fromText (List.at 1 fields)
+    if not (Text.startsWith "HTTP/" version) then cantor.fail "invalid HTTP response status line"
+    else match status with
+      None -> cantor.fail "invalid HTTP response status"
+      Some n ->
+        header line = match Text.split ?: line with
+          name +: rest ->
+            if name == "" || Text.trim name != name || Text.startsWith " " line || Text.startsWith "\t" line then
+              cantor.fail "invalid HTTP response header"
+            else (Text.toLowercase name, Text.trim (Text.join ":" rest))
+          [] -> cantor.fail "invalid HTTP response header"
+        cantor.http.Head.Head n (List.map header headerLines)
+
+cantor.http.Head.read : cantor.http.Input ->{IO, Exception} (cantor.http.Head, cantor.http.Input)
+cantor.http.Head.read input =
+  lines used input0 acc =
+    if used > 65536 then cantor.fail "HTTP response head is too large"
+    else
+      (line, input1) = cantor.http.Input.readLine input0 8192
+      used1 = used + Bytes.size (Text.toUtf8 line) + 2
+      if line == "" then
+        if used1 > 65536 then cantor.fail "HTTP response head is too large"
+        else (cantor.http.Head.parse (List.reverse acc), input1)
+      else lines used1 input1 (line +: acc)
+  lines 0 input []
+
+cantor.http.Body.forHead : cantor.http.Head ->{Exception} cantor.http.Body
+cantor.http.Body.forHead head =
+  transfers = cantor.http.Head.headers "transfer-encoding" head
+  lengths = cantor.http.Head.headers "content-length" head
+  status = cantor.http.Head.status head
+  match (transfers, lengths) with
+    (_ +: _, _ +: _) -> cantor.fail "HTTP response has both Transfer-Encoding and Content-Length"
+    ([], []) ->
+      if (status >= 100 && status < 200) || status == 204 || status == 304 then cantor.http.Body.Empty
+      else cantor.http.Body.UntilClose
+    ([], [length]) ->
+      digits = Text.trim length
+      valid = Text.size digits > 0 && List.all (c -> Char.toNat c >= 48 && Char.toNat c <= 57) (Text.toCharList digits)
+      match Nat.fromText digits with
+        Some n -> if valid then cantor.http.Body.ContentLength n else cantor.fail "invalid HTTP Content-Length"
+        None -> cantor.fail "invalid HTTP Content-Length"
+    ([], _) -> cantor.fail "multiple HTTP Content-Length headers"
+    ([transfer], []) ->
+      if Text.toLowercase (Text.trim transfer) == "chunked" then cantor.http.Body.Chunked
+      else cantor.fail "unsupported HTTP Transfer-Encoding"
+    (_, []) -> cantor.fail "multiple HTTP Transfer-Encoding headers"
+
+cantor.http.Input.readExactly : cantor.http.Input -> Nat ->{IO, Exception} (Bytes, cantor.http.Input)
+cantor.http.Input.readExactly input wanted =
+  go input0 acc =
+    remaining = wanted - Bytes.size acc
+    if remaining == 0 then (acc, input0)
+    else
+      (bytes, input1) = cantor.http.Input.readAtMost input0 remaining
+      if Bytes.size bytes == 0 then cantor.fail "truncated HTTP response body"
+      else go input1 (acc Bytes.++ bytes)
+  go input Bytes.empty
+
+cantor.http.hexDigit : Char ->{Exception} Nat
+cantor.http.hexDigit c =
+  n = Char.toNat c
+  if n >= 48 && n <= 57 then n - 48
+  else if n >= 65 && n <= 70 then n - 65 + 10
+  else if n >= 97 && n <= 102 then n - 97 + 10
+  else cantor.fail "invalid HTTP chunk size"
+
+cantor.http.chunkSize : Text ->{Exception} Nat
+cantor.http.chunkSize line =
+  hex = Text.trim (Optional.getOrElse "" (List.head (Text.split ?; line)))
+  digits = Text.toCharList hex
+  if List.isEmpty digits then cantor.fail "invalid HTTP chunk size"
+  else List.foldLeft (acc digit -> acc * 16 + cantor.http.hexDigit digit) 0 digits
+
+-- Consume a framed body without retaining it. The sink is normally Handle.putBytes for the staging file.
+cantor.http.Body.consume : (Bytes ->{IO, Exception} ()) -> cantor.http.Body -> cantor.http.Input ->{IO, Exception} ()
+cantor.http.Body.consume sink body input = match body with
+  cantor.http.Body.Empty -> ()
+  cantor.http.Body.UntilClose ->
+    eof input0 =
+      (bytes, input1) = cantor.http.Input.readAtMost input0 65536
+      if Bytes.size bytes == 0 then ()
+      else
+        sink bytes
+        eof input1
+    eof input
+  cantor.http.Body.ContentLength length ->
+    exact input0 remaining =
+      if remaining == 0 then ()
+      else
+        (bytes, input1) = cantor.http.Input.readAtMost input0 (Nat.min remaining 65536)
+        if Bytes.size bytes == 0 then cantor.fail "truncated HTTP Content-Length body"
+        else
+          sink bytes
+          exact input1 (remaining - Bytes.size bytes)
+    exact input length
+  cantor.http.Body.Chunked ->
+    exact input0 remaining =
+      if remaining == 0 then input0
+      else
+        (bytes, input1) = cantor.http.Input.readAtMost input0 (Nat.min remaining 65536)
+        if Bytes.size bytes == 0 then cantor.fail "truncated HTTP chunk data"
+        else
+          sink bytes
+          exact input1 (remaining - Bytes.size bytes)
+    trailers input0 =
+      (line, input1) = cantor.http.Input.readLine input0 8192
+      if line == "" then ()
+      else if Text.contains ":" line then trailers input1
+      else cantor.fail "invalid HTTP chunk trailer"
+    chunks input0 =
+      (line, input1) = cantor.http.Input.readLine input0 8192
+      size = cantor.http.chunkSize line
+      if size == 0 then trailers input1
+      else
+        input2 = exact input1 size
+        (ending, input3) = cantor.http.Input.readExactly input2 2
+        if not (ending == Text.toUtf8 "\r\n") then cantor.fail "invalid HTTP chunk ending"
+        else chunks input3
+    chunks input
+
+cantor.http.redirect : Boolean -> Text -> Text -> Text -> Text
+cantor.http.redirect secure hostHeader path location =
+  if Text.startsWith "http://" location || Text.startsWith "https://" location then location
+  else
+    base = (if secure then "https://" else "http://") ++ hostHeader
+    if Text.startsWith "/" location then base ++ location
+    else
+      directory = Text.join "/" (dropLast (Text.split ?/ path))
+      base ++ directory ++ "/" ++ location
+
+-- Follow redirects without retaining a response body. A successful 200 response is copied to the output handle;
+-- every connection, including TLS and its underlying socket, is closed before returning or raising.
+cantor.http.getTo : Text -> Nat -> Handle ->{IO, Exception} ()
+cantor.http.getTo url redirects outputHandle =
+  (secure, host, port, path) = cantor.http.parseUrl url
+  hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
+  request = "GET " ++ path ++ " HTTP/1.1\r\nhost: " ++ hostHeader ++ "\r\nuser-agent: cantor\r\naccept: */*\r\nconnection: close\r\n\r\n"
+  once connection =
+    match connection with
+      cantor.http.Connection.Plain socket -> Socket.send socket (Text.toUtf8 request)
+      cantor.http.Connection.Secure _ tls -> TlsSocket.send tls (Text.toUtf8 request)
+    (head, input) = cantor.http.Head.read (cantor.http.Connection.input connection)
+    status = cantor.http.Head.status head
+    if status == 200 then
+      cantor.http.Body.consume (bytes -> Handle.putBytes outputHandle bytes) (cantor.http.Body.forHead head) input
+      None
+    else if status == 301 || status == 302 || status == 303 || status == 307 || status == 308 then
+      match cantor.http.Head.header "location" head with
+        None -> cantor.fail ("GET " ++ url ++ ": redirect without a Location")
+        Some location -> Some (cantor.http.redirect secure hostHeader path location)
+    else cantor.fail ("GET " ++ url ++ " answered " ++ Nat.toText status)
+  next = Exception.bracket (do cantor.http.Connection.open secure host port) cantor.http.Connection.close once
+  match next with
+    None -> ()
+    Some location ->
+      if redirects == 0 then cantor.fail ("GET " ++ url ++ ": too many redirects")
+      else cantor.http.getTo location (redirects - 1) outputHandle
+
+-- The Location header of a raw response, retained for small pure header tests.
 cantor.http.location : Bytes -> Optional Text
 cantor.http.location raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
   None -> None
@@ -35,26 +280,6 @@ cantor.http.location raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
       n +: rest -> if Text.toLowercase n == "location" then Some (Text.trim (Text.join ":" rest)) else None
       [] -> None) lines)
 
--- Body of a 200 response; follows up to `redirects` redirects.
-cantor.http.get : Text -> Nat ->{IO, Exception} Bytes
-cantor.http.get url redirects =
-  (secure, host, port, path) = cantor.http.parseUrl url
-  hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
-  remote = cantor.Remote.Remote host port secure "" "" "" ""
-  request = "GET " ++ path ++ " HTTP/1.1\r\nhost: " ++ hostHeader ++ "\r\nuser-agent: cantor\r\naccept: */*\r\nconnection: close\r\n\r\n"
-  raw = cantor.s3.exchange remote (Text.toUtf8 request)
-  (status, body) = cantor.s3.parseResponse raw
-  if status == 200 then body
-  else if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) then
-    match cantor.http.location raw with
-      None -> cantor.fail ("GET " ++ url ++ ": redirect without a Location")
-      Some loc ->
-        if redirects == 0 then cantor.fail ("GET " ++ url ++ ": too many redirects")
-        else
-          next = if Text.startsWith "/" loc then (if secure then "https://" else "http://") ++ hostHeader ++ loc else loc
-          cantor.http.get next (redirects - 1)
-  else cantor.fail ("GET " ++ url ++ " answered " ++ Nat.toText status)
-
 -- The built-in fetch Action: argv = [marker, url, sha256] or [marker, url, sha256, "executable"]. The worker downloads the URL, checks
 -- its SHA-256 and writes the file; the result has the shape of a command's (exit code, stdout, stderr).
 cantor.fetch.builtinMarker : Text
@@ -64,16 +289,19 @@ cantor.fetch.run : Text -> Text -> Text -> Boolean ->{IO} (Nat, Bytes, Bytes)
 cantor.fetch.run url sha256 path executable =
   failed : Text -> (Nat, Bytes, Bytes)
   failed msg = (1, Bytes.empty, Text.toUtf8 ("cantor fetch: " ++ msg ++ "\n"))
-  match catch do cantor.http.get url 5 with
-    Left (Failure _ msg _) -> failed msg
-    Right body ->
-      actual = cantor.s3.sha256Hex body
-      if actual != Text.toLowercase sha256 then
-        failed ("checksum mismatch for " ++ url ++ ": expected " ++ sha256 ++ ", got " ++ actual)
-      else
-        write = do
-          FilePath.writeFile (FilePath path) body
-          if executable then cantor.fs.setExecutable path else ()
-        match catch write with
-          Left (Failure _ msg _) -> failed msg
-          Right _ -> (0, Bytes.empty, Bytes.empty)
+  staging = path ++ ".cantor-fetch.part"
+  work = do
+    if FilePath.exists (FilePath staging) then FilePath.removeFile (FilePath staging) else ()
+    Exception.bracket (do FilePath.open (FilePath staging) FileMode.Write) (h -> Handle.close h) (h -> cantor.http.getTo url 5 h)
+    -- Digest tools must not observe a file whose userspace buffers are still open.
+    actual = cantor.fs.fileSha256 staging
+    if actual != Text.toLowercase sha256 then
+      cantor.fail ("checksum mismatch for " ++ url ++ ": expected " ++ sha256 ++ ", got " ++ actual)
+    else
+      if executable then cantor.fs.setExecutable staging else ()
+      FilePath.renameFile (FilePath staging) (FilePath path)
+  match catch work with
+    Right () -> (0, Bytes.empty, Bytes.empty)
+    Left (Failure _ msg _) ->
+      _ = catch do FilePath.removeFile (FilePath staging)
+      failed msg
