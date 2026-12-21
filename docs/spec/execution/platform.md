@@ -23,11 +23,11 @@ Broader platform support is preferable, but platforms other than the above are n
 
 ## Configuration and platform
 
-The configuration includes **which platform the build is for**. Since cross-compilation is not handled initially, the target platform of the configuration and the platform of the worker that runs that build's Actions must match. The `platform / worker requirements` of an Action are determined from the configuration.
+The configuration includes **which platform the build is for**. The target platform of the configuration is the default `platform / worker requirements` of the build's Actions. A rule may explicitly pin an individual Action to the build-tool host instead, for build-time tools such as proc-macros and build scripts ([host and target Actions](../language-rules/spec.md#host-and-target-actions)).
 
 - An Action for a target platform must not be assigned to a worker that cannot run builds for that platform (for example, Linux Actions are not given to a macOS worker that cannot build for Linux).
 - The broker matches the Action's `platform / worker requirements` against the capabilities, such as platform, declared by workers, and dispatches only to matching workers. This matching does not require interpreting language rules or Providers.
-- A single broker accepts connections from multiple clients (build tools) with different configurations and from workers at the same time. Each client's Actions are assigned only to workers that match its configuration.
+- A single broker accepts connections from multiple clients (build tools) with different configurations and from workers at the same time. Each Action is assigned only to a worker that matches its resolved platform and base environment; host-pinned and target Actions of one client can therefore use different workers.
 - The configurations targeted by one build are limited to one initially. Cross-compilation and multiple configurations within one build are not initial requirements (an open question in [query resolution](../planning/query-resolution.md)).
 
 ## Base environment

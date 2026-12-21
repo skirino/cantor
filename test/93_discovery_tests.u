@@ -18,6 +18,10 @@ cantor.tests.discovery = do
   noProvider = match adapt (doc "1" [target "//p:a" simple] noReads) with
     Right (_, [], _) -> true
     _ -> false
+  hostPlatform = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"platform\": \"host\"}"] noReads) with
+    Right ([t], _, _) -> match cantor.target.action t with
+      cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform == "host"
+    _ -> false
   good = adapt (doc "1" [target "//p:a" simple, target "//p:b" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"inputs\": [{\"as\": \"x\", \"target\": \"//p:a\", \"output\": \"o\"}, {\"as\": \"y\", \"source\": \"p/y.txt\"}], \"dependencies\": [\"//q:z\"]}"]
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
   shape = match good with
@@ -28,6 +32,8 @@ cantor.tests.discovery = do
         && Text.join "," (cantor.target.defaultOutputs a) == "o"
     _ -> false
   [ ok "a valid answer becomes TargetSpecs with the dependencies of its inputs" shape
+  , ok "an Action can select the host platform" hostPlatform
+  , ok "an unknown Action platform is an error" (failsWith "platform must be \"host\" or \"target\"" (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"platform\": \"plan9\"}"] noReads))
   , ok "an unknown protocol version is an error" (failsWith "protocol_version 2" (doc "2" [] noReads))
   , ok "a missing read_set is an error" (failsWith "missing field \"read_set\"" "{\"protocol_version\": 1, \"targets\": []}")
   , ok "an unknown top-level field is an error" (failsWith "unknown field \"extra\"" "{\"protocol_version\": 1, \"targets\": [], \"read_set\": {}, \"extra\": 1}")

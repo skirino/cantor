@@ -28,7 +28,7 @@ A language-dependent adapter, including a JSON decoder / validator, validates th
 - Presence of unknown fields
 - Dependency labels and duplicate labels
 
-Only validated content is normalized into the core's `TargetSpec` / `ActionSpec` and passed on. The core does not infer a language-specific `P` from the kind name and does not have validators for individual schemas. For the elements of the common representation, see [Target and its common representation](../model/target.md).
+Only validated content is normalized into the core's `TargetSpec` / `ActionSpec` and passed on. A kind that exposes an Action platform selector validates it before normalization; the common selector and its host/target semantics follow [Host and target Actions](spec.md#host-and-target-actions). The core does not infer a language-specific `P` from the kind name and does not have validators for individual schemas. For the elements of the common representation, see [Target and its common representation](../model/target.md).
 
 A target created from external JSON and a target of a Unison-based typed rule connect to the same common representation in the core. However, it is not always possible to automatically restore a `Target<P>` with an arbitrary type `P` from only the `kind` name obtained at execution time. The validated attributes of external JSON and the guarantee of Unison's typed public information are not treated as identical.
 

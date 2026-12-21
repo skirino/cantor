@@ -245,10 +245,23 @@ cantor.tests.baseEnvironment = do
     keyFor env =
       resolved = engine.resolve (configFor env) Map.empty (cantor.target.action cantor.fixture.greeting)
       cantor.Digest.toHex (cantor.ActionKey.of resolved)
+    crossConfig = engine.Config.Config store repo engine.CacheMode.ReadWrite "linux-arm64" "linux-base"
+    platformOf selector =
+      action = cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] selector false 60
+      match engine.resolve crossConfig Map.empty action with
+        cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ -> platform
+    host = cantor.platform.host()
+    hostBase = cantor.platform.baseEnvironment()
+    dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
+      cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")
     , cantor.test.check "the platform id joins platform and base environment"
         (cantor.platform.fullId "macos-arm64" "macos-15" == "macos-arm64+macos-15")
+    , cantor.test.check "an ordinary Action uses the target platform" (platformOf cantor.platform == "linux-arm64+linux-base")
+    , cantor.test.check "an Action can select the host platform and its base environment"
+        (platformOf "host" == cantor.platform.fullId host hostBase)
+    , cantor.test.check "the command DSL can select the host platform" (dslPlatform == "host")
     ]
 
 cantor.tests.snapshot : '{IO, Exception} [Result]

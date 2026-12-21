@@ -1,4 +1,6 @@
 [frontend] compiled l/BUILD.u
+[ran]     //l:host-os
 [ran]     //l:os
-built //l:os
-  $WORK/cantor-out/l/os/out.txt
+[ran]     //l:mixed
+built //l:mixed
+  $WORK/cantor-out/l/mixed/out.txt
