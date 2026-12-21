@@ -77,12 +77,17 @@ cantor.cas.has store d =
 cantor.cas.smallObject : Nat
 cantor.cas.smallObject = 262144
 
--- Stored locally, and in the remote store when there is one (create-only: the key is the content).
-cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
-cantor.cas.put store bytes =
+-- Stored only in the local cache. A tree uses this while assembling a pack so that its members are not
+-- also uploaded one by one.
+cantor.cas.putLocal : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.cas.putLocal store bytes =
   d = Digest.ofBytes bytes
   path = cantor.Store.objectPath "cas" store d
   if not (FilePath.exists (FilePath path)) then cantor.fs.writeAtomic path bytes else ()
+  d
+
+cantor.cas.upload : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.cas.upload store d bytes =
   match cantor.Store.remote store with
     None -> ()
     Some r ->
@@ -92,7 +97,35 @@ cantor.cas.put store bytes =
       -- for nothing.
       if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
       else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
+
+-- Stored locally, and in the remote store when there is one (create-only: the key is the content).
+cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.cas.put store bytes =
+  d = cantor.cas.putLocal store bytes
+  cantor.cas.upload store d bytes
   d
+
+-- Packs are remote-side data only: the read-through local representation is always ordinary CAS objects.
+cantor.pack.key : cantor.Digest -> Text
+cantor.pack.key d = cantor.Store.objectKey "packs" (Digest.content d)
+
+cantor.pack.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.pack.has store d = match cantor.Store.remote store with
+  None -> false
+  Some r -> cantor.s3.has r (cantor.pack.key d)
+
+cantor.pack.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.pack.get store d = match cantor.Store.remote store with
+  None -> None
+  Some r -> cantor.s3.get r (cantor.pack.key d)
+
+cantor.pack.put : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.pack.put store d bytes = match cantor.Store.remote store with
+  None -> ()
+  Some r ->
+    key = cantor.pack.key d
+    if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
+    else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
 
 cantor.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
 cantor.cas.verified d b =

@@ -161,3 +161,27 @@ cantor.tests.treeGolden = do
     hex = Digest.toHex (cantor.tree.put store src)
     golden = "2cc0ed9d51a674421b3ecab2e28826fb1e8b862ca14896bd4c71ef544ffe2b5402"
     [ check ("the tree digest is platform independent: " ++ hex) (hex == golden) ]
+
+cantor.tests.treePack : '{IO, Exception} [Result]
+cantor.tests.treePack = do
+  withStore cases store ->
+    a = Text.toUtf8 "alpha\n"
+    b = Text.toUtf8 "beta\n"
+    da = Digest.executable (cantor.cas.putLocal store a)
+    db = cantor.cas.putLocal store b
+    entries = [("a.txt", da), ("sub/b.txt", db)]
+    encoded = cantor.tree.pack.encode store entries
+    decoded = cantor.tree.pack.decode entries encoded
+    roundTrip = match decoded with
+      [x, y] -> x Bytes.== a && y Bytes.== b
+      _ -> false
+    trailing = catch do cantor.tree.pack.decode entries (encoded Bytes.++ Bytes.fromList [0])
+    wrongCount = catch do cantor.tree.pack.decode (dropLast entries) encoded
+    swapped = catch do cantor.tree.pack.decode (List.reverse entries) encoded
+    wrongMagic = catch do cantor.tree.pack.decode entries (cantor.canon.text "not-a-pack")
+    [ check "tree pack members round trip in manifest order" roundTrip
+    , check "tree pack rejects trailing bytes" (Either.isLeft trailing)
+    , check "tree pack rejects a count different from its manifest" (Either.isLeft wrongCount)
+    , check "tree pack verifies each member against its manifest" (Either.isLeft swapped)
+    , check "tree pack rejects an invalid header" (Either.isLeft wrongMagic)
+    ]

@@ -66,4 +66,4 @@ The containers are disposable (`docker run --rm`) and are visible in `docker ps`
 
 `scripts/package.sh` builds `dist/cantor-<version>-<os>-<arch>.tar.gz` (see [packaging](../design/build-sources/packaging.md)); `scripts/package_test.sh` unpacks it into an empty place and runs e2e cases with it. The archive needs UCM of the version recorded in it on the PATH.
 
-`scripts/bench_remote_io.sh <latency ms>` measures the build tool against a delayed test S3 server (see `docs/development/spikes/client-io.md`); `CANTOR_IO_JOBS` bounds the build tool's concurrent store requests (default 8, 1 = serial).
+`scripts/bench_remote_io.sh <latency ms>` measures the build tool against a delayed test S3 server (see `docs/development/spikes/client-io.md`); `CANTOR_IO_JOBS` bounds the build tool's concurrent store requests (default 8, 1 = serial). `BENCH_TREE_FILES`, `BENCH_MANY_TARGETS` and `BENCH_JOBS` select the workload, and `CANTOR_TREE_PACKS=0/1` compares per-file and packed trees. `scripts/remote_tree_pack_test.sh` checks whole trees, subpaths, legacy fallback, small trees and a separate worker against S3.

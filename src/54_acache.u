@@ -2,7 +2,8 @@ use lib.base
 
 -- Action Cache: Action key -> ActionResult.
 
--- Every digest an ActionResult needs: outputs (a tree needs its manifest and files), stdout, stderr.
+-- The references an ActionResult needs. tree.closure checks an available remote pack instead of listing
+-- all of its members; stdout and stderr remain ordinary CAS references.
 cantor.actionResult.referenced : cantor.Store -> cantor.ActionResult ->{IO, Exception} [cantor.Digest]
 cantor.actionResult.referenced store = cases cantor.ActionResult.ActionResult _ outputs out err ->
   perOutput = List.flatMap (cases (_, d) -> cantor.tree.closure store d) outputs
