@@ -21,6 +21,7 @@ cantor.tests.discovery = do
   hostPlatform = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"platform\": \"host\"}"] noReads) with
     Right ([t], _, _) -> match cantor.target.action t with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform == "host"
+      cantor.ActionSpec.FunctionAction _ _ _ _ -> false
     _ -> false
   good = adapt (doc "1" [target "//p:a" simple, target "//p:b" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"inputs\": [{\"as\": \"x\", \"target\": \"//p:a\", \"output\": \"o\"}, {\"as\": \"y\", \"source\": \"p/y.txt\"}], \"dependencies\": [\"//q:z\"]}"]
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
