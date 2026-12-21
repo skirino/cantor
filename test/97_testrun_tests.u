@@ -29,6 +29,17 @@ cantor.tests.testrun = do
         []
         None
     targets = Map.fromList [("//t:pass", pass), ("//t:fail", failing), ("//t:broken", broken), ("//t:plain", plain)]
+    testFn : Text -> [Text]
+    testFn t = List.map Text.toUppercase (Text.split ?\n t)
+    testFnDigest = cantor.uo.digest cantor.fn.tag testFn
+    fnLabel = cantor.Label.Label "//t:fn"
+    fnTarget =
+      cantor.TargetSpec.TargetSpec
+        fnLabel []
+        (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
+        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn (cantor.ArtifactRef.SourceRef "t/test-input.txt") cantor.platform)))
+    fnTargets = Map.insert "//t:fn" fnTarget targets
+    script "test-input.txt" "hello"
     p = cantor.Label.Label "//t:pass"
     f = cantor.Label.Label "//t:fail"
     b = cantor.Label.Label "//t:broken"
@@ -54,6 +65,13 @@ cantor.tests.testrun = do
       _ -> ""
     both = runTests false [p, f]
     kept = runTests true [p, b]
+    fnBuild = engine.build config run fnTargets false quiet [fnLabel]
+    testNotPublishedByBuild = not (cantor.uo.has store testFnDigest)
+    fnTests = engine.runTests config run fnTargets fnBuild [fnLabel]
+    testPublishedForTest = cantor.uo.has store testFnDigest
+    fnOutput = match fnTests with
+      [(_, _, Some (cantor.ActionResult.ActionResult 0 [("out", d)] _ _))] -> cantor.test.textOf store d
+      _ -> ""
     notTest = catch do engine.requireTests targets [cantor.Label.Label "//t:plain"]
     isUser = cases
       Left e -> cantor.isUserError e
@@ -67,4 +85,7 @@ cantor.tests.testrun = do
     , check "all requested tests run even if one fails" (summary both == "//t:pass passed-cached|//t:fail failed")
     , check "a test whose build failed is not run (keep-going)" (summary kept == "//t:pass passed-cached|//t:broken not-run")
     , check "a target without test info is a user error" (isUser notTest)
+    , check "an ordinary build does not publish a function used only by a test" testNotPublishedByBuild
+    , check "running the test publishes its function Action" (testPublishedForTest && summary fnTests == "//t:fn passed")
+    , check "a function test Action runs with its declared input" (fnOutput == "HELLO\n")
     ]

@@ -46,19 +46,27 @@ cantor.tests.expansion = do
     runner action = cantor.worker.execute store action
     extra name = match cantor.fixture.shout with
       cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps a outs t
+    generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt")
+    generatedLabel = cantor.target.label generated
     fn : Text -> [cantor.TargetSpec]
-    fn text = List.map extra (Text.split ?, text)
+    fn text = List.map extra (Text.split ?, text) ++ [generated]
     expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
     targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
     progress = noProgress
     (merged, reported) = cantor.engine.expand config runner targets [expansion] progress
+    generatedReport = cantor.engine.build config runner merged false progress [generatedLabel]
+    generatedStatuses = match generatedReport with cantor.engine.Report.Report s _ _ -> s
+    generatedRan = match cantor.engine.statusOf generatedStatuses generatedLabel with
+      Some cantor.engine.Status.Ran -> true
+      _ -> false
     dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
     missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
     [ check "an expansion adds the targets computed from the anchor's output"
-        (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 3)
+        (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 4)
     , check "the anchors were reported by the first phase" (listEq reported [cantor.label.text anchorLabel])
     , check "an added target that already exists is an error" (Either.isLeft dup)
     , check "an undeclared output is an error" (Either.isLeft missingOutput)
+    , check "a dynamically expanded function Action is published and executed" generatedRan
     ]
 
 cantor.tests.libpins : '{IO, Exception} [Result]

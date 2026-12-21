@@ -16,6 +16,12 @@ pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/e2e/hello-fn/01-first-build/tree/." "$work/"
+cd "$work"
+# Populate the compile and instantiation caches without a remote. The cached raw function value must
+# still be able to publish into a newly configured bucket (a local envelope is not enough).
+CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper >"$work/local.out" 2>&1 || { echo "FAIL: local-only function build"; cat "$work/local.out"; exit 1; }
+find "$work/store-a/plan-cache/instantiation" -type f | grep -q . || { echo "FAIL: no instantiation cache was written"; exit 1; }
+
 python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
@@ -23,9 +29,9 @@ port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$port" ] || { echo "FAIL: the test server did not start" >&2; exit 1; }
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor"
 export CANTOR_S3_ACCESS_KEY=AKIATESTKEY CANTOR_S3_SECRET_KEY=testsecret
-cd "$work"
 
-CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper //f:again >"$work/first.out" 2>&1 || { echo "FAIL: cold function build"; cat "$work/first.out"; exit 1; }
+CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper //f:again >"$work/first.out" 2>&1 || { echo "FAIL: publication from cached local plan"; cat "$work/first.out"; exit 1; }
+grep -q '\[frontend\] cached   f/BUILD.u' "$work/first.out" || { echo "FAIL: the remote build did not reuse the local plan cache"; cat "$work/first.out"; exit 1; }
 grep -q "AB" cantor-out/f/upper/out || { echo "FAIL: wrong function output"; cat "$work/first.out"; exit 1; }
 grep -q "^PUT unison-objects/" "$work/s3.log" || { echo "FAIL: no function closure was uploaded"; cat "$work/s3.log"; exit 1; }
 # The two targets name one function: each closure object has one create-only PUT, not one per target.

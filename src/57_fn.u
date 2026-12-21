@@ -43,11 +43,10 @@ cantor.fn.publishAction publisher action = match (publisher, action) with
 
 cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
 cantor.fn.publishTarget publisher = cases cantor.TargetSpec.TargetSpec label deps action defaults test ->
+  -- A build does not run TestInfo. Its function remains in the raw plan until runTest requests it,
+  -- so an unrequested test cannot cause closure traversal or remote-store writes.
   prepared = cantor.fn.publishAction publisher action
-  preparedTest = match test with
-    None -> None
-    Some (cantor.TestInfo.TestInfo a) -> Some (cantor.TestInfo.TestInfo (cantor.fn.publishAction publisher a))
-  cantor.TargetSpec.TargetSpec label deps prepared defaults preparedTest
+  cantor.TargetSpec.TargetSpec label deps prepared defaults test
 
 cantor.fn.digestOfHex : Text ->{Exception} cantor.Digest
 cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) with
