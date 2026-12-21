@@ -111,7 +111,10 @@ cantor.http.Head.parse lines = match lines with
     fields = Text.split ?\s statusLine
     version = Optional.getOrElse "" (List.head fields)
     status = Optional.flatMap Nat.fromText (List.at 1 fields)
-    if not (Text.startsWith "HTTP/" version) then cantor.fail "invalid HTTP response status line"
+    statusText = Optional.getOrElse "" (List.at 1 fields)
+    validStatus = Text.size statusText == 3 && List.all (c -> Char.toNat c >= 48 && Char.toNat c <= 57) (Text.toCharList statusText)
+    if version != "HTTP/1.0" && version != "HTTP/1.1" then cantor.fail "invalid HTTP response status line"
+    else if not validStatus then cantor.fail "invalid HTTP response status"
     else match status with
       None -> cantor.fail "invalid HTTP response status"
       Some n ->
@@ -181,7 +184,8 @@ cantor.http.chunkSize : Text ->{Exception} Nat
 cantor.http.chunkSize line =
   hex = Text.trim (Optional.getOrElse "" (List.head (Text.split ?; line)))
   digits = Text.toCharList hex
-  if List.isEmpty digits then cantor.fail "invalid HTTP chunk size"
+  significant = Text.dropWhile (c -> c == ?0) hex
+  if List.isEmpty digits || Text.size significant > 15 then cantor.fail "invalid HTTP chunk size"
   else List.foldLeft (acc digit -> acc * 16 + cantor.http.hexDigit digit) 0 digits
 
 -- Consume a framed body without retaining it. The sink is normally Handle.putBytes for the staging file.

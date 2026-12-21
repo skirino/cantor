@@ -108,6 +108,9 @@ cantor.tests.fetchStream = do
   truncatedFixed = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"] false
   truncatedChunk = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nabc"] false
   badChunkSize = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n"] false
+  overflowChunk = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10000000000000000\r\n"] false
+  badStatus = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/2 200 OK\r\nContent-Length: 0\r\n\r\n"] false
+  badStatusDigits = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 2000 OK\r\nContent-Length: 0\r\n\r\n"] false
   badChunkEnding = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naXX0\r\n\r\n"] false
   conflicting = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"] false
   badLength = cantor.test.httpFailure do cantor.test.decodeHttp [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 12x\r\n\r\n"] false
@@ -121,7 +124,8 @@ cantor.tests.fetchStream = do
   , cantor.test.check "a chunk and a fixed body larger than the 64KiB read size stream correctly" (largeChunked == large && largeFixed == large)
   , cantor.test.check "empty fixed and close-delimited bodies" (Bytes.size empty == 0 && closeBody == Text.toUtf8 "until close")
   , cantor.test.check "truncated fixed and chunked bodies fail" (Text.contains "truncated" truncatedFixed && Text.contains "truncated" truncatedChunk)
-  , cantor.test.check "invalid chunk sizes and endings fail" (Text.contains "chunk size" badChunkSize && Text.contains "chunk ending" badChunkEnding)
+  , cantor.test.check "invalid chunk sizes and endings fail" (Text.contains "chunk size" badChunkSize && Text.contains "chunk size" overflowChunk && Text.contains "chunk ending" badChunkEnding)
+  , cantor.test.check "unsupported versions and malformed status codes fail" (Text.contains "status" badStatus && Text.contains "status" badStatusDigits)
   , cantor.test.check "conflicting and malformed response framing fails" (Text.contains "both" conflicting && Text.contains "Content-Length" badLength)
   , cantor.test.check "a receive exception is not mistaken for EOF" (Text.contains "injected receive failure" receiveFailure)
   , cantor.test.check "response lines and total head size are bounded" (Text.contains "line is too long" longLine && Text.contains "head is too large" oversizedHead)
