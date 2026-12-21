@@ -45,6 +45,10 @@ To reduce the number of object fetches / uploads per small file, ArtifactTree ma
 
 Bulking is an optimization of content placement and operation count, and does not change the content verification of files or the meaning of the ArtifactTree at the interface. At present, no single archive method is made mandatory.
 
+For a large ArtifactTree, its transfer representation must not require memory proportional to the total bytes of that tree. A bounded-size streaming or chunked representation must preserve per-file digest verification and keep remote operation counts proportional to its transfer units rather than to the number of files. Selection of a file or directory subpath retains the identity and availability rules of the original tree. Missing representations may use a compatible per-file fallback, while malformed or corrupt data is an error rather than a cache miss.
+
+Compatibility covers both trees written before bulk transfer and a rollout in which clients and workers are upgraded at different times. Verification must include these representation transitions and measure a real large-toolchain tree, including an incremental change, with entry count, bytes, time, request count, and peak memory recorded.
+
 ## Unverified assumptions and open questions
 
 - The concrete implementation boundary responsible for digest computation and verification, and the handling of missing / mismatched objects.

@@ -2,7 +2,7 @@
 """A small S3-compatible server for tests (not for use outside them): path-style PUT/GET/HEAD on one
 bucket, AWS Signature Version 4 verified (a wrong key or a tampered request is a 403), and
 `If-None-Match: *` honoured (412 when the object exists). Objects live in memory; every request is
-logged to stdout as "<METHOD> <key> <status>".
+logged to stdout as "<METHOD> <key> <status>". POST __test-corrupt/remove/restore/<key> is unsigned local-test fault injection.
 
 usage: s3_test_server.py <bucket> <access key> <secret key> [region]   (prints "listening <port>")
 S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).
@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 bucket, access, secret = sys.argv[1:4]
 region = sys.argv[4] if len(sys.argv) > 4 else "auto"
 objects = {}
+saved = {}
 
 
 def sign(key, msg):
@@ -87,6 +88,91 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, objects[key])
 
     do_GET = do_HEAD = do_PUT = handle_any
+
+    def do_POST(self):
+        # Test-only fault injection outside the signed S3 API; production clients never send POST.
+        key = self.path[len("/" + bucket + "/"):]
+        parts = key.split("/", 1)
+        if len(parts) != 2:
+            return self.reply(404)
+        operation, object_key = parts
+        if object_key not in objects and not (operation == "__test-restore" and object_key in saved):
+            return self.reply(404)
+        if operation == "__test-corrupt":
+            saved[object_key] = objects[object_key]
+            body = objects[object_key]
+            objects[object_key] = bytes([body[0] ^ 1]) + body[1:] if body else b"corrupt"
+        elif operation == "__test-corrupt-member":
+            # Preserve chunk-level integrity while invalidating a manifest member. The v2 index has
+            # canonical text, total and list-count fields before its first 32-byte chunk digest.
+            index = objects[object_key]
+            magic_size = int.from_bytes(index[:8], "big")
+            if index[8:8 + magic_size] != b"cantor-tree-pack-index-v2":
+                return self.reply(400)
+            pos = 8 + magic_size + 8
+            count = int.from_bytes(index[pos:pos + 8], "big")
+            pos += 8
+            digest_size = int.from_bytes(index[pos:pos + 8], "big")
+            pos += 8
+            if count == 0 or digest_size != 32:
+                return self.reply(400)
+            old_digest = index[pos:pos + 32]
+            old_key = "pack-chunks/%s/%s" % (old_digest.hex()[:2], old_digest.hex())
+            if old_key not in objects:
+                return self.reply(404)
+            body = objects[old_key]
+            member = body.find(b"0\n")
+            if member < 0:
+                return self.reply(409)
+            changed = body[:member] + b"X" + body[member + 1:]
+            new_digest = hashlib.sha256(changed).digest()
+            new_key = "pack-chunks/%s/%s" % (new_digest.hex()[:2], new_digest.hex())
+            saved[object_key] = index
+            objects[new_key] = changed
+            objects[object_key] = index[:pos] + new_digest + index[pos + 32:]
+        elif operation == "__test-trailing":
+            # Add one logical byte after the final member while keeping the index internally valid.
+            index = objects[object_key]
+            magic_size = int.from_bytes(index[:8], "big")
+            if index[8:8 + magic_size] != b"cantor-tree-pack-index-v2":
+                return self.reply(400)
+            total_pos = 8 + magic_size
+            total = int.from_bytes(index[total_pos:total_pos + 8], "big")
+            pos = total_pos + 8
+            count = int.from_bytes(index[pos:pos + 8], "big")
+            pos += 8
+            for _ in range(count):
+                digest_size = int.from_bytes(index[pos:pos + 8], "big")
+                pos += 8
+                if digest_size != 32:
+                    return self.reply(400)
+                digest_pos = pos
+                old_digest = index[pos:pos + 32]
+                pos += 32
+                length_pos = pos
+                chunk_size = int.from_bytes(index[pos:pos + 8], "big")
+                pos += 8
+            if count == 0 or pos != len(index):
+                return self.reply(400)
+            old_key = "pack-chunks/%s/%s" % (old_digest.hex()[:2], old_digest.hex())
+            if old_key not in objects:
+                return self.reply(404)
+            changed = objects[old_key] + b"x"
+            new_digest = hashlib.sha256(changed).digest()
+            new_key = "pack-chunks/%s/%s" % (new_digest.hex()[:2], new_digest.hex())
+            changed_index = index[:total_pos] + (total + 1).to_bytes(8, "big") + index[total_pos + 8:]
+            changed_index = changed_index[:digest_pos] + new_digest + changed_index[digest_pos + 32:]
+            changed_index = changed_index[:length_pos] + (chunk_size + 1).to_bytes(8, "big") + changed_index[length_pos + 8:]
+            saved[object_key] = index
+            objects[new_key] = changed
+            objects[object_key] = changed_index
+        elif operation == "__test-remove":
+            saved[object_key] = objects.pop(object_key)
+        elif operation == "__test-restore" and object_key in saved:
+            objects[object_key] = saved.pop(object_key)
+        else:
+            return self.reply(400)
+        self.reply(200)
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

@@ -81,3 +81,29 @@ The `//rust:toolchain` target from `e2e/rust-hello` was also built against the s
 The first phase includes downloading two upstream Rust archives and extracting/installing them, so its wall time is not a controlled store-only comparison. `/usr/bin/time -l` reported maximum RSS for the build invocation of 1.61 GB versus 1.94 GB in that phase (packs off/on), and 1.49 GB versus 1.03 GB for empty-local restoration. This RSS is a coarse invocation-level figure, not an isolated per-worker measurement. Both warm-local builds made two requests, unrelated to pack materialization. The real gain here is the large reduction in billable/rate-limited object operations; it does not justify a throughput claim from the one-run wall times.
 
 Whole trees, large/small directory subpaths, file promotion, old-format fallback and workers with empty independent local stores are checked by `scripts/remote_tree_pack_test.sh`. The v1 whole-pack representation still holds a pack and decoded members in memory and rewrites the full pack after a change; streaming or bounded chunks are follow-up cantor-qbpj.
+
+### Store-only Rust tree measurements (cantor-qbpj)
+
+`scripts/bench_tree_pack.sh` uses a prepared installed Rust toolchain, so archive fetching and installation do not contaminate either wall time or memory. It directly calls `tree.put` and `tree.get` against fresh local stores and one logging S3 test server. It checks that v1 and v2 produce the same ArtifactTree digest, bytewise-compares both restored trees, and then performs a one-byte same-length edit to count reused versus replaced v2 chunks. `/usr/bin/time` supplies peak RSS for each invocation; request deltas and chunk PUTs come from the server log.
+
+```sh
+BENCH_TREE_DIR=/path/to/rust-1.100.1/toolchain \
+  CANTOR_TREE_PACK_CHUNK_BYTES=16777216 CANTOR_IO_JOBS=1 \
+  scripts/bench_tree_pack.sh | tee /private/var/folders/zp/fb8y_ggd4d7971fpk1bv7_600000gp/T/opencode/rust-tree-pack-bench.txt
+```
+
+The driver also accepts `BENCH_LATENCY_MS` and prints its full reproduction command and the fixture's entry count/content bytes on exit. This is a Linux/macOS developer benchmark, not part of the CI suite.
+
+The pinned Rust 1.100.1 `aarch64-apple-darwin` installation has 108 file/symlink entries and 439,513,146 content bytes (429,488 KiB of disk usage). One run on the local zero-latency S3 test server, with one I/O job and the default 16 MiB chunks, produced:
+
+| Operation | Wall time | All S3 requests | Chunk PUTs | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| v1 whole-pack upload | 5.80 s | 3 | 0 | 1,297 MiB |
+| v1 whole-pack restore | 2.86 s | 3 | 0 | 978 MiB |
+| v2 chunked upload | 5.36 s | 56 | 27 | 626 MiB |
+| v2 chunked restore | 5.27 s | 29 | 0 | 199 MiB |
+| v2 upload after a one-byte same-length edit to `bin/rust-gdb` | 3.57 s | 30 | 1 | 626 MiB |
+
+Each v1 operation transferred the full 419 MiB logical pack. The v2 pack had 27 chunks; uploading it used one HEAD plus one PUT per new chunk, and restoring it used one GET per chunk. The edit reused 26 of those 27 chunks: its 30 requests were 27 chunk HEADs, one replacement chunk PUT, the small index PUT, and the manifest PUT. Request counts include every method logged by the test server, not just payload transfers. The v1 and v2 tree digests were identical and both restored trees passed bytewise `diff -qr`.
+
+The 626 MiB upload RSS is not all pack assembly: the pre-existing source ingestion hashes one ordinary file as a whole `Bytes` value, and a Rust toolchain contains very large individual files. The chunk buffer adds only a bounded amount to that per-file cost. Restore avoids that ingestion path and shows the isolated decoder improvement from 978 to 199 MiB. These are single-run developer measurements, not latency benchmarks or a claim that every individual file is streamed during ingestion.
