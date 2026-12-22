@@ -18,12 +18,16 @@ The key is built from the command, the inputs (resolved to content digests), the
 | --- | --- |
 | command argv | timeout |
 | inputs (resolved to content digests) | resource requests such as CPU and memory |
-| declared output paths / ArtifactTree and eligibility of regular files for early publication | worker / broker selection, routing |
+| canonical package-qualified output paths, including ArtifactTree roots, and eligibility of regular files for early publication | worker / broker selection, routing |
 | environment (variables passed to the Action), cwd | |
 | platform (the configuration's target, or the host for a host-pinned Action) and the identifier of the [base environment](../execution/platform.md#base-environment) | |
 | network access policy | |
 | executor / tool identity, Action protocol version | |
 | execution policy (Normal / Deterministic / Chaos and their settings) | |
+
+The key uses the full `<declaring package>/<declared output path>` for each output, not only its package-relative declaration. The input root likewise associates every resolved immutable input digest with its [canonical repository-relative input path](../execution/action-semantics.md#canonical-repository-relative-paths). Otherwise identical Actions in different packages therefore cannot accidentally share an output-path identity.
+
+An alias is a graph binding, not another Action, so it has no separate Action key or Action Cache entry. A consuming Action sees the alias's canonical path and the original Artifact's exact resolved content in its input root; changing the alias path changes the consumer's input identity without creating a copy-Action identity or weakening the dependency on the original producer. The resolved digest itself remains the original Artifact's digest.
 
 - Changing the timeout does not change the key. A result that failed by timeout is [not cached](#results-that-are-cached), so a re-run with a longer timeout never returns an old failure result.
 - Even if the resource amounts or the worker the Action is placed on change, the Action guarantees that the result does not change. An Action whose result depends on resource amounts declares that difference as a command or environment and reflects it in the key.

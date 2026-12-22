@@ -17,6 +17,8 @@ Rule libraries are obtained from **Unison Share** as the standard. Fetching, pin
 
 Fetching a rule library is processing on the plan side and is not an Action. A fetched library must be verifiable by the hash of the pinned version. Content that differs from the pinned version is not used. If an already-fetched library is available locally, the build can proceed even if the source is lost (the same policy as [network fetch](../hermeticity/network-fetch.md)).
 
+The fetched code is not an additional source repository and does not obtain a package or output namespace of its own. It is a set of ordinary functions invoked by the caller; the resulting targets, source references, and generated output paths belong to the caller's repository as specified in [Caller-owned targets and external Artifacts](../language-rules/spec.md#caller-owned-targets-and-external-artifacts). The same pinned function can be invoked in multiple packages without sharing their target or output identities.
+
 ## Open questions
 
 - How to handle locations other than Unison Share (an in-house registry, another repository). Deferred until needed.

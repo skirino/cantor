@@ -12,6 +12,8 @@ A typed rule is an ordinary function that builds a `Target<P>` from language-spe
 
 Both language-specific rules and the processing that attaches a Provider to a generic Action are defined as ordinary library functions, not as special features of the engine. The information usable for building a Provider follows [Generic Actions and Providers](../model/provider-and-action.md).
 
+A function obtained from Share is invoked by, and constructs targets for, the caller in the user's repository. Its caller selects an actual package of that repository for the declarations; the library's Share identity supplies no target labels, source root, generated-output namespace, or alternative repository. The resulting caller-owned targets follow the same [canonical paths and package ownership](spec.md#caller-owned-targets-and-external-artifacts) regardless of which library supplied the function.
+
 ## `Build`-equivalent ability that restricts plan construction
 
 Plan construction is restricted to a `Build`-equivalent ability. Its handler handles the reading of source / config. Additions to the graph and memoization are done by the engine, on the values that plan construction returns; the content of Artifacts for dynamic expansion is given to the expansion (the choice between an ability operation and an argument is a [design](../../design/language-rules/dynamic-expansion.md) matter). The handler is held by the build tool. The rule's code is loaded into the build tool's process as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and is limited by types to `Build` operations. For the structure of the handler, see the [design](../../design/language-rules/typed-unison-rules.md).

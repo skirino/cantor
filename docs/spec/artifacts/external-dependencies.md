@@ -18,7 +18,7 @@ Validation / manifest generation Action
 Input to subsequent build / test Actions
 ```
 
-`pyproject.toml`, `uv.lock`, and the pinned toolchain are inputs to the environment generation Action, and the whole environment is declared as a `PythonEnvironment ArtifactTree`. The individual file names and contents after retrieval do not need to be determined in advance.
+`pyproject.toml`, `uv.lock`, and the pinned toolchain are inputs to the environment generation Action, and the whole environment is declared as a `PythonEnvironment ArtifactTree`. The individual file names and contents after retrieval do not need to be determined in advance. This external environment is a caller-owned generated tree at `<declaring package>/<declared output path>`, not an imported external source-repository tree or a per-Action remapped input.
 
 ## Requirements and constraints
 

@@ -12,11 +12,22 @@ It is not a problem in itself that the output content or content digest is unkno
 
 Language-specific source types are not necessarily limited to a static file list either. By giving a meaning such as "treat this ArtifactTree as Python source", hand-written sources, generators, and products of external packages can be used from language rules.
 
+## Canonical tree paths and overlays
+
+A generated ArtifactTree is rooted at `<declaring package>/<declared output path>`, just like any other generated Artifact. Its root is declared before execution even though its contents are not. The root and its declaring target therefore follow [output identity and path validation](../planning/graph-validation.md#output-identity-and-path-validation): it cannot replace an existing repository file or directory, enter a nested package, or conflict by equality or ancestry with another output in its package. New directories leading to the root may be below existing real directories.
+
+When the tree is input to an Action, the sparse sandbox contains the tree at that same canonical root. In the initial model, every input tree root must be disjoint by equality and ancestry from every other declared input path and from every output path declared by that Action. There are no layering, merging, or file-into-tree exceptions, including for repeated references to the same tree. This is an Action-local input restriction; the same tree can be used by other Actions without making their sandboxes identical.
+
+An alias can rebind a complete ArtifactTree at another package-owned generated path without executing a copy Action. It preserves the tree's root digest and remains a single tree Artifact. An aliased tree is subject to the same input-separation rule and may not be overlaid with the original tree or any other input or own output in the consuming Action. Tree aliases do not imply support for copying, mounting, or importing another source repository.
+
+Path equality and ancestry for all these checks follow [case and Unicode folding](paths.md), including collisions with the real repository directory hierarchy and implicit parent directories.
+
 ## Subpaths of an ArtifactTree
 
 A specific path inside an ArtifactTree (a file or a partial directory) can be referenced as an Artifact.
 
 - A subpath is represented as a pair of the Artifact of the whole tree and a path inside the tree. It can be used both as an Action input and as a reference to an Artifact included in a Provider.
+- In an Action sandbox, a subpath appears at the whole tree's canonical root followed by the subpath. A file remains a file; a directory subpath is an ArtifactTree rooted at that combined path and follows the separation rule above. Neither form relocates the content to a caller-chosen path. A different canonical path requires an alias to that subpath Artifact.
 - When the Action is executed, only the content of the subpath is resolved to a digest. The [Action key](../caching/action-cache-identity.md) contains the digest of the subpath, not the digest of the whole tree. Even if an unrelated file in the tree changes, the key of an Action that takes the subpath as input does not change.
 - At the time the subpath is referenced, its existence may not be verifiable (the Action that creates the tree has not completed, or the content of the tree is not known in advance). If the referenced path does not exist after the tree is frozen, the Action that takes that subpath as input fails and is not cached.
 - A reference to a subpath has an execution-time dependency on the Action that generates the whole tree. This is the same as when the whole tree is the input.

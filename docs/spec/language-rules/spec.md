@@ -30,6 +30,16 @@ Responsibilities of language-dependent rules / adapters:
 
 The core avoids directly interpreting specific attributes such as `python.library`. For the vocabulary of Target and the common representation, see the [build model](../model/spec.md).
 
+## Caller-owned targets and external Artifacts
+
+A build has one source repository: the repository containing the caller's packages. It does not import external source repositories or expose their trees through additional roots or labels.
+
+A reusable rule library obtained from Unison Share supplies ordinary functions, not a source repository of targets. When the caller invokes such a function, it constructs targets and outputs in the package selected by the caller in the user's repository, normally the package containing the call. The function definition's origin on Share does not relocate its target declarations, sources, or generated paths into a library namespace. Multiple callers can therefore obtain distinct caller-owned targets and output paths from the same pinned library code.
+
+A rule cannot make an Action read an undeclared library checkout or remap an input into an arbitrary per-Action path. Its source inputs resolve within the caller's repository, and every generated output follows the caller-owned `<declaring package>/<declared output path>` rules in [graph validation](../planning/graph-validation.md#output-identity-and-path-validation). Exceptional path rebinding is expressed by graph aliases in the same repository, not by a library-provided filesystem mapping.
+
+When external tools, downloaded data, or dependencies are consumed by ordinary build Actions, they are made explicit Artifacts in a target in the user's repository. Their fetch or production and every consumer dependency are represented in that graph; their origin outside the repository does not introduce a second source tree or exempt them from canonical paths and input isolation. This repository boundary does not prevent [fetching pinned rule code](../build-sources/rule-libraries.md) for plan evaluation or fetching tool/data Artifacts under their existing rules. Tools used for plan-side target discovery retain their [existing acquisition and discovery-cache rules](../planning/target-discovery.md#obtaining-and-execution-environment-of-discovery-tools) and do not become Action-graph inputs merely because discovery used them.
+
 ## Connection to the common IR
 
 ```text

@@ -20,7 +20,8 @@ name    = starts with an alphanumeric or `_`, continues with alphanumerics, `_`,
 ```
 
   An empty segment, `.`, `..`, a segment starting with `.`, an empty name, whitespace, and `*` are errors. A relative label starting with `:` is relative to the package where the command is run (`//:name` when run at the root).
-- A package is identified by its path relative to the repository root. Packages can be nested (`//a` and `//a/b` are different packages). A nested package does not prevent sources belonging to the outer package.
+- A package is identified by its path relative to the repository root. Packages can be nested (`//a` and `//a/b` are different packages). A nested package does not prevent sources belonging to the outer package. A target in `//a` may consume Artifacts from `//a/b`, but its own declared output path remains within `//a` and cannot enter the nested package `//a/b`.
+- The repository root is the only source-repository boundary in a build. `//` never selects a different repository, a Unison Share library, or an external checkout. There is no external-repository label or source-Artifact namespace: source paths and canonical generated paths resolve in this same repository tree. External tools and data enter through [explicit local Artifacts](../language-rules/spec.md#caller-owned-targets-and-external-artifacts), not by adding another source repository to the query.
 - A **target pattern** can be written in the arguments of build / test.
   - `//...` is the targets of all packages. `//a/b/...` is the targets of package `a/b` and all packages below it. `//a/b:all` is all targets of package `a/b` (`:all` is the `:all` of the current package).
   - `build` builds all targets matching the pattern. `test` runs only those that have a test. If no target matches the pattern, it is a usage error.

@@ -12,6 +12,7 @@ Each term has a one-sentence description and only a link to the authoritative sp
 | Provider | Information a target exposes to the side that depends on it. The `P` of `Target<P>`. | [provider-and-action](model/provider-and-action.md) |
 | Standard public information | Public information interpreted by the engine core (default outputs, test information). | [target](model/target.md#standard-public-information) |
 | Artifact / ArtifactTree | A reference to a file / directory that serves as the input or output of an Action. | [artifacts](artifacts/spec.md) |
+| alias Artifact | The graph-level way to give an existing Artifact a different package-owned canonical path. | [canonical repository-relative paths](execution/action-semantics.md#canonical-repository-relative-paths) |
 | Action | A unit of processing, such as a command, described by an `ActionSpec`. | [action-semantics](execution/action-semantics.md) |
 | configuration | The target platform of a build and the setting values the user passes. | [platform](execution/platform.md) |
 | label | The name that specifies a target. | [query-resolution](planning/query-resolution.md) |

@@ -53,7 +53,8 @@ The following information needed for the Action to start and for its dependencie
 - The dependency edges between targets
 - Providers (if some parts await expansion, that fact)
 - The input Artifacts / input roots of the necessary Actions
-- The declared output paths or ArtifactTrees
+- The canonical package-qualified declared output paths and ArtifactTree roots
+- Every pure graph alias's original Artifact, declaring target, canonical alias path, and dependency on the original
 - The ActionSpec including command, environment, platform, and execution policy (inputs are Artifact references and carry no content digest)
 - Among the ingredients of the Action key, those determined at plan time, such as the target configuration and toolchain
 
@@ -67,6 +68,7 @@ For the frozen part, none of the following may be changed or deleted by the norm
 - Frozen dependency edges
 - The inputs and declared outputs of an Action
 - Frozen dependencies between Actions
+- Frozen alias bindings, including their package ownership, canonical paths, and original-Artifact dependencies
 
 Only **addition** under the rules of [dynamic graph expansion](dynamic-graph.md) is permitted. Adding and freezing, through discovery derived from source / config, targets unrelated to the frozen part is also permitted.
 

@@ -7,12 +7,12 @@ This spec defines how source files of the repository (hand-written sources, sett
 ## Turning sources into Artifacts
 
 - A source file becomes an Artifact only if it is **declared as used in the build definition (`BUILD.u` and so on)**. Only when the build definition declares a file does the content of that file become an Artifact (an input with a content digest).
-- A file that is not declared is not included in the inputs of an Action. The whole host working tree is not made an implicit input ([input isolation](../hermeticity/input-isolation.md)).
+- A file that is not declared is not included in the input Artifacts of an Action. The whole host working tree is not made an implicit input ([input isolation](../hermeticity/input-isolation.md)); its [sparse virtual repository tree](../execution/action-semantics.md#canonical-repository-relative-paths) shows a declared source at its repository-relative path, without undeclared siblings or per-Action remapping.
 - Files read by plan construction (target instantiation, discovery), such as build definitions, config, and lockfiles, are also read from the same source snapshot. These are treated as inputs to plan construction, separately from the Artifacts that become Action inputs through declaration.
 
 ## Paths that can be declared
 
-- Only **files inside the repository** can be declared. An absolute path or a path that leaves the repository (such as one that goes outside with `../`) is an error.
+- Only **files inside the build's one source repository** can be declared. An absolute path or a path that leaves the [repository boundary](../planning/query-resolution.md#repository-root-and-labels) (such as one that goes outside with `../`) is an error. A source is not resolved relative to a rule library's Share checkout or an external repository.
 - A file in the directory of another package can also be declared as long as it is inside the repository. Initially, no restriction on file references by package boundary is imposed (the same policy as [restrictions on dependencies](../model/target.md#restricting-dependencies-visibility)).
 - Multiple targets may declare the same file. The inputs of an Action are read-only ([protection of inputs](../execution/action-semantics.md#input-protection-and-writable-locations)), so they do not conflict.
 - If a declared file is a symlink, the content of its destination is used. A symlink inside a directory is kept as it is (the link target string) (only a relative path that does not leave that directory). For details, see the [design](../../design/execution/action-spec.md).
