@@ -14,6 +14,16 @@ A target can declare the **default outputs** (Artifact / ArtifactTree) that the 
 - `build <target>` produces the default outputs of that target. It does not make all outputs under the target, or the outputs of transitive dependencies, subject to being returned to the user.
 - A mechanism for selecting and requesting outputs other than the default outputs (equivalent to Bazel's output groups) is added when it becomes necessary. For now, only the default outputs are handled.
 
+## Outputs intended for direct execution
+
+Only a target explicitly intended for direct user execution makes the following runtime-packaging promise. Not every executable Artifact, executable target, or default output has to provide a runnable, self-contained application, and `build` does not infer such a promise from an executable bit.
+
+Such a target exposes an executable entry point and every build-supplied file required to run it as part of its [default outputs](#default-outputs), including required runtime data and runtime libraries. An application that needs a library, resource, or environment Artifact produced by a dependency includes that Artifact as a default output (directly or within a declared tree) rather than expecting it to be materialized as a transitive dependency. A plain build otherwise has the same output-selection rules as any other target and does not implicitly materialize the transitive dependency closure.
+
+The entry point uses an explicitly relocatable layout, or an explicit launcher within those outputs, that can locate the packaged runtime files after the outputs have been materialized and relocated to a compatible user environment. Direct usability must not require the original Action sandbox, source working tree, worker or CAS location, configuration-specific sandbox paths, or a generic runfiles lookup mechanism. The rule / adapter determines this runtime layout and entry-point contract; no language-specific directory layout, launcher implementation, or rule-library API is prescribed here.
+
+Self-contained output packaging concerns the files delivered by the build. It does not imply static linkage against every operating-system facility, nor prevent the application from using network services, user configuration, credentials, or other runtime context supplied by the user. Once directly executed, the application is an ordinary user process rather than a hermetic Action; its runtime environment and side effects are not build results or Action Cache entries.
+
 ## Retrieving outputs (materialize)
 
 With remote execution, outputs are in the CAS.
@@ -77,6 +87,8 @@ That a target is a test is declared by having **test information**, one of the [
 The shape of the test information type, the names of environment variables, and the handling of result files are decided in the [design](../../design/model/provider-and-action.md).
 
 ## Test execution and results
+
+Tests are not a general application-execution command. They run with the argv, environment, inputs, and other execution properties declared as test information, inside the same hermetic and cached Action model as other tests. A user-launched application has its own runtime arguments and context and is not executed or cached as a test Action. A test target that also offers direct execution must separately satisfy the [direct-output packaging contract](#outputs-intended-for-direct-execution); running an executable successfully as a test does not make every target directly runnable or its default outputs self-contained.
 
 - As with Bazel, a test succeeds if the exit status is 0 and fails otherwise.
 - Test execution is an Action and is subject to caching. Its result is reported in the same form whether it was run or obtained from the cache. A cache hit is indicated in the result.
