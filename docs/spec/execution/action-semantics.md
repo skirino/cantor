@@ -10,6 +10,8 @@ For external execution and the Action Cache, `ActionSpec` must be able to repres
 
 Which `ActionSpec` items go into the Action key and which do not is defined in [Items included in the key](../caching/action-cache-identity.md).
 
+The platform and other worker requirements describe the environment needed to execute the Action. They are resolved independently for each Action and matched against worker capabilities as defined in [execution requirements and worker capabilities](worker-capabilities.md). A target ISA for an Artifact does not by itself become an execution requirement of the Action that produces it.
+
 ## Declaration at plan time and resolution at execution time
 
 `ActionSpec` is a **declaration** obtained at graph freezing. Inputs are expressed as references to Artifacts and do not hold the content digests of the inputs.

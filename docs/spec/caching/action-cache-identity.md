@@ -31,7 +31,7 @@ An alias is a graph binding, not another Action, so it has no separate Action ke
 
 - Changing the timeout does not change the key. A result that failed by timeout is [not cached](#results-that-are-cached), so a re-run with a longer timeout never returns an old failure result.
 - Even if the resource amounts or the worker the Action is placed on change, the Action guarantees that the result does not change. An Action whose result depends on resource amounts declares that difference as a command or environment and reflects it in the key.
-- The platform is also treated as part of the worker requirements, but it goes into the key because it changes the result. For the other worker requirements, whether they go into the key is decided by the rule above.
+- The platform is also treated as part of the worker requirements, but it goes into the key because it changes the result. For the other worker requirements, whether they go into the key is decided by the rule above. In particular, the selected worker and its maximum advertised capabilities do not enter the key merely because they were used for dispatch; a required ISA or execution environment enters it when the requirement changes the meaning or verification result of the Action ([worker capabilities](../execution/worker-capabilities.md#action-cache-identity)).
 
 ### Early outputs
 

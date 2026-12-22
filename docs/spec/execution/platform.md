@@ -23,11 +23,11 @@ Broader platform support is preferable, but platforms other than the above are n
 
 ## Configuration and platform
 
-The configuration includes **which platform the build is for**. The target platform of the configuration is the default `platform / worker requirements` of the build's Actions. A rule may explicitly pin an individual Action to the build-tool host instead, for build-time tools such as proc-macros and build scripts ([host and target Actions](../language-rules/spec.md#host-and-target-actions)).
+The configuration includes **which platform the build is for**. The target platform of the configuration supplies the default platform requirement of the build's Actions. A rule may explicitly pin an individual Action to the build-tool host instead, for build-time tools such as proc-macros and build scripts ([host and target Actions](../language-rules/spec.md#host-and-target-actions)).
 
 - An Action for a target platform must not be assigned to a worker that cannot run builds for that platform (for example, Linux Actions are not given to a macOS worker that cannot build for Linux).
-- The broker matches the Action's `platform / worker requirements` against the capabilities, such as platform, declared by workers, and dispatches only to matching workers. This matching does not require interpreting language rules or Providers.
-- A single broker accepts connections from multiple clients (build tools) with different configurations and from workers at the same time. Each Action is assigned only to a worker that matches its resolved platform and base environment; host-pinned and target Actions of one client can therefore use different workers.
+- Workers advertise the capabilities of their execution environments, and the broker dispatches an Action only to a worker satisfying all of its resolved execution requirements. Platform and base-environment identity are mandatory parts of that match; instruction-set and other capability requirements follow [execution requirements and worker capabilities](worker-capabilities.md).
+- A single broker accepts connections from multiple clients (build tools) with different configurations and from workers at the same time. Each Action is assigned only to a worker that matches all of its resolved requirements; host-pinned and target Actions of one client can therefore use different workers. This matching does not require interpreting language rules or Providers.
 - The configurations targeted by one build are limited to one initially. Cross-compilation and multiple configurations within one build are not initial requirements (an open question in [query resolution](../planning/query-resolution.md)).
 
 ## Base environment
@@ -39,7 +39,7 @@ Shells and other command interpreters, coreutils and other general-purpose comma
 - The base environment has an identifier. The identifier is treated as part of the platform and enters the [Action key](../caching/action-cache-identity.md), because differences in the base can change the result. A declared toolchain, by contrast, enters the key through its ordinary resolved input digest rather than through the base environment identifier.
   - Linux: identified by pinning the container image by digest.
   - macOS: the OS version is part of the identifier. Which isolation means is used on macOS follows the open questions.
-- Multiple workers running on the same platform must have the same base environment identifier. The broker dispatches only to workers whose identifiers match.
+- Workers providing interchangeable execution environments for the same Actions must use the same base environment identifier. The broker dispatches each Action only to a worker whose base-environment identifier matches that Action's requirement; registered workers for other clients or configurations need not share that identifier.
 - Updating the base environment changes the identifier, and the cache is no longer shared. Updating the base environment is an operation performed intentionally.
 
 ## Structure of the configuration

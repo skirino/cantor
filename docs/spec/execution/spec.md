@@ -60,6 +60,7 @@ Conversely, the `P` of `Target<P>`, language-specific attributes, and the meanin
 
 - [Action semantics](action-semantics.md): ActionSpec / ActionResult, and the execution semantics needed even when REAPI is not required.
 - [Supported platforms](platform.md): the platforms initially targeted, and constraints per platform.
+- [Execution requirements and worker capabilities](worker-capabilities.md): the environments Actions require, the capabilities workers advertise, and requirement-based broker dispatch.
 - [Commands for users](commands.md): the initial commands (`build` / `test` / `query`) and what is out of scope.
 - [Build outputs and result reporting for build / test](build-results.md): default outputs, retrieval to local, results and exit status of build / test.
 - [local execution](local-execution.md): the separate processes also used locally, and the scope of local disk store optimization.
