@@ -33,12 +33,24 @@ A toolchain is obtained as the output of a fetch Action (an Artifact or an extra
 A mechanism for obtaining toolchains (a tool responsible for managing tool versions, fetching and extraction) may be used. In that case, the following are satisfied.
 
 - **Version pinning**: the tool version can be pinned. The pin is treated as a reproducible input of the repository.
-- **Identity across multiple platforms**: on both supported platforms (macOS arm64, Linux x86_64), the same tool can be obtained at the same version.
+- **Identity across multiple platforms**: on every [initially supported platform](../execution/platform.md#initial-targets) (macOS arm64, Linux arm64, Linux x86_64), the same tool can be obtained at the same version.
 - **Integrity verification**: the checksum of each fetched file is pinned and verified at fetch time. Obtaining that cannot pin and verify checksums (such as pinning only the version, or involving a build from source or the execution of an arbitrary script) is not used for obtaining toolchains.
 - **Cache**: the result of obtaining is output as an ArtifactTree and stored in the Action Cache. It is passed to subsequent Actions as a declared input. It does not depend on the state pre-installed on the worker.
-- **Obtaining the obtaining mechanism itself**: the first tool that runs the obtaining mechanism is obtained in a format that does not require extraction (such as a single binary), or is provided by the [base environment](../execution/platform.md#base-environment). It must not be circular.
+- **Obtaining the obtaining mechanism itself**: acquisition of the first executable required by the obtaining mechanism must not depend on an undeclared extraction tool or another command supplied by the [base environment](../execution/platform.md#base-environment). The chain of prerequisites must not be circular.
 
 This obtaining may be done in form (b) above (a general command with network allowed). The integrity verification above must be satisfied in this case too. For candidates for the concrete mechanism, see the [design](../../design/hermeticity/toolchain.md).
+
+### Standard shell tool bundle
+
+The standard toolchain centered on a shell and coreutils is a declared input, not an extension of the [minimal base environment](../execution/platform.md#base-environment). Its acquisition and use satisfy the following requirements on macOS arm64, Linux arm64, and Linux x86_64.
+
+- **Per-platform lock pins**: the repository's `mise.lock` pins the tool version and, for every supported platform, the exact URL and SHA-256 checksum of each fetched file used by the bundle. An entry for one platform must not be substituted for another. A missing platform entry, URL, or checksum is an error rather than permission to use an unpinned or host-provided tool.
+- **Verified acquisition**: every fetched file is verified against its pinned SHA-256 checksum before its contents can contribute to the toolchain ArtifactTree. A checksum mismatch is a failed acquisition and produces no usable successful result. The completed bundle is an ArtifactTree output as described above.
+- **Cold start and bootstrap**: acquisition must be possible when a worker has only the minimal base environment and no cached bundle. Bootstrap must not require a shell, coreutils, an archive extractor, or any other general command to be preinstalled on the worker, and must not depend on commands from the bundle being acquired. Any auxiliary executable needed to prepare the bundle must itself come through an acyclic chain of declared, pinned inputs. The concrete bootstrap and archive preparation mechanisms are outside this specification.
+- **No runtime mise dependency**: `mise.lock` supplies the version and acquisition pins, but acquisition and consumption must not require `mise` to be installed or executed on a worker or inside an Action.
+- **Declared, read-only consumption**: an Action using the bundle declares its ArtifactTree as an ordinary input. Its exact pinned content enters the [Action key](../caching/action-cache-identity.md#items-in-the-key) through the resolved input digest. The tree follows the usual [read-only input protection](../execution/action-semantics.md#input-protection-and-writable-locations).
+- **Stable command paths**: commands are exposed at fixed paths beneath the tree's declared input path. The relative path for a logical command is the same on all three platforms and across bundle revisions, and does not vary with the worker, cache state, or acquisition history. These paths follow the usual [sandbox input-path rules](../execution/action-semantics.md#input-and-output-paths-inside-the-sandbox), and rules address the shell and coreutils through them.
+- **No host-command fallback**: a tool available on the worker or host is never used to complete a missing pin, a missing bundle command, or a failed acquisition. The applicable failure is reported instead, in accordance with [input isolation](input-isolation.md).
 
 ## Cache
 

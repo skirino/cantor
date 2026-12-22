@@ -32,9 +32,11 @@ The configuration includes **which platform the build is for**. The target platf
 
 ## Base environment
 
-The Action sandbox implicitly includes, in addition to the declared inputs, a **base environment** provided by the worker. The base environment is kept minimal and consists mainly of what the OS provides (libc, the dynamic loader, OS system libraries). Other tools (compilers, interpreters, build tools, extraction tools, etc.) are not included in the base and are passed as inputs declared as a [toolchain](../hermeticity/network-fetch.md#obtaining-toolchains).
+The Action sandbox implicitly includes, in addition to the declared inputs, a **base environment** provided by the worker. The base environment is limited to the runtime files required to load and run platform binaries: libc, the dynamic loader (the runtime dynamic linker), and other required system libraries. The dynamic loader is distinct from a build-time linker, which combines objects or libraries to produce a program or library and is not part of the base environment.
 
-- The base environment has an identifier. The identifier is treated as part of the platform and enters the [Action key](../caching/action-cache-identity.md), because differences in the base can change the result.
+Shells and other command interpreters, coreutils and other general-purpose commands, compilers, assemblers, build-time linkers, build tools, archive extraction tools, development headers, and sysroots are not included in the base environment. An Action that needs any of them receives it through a declared [toolchain input](../hermeticity/network-fetch.md#obtaining-toolchains), including the [standard shell tool bundle](../hermeticity/network-fetch.md#standard-shell-tool-bundle) where appropriate. This boundary applies equally to target and host-pinned Actions. A worker must not supply an undeclared host command as a substitute for a tool omitted from these inputs.
+
+- The base environment has an identifier. The identifier is treated as part of the platform and enters the [Action key](../caching/action-cache-identity.md), because differences in the base can change the result. A declared toolchain, by contrast, enters the key through its ordinary resolved input digest rather than through the base environment identifier.
   - Linux: identified by pinning the container image by digest.
   - macOS: the OS version is part of the identifier. Which isolation means is used on macOS follows the open questions.
 - Multiple workers running on the same platform must have the same base environment identifier. The broker dispatches only to workers whose identifiers match.
