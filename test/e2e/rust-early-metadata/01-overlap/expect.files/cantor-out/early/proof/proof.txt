@@ -1,0 +1,1 @@
+dependent metadata compilation started before producer completion

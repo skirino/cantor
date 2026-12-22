@@ -45,6 +45,7 @@ cantor.fn.Publisher.new store = cantor.fn.Publisher.Publisher store (MVar.new Ma
 cantor.fn.publishAction : cantor.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
 cantor.fn.publishAction publisher action = match (publisher, action) with
   (_, cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _) -> action
+  (_, cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ _ _ _) -> action
   (cantor.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f inputs outputs platform) ->
     declaration = cantor.uo.digest cantor.fn.tag f
     if cantor.Digest.toHex declaration != cantor.Digest.toHex expected then
@@ -60,11 +61,18 @@ cantor.fn.publishAction publisher action = match (publisher, action) with
       cantor.fn.spec runtime actual inputs outputs platform
 
 cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
-cantor.fn.publishTarget publisher = cases cantor.TargetSpec.TargetSpec label deps action defaults test ->
+cantor.fn.publishTarget publisher target =
   -- A build does not run TestInfo. Its function remains in the raw plan until runTest requests it,
   -- so an unrequested test cannot cause closure traversal or remote-store writes.
+  action = match target with
+    cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
+    cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> a
   prepared = cantor.fn.publishAction publisher action
-  cantor.TargetSpec.TargetSpec label deps prepared defaults test
+  match target with
+    cantor.TargetSpec.TargetSpec label deps _ defaults test ->
+      cantor.TargetSpec.TargetSpec label deps prepared defaults test
+    cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps _ defaults test ->
+      cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps prepared defaults test
 
 cantor.fn.digestOfHex : Text ->{Exception} cantor.Digest
 cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) with

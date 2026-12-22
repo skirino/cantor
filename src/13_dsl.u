@@ -30,6 +30,7 @@ unique type cantor.dsl.Cmd =
   { argv : [Text]
   , inputs : [(Text, cantor.ArtifactRef)]
   , outputs : [Text]
+  , earlyOutputs : [Text]
   , env : [(Text, Text)]
   , network : Boolean
   , timeout : Nat
@@ -39,7 +40,7 @@ unique type cantor.dsl.Cmd =
   }
 
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
-cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] false 60 None None []
+cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 60 None None []
 
 -- A shell script (sh -c).
 cantor.dsl.sh : Text -> cantor.dsl.Cmd
@@ -56,17 +57,27 @@ cantor.dsl.reads name ref = cantor.dsl.Cmd.inputs.modify (xs -> xs :+ (name, ref
 
 -- The output `path` of another target, under the same name (the dependency follows from it).
 cantor.dsl.needs : cantor.TargetSpec -> Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
-cantor.dsl.needs spec path = match spec with
-  cantor.TargetSpec.TargetSpec label _ _ _ _ -> cantor.dsl.reads path (cantor.ArtifactRef.OutputRef label path)
+cantor.dsl.needs spec path =
+  label = match spec with
+    cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+    cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
+  cantor.dsl.reads path (cantor.ArtifactRef.OutputRef label path)
 
 -- A dependency that no input implies (the target is built first).
 cantor.dsl.after : cantor.TargetSpec -> cantor.dsl.Cmd -> cantor.dsl.Cmd
-cantor.dsl.after spec = match spec with
-  cantor.TargetSpec.TargetSpec label _ _ _ _ -> cantor.dsl.Cmd.after.modify (xs -> xs :+ label)
+cantor.dsl.after spec =
+  label = match spec with
+    cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+    cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
+  cantor.dsl.Cmd.after.modify (xs -> xs :+ label)
 
 -- A declared output (also a default output of the target).
 cantor.dsl.out : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.out path = cantor.dsl.Cmd.outputs.modify (xs -> xs :+ path)
+
+-- Makes an already declared regular-file output eligible for immutable publication before command exit.
+cantor.dsl.early : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.early path = cantor.dsl.Cmd.earlyOutputs.modify (xs -> xs :+ path)
 
 cantor.dsl.env : Text -> Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.env name value = cantor.dsl.Cmd.env.modify (xs -> xs :+ (name, value))
@@ -82,8 +93,12 @@ cantor.dsl.onHost : cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.onHost = cantor.dsl.Cmd.platform.set (Some "host")
 
 cantor.dsl.toAction : cantor.dsl.Cmd -> cantor.ActionSpec
-cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs env network timeout platform _ _ ->
-  cantor.ActionSpec.ActionSpec argv inputs outputs env (Optional.getOrElse cantor.platform platform) network timeout
+cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs env network timeout platform _ _ ->
+  platformId = Optional.getOrElse cantor.platform platform
+  if List.isEmpty earlyOutputs then
+    cantor.ActionSpec.ActionSpec argv inputs outputs env platformId network timeout
+  else
+    cantor.ActionSpec.EarlyActionSpec argv inputs outputs earlyOutputs env platformId network timeout
 
 -- The test of a target: `testCmd` runs after the target is built; it normally takes the target's outputs
 -- (`needs`) and has no outputs of its own.

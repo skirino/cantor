@@ -1,0 +1,6 @@
+[frontend] compiled early/BUILD.u
+[ran]     //early:producer
+[ran]     //early:consumer
+[ran]     //early:proof
+built //early:proof
+  $WORK/cantor-out/early/proof/proof.txt

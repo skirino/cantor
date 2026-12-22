@@ -11,9 +11,10 @@ identities, rather than requiring every producing Action to exit first; preserve
 semantics when a producer later fails. The initial use case is `.rmeta` publication during rustc
 codegen from the [Rust per-invocation spike](../../development/spikes/rust-per-invocation-actions.md).
 
-This is a proposal, not a claim that the current engine implements early outputs. The executable
-experiment is in [the early-output spike](../../development/spikes/early-action-outputs.md). The
-normative-spec decision is `cantor-k59v`; production implementation is `cantor-ue89`.
+The corresponding specs define the behavior; this note defines the execution and protocol forms. The
+standalone [early-output spike](../../development/spikes/early-action-outputs.md) remains useful history,
+but its polling and manual scheduling are not production mechanisms. The normative-spec decision was
+`cantor-k59v`; production integration is tracked by `cantor-ue89`.
 
 ## Boundary: Artifact readiness is not Action completion
 
@@ -57,14 +58,24 @@ confirm. A dependent therefore reads a CAS snapshot, never the producer's mutabl
   bit, changed bytes, or different final digest is a failed Action, not a replacement version.
   Dependents continue to address the original immutable snapshot.
 
-The publication helper should be synchronous. A dedicated inherited control descriptor or local
-socket is preferable to sharing stdout/stderr. Its precise tool ABI is deferred to implementation;
-an asynchronous request still has the same no-subsequent-mutation requirement.
+The publication helper is synchronous. The Action invokes `cantor-worker --publish-early <control> <path>`.
+The helper rejects missing, non-regular, and symbolic-link outputs, snapshots the file and executable bit into
+a private request directory, and atomically exposes the request. The worker publishes that snapshot to CAS and
+atomically writes the acknowledgement only after shared-store visibility. Control files avoid stdout/stderr
+ownership questions and also work in a network-disabled Linux sandbox. The immutable-snapshot and
+no-subsequent-mutation requirements are unchanged.
 
 Early CAS writes are transport between executions, not evidence of producer success. They therefore
 remain possible with a read-only Action Cache, while `cache=off` retains its existing scratch-store
 policy. Long-running early-only objects need in-flight retention; an unrelated local or remote GC
-must not reclaim bytes on which pending/running dependents still rely.
+must not reclaim bytes on which pending/running dependents still rely. Each build has a marker directory
+under `inflight/`; a heartbeat lets local GC expire markers left by a crashed build without collecting
+artifacts of a concurrently running one. Publication and CAS reclamation of one content digest share a
+short inter-process lock: the publisher installs the marker and checks CAS visibility inside it, while GC
+rechecks the marker immediately before unlinking. Locks are never stolen based on age; an abandoned lock
+causes a bounded error naming its path rather than unsafe recovery or an infinite wait. Remote store policies
+remain responsible for equivalent shared retention when remote reclamation is introduced;
+the current local GC does not delete remote objects.
 
 ## Per-output scheduling and final barriers
 
@@ -133,7 +144,27 @@ ExecutionEvent
 ```
 
 The callback returns only after CAS visibility. The engine validates event ordering and updates the
-output cells; the worker independently enforces final digest reconciliation.
+output cells; the worker independently enforces final digest reconciliation. Early admission and the
+complete callback share one gate with process completion, cancellation, and timeout transitions. An
+already-admitted callback finishes before terminal teardown; a terminal transition admitted first
+prevents every later publication, including one whose helper request is already buffered.
+
+Execution separates input resolution and preparation from external process execution:
+
+```text
+RESOLVE_INPUTS -> PREPARE (sandbox, immutable staging) -> EXEC
+                                     |                        |
+                                     |                  ACCEPT_EARLY -> EXEC
+                                     |                        |
+                                     +------------------> FINALIZE
+```
+
+`RESOLVE_INPUTS` waits on Artifact cells and resolves immutable input paths. `PREPARE` owns sandbox and
+read-only staging, not target success. `ACCEPT_EARLY` synchronously validates, retains, and binds one
+snapshot without releasing execution capacity. `FINALIZE` reconciles the complete result and only then
+admits Action Cache writes and target/final-graph outcomes. An Action execution therefore has its own
+state, distinct from both its Artifact cells and target outcome; queue capacity and lease waits are
+reasons an execution has not started or completed, not Artifact readiness failures.
 
 For remote execution, add an ordered per-job control frame beside the existing terminal result:
 
@@ -146,6 +177,11 @@ The broker continues to treat the output/path/digest payload as opaque. It recor
 early frame for that job became visible, for the no-retry decision, and ensures `early` precedes
 `done`. Client fan-out preserves that order. Sharing one result writer must not reorder concurrent
 early/final messages. An early frame leaves the job occupying its worker until `done`.
+
+For each job, the early-acceptance check and complete client forwarding are one serialized operation with
+respect to lease expiry. Once expiry wins, a buffered frame cannot be forwarded later. Visibility is
+recorded before invoking the client callback, so callback or forwarding failure cannot make a conflicting
+retry appear safe. Expiry after acceptance can still terminate the producer; the no-retry rule then applies.
 
 Changing `ActionSpec`/`ResolvedAction` requires an explicit Action object/execution-semantics version;
 the broker control protocol has its own version. Early-unaware peers must not silently accept the new

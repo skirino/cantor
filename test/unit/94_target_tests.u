@@ -16,7 +16,10 @@ cantor.tests.target = do
   user : cantor.Target Nat
   user = cantor.Target.new (cantor.Label.Label "//p:user") [other] (action ["/bin/cat", "in"] [("in", cantor.Target.output g "w.txt"), ("again", cantor.Target.output g "w.txt")] []) [] None 7
   loner = cantor.Target.new (cantor.Label.Label "//p:loner") [] (action ["/usr/bin/true"] [("src", cantor.ArtifactRef.SourceRef "p/in.txt")] []) [] None ()
-  depsOf = cases cantor.TargetSpec.TargetSpec _ ds _ _ _ -> List.map cantor.label.text ds
+  depsOf = cases
+    cantor.TargetSpec.TargetSpec _ ds _ _ _ -> List.map cantor.label.text ds
+    cantor.TargetSpec.TargetSpecWithFinalDeps _ ds _ _ _ _ -> List.map cantor.label.text ds
+  overlapping = cantor.Target.new (cantor.Label.Label "//p:barrier") [greeter] (action ["/bin/cat", "in"] [("in", cantor.Target.output g "w.txt")] []) [] None ()
   selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.TestInfo (action ["/bin/sh"] [("prog", cantor.ArtifactRef.OutputRef greeter "prog")] []))) ()
   fnIdentity = _ -> Right Map.empty
   fnDeclaration = cantor.fn.action fnIdentity [("in", cantor.Target.output g "w.txt"), ("again", cantor.Target.output g "w.txt")] ["out", "extra"] cantor.platform
@@ -28,7 +31,9 @@ cantor.tests.target = do
   fnQueryPreserved =
     Text.join "," (List.map at1 (cantor.query.actionInputs (cantor.target.action erasedFn))) == "in,again"
       && Text.join "," (cantor.query.actionOutputs (cantor.target.action erasedFn)) == "out,extra"
-  [ check "the public information is an ordinary value" (wordOf g == "hi")
+  [ check "an explicit dependency remains a final barrier even when its output is also an input"
+      (Text.join "," (List.map cantor.label.text (cantor.target.finalDeps (cantor.Target.spec overlapping))) == "//p:greeter")
+  , check "the public information is an ordinary value" (wordOf g == "hi")
   , check "erase gives the TargetSpec the engine uses" (cantor.label.text (cantor.target.label (cantor.Target.erase g)) == "//p:greeter")
   , check "an input that is an output of another target adds the dependency, once" (Text.join "," (depsOf (cantor.Target.spec user)) == "//p:greeter,//p:other")
   , check "a source input adds no dependency" (List.isEmpty (depsOf (cantor.Target.spec loner)))

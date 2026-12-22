@@ -34,17 +34,17 @@ cantor.expansion.input store outputs expansion =
 -- Adds the targets of every expansion to `targets`. The anchors are built first (fail-fast);
 -- `progress` reports them. Returns the extended graph and the labels the build of the anchors
 -- reported, so that the main build does not report them again.
-cantor.engine.expand :
+cantor.engine.expandWithEarly :
   cantor.engine.Config
-  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> (cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
   -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
-cantor.engine.expand config run targets expansions progress =
+cantor.engine.expandWithEarly config run targets expansions progress =
   store = cantor.engine.Config.store config
   anchors = List.map cantor.Expansion.anchor expansions
-  report = cantor.engine.build config run targets false progress anchors
+  report = cantor.engine.buildWithEarly config run targets false progress anchors
   (statuses, outputs) = match report with
     cantor.engine.Report.Report s o _ -> (s, o)
   addAll acc expansion =
@@ -66,6 +66,35 @@ cantor.engine.expand config run targets expansions progress =
   (merged, List.map (cases (l, _) -> cantor.label.text l) statuses)
 
 -- Builds the closure of the roots. If a root is not defined, the expansions are evaluated first.
+cantor.engine.buildExpandingWithEarly :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> Boolean
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
+  ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
+cantor.engine.buildExpandingWithEarly config run targets expansions keepGoing progress roots =
+  allDefined = List.all (l -> Map.contains (cantor.label.text l) targets) roots
+  if allDefined || List.isEmpty expansions then
+    (cantor.engine.buildWithEarly config run targets keepGoing progress roots, targets)
+  else
+    (merged, reported) = cantor.engine.expandWithEarly config run targets expansions progress
+    quiet l s = if List.contains (cantor.label.text l) reported then () else progress l s
+    (cantor.engine.buildWithEarly config run merged keepGoing quiet roots, merged)
+
+cantor.engine.expand :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
+cantor.engine.expand config run targets expansions progress =
+  runFinal action _publish = run action
+  cantor.engine.expandWithEarly config runFinal targets expansions progress
+
 cantor.engine.buildExpanding :
   cantor.engine.Config
   -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
@@ -76,10 +105,5 @@ cantor.engine.buildExpanding :
   -> [cantor.Label]
   ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
 cantor.engine.buildExpanding config run targets expansions keepGoing progress roots =
-  allDefined = List.all (l -> Map.contains (cantor.label.text l) targets) roots
-  if allDefined || List.isEmpty expansions then
-    (cantor.engine.build config run targets keepGoing progress roots, targets)
-  else
-    (merged, reported) = cantor.engine.expand config run targets expansions progress
-    quiet l s = if List.contains (cantor.label.text l) reported then () else progress l s
-    (cantor.engine.build config run merged keepGoing quiet roots, merged)
+  runFinal action _publish = run action
+  cantor.engine.buildExpandingWithEarly config runFinal targets expansions keepGoing progress roots

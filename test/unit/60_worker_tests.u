@@ -112,6 +112,121 @@ cantor.tests.worker = do
     , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
     ]
 
+cantor.tests.earlyPublicationProtocol : '{IO, Exception} [Result]
+cantor.tests.earlyPublicationProtocol = do
+  cantor.test.withStore cases store ->
+    sandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (cantor.Store.root store)))
+    control = sandbox ++ "/control"
+    cantor.fs.mkdirp control
+    bytes = Text.toUtf8 "immutable"
+    FilePath.writeFileUtf8 (FilePath (sandbox ++ "/a")) "immutable"
+    cantor.fs.mkdirp (sandbox ++ "/dir")
+    FilePath.writeFileUtf8 (FilePath (sandbox ++ "/other")) "undeclared"
+    _ = IO.Process.call "/usr/bin/mkfifo" [sandbox ++ "/fifo"]
+    _ = IO.Process.call "/bin/ln" ["-s", "a", sandbox ++ "/link"]
+    state = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
+    published = IO.ref ([] : [Text])
+    publish event = match event with
+      cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
+        visible = Optional.isSome (cantor.cas.get store digest)
+        IO.ref.modify published (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing")))
+    server = cantor.worker.servePublication control store ["a", "dir", "fifo", "link", "missing", "other"] state publish
+    cantor.worker.publishEarlyChild control "a"
+    directory = catch do cantor.worker.publishEarlyChild control "dir"
+    missing = catch do cantor.worker.publishEarlyChild control "missing"
+    fifo = catch do cantor.worker.publishEarlyChild control "fifo"
+    symlink = catch do cantor.worker.publishEarlyChild control "link"
+    undeclared = catch do
+      cantor.worker.publishEarlySnapshot store ["a"] state publish "other" bytes false
+    cantor.worker.stopPublication server
+    duplicateState = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
+    cantor.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
+    duplicate = catch do cantor.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
+    invalidAction = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] ["declared"] ["other"] [] cantor.platform false 30 2
+    invalidSubset = catch do cantor.worker.execute store invalidAction
+    digest = cantor.Digest.ofBytes bytes
+    retained = cantor.cas.get store digest
+    cantor.worker.rmrf sandbox
+    [ cantor.test.check "the file callback acknowledges only after CAS visibility"
+        (Text.join "," (Ref.read published) == "a=visible" && cantor.test.optBytesIs retained bytes)
+    , cantor.test.check "duplicate, non-regular, symbolic-link, undeclared and missing publications are rejected"
+        (Either.isLeft duplicate && Either.isLeft directory && Either.isLeft missing && Either.isLeft undeclared && Either.isLeft fifo && Either.isLeft symlink)
+    , cantor.test.check "a worker rejects early outputs outside the declared output set" (Either.isLeft invalidSubset)
+    ]
+
+cantor.tests.workerEarlyExecution : '{IO, Exception} [Result]
+cantor.tests.workerEarlyExecution = do
+  cantor.test.withStore cases store ->
+    helper = "\"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a"
+    execute script timeout =
+      action = cantor.ResolvedAction.ResolvedEarlyAction ["/bin/sh", "-c", script] [] ["a", "b"] ["a"] [] cantor.platform false timeout 2
+      events = IO.ref []
+      result = cantor.worker.executeWithEarly store (Promise.new()) action (event -> match event with
+        cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
+          visible = Optional.isSome (cantor.cas.get store digest)
+          IO.ref.modify events (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing"))))
+      (result, Ref.read events)
+    (success, successEvents) = execute ("printf immutable > a; " ++ helper ++ "; printf final > b") 30
+    successOk = match success with
+      cantor.ActionResult.ActionResult 0 [("a", a), ("b", _)] _ _ ->
+        cantor.test.optBytesIs (cantor.cas.get store a) (Text.toUtf8 "immutable")
+      _ -> false
+    (mutated, mutatedEvents) = execute ("printf immutable > a; " ++ helper ++ "; printf changed > a; printf final > b") 30
+    (lateFailure, lateEvents) = execute ("printf immutable > a; " ++ helper ++ "; exit 7") 30
+    (missing, missingEvents) = execute ("printf immutable > a; " ++ helper) 30
+    (timedOut, timeoutEvents) = execute ("sleep 3; printf late > a; " ++ helper) 1
+    cancel = Promise.new()
+    cancelEvents = IO.ref []
+    cancelAction = cantor.ResolvedAction.ResolvedEarlyAction ["/bin/sh", "-c", "printf first > a; printf second > b; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" b"] [] ["a", "b"] ["a", "b"] [] cantor.platform false 30 2
+    cancelledResult = cantor.worker.executeWithEarly store cancel cancelAction (event -> match event with
+      cantor.EarlyOutputPublication.EarlyOutputPublication path _digest ->
+        IO.ref.modify cancelEvents (xs -> xs :+ path)
+        if path == "a" then Promise.write_ cancel () else ())
+    cancelledOk = List.contains (cantor.test.exitOf cancelledResult) [1, 143] && Text.join "," (Ref.read cancelEvents) == "a"
+    -- Cancellation while the callback owns the admission gate must wait for that accepted event, not
+    -- reject it retroactively or admit a later event. This also checks that process teardown cannot deadlock forwarding.
+    inFlightCancel = Promise.new()
+    callbackStarted = Promise.new()
+    releaseCallback = Promise.new()
+    inFlightDone = Promise.new()
+    inFlightEvents = IO.ref []
+    _ = IO.concurrent.fork do
+      result = catch do cantor.worker.executeWithEarly store inFlightCancel cancelAction (cases cantor.EarlyOutputPublication.EarlyOutputPublication path _digest ->
+        IO.ref.modify inFlightEvents (xs -> xs :+ path)
+        Promise.write_ callbackStarted ()
+        Promise.read releaseCallback)
+      Promise.write_ inFlightDone result
+    Promise.read callbackStarted
+    Promise.write_ inFlightCancel ()
+    Promise.write_ releaseCallback ()
+    inFlightResult = Promise.read inFlightDone
+    inFlightOk = match inFlightResult with
+      Right result -> cantor.test.exitOf result == 143 && Text.join "," (Ref.read inFlightEvents) == "a"
+      Left _ -> false
+    unsupported argv =
+      action = cantor.ResolvedAction.ResolvedEarlyAction argv [] ["a"] ["a"] [] cantor.platform false 30 2
+      result = cantor.worker.executeWithEarly store (Promise.new()) action (_ -> ())
+      match result with
+        cantor.ActionResult.ActionResult 1 [] _ err -> cantor.test.textOf store err
+        _ -> ""
+    fetchRefused = unsupported [cantor.fetch.builtinMarker, "https://example.invalid/a", "ab12"]
+    functionRefused = unsupported [cantor.fn.marker, "runtime", "closure"]
+    [ cantor.test.check "a real command publishes through its sandbox helper before final collection"
+        (successOk && Text.join "," successEvents == "a=visible")
+    , cantor.test.check "mutating an acknowledged output makes final collection fail"
+        (cantor.test.exitOf mutated == 1 && List.size mutatedEvents == 1)
+    , cantor.test.check "a visible early output does not hide a later producer failure"
+        (cantor.test.exitOf lateFailure == 7 && List.size lateEvents == 1)
+    , cantor.test.check "an early output does not cover another missing declared output"
+        (cantor.test.exitOf missing == 1 && List.size missingEvents == 1)
+    , cantor.test.check "a command killed at its deadline cannot publish afterwards"
+        (cantor.test.exitOf timedOut == 124 && List.isEmpty timeoutEvents)
+    , cantor.test.check "terminal cancellation admits no subsequent early publication" cancelledOk
+    , cantor.test.check "an accepted in-flight early callback and terminal cancellation are serialized without deadlock" inFlightOk
+    , cantor.test.check "built-in fetches and Function Actions refuse early publication without starting"
+        (Text.contains "ordinary command Actions" fetchRefused && Text.contains "ordinary command Actions" functionRefused)
+    ]
+
 cantor.test.optBytesIs : Optional Bytes -> Bytes -> Boolean
 cantor.test.optBytesIs o expected = match o with
   Some b -> b == expected

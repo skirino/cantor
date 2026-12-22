@@ -238,7 +238,7 @@ cantor.cli.withSession args f =
 
 -- Starts the local pool (a broker and workers); `f` gets a function that runs an Action through it.
 -- The pool is always stopped.
-cantor.cli.withPool : cantor.cli.Session -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withPool : cantor.cli.Session -> ((cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withPool session f = match cantor.cli.Session.broker session with
   Some endpoint -> cantor.cli.withExternalBroker session endpoint f
   None -> cantor.cli.withLocalPool session f
@@ -246,16 +246,16 @@ cantor.cli.withPool session f = match cantor.cli.Session.broker session with
 -- A broker that is already running (`--broker host:port`, or `broker = "..."` in a settings file):
 -- the workers are started by whoever runs the broker (`cantor-worker <store> <host:port> <platform>`).
 -- A broker that cannot be reached is an error; it is never replaced by a local pool silently.
-cantor.cli.withExternalBroker : cantor.cli.Session -> Text -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withExternalBroker : cantor.cli.Session -> Text -> ((cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withExternalBroker session endpoint f =
   (host, port) = cantor.net.splitEndpoint endpoint
   connect = do cantor.broker.Client.connectWith host port (cantor.cli.Session.maxInFlight session) cantor.cli.notice 5
   match catch connect with
     Left e -> cantor.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.failureText e)
-    Right client -> f (cantor.broker.Client.run client (cantor.cli.Session.store session))
+    Right client -> f (cantor.broker.Client.runWithEarly client (cantor.cli.Session.store session))
 
 -- Starts the local pool (a broker and workers) for this build.
-cantor.cli.withLocalPool : cantor.cli.Session -> ((cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
+cantor.cli.withLocalPool : cantor.cli.Session -> ((cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withLocalPool session f =
   workerExe = cantor.cli.Session.workerExe session
   brokerExe = Text.join "/" (dropLast (Text.split ?/ workerExe) :+ "cantor-broker")
@@ -291,7 +291,7 @@ cantor.cli.withLocalPool session f =
   -- -j is a build-wide concurrency limit, not a quota for each platform's worker group.
   ownLimit = Nat.min jobs (cantor.cli.Session.maxInFlight session)
   pool = cantor.pool.startGroups brokerExe groups storeRoot 10 ownLimit cantor.cli.notice
-  run = cantor.broker.Client.run (cantor.pool.client pool) (cantor.cli.Session.store session)
+  run = cantor.broker.Client.runWithEarly (cantor.pool.client pool) (cantor.cli.Session.store session)
   result = catch do f run
   cantor.pool.stop pool
   match result with
@@ -303,7 +303,7 @@ cantor.cli.buildAll : cantor.cli.Session ->{IO, Exception} (engine.Report, Map T
 cantor.cli.buildAll session =
   progress l s = printLine (cantor.cli.statusLine l s)
   keepGoing = cantor.cli.Options.keepGoing (cantor.cli.Session.options session)
-  build run = engine.buildExpanding (cantor.cli.Session.config session) run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress (cantor.cli.Session.labels session)
+  build run = engine.buildExpandingWithEarly (cantor.cli.Session.config session) run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress (cantor.cli.Session.labels session)
   cantor.cli.withPool session build
 
 cantor.cli.failuresOf : engine.Report -> [Text]
@@ -385,9 +385,11 @@ cantor.cli.runTest session =
   -- fail before building anything when every label is already known and one is not a test
   if List.all (l -> Map.contains (cantor.label.text l) staticTargets) labels then engine.requireTests staticTargets labels else ()
   buildAndTest run =
-    (report, targets) = engine.buildExpanding config run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress labels
+    (report, targets) = engine.buildExpandingWithEarly config run (cantor.cli.Session.targets session) (cantor.cli.Session.expansions session) keepGoing progress labels
     engine.requireTests targets labels
-    tested = engine.runTests config run targets report labels
+    ignoreEarly _ = ()
+    runFinal action = run action ignoreEarly
+    tested = engine.runTests config runFinal targets report labels
     (report, tested)
   (report, results) = cantor.cli.withPool session buildAndTest
   buildFailures = cantor.cli.failuresOf report

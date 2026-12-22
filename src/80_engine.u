@@ -115,19 +115,39 @@ cantor.label.name l =
 -- ---------------------------------------------------------------------------------------------
 
 cantor.target.label : cantor.TargetSpec -> cantor.Label
-cantor.target.label = cases cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+cantor.target.label = cases
+  cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+  cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
 
 cantor.target.deps : cantor.TargetSpec -> [cantor.Label]
-cantor.target.deps = cases cantor.TargetSpec.TargetSpec _ ds _ _ _ -> ds
+cantor.target.deps = cases
+  cantor.TargetSpec.TargetSpec _ ds _ _ _ -> ds
+  cantor.TargetSpec.TargetSpecWithFinalDeps _ ds explicit _ _ _ -> List.distinct (ds ++ explicit)
 
 cantor.target.action : cantor.TargetSpec -> cantor.ActionSpec
-cantor.target.action = cases cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
+cantor.target.action = cases
+  cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
+  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> a
 
 cantor.target.defaultOutputs : cantor.TargetSpec -> [Text]
-cantor.target.defaultOutputs = cases cantor.TargetSpec.TargetSpec _ _ _ os _ -> os
+cantor.target.defaultOutputs = cases
+  cantor.TargetSpec.TargetSpec _ _ _ os _ -> os
+  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ os _ -> os
 
 cantor.target.test : cantor.TargetSpec -> Optional cantor.TestInfo
-cantor.target.test = cases cantor.TargetSpec.TargetSpec _ _ _ _ t -> t
+cantor.target.test = cases
+  cantor.TargetSpec.TargetSpec _ _ _ _ t -> t
+  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ _ t -> t
+
+-- Legacy TargetSpecs retain their flattened dependency behavior. The extended form remembers which
+-- explicit/test dependencies are completion barriers even when the same target also supplies an input.
+cantor.target.finalDeps : cantor.TargetSpec -> [cantor.Label]
+cantor.target.finalDeps t =
+  inputs = List.map cantor.label.text (cantor.ActionSpec.upstream (cantor.target.action t))
+  automatic = List.filter (d -> not (List.contains (cantor.label.text d) inputs)) (cantor.target.deps t)
+  match t with
+    cantor.TargetSpec.TargetSpec _ _ _ _ _ -> automatic
+    cantor.TargetSpec.TargetSpecWithFinalDeps _ _ explicit _ _ _ -> List.distinct (automatic ++ explicit)
 
 cantor.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
 cantor.engine.closure targets roots =
@@ -167,11 +187,13 @@ cantor.engine.resolve config outputs action =
 -- Like resolve; `record` gets every source path with the digest that was taken of it.
 cantor.engine.resolveRecording :
   cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
-cantor.engine.resolveRecording config record outputs = cases
-  cantor.ActionSpec.FunctionAction _ _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
-  cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
+cantor.engine.resolveRecording config record outputs action =
+  process argv inputs outs earlyOutputs env authoredPlatform network timeout =
     cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
     cantor.path.requireDistinct "the outputs of an Action" outs
+    cantor.path.requireDistinct "the early outputs of an Action" earlyOutputs
+    List.foreach cantor.worker.requirePath earlyOutputs
+    List.foreach (path -> if List.contains path outs then () else cantor.fail ("early output is not a declared output: " ++ path)) earlyOutputs
     platform = cantor.engine.Config.actionPlatformId config authoredPlatform
     store = cantor.engine.Config.store config
     repo = cantor.engine.Config.repo config
@@ -200,7 +222,16 @@ cantor.engine.resolveRecording config record outputs = cases
                     Some d -> (path, d)
                     None -> cantor.fail ("upstream target has no " ++ name ++ ": " ++ cantor.label.text label)
     resolved = List.map resolveOne inputs
-    cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.actionProtocolVersion
+    if List.isEmpty earlyOutputs then
+      cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.finalActionProtocolVersion
+    else
+      cantor.ResolvedAction.ResolvedEarlyAction argv resolved outs earlyOutputs env platform network timeout cantor.actionProtocolVersion
+  match action with
+    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
+    cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
+      process argv inputs outs [] env authoredPlatform network timeout
+    cantor.ActionSpec.EarlyActionSpec argv inputs outs earlyOutputs env authoredPlatform network timeout ->
+      process argv inputs outs earlyOutputs env authoredPlatform network timeout
 
 -- The first of the recorded source paths whose content is not what was taken (or that is gone):
 -- the repository was edited during the build.
@@ -257,21 +288,27 @@ cantor.engine.Outcome.status = cases cantor.engine.Outcome.Outcome s _ -> s
 cantor.engine.Outcome.result : cantor.engine.Outcome -> Optional cantor.ActionResult
 cantor.engine.Outcome.result = cases cantor.engine.Outcome.Outcome _ r -> r
 
--- Builds the closure of `roots`. Every target is a task that waits for its dependencies, so
--- independent targets run concurrently (as many Actions at a time as the workers allow). `progress`
--- is called once per target, in dependency order (the order of the closure), not completion order.
--- Without keepGoing, no new Action is started after the first failure and that failure is raised;
--- with keepGoing, independent targets continue and dependents of a failed target are skipped.
--- Within one build, Actions with the same Action key run once.
-cantor.engine.build :
+-- A target's cells have one indirection: same-key Action sharing chooses the execution whose
+-- promises they read, before any early event or final result is delivered.
+unique type cantor.engine.TargetOutputs =
+  TargetOutputs (Map Text (Promise (Promise (Either Text cantor.Digest)))) (Map Text (Promise (Either Text cantor.Digest)))
+
+unique type cantor.engine.ActionExecution =
+  ActionExecution (Map Text (Promise (Either Text cantor.Digest))) (Promise (Either Text cantor.ActionResult)) (TVar (Boolean, Map Text cantor.Digest, Optional Text))
+
+-- Builds the closure of `roots`. Actual Artifact inputs use their individual readiness cells;
+-- ordering and test dependencies wait for final target outcomes. Target success, progress and the
+-- final report wait for every upstream final outcome. `run` also receives a synchronous publication
+-- callback; returning from it means the digest is visible and retained for dependent executions.
+cantor.engine.buildWithEarly :
   cantor.engine.Config
-  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> (cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult)
   -> Map Text cantor.TargetSpec
   -> Boolean
   -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
   -> [cantor.Label]
   ->{IO, Exception} cantor.engine.Report
-cantor.engine.build config run targets keepGoing progress roots =
+cantor.engine.buildWithEarly config run targets keepGoing progress roots =
   store = cantor.engine.Config.store config
   rawOrder = cantor.engine.closure targets roots
   publisher = cantor.fn.Publisher.new store
@@ -281,6 +318,39 @@ cantor.engine.build config run targets keepGoing progress roots =
   promiseOf label = match List.find (cases (k, _) -> k == cantor.label.text label) promises with
     Some (_, p) -> p
     None -> cantor.fail ("internal error: no task for " ++ cantor.label.text label)
+  targetOutput t =
+    paths = cantor.ActionSpec.outputs (cantor.target.action t)
+    links = Map.fromList (List.map (path -> (path, Promise.new())) paths)
+    cells = Map.fromList (List.map (path -> (path, Promise.new())) paths)
+    (keyOf t, cantor.engine.TargetOutputs.TargetOutputs links cells)
+  targetOutputs = List.map targetOutput order
+  targetOutputOf label = match List.find (cases (k, _) -> k == label) targetOutputs with
+    Some (_, o) -> o
+    None -> cantor.fail ("internal error: no output cells for " ++ label)
+  connectTarget label sharedCells = match targetOutputOf label with
+    cantor.engine.TargetOutputs.TargetOutputs links _ ->
+      List.foreach (cases (path, link) ->
+        match Map.get path sharedCells with
+          Some cell -> Promise.write_ link cell
+          None -> cantor.fail ("internal error: shared Action has no output cell " ++ path)) (Map.toList links)
+  ownCells label = match targetOutputOf label with
+    cantor.engine.TargetOutputs.TargetOutputs _ cells -> cells
+  failTargetOutputs label message =
+    connectTarget label (ownCells label)
+    List.foreach (cell -> Promise.write_ cell (Left message)) (Map.values (ownCells label))
+  cantor.fs.mkdirp (cantor.Store.root store ++ "/inflight")
+  retentionDir = FilePath.toText (FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/inflight/run")))
+  retain digest = FilePath.writeFileUtf8 (FilePath (retentionDir ++ "/" ++ cantor.Digest.toHex (cantor.Digest.content digest))) ""
+  retentionActive = TVar.newIO true
+  heartbeat = do
+    if TVar.readIO retentionActive then
+      FilePath.writeFileUtf8 (FilePath (retentionDir ++ "/.heartbeat")) ""
+      IO.concurrent.sleepMicroseconds 5000000
+      heartbeat()
+    else ()
+  _ = IO.concurrent.fork do
+    _ = catch do heartbeat()
+    ()
   stopped = TVar.newIO false
   sourceReads = TVar.newIO []
   recordSource rel d = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, d))
@@ -309,60 +379,196 @@ cantor.engine.build config run targets keepGoing progress roots =
     STM.atomically do TVar.modify printState (cases (n, m) -> (n, Map.insert idx (label, status) m))
     MVar.modify printLock (u -> (u, flush()))
 
+  outputLink label name = match targetOutputOf label with
+    cantor.engine.TargetOutputs.TargetOutputs links _ ->
+      direct = match Map.get name links with
+        Some link -> Some (name, link)
+        None -> None
+      match direct with
+        Some _ -> direct
+        None -> List.find (cases (path, _) -> Text.startsWith (path ++ "/") name) (Map.toList links)
+  readyOutput label name = match outputLink label name with
+    None -> cantor.fail ("internal error: unvalidated output reference " ++ label ++ " " ++ name)
+    Some (declaredPath, link) -> match Promise.read (Promise.read link) with
+      Right digest -> (declaredPath, digest)
+      Left message -> cantor.fail message
+  outputRef = cases
+    (_, cantor.ArtifactRef.OutputRef label name) -> Some (cantor.label.text label, name)
+    _ -> None
+  addOutput acc pair = match pair with
+    (label, name) ->
+      (declaredPath, digest) = readyOutput label name
+      current = Optional.getOrElse Map.empty (Map.get label acc)
+      -- Keep the declared tree at its declared path: resolveRecording performs subpath extraction.
+      Map.insert label (Map.insert declaredPath digest current) acc
+  resolveActualOutputs action =
+    refs = List.filterMap outputRef (cantor.ActionSpec.inputs action)
+    List.foldLeft addOutput Map.empty refs
+  -- A malformed local reference is not an upstream readiness failure: it must fail the build even
+  -- without keep-going. Validate before entering the catch whose Left means an upstream cell failed.
+  invalidActualOutputs action =
+    invalid ref = match ref with
+      (label, name) -> match outputLink label name with
+        None -> Some ("upstream target has no output " ++ name ++ ": " ++ label)
+        Some _ -> None
+    List.filterMap invalid (List.filterMap outputRef (cantor.ActionSpec.inputs action))
+  executionCells = cases cantor.engine.ActionExecution.ActionExecution cells _ _ -> cells
+  executionState = cases cantor.engine.ActionExecution.ActionExecution _ _ state -> state
+  failExecution execution message = match execution with
+    cantor.engine.ActionExecution.ActionExecution cells final state ->
+      STM.atomically do TVar.modify state (cases (_, published, previous) -> (true, published, match previous with
+          Some existing -> Some existing
+          None -> Some message))
+      List.foreach (cell -> Promise.write_ cell (Left message)) (Map.values cells)
+      Promise.write_ final (Left message)
+  publish execution action event = match (execution, event) with
+    (cantor.engine.ActionExecution.ActionExecution cells _ state, cantor.EarlyOutputPublication.EarlyOutputPublication path digest) ->
+      reject message =
+        failExecution execution message
+        cantor.fail message
+      if not (List.contains path (cantor.ResolvedAction.earlyOutputs action)) then
+        reject ("early output is not eligible for early publication: " ++ path)
+      else if not (cantor.Digest.isRegular digest) then reject ("early output must be a regular file: " ++ path)
+      else match Map.get path cells with
+        None -> reject ("early output is not declared: " ++ path)
+        Some cell ->
+          accepted = cantor.gc.withContentLock (cantor.Store.root store) (cantor.Digest.toHex (cantor.Digest.content digest)) do
+            retain digest
+            match cantor.cas.get store digest with
+              None -> cantor.fail ("early output is not retrievable from the store: " ++ path)
+              Some _ ->
+                STM.atomically do
+                  (terminal, published, previous) = TVar.read state
+                  if terminal || Map.contains path published || Optional.isSome previous then false
+                  else
+                    TVar.write state (false, Map.insert path digest published, None)
+                    true
+          if accepted then Promise.write_ cell (Right digest) else reject ("invalid duplicate or post-final early output: " ++ path)
+  succeedExecution execution result = match (execution, result) with
+    (cantor.engine.ActionExecution.ActionExecution cells final state, cantor.ActionResult.ActionResult _ outputs _ _) ->
+      STM.atomically do TVar.modify state (cases (_, published, previous) -> (true, published, previous))
+      List.foreach (cases (path, cell) ->
+        digest = match List.find (cases (p, _) -> p == path) outputs with
+          Some (_, d) -> Right d
+          None -> Left ("successful Action has no declared output: " ++ path)
+        Promise.write_ cell digest) (Map.toList cells)
+      Promise.write_ final (Right result)
+  validateFinal action execution result =
+    early = cantor.ResolvedAction.earlyOutputs action
+    declared = cantor.ResolvedAction.outputs action
+    finalOutputs = match result with
+      cantor.ActionResult.ActionResult _ outputs _ _ -> Map.fromList outputs
+    missing = List.filter (path -> not (Map.contains path finalOutputs)) declared
+    (_, published, protocolError) = TVar.readIO (executionState execution)
+    changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
+      Some finalDigest | Digest.toHex finalDigest == Digest.toHex digest -> None
+      _ -> Some path) (Map.toList published)
+    nonRegular = List.filter (path -> match Map.get path finalOutputs with
+      Some digest -> not (cantor.Digest.isRegular digest)
+      None -> true) early
+    match protocolError with
+      Some message -> cantor.fail message
+      None ->
+        if not (List.isEmpty changed) then cantor.fail ("early output changed before final collection: " ++ Text.join ", " changed)
+        else if not (List.isEmpty missing) then cantor.fail ("successful Action has no declared output: " ++ Text.join ", " missing)
+        else if not (List.isEmpty nonRegular) then cantor.fail ("early outputs must be regular files: " ++ Text.join ", " nonRegular)
+        else ()
+
   -- run an Action once per build, whichever target asks first
-  runShared key action label =
+  runShared key action label labelText =
     keyText = Digest.toHex key
-    mine = Promise.new()
+    own = ownCells labelText
+    mineExecution = cantor.engine.ActionExecution.ActionExecution own (Promise.new()) (TVar.newIO (false, Map.empty, None))
     existing = STM.atomically do
       m = TVar.read running
       match Map.get keyText m with
-        Some p -> Some p
+        Some execution -> Some execution
         None ->
-          TVar.write running (Map.insert keyText mine m)
+          TVar.write running (Map.insert keyText mineExecution m)
           None
     match existing with
-      Some p -> match Promise.read p with
-        Right r -> (r, cantor.engine.Status.Cached)
-        Left msg -> cantor.fail msg
+      Some execution ->
+        connectTarget labelText (executionCells execution)
+        match execution with
+          cantor.engine.ActionExecution.ActionExecution _ final _ -> match Promise.read final with
+            Right r -> (r, cantor.engine.Status.Cached)
+            Left msg -> cantor.fail msg
       None ->
+        connectTarget labelText own
         outcome = catch do
           match cantor.engine.cacheLookup config key with
-            Some r -> (r, cantor.engine.Status.Cached)
+            Some r ->
+              validateFinal action mineExecution r
+              succeedExecution mineExecution r
+              (r, cantor.engine.Status.Cached)
             None ->
-              r = run action
+              r = run action (publish mineExecution action)
               match r with
                 cantor.ActionResult.ActionResult 0 _ _ _ ->
+                  validateFinal action mineExecution r
                   cantor.engine.cacheStore config key r
+                  succeedExecution mineExecution r
                   (r, cantor.engine.Status.Ran)
                 _ -> cantor.fail (cantor.engine.failureMessage store label r)
         match outcome with
-          Right (r, status) ->
-            Promise.write_ mine (Right r)
-            (r, status)
+          Right (r, status) -> (r, status)
           Left f ->
-            Promise.write_ mine (Left (cantor.failureText f))
+            failExecution mineExecution (cantor.failureText f)
             Exception.raise f
 
   outputsOf o = match cantor.engine.Outcome.result o with
     Some (cantor.ActionResult.ActionResult _ outs _ _) -> Map.fromList outs
     None -> Map.empty
 
-  compute t =
+  computeValidated t =
     label = cantor.target.label t
-    depOutcomes = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.deps t)
+    labelText = cantor.label.text label
+    depOutcomes = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.finalDeps t)
     blocked = List.any (cases (_, o) -> cantor.engine.isBlocking (cantor.engine.Outcome.status o)) depOutcomes
-    if blocked then cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
-    else if not keepGoing && TVar.readIO stopped then cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
+    if blocked then
+      failTargetOutputs labelText "an ordering or test dependency failed"
+      cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+    else if not keepGoing && TVar.readIO stopped then
+      failTargetOutputs labelText "fail-fast stopped the build before this target started"
+      cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
     else
-      outputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) depOutcomes)
-      attempt = catch do
-        action = cantor.engine.resolveRecording config recordSource outputs (cantor.target.action t)
-        runShared (cantor.ActionKey.of action) action label
-      match attempt with
-        Right (result, status) -> cantor.engine.Outcome.Outcome status (Some result)
-        Left f ->
-          STM.atomically do TVar.write stopped true
-          cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
+      ready = catch do resolveActualOutputs (cantor.target.action t)
+      match ready with
+        Left failure ->
+          -- Artifact readiness failures already belong to an upstream target's outcome.
+          failTargetOutputs labelText (cantor.failureText failure)
+          cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+        Right outputs ->
+          if not keepGoing && TVar.readIO stopped then
+            failTargetOutputs labelText "fail-fast stopped the build before this Action started"
+            cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
+          else
+            attempt = catch do
+              action = cantor.engine.resolveRecording config recordSource outputs (cantor.target.action t)
+              runShared (cantor.ActionKey.of action) action label labelText
+            match attempt with
+              Right (result, status) ->
+                allUpstream = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.deps t)
+                lateBlocked = List.any (cases (_, o) -> cantor.engine.isBlocking (cantor.engine.Outcome.status o)) allUpstream
+                if lateBlocked then
+                  failTargetOutputs labelText "an upstream target did not finish successfully"
+                  cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+                else cantor.engine.Outcome.Outcome status (Some result)
+              Left f ->
+                STM.atomically do TVar.write stopped true
+                failTargetOutputs labelText (cantor.failureText f)
+                cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
+
+  -- Local reference validation is independent of upstream readiness and global scheduling stop state.
+  compute t =
+    invalid = invalidActualOutputs (cantor.target.action t)
+    if List.isEmpty invalid then computeValidated t
+    else
+      labelText = cantor.label.text (cantor.target.label t)
+      message = Text.join "; " invalid
+      STM.atomically do TVar.write stopped true
+      failTargetOutputs labelText message
+      cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed message) None
 
   startTask idx t =
     label = cantor.target.label t
@@ -370,37 +576,58 @@ cantor.engine.build config run targets keepGoing progress roots =
     _ = IO.concurrent.fork do
       outcome = match catch do compute t with
         Right o -> o
-        Left f -> cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
+        Left f ->
+          _ = catch do failTargetOutputs (cantor.label.text label) (cantor.failureText f)
+          cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed (cantor.failureText f)) None
       -- record before waking the dependents and the caller: when every task has finished, every
       -- status has been reported
       _ = catch do record idx label (cantor.engine.Outcome.status outcome)
       Promise.write_ myPromise outcome
     ()
-  List.foreach (cases (t, idx) -> startTask idx t) (List.indexed order)
+  buildResult = catch do
+    List.foreach (cases (t, idx) -> startTask idx t) (List.indexed order)
+    outcomes = List.map (cases (k, p) -> (k, Promise.read p)) promises
+    statusOfKey t = match List.find (cases (k, _) -> k == keyOf t) outcomes with
+      Some (_, o) -> cantor.engine.Outcome.status o
+      None -> cantor.engine.Status.NotStarted
+    statuses = List.map (t -> (cantor.target.label t, statusOfKey t)) order
+    isFailed = cases (_, st) -> match st with
+      cantor.engine.Status.Failed _ -> true
+      _ -> false
+    firstFailure = List.find isFailed statuses
+    -- one build sees one version of the sources: an edit during the build fails it
+    match cantor.engine.sourceChanged config (TVar.readIO sourceReads) with
+      Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
+      None -> ()
+    built = List.filter (cases (_, o) -> Optional.isSome (cantor.engine.Outcome.result o)) outcomes
+    resultOf = cases (k, o) -> match cantor.engine.Outcome.result o with
+      Some r -> [(k, r)]
+      None -> []
+    match (keepGoing, firstFailure) with
+      (false, Some (_, cantor.engine.Status.Failed msg)) -> cantor.fail msg
+      _ ->
+        finalOutputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) built)
+        finalResults = Map.fromList (List.flatMap resultOf outcomes)
+        cantor.engine.Report.Report statuses finalOutputs finalResults
+  STM.atomically do TVar.write retentionActive false
+  cantor.worker.rmrf retentionDir
+  match buildResult with
+    Right report -> report
+    Left failure -> Exception.raise failure
 
-  outcomes = List.map (cases (k, p) -> (k, Promise.read p)) promises
-  statusOfKey t = match List.find (cases (k, _) -> k == keyOf t) outcomes with
-    Some (_, o) -> cantor.engine.Outcome.status o
-    None -> cantor.engine.Status.NotStarted
-  statuses = List.map (t -> (cantor.target.label t, statusOfKey t)) order
-  isFailed = cases (_, st) -> match st with
-    cantor.engine.Status.Failed _ -> true
-    _ -> false
-  firstFailure = List.find isFailed statuses
-  -- one build sees one version of the sources: an edit during the build fails it
-  match cantor.engine.sourceChanged config (TVar.readIO sourceReads) with
-    Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
-    None -> ()
-  built = List.filter (cases (_, o) -> Optional.isSome (cantor.engine.Outcome.result o)) outcomes
-  resultOf = cases (k, o) -> match cantor.engine.Outcome.result o with
-    Some r -> [(k, r)]
-    None -> []
-  match (keepGoing, firstFailure) with
-    (false, Some (_, cantor.engine.Status.Failed msg)) -> cantor.fail msg
-    _ ->
-      finalOutputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) built)
-      finalResults = Map.fromList (List.flatMap resultOf outcomes)
-      cantor.engine.Report.Report statuses finalOutputs finalResults
+-- The final-only runner adapter keeps existing embedders and tests source-compatible. Early-aware
+-- frontends use buildWithEarly; an Action that requests no publication behaves identically in both.
+cantor.engine.build :
+  cantor.engine.Config
+  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> Boolean
+  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
+  ->{IO, Exception} cantor.engine.Report
+cantor.engine.build config run targets keepGoing progress roots =
+  runFinal action _publish = run action
+  cantor.engine.buildWithEarly config runFinal targets keepGoing progress roots
 
 -- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/.
 cantor.engine.materialize :

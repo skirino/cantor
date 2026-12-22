@@ -95,6 +95,39 @@ cantor.tests.engineErrors = do
     , cantor.test.check "invalid labels are rejected" (Either.isLeft badLabel)
     ]
 
+cantor.tests.engineInvalidOutputRef : '{IO, Exception} [Result]
+cantor.tests.engineInvalidOutputRef = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    pl = cantor.Label.Label "//invalid-ref:producer"
+    cl = cantor.Label.Label "//invalid-ref:consumer"
+    producerAction = cantor.ActionSpec.ActionSpec ["producer"] [] ["a"] [] cantor.platform false 30
+    consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [("a", cantor.ArtifactRef.OutputRef pl "missing")] ["out"] [] cantor.platform false 30
+    targets = Map.fromList [
+        (cantor.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerAction [] None)
+      , (cantor.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerAction [] None) ]
+    consumerRuns = IO.ref 0
+    empty = cantor.cas.put store Bytes.empty
+    runner action _publish =
+      argv = match action with
+        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ -> argv
+        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ -> argv
+      if Text.join "|" argv == "consumer" then IO.ref.modify consumerRuns (n -> n + 1) else ()
+      digest = cantor.cas.put store (Text.toUtf8 "artifact")
+      path = if Text.join "|" argv == "consumer" then "out" else "a"
+      cantor.ActionResult.ActionResult 0 [(path, digest)] empty empty
+    failFast = catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [cl]
+    kept = engine.buildWithEarly config runner targets true cantor.test.noProgress [cl]
+    invalid = match failFast with
+      Left failure -> Text.contains "upstream target has no output missing" (cantor.failureText failure)
+      Right _ -> false
+    statuses = cantor.test.statusText kept
+    [ check "an invalid local output reference fails a fail-fast build instead of looking like an upstream skip" invalid
+    , check "an invalid local output reference is Failed under keep-going, not Skipped or successful"
+        (List.contains "//invalid-ref:consumer failed" statuses && not (List.contains "//invalid-ref:consumer skipped" statuses))
+    , check "an Action with an invalid local output reference never executes" (Ref.read consumerRuns == 0)
+    ]
+
 cantor.tests.engineKeepGoing : '{IO, Exception} [Result]
 cantor.tests.engineKeepGoing = do
   cantor.test.withStore cases store ->
@@ -199,6 +232,338 @@ cantor.tests.engineParallel = do
         (Either.isLeft stoppedRun && startedAfterStop == 2)
     ]
 
+cantor.tests.engineEarlyOverlap : '{IO, Exception} [Result]
+cantor.tests.engineEarlyOverlap = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    config = engine.Config.default store repo
+    producerLabel = cantor.Label.Label "//early:producer"
+    consumerLabel = cantor.Label.Label "//early:consumer"
+    producerAction = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a", "b"] ["a"] [] cantor.platform false 30
+    producer = cantor.TargetSpec.TargetSpec producerLabel [] producerAction [] None
+    consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [("a", cantor.ArtifactRef.OutputRef producerLabel "a")] ["out"] [] cantor.platform false 30
+    consumer = cantor.TargetSpec.TargetSpec consumerLabel [producerLabel] consumerAction [] None
+    targets = Map.fromList [("//early:producer", producer), ("//early:consumer", consumer)]
+    releaseProducer = Promise.new()
+    earlyPublished = Promise.new()
+    consumerStarted = Promise.new()
+    producerKey = IO.ref (None : Optional cantor.Digest)
+    consumerKey = IO.ref (None : Optional cantor.Digest)
+    earlyDigest = IO.ref (cantor.Digest.ofBytes Bytes.empty)
+    progressSeen = IO.ref []
+    progress label _status = IO.ref.modify progressSeen (xs -> xs :+ cantor.label.text label)
+    runner action publish =
+      argv = match action with
+        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ -> argv
+        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ -> argv
+      empty = cantor.cas.put store Bytes.empty
+      if Text.join "|" argv == "producer" then
+        Ref.write producerKey (Some (cantor.ActionKey.of action))
+        a = cantor.cas.put store (Text.toUtf8 "metadata")
+        Ref.write earlyDigest a
+        b = cantor.cas.put store (Text.toUtf8 "library")
+        publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" a)
+        Promise.write_ earlyPublished ()
+        Promise.read releaseProducer
+        cantor.ActionResult.ActionResult 0 [("a", a), ("b", b)] empty empty
+      else
+        Ref.write consumerKey (Some (cantor.ActionKey.of action))
+        out = cantor.cas.put store (Text.toUtf8 "dependent")
+        Promise.write_ consumerStarted ()
+        cantor.ActionResult.ActionResult 0 [("out", out)] empty empty
+    done = Promise.new()
+    _ = IO.concurrent.fork do
+      Promise.write_ done (catch do engine.buildWithEarly config runner targets true progress [consumerLabel])
+    Promise.read earlyPublished
+    Promise.read consumerStarted
+    pk = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (Ref.read producerKey)
+    producerCached = Optional.isSome (cantor.engine.cacheLookup config pk)
+    -- The consumer can finish, but neither target can report final success while its producer is held.
+    progressBeforeRelease = Ref.read progressSeen
+    earlyPath = cantor.Store.objectPath "cas" store (Ref.read earlyDigest)
+    cantor.test.makeOld earlyPath
+    _ = cantor.gc.run (cantor.Store.root store) 0 0 false
+    retainedWhileRunning = FilePath.exists (FilePath earlyPath)
+    Promise.write_ releaseProducer ()
+    report = match Promise.read done with
+      Left failure -> Exception.raise failure
+      Right r -> r
+    ck = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (Ref.read consumerKey)
+    consumerCached = Optional.isSome (cantor.engine.cacheLookup config ck)
+    retentionReleased = List.isEmpty (cantor.gc.twoLevel (cantor.Store.root store ++ "/inflight"))
+    [ cantor.test.check "a dependent starts from an early immutable input before the producer exits" true
+    , cantor.test.check "an early event creates no partial Action Cache entry or final progress"
+        (not producerCached && List.isEmpty progressBeforeRelease)
+    , cantor.test.check "both targets become final only after the producer exits"
+        (cantor.test.listEq (cantor.test.statusText report) ["//early:producer ran", "//early:consumer ran"])
+    , cantor.test.check "the dependent's complete final result is cacheable" consumerCached
+    , cantor.test.check "an early-only CAS object is retained by the in-flight root during execution" retainedWhileRunning
+    , cantor.test.check "the per-build in-flight roots are removed after the final result" retentionReleased
+    ]
+
+cantor.tests.engineEarlyLocalWorkers : '{IO, Exception} [Result]
+cantor.tests.engineEarlyLocalWorkers = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    pl = cantor.Label.Label "//local-early:producer"
+    cl = cantor.Label.Label "//local-early:consumer"
+    producerAction = cantor.ActionSpec.EarlyActionSpec ["/bin/sh", "-c", "printf immutable > a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a; printf final > b"] [] ["a", "b"] ["a"] [] cantor.platform false 30
+    consumerAction = cantor.ActionSpec.ActionSpec ["/bin/cp", "in", "out"] [("in", cantor.ArtifactRef.OutputRef pl "a")] ["out"] [] cantor.platform false 30
+    producer = cantor.TargetSpec.TargetSpec pl [] producerAction [] None
+    consumer = cantor.TargetSpec.TargetSpec cl [pl] consumerAction [] None
+    targets = Map.fromList [(cantor.label.text pl, producer), (cantor.label.text cl, consumer)]
+    release = Promise.new()
+    published = Promise.new()
+    consumerStarted = Promise.new()
+    producerExited = IO.ref false
+    runner : cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult
+    runner action publish = match action with
+      cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ ->
+        hold : cantor.EarlyOutputPublication ->{IO, Exception} ()
+        hold event =
+          publish event
+          Promise.write_ published ()
+          Promise.read release
+        result = cantor.worker.executeWithEarly store (Promise.new()) action hold
+        Ref.write producerExited true
+        result
+      _ ->
+        Promise.write_ consumerStarted ()
+        cantor.worker.executeWithEarly store (Promise.new()) action publish
+    built = Promise.new()
+    _ = IO.concurrent.fork do
+      Promise.write_ built (catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [cl])
+    Promise.read published
+    Promise.read consumerStarted
+    overlapped = not (Ref.read producerExited)
+    Promise.write_ release ()
+    report = match Promise.read built with
+      Left failure -> Exception.raise failure
+      Right r -> r
+    [ cantor.test.check "two direct local worker executions overlap through the real publication helper" overlapped
+    , cantor.test.check "the real worker and local overlap preserve final target success"
+        (cantor.test.listEq (cantor.test.statusText report) ["//local-early:producer ran", "//local-early:consumer ran"])
+    ]
+
+cantor.tests.engineEarlyFinalBarrier : '{IO, Exception} [Result]
+cantor.tests.engineEarlyFinalBarrier = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    pl = cantor.Label.Label "//barrier:producer"
+    cl = cantor.Label.Label "//barrier:consumer"
+    producerAction = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] cantor.platform false 30
+    producer = cantor.TargetSpec.TargetSpec pl [] producerAction [] None
+    consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [("a", cantor.ArtifactRef.OutputRef pl "a")] ["out"] [] cantor.platform false 30
+    consumer = cantor.TargetSpec.TargetSpecWithFinalDeps cl [] [pl] consumerAction [] None
+    targets = Map.fromList [(cantor.label.text pl, producer), (cantor.label.text cl, consumer)]
+    release = Promise.new()
+    published = Promise.new()
+    runs = IO.ref 0
+    runner action publish =
+      IO.ref.modify runs (n -> n + 1)
+      empty = cantor.cas.put store Bytes.empty
+      digest = cantor.cas.put store (Text.toUtf8 "artifact")
+      match action with
+        cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ ->
+          publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
+          Promise.write_ published ()
+          Promise.read release
+          cantor.ActionResult.ActionResult 0 [("a", digest)] empty empty
+        _ -> cantor.ActionResult.ActionResult 0 [("out", digest)] empty empty
+    built = Promise.new()
+    _ = IO.concurrent.fork do Promise.write_ built (catch do engine.buildWithEarly config runner targets true cantor.test.noProgress [cl])
+    Promise.read published
+    ranBeforeRelease = Ref.read runs
+    Promise.write_ release ()
+    report = match Promise.read built with
+      Left failure -> Exception.raise failure
+      Right r -> r
+    [ cantor.test.check "an early-ready Artifact does not bypass an explicit final dependency"
+        (ranBeforeRelease == 1 && Text.join "|" (cantor.test.statusText report) == "//barrier:producer ran|//barrier:consumer ran")
+    ]
+
+cantor.tests.engineEarlyLateFailure : '{IO, Exception} [Result]
+cantor.tests.engineEarlyLateFailure = do
+  cantor.test.withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    config = engine.Config.default store repo
+    pl = cantor.Label.Label "//late:producer"
+    cl = cantor.Label.Label "//late:consumer"
+    producerAction = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] cantor.platform false 30
+    producer = cantor.TargetSpec.TargetSpec pl [] producerAction [] None
+    consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [("a", cantor.ArtifactRef.OutputRef pl "a")] ["out"] [] cantor.platform false 30
+    consumer = cantor.TargetSpec.TargetSpec cl [pl] consumerAction ["out"] (Some (cantor.TestInfo.TestInfo (cantor.ActionSpec.ActionSpec ["test"] [] [] [] cantor.platform false 30)))
+    targets = Map.fromList [("//late:producer", producer), ("//late:consumer", consumer)]
+    earlyPublished = Promise.new()
+    consumerStarted = Promise.new()
+    consumerKey = IO.ref (None : Optional cantor.Digest)
+    runner action publish =
+      argv = match action with
+        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ -> argv
+        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ -> argv
+      empty = cantor.cas.put store Bytes.empty
+      if Text.join "|" argv == "producer" then
+        a = cantor.cas.put store (Text.toUtf8 "metadata")
+        publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" a)
+        Promise.write_ earlyPublished ()
+        Promise.read consumerStarted
+        cantor.ActionResult.ActionResult 7 [] empty empty
+      else
+        Ref.write consumerKey (Some (cantor.ActionKey.of action))
+        out = cantor.cas.put store (Text.toUtf8 "dependent")
+        Promise.write_ consumerStarted ()
+        cantor.ActionResult.ActionResult 0 [("out", out)] empty empty
+    report = engine.buildWithEarly config runner targets true cantor.test.noProgress [cl]
+    ck = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (Ref.read consumerKey)
+    dependentCached = Optional.isSome (cantor.engine.cacheLookup config ck)
+    _ = Promise.read earlyPublished
+    testRuns = IO.ref 0
+    testRunner _action =
+      IO.ref.modify testRuns (n -> n + 1)
+      cantor.ActionResult.ActionResult 0 [] (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+    testResults = engine.runTests config testRunner targets report [cl]
+    testNotRun = match testResults with
+      [(_, engine.TestStatus.TestNotRun, None)] -> Ref.read testRuns == 0
+      _ -> false
+    materializedAfterFailure = catch do engine.materialize config consumer report
+    materializationBlocked = match materializedAfterFailure with
+      Left _ -> true
+      Right paths -> List.isEmpty paths
+    [ cantor.test.check "late producer failure leaves the dependent target unsuccessful but does not erase its cache entry"
+        (cantor.test.listEq (cantor.test.statusText report) ["//late:producer failed", "//late:consumer skipped"] && dependentCached)
+    , cantor.test.check "late producer failure prevents test admission" testNotRun
+    , cantor.test.check "late producer failure prevents default-output materialization" materializationBlocked
+    ]
+
+cantor.tests.engineEarlyValidation : '{IO, Exception} [Result]
+cantor.tests.engineEarlyValidation = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    a = cantor.cas.put store (Text.toUtf8 "first")
+    b = cantor.cas.put store (Text.toUtf8 "second")
+    empty = cantor.cas.put store Bytes.empty
+    runCase name runner =
+      label = cantor.Label.Label ("//validation:" ++ name)
+      action = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a", "b"] ["a"] [] cantor.platform false 30
+      target = cantor.TargetSpec.TargetSpec label [] action [] None
+      report = engine.buildWithEarly config runner (Map.fromList [(cantor.label.text label, target)]) true cantor.test.noProgress [label]
+      match report with
+        engine.Report.Report [(_, engine.Status.Failed message)] _ _ -> message
+        _ -> ""
+    runMutated _resolved publish =
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" a)
+      cantor.ActionResult.ActionResult 0 [("a", b), ("b", b)] empty empty
+    runDuplicate _resolved publish =
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" a)
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" a)
+      cantor.ActionResult.ActionResult 0 [("a", a), ("b", b)] empty empty
+    runNonEarly _resolved publish =
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "b" b)
+      cantor.ActionResult.ActionResult 0 [("a", a), ("b", b)] empty empty
+    runWrongKind _resolved publish =
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" (cantor.Digest.withMarker 2 a))
+      cantor.ActionResult.ActionResult 0 [("a", a), ("b", b)] empty empty
+    runMissing _resolved _publish = cantor.ActionResult.ActionResult 0 [("a", a)] empty empty
+    mutated = runCase "mutated" runMutated
+    duplicate = runCase "duplicate" runDuplicate
+    nonEarly = runCase "non-early" runNonEarly
+    wrongKind = runCase "tree" runWrongKind
+    missing = runCase "missing" runMissing
+    [ cantor.test.check "a final digest different from its early binding fails" (Text.contains "changed" mutated)
+    , cantor.test.check "a duplicate early event fails the execution" (Text.contains "duplicate" duplicate)
+    , cantor.test.check "an output not eligible for early publication is rejected" (Text.contains "not eligible" nonEarly)
+    , cantor.test.check "a non-regular digest is rejected" (Text.contains "regular file" wrongKind)
+    , cantor.test.check "a final successful result must contain every declared output" (Text.contains "no declared output" missing)
+    ]
+
+cantor.tests.engineEarlyCacheModes : '{IO, Exception} [Result]
+cantor.tests.engineEarlyCacheModes = do
+  cantor.test.withStore cases store ->
+    label = cantor.Label.Label "//cache:producer"
+    spec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] cantor.platform false 30
+    target = cantor.TargetSpec.TargetSpec label [] spec [] None
+    targets = Map.fromList [(cantor.label.text label, target)]
+    result = cantor.ActionResult.ActionResult 0 [("a", cantor.cas.put store (Text.toUtf8 "immutable"))] (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+    runUncached mode =
+      config = engine.Config.Config store (cantor.Store.root store ++ "/repo") mode cantor.platform "test-base"
+      published = IO.ref 0
+      ran = IO.ref 0
+      runner action publish =
+        IO.ref.modify ran (n -> n + 1)
+        match result with cantor.ActionResult.ActionResult _ outputs _ _ ->
+          List.foreach (cases (path, digest) -> publish (cantor.EarlyOutputPublication.EarlyOutputPublication path digest)) outputs
+        IO.ref.modify published (n -> n + 1)
+        result
+      report = engine.buildWithEarly config runner targets true cantor.test.noProgress [label]
+      key = cantor.ActionKey.of (cantor.engine.resolve config Map.empty spec)
+      cached = Optional.isSome (cantor.engine.cacheLookup config key)
+      (cantor.test.statusText report, Ref.read ran, Ref.read published, cached)
+    readOnly = runUncached engine.CacheMode.ReadOnly
+    off = runUncached engine.CacheMode.Off
+    hitConfig = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.ReadOnly cantor.platform "test-base"
+    hitResolved = cantor.engine.resolve hitConfig Map.empty spec
+    cantor.acache.store store (cantor.ActionKey.of hitResolved) result
+    cacheCalls = IO.ref 0
+    cacheRunner _action _publish =
+      IO.ref.modify cacheCalls (n -> n + 1)
+      result
+    hit = engine.buildWithEarly hitConfig cacheRunner targets true cantor.test.noProgress [label]
+    uncachedOk = cases
+      (statuses, runs, publications, cached) -> Text.join "|" statuses == "//cache:producer ran" && runs == 1 && publications == 1 && not cached
+    [ cantor.test.check "cache=ro transports early CAS objects without writing Action Cache entries" (uncachedOk readOnly)
+    , cantor.test.check "cache=off transports early CAS objects without reading or writing Action Cache entries" (uncachedOk off)
+    , cantor.test.check "a final cache hit needs no early event in read-only mode"
+        (Text.join "|" (cantor.test.statusText hit) == "//cache:producer cached" && Ref.read cacheCalls == 0)
+    ]
+
+cantor.tests.engineEarlySameKey : '{IO, Exception} [Result]
+cantor.tests.engineEarlySameKey = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    p1 = cantor.Label.Label "//shared:p1"
+    p2 = cantor.Label.Label "//shared:p2"
+    c = cantor.Label.Label "//shared:consumer"
+    action = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] cantor.platform false 30
+    input = cantor.ActionSpec.ActionSpec ["consumer"] [("a", cantor.ArtifactRef.OutputRef p2 "a")] ["out"] [] cantor.platform false 30
+    targets = Map.fromList [ ("//shared:p1", cantor.TargetSpec.TargetSpec p1 [] action [] None)
+      , ("//shared:p2", cantor.TargetSpec.TargetSpec p2 [] action [] None)
+      , ("//shared:consumer", cantor.TargetSpec.TargetSpec c [p2] input [] None) ]
+    publicationCount = IO.ref 0
+    release = Promise.new()
+    published = Promise.new()
+    consumerStarted = Promise.new()
+    runner resolved publish =
+      argv = match resolved with
+        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ -> argv
+        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ -> argv
+      empty = cantor.cas.put store Bytes.empty
+      if Text.join "|" argv == "producer" then
+        digest = cantor.cas.put store (Text.toUtf8 "shared")
+        publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
+        IO.ref.modify publicationCount (n -> n + 1)
+        Promise.write_ published ()
+        Promise.read release
+        cantor.ActionResult.ActionResult 0 [("a", digest)] empty empty
+      else
+        Promise.write_ consumerStarted ()
+        cantor.ActionResult.ActionResult 0 [("out", empty)] empty empty
+    built = Promise.new()
+    _ = IO.concurrent.fork do Promise.write_ built (catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [p1, c])
+    Promise.read published
+    Promise.read consumerStarted
+    onlyOnePublication = Ref.read publicationCount == 1
+    Promise.write_ release ()
+    report = match Promise.read built with
+      Left failure -> Exception.raise failure
+      Right r -> r
+    [ cantor.test.check "same-key executions share early cells and publish once" onlyOnePublication
+    , cantor.test.check "same-key targets share the final execution result"
+        (cantor.test.listEq (List.sortBy id (List.map (cases (_, s) -> match s with
+          engine.Status.Ran -> "ran"
+          engine.Status.Cached -> "cached"
+          _ -> "other") (match report with engine.Report.Report statuses _ _ -> statuses))) ["cached", "ran", "ran"])
+    ]
+
 cantor.tests.labels : '{IO, Exception} [Result]
 cantor.tests.labels = do
   ok t = Either.isRight (catch do cantor.label.parse t)
@@ -250,10 +615,12 @@ cantor.tests.baseEnvironment = do
       action = cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] selector false 60
       match engine.resolve crossConfig Map.empty action with
         cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ -> platform
+        cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ -> platform
     host = cantor.platform.host()
     hostBase = cantor.platform.baseEnvironment()
     dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform
+      cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ platform _ _ -> platform
       cantor.ActionSpec.FunctionAction _ _ _ _ _ -> ""
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")

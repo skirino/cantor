@@ -88,9 +88,13 @@ cantor.codec.decodeActionResult b =
     cantor.ActionResult.ActionResult code outputs out err
 
 -- Action object (ResolvedAction) as sent to a worker. Unlike the Action key material, this keeps
--- the order as given and includes the timeout.
+-- the order as given and includes the timeout. The original final-only representation is unchanged;
+-- the early representation has its own version and codec magic.
 cantor.codec.resolvedMagic : Text
 cantor.codec.resolvedMagic = "cantor-action-object-v1"
+
+cantor.codec.resolvedEarlyMagic : Text
+cantor.codec.resolvedEarlyMagic = "cantor-action-object-v2"
 
 cantor.codec.encodeResolved : cantor.ResolvedAction -> Bytes
 cantor.codec.encodeResolved = cases
@@ -104,18 +108,57 @@ cantor.codec.encodeResolved = cases
       Bytes.++ cantor.canon.text platform
       Bytes.++ cantor.canon.bool network
       Bytes.++ cantor.canon.nat timeout
+  cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network timeout version ->
+    cantor.canon.text cantor.codec.resolvedEarlyMagic
+      Bytes.++ cantor.canon.nat version
+      Bytes.++ cantor.canon.list cantor.canon.text argv
+      Bytes.++ cantor.canon.list cantor.codec.pathDigest inputs
+      Bytes.++ cantor.canon.list cantor.canon.text outputs
+      Bytes.++ cantor.canon.list cantor.canon.text earlyOutputs
+      Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) env
+      Bytes.++ cantor.canon.text platform
+      Bytes.++ cantor.canon.bool network
+      Bytes.++ cantor.canon.nat timeout
 
 cantor.codec.decodeResolved : Bytes ->{Exception} cantor.ResolvedAction
 cantor.codec.decodeResolved b =
   (magic, r0) = cantor.codec.readText b
-  if magic != cantor.codec.resolvedMagic then cantor.fail "codec: not an action object"
+  early = magic == cantor.codec.resolvedEarlyMagic
+  if magic != cantor.codec.resolvedMagic && not early then cantor.fail "codec: not an action object"
   else
     (version, r1) = cantor.codec.readNat r0
     (argv, r2) = cantor.codec.readList cantor.codec.readText r1
     (inputs, r3) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readDigest) r2
     (outputs, r4) = cantor.codec.readList cantor.codec.readText r3
-    (env, r5) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readText) r4
-    (platform, r6) = cantor.codec.readText r5
-    (networkN, r7) = cantor.codec.readNat r6
-    (timeout, _) = cantor.codec.readNat r7
-    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version
+    (earlyOutputs, r5) = if early then cantor.codec.readList cantor.codec.readText r4 else ([], r4)
+    (env, r6) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readText) r5
+    (platform, r7) = cantor.codec.readText r6
+    (networkN, r8) = cantor.codec.readNat r7
+    (timeout, trailing) = cantor.codec.readNat r8
+    validVersion = if early then version == cantor.actionProtocolVersion else version == cantor.finalActionProtocolVersion
+    invalidEarly = List.find (path -> not (List.contains path outputs)) earlyOutputs
+    if Bytes.size trailing != 0 then cantor.fail "codec: trailing Action object data"
+    else if not validVersion then cantor.fail ("codec: unsupported Action object version: " ++ Nat.toText version)
+    else match invalidEarly with
+      Some path -> cantor.fail ("codec: early output is not a declared output: " ++ path)
+      None ->
+        if early then cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform (networkN != 0) timeout version
+        else cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version
+
+cantor.codec.earlyMagic : Text
+cantor.codec.earlyMagic = "cantor-early-output-v1"
+
+cantor.codec.encodeEarly : cantor.EarlyOutputPublication -> Bytes
+cantor.codec.encodeEarly = cases cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
+  cantor.canon.text cantor.codec.earlyMagic Bytes.++ cantor.canon.text path Bytes.++ cantor.canon.digest digest
+
+cantor.codec.decodeEarly : Bytes ->{Exception} cantor.EarlyOutputPublication
+cantor.codec.decodeEarly bytes =
+  (magic, r0) = cantor.codec.readText bytes
+  if magic != cantor.codec.earlyMagic then cantor.fail "codec: not an early-output event"
+  else
+    (path, r1) = cantor.codec.readText r0
+    (digest, trailing) = cantor.codec.readDigest r1
+    if Bytes.size trailing != 0 then cantor.fail "codec: trailing early-output event data"
+    else if not (cantor.Digest.isRegular digest) then cantor.fail "codec: early output is not a regular-file digest"
+    else cantor.EarlyOutputPublication.EarlyOutputPublication path digest

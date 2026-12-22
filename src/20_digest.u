@@ -29,6 +29,15 @@ cantor.Digest.isTree d = cantor.Digest.marker d == 2
 cantor.Digest.isSymlink : cantor.Digest -> Boolean
 cantor.Digest.isSymlink d = cantor.Digest.marker d == 3
 
+-- A digest produced for a stand-alone regular file: a bare content hash, optionally with a plain or
+-- executable marker. Short, overlong, tree and symlink representations are not regular files.
+cantor.Digest.isRegular : cantor.Digest -> Boolean
+cantor.Digest.isRegular = cases cantor.Digest.Digest b ->
+  Bytes.size b >= cantor.Digest.contentSize && (match Bytes.toList (Bytes.drop cantor.Digest.contentSize b) with
+    [] -> Bytes.size b == cantor.Digest.contentSize
+    [m] -> m == 0 || m == 1
+    _ -> false)
+
 cantor.Digest.content : cantor.Digest -> cantor.Digest
 cantor.Digest.content = cases cantor.Digest.Digest b -> cantor.Digest.Digest (Bytes.take cantor.Digest.contentSize b)
 

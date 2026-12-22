@@ -84,6 +84,7 @@ cantor.tests.expansion = do
     runner action = cantor.worker.execute store action
     extra name = match cantor.fixture.shout with
       cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps a outs t
+      cantor.TargetSpec.TargetSpecWithFinalDeps _ deps finals a outs t -> cantor.TargetSpec.TargetSpecWithFinalDeps (cantor.Label.Label ("//hello:" ++ name)) deps finals a outs t
     generatedFn inputs = match Map.get "in" inputs with
       None -> Left "missing input: in"
       Some bytes -> match catch do Text.fromUtf8 bytes with
@@ -110,6 +111,39 @@ cantor.tests.expansion = do
     , check "an added target that already exists is an error" (Either.isLeft dup)
     , check "an undeclared output is an error" (Either.isLeft missingOutput)
     , check "a dynamically expanded function Action is published and executed" generatedRan
+    ]
+
+cantor.tests.expansionEarly : '{IO, Exception} [Result]
+cantor.tests.expansionEarly = do
+  withStore cases store ->
+    config = cantor.engine.Config.default store (cantor.Store.root store ++ "/repo")
+    anchorLabel = cantor.Label.Label "//expand-early:anchor"
+    generatedLabel = cantor.Label.Label "//expand-early:generated"
+    anchorSpec = cantor.ActionSpec.EarlyActionSpec ["anchor"] [] ["a"] ["a"] [] cantor.platform false 30
+    anchor = cantor.TargetSpec.TargetSpec anchorLabel [] anchorSpec [] None
+    generated = cantor.TargetSpec.TargetSpec generatedLabel [] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
+    targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
+    expansion = cantor.Expansion.Expansion anchorLabel "a" (_text -> [generated])
+    release = Promise.new()
+    published = Promise.new()
+    runner _action publish =
+      digest = cantor.cas.put store (Text.toUtf8 "early graph input")
+      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
+      Promise.write_ published ()
+      Promise.read release
+      cantor.ActionResult.ActionResult 0 [("a", digest)]
+        (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+    expanded = Promise.new()
+    _ = IO.concurrent.fork do
+      Promise.write_ expanded (catch do cantor.engine.expandWithEarly config runner targets [expansion] noProgress)
+    Promise.read published
+    waitedForFinal = Optional.isNone (Promise.tryRead expanded)
+    Promise.write_ release ()
+    merged = match Promise.read expanded with
+      Left failure -> Exception.raise failure
+      Right (m, _reported) -> m
+    [ check "dynamic expansion waits for final producer success despite an early expansion Artifact"
+        (waitedForFinal && Map.contains (cantor.label.text generatedLabel) merged)
     ]
 
 cantor.tests.libpins : '{IO, Exception} [Result]

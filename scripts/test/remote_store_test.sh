@@ -42,6 +42,21 @@ CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/b.out
 grep -q "\[cached\]  //hello:greeting" "$work/b.out" || { echo "FAIL: the second build did not hit the cache"; cat "$work/b.out"; exit 1; }
 grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: output not restored from the bucket"; cat "$work/b.out"; exit 1; }
 
+# Early publication uses the same synchronous shared-store visibility contract. The proof target checks that
+# the dependent consumed the uploaded snapshot while its producer was still running.
+mkdir "$work/early"
+cp -R "$ROOT/test/e2e/hello-early/01-overlap/tree/." "$work/early/"
+early_puts_before="$(grep -c '^PUT cas/' "$work/s3.log" || true)"
+(
+  cd "$work/early"
+  CANTOR_STORE="$work/store-early" "$DEV/bin/cantor" build //early:proof >"$work/early.out" 2>&1
+) || { echo "FAIL: early outputs through the remote store"; cat "$work/early.out"; exit 1; }
+early_puts_after="$(grep -c '^PUT cas/' "$work/s3.log" || true)"
+[ "$early_puts_after" -gt "$early_puts_before" ] || { echo "FAIL: no early Action object was uploaded"; cat "$work/s3.log"; exit 1; }
+grep -q "dependent started before producer completion" "$work/early/cantor-out/early/proof/proof.txt" || {
+  echo "FAIL: remote early output did not overlap correctly"; cat "$work/early.out"; exit 1;
+}
+
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
 grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }

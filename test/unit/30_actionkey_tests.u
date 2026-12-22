@@ -29,6 +29,9 @@ cantor.tests.actionkey = do
   platformChanged =
     cantor.ResolvedAction.ResolvedAction
       ["cp", "in.txt", "out.txt"] [("in.txt", d1)] ["out.txt"] [("A", "1"), ("B", "2")] "linux-x86_64" false 60 1
+  early =
+    cantor.ResolvedAction.ResolvedEarlyAction
+      ["cp", "in.txt", "out.txt"] [("in.txt", d1)] ["out.txt"] ["out.txt"] [("A", "1"), ("B", "2")] "macos-arm64" false 60 2
   [ check "key is deterministic" (k == sameAgain)
   , check "env order does not matter" (k == Digest.toHex (cantor.ActionKey.of envReordered))
   , check "timeout is not in the key" (k == Digest.toHex (cantor.ActionKey.of timeoutChanged))
@@ -36,4 +39,5 @@ cantor.tests.actionkey = do
   , check "input digest is in the key" (k != Digest.toHex (cantor.ActionKey.of inputChanged))
   , check "network policy is in the key" (k != Digest.toHex (cantor.ActionKey.of networkChanged))
   , check "platform is in the key" (k != Digest.toHex (cantor.ActionKey.of platformChanged))
+  , check "an early-output declaration has v2 Action identity" (k != Digest.toHex (cantor.ActionKey.of early))
   ]

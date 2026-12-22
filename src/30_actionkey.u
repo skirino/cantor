@@ -27,18 +27,25 @@ cantor.canon.digest : cantor.Digest -> Bytes
 cantor.canon.digest = cases Digest.Digest b -> cantor.canon.nat (Bytes.size b) Bytes.++ b
 
 cantor.ActionKey.material : cantor.ResolvedAction -> Bytes
-cantor.ActionKey.material = cases
-  cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version ->
+cantor.ActionKey.material action =
+  common includeEarly earlyOutputs argv inputs outputs env platform network version =
     sortedInputs = List.sortBy at1 inputs
     sortedOutputs = List.sortBy id outputs
     sortedEnv = List.sortBy at1 env
+    early = if includeEarly then cantor.canon.list cantor.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
     cantor.canon.nat version
       Bytes.++ cantor.canon.list cantor.canon.text argv
       Bytes.++ cantor.canon.list (cases (p, d) -> cantor.canon.text p Bytes.++ cantor.canon.digest d) sortedInputs
       Bytes.++ cantor.canon.list cantor.canon.text sortedOutputs
+      Bytes.++ early
       Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) sortedEnv
       Bytes.++ cantor.canon.text platform
       Bytes.++ cantor.canon.bool network
+  match action with
+    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version ->
+      common false [] argv inputs outputs env platform network version
+    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version ->
+      common true earlyOutputs argv inputs outputs env platform network version
 
 cantor.ActionKey.of : cantor.ResolvedAction -> cantor.Digest
 cantor.ActionKey.of a = Digest.ofBytes (cantor.ActionKey.material a)

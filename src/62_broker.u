@@ -25,7 +25,7 @@ cantor.broker.helloClientWith token = cantor.canon.text "hello-client" Bytes.++ 
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.broker.protocolVersion : Nat
 -- (written as a sum: a bare `3` is lib.base's Map.internal.delta, see maxAttempts)
-cantor.broker.protocolVersion = 2 Nat.+ 1
+cantor.broker.protocolVersion = 3 Nat.+ 1
 
 -- A worker announces the id of its platform and base environment (cantor.platform.fullId) and the protocol version.
 cantor.broker.helloWorker : Text -> Nat -> Bytes
@@ -94,16 +94,16 @@ cantor.broker.failed tag id msg = cantor.broker.done tag id (cantor.wire.encodeR
 -- to the submitting client), attempt (0 for the first), lease, key (unique in the broker: clients number
 -- their jobs independently, so an id alone would name the jobs of several clients), conn (the
 -- submitting connection: the unit of fairness)
-unique type cantor.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) Nat Nat Nat Nat
+unique type cantor.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) (Bytes ->{IO, Exception} ()) Nat Nat Nat Nat
 
 cantor.broker.Job.id : cantor.broker.Job -> Nat
-cantor.broker.Job.id = cases cantor.broker.Job.Job i _ _ _ _ _ _ -> i
+cantor.broker.Job.id = cases cantor.broker.Job.Job i _ _ _ _ _ _ _ -> i
 
 cantor.broker.Job.key : cantor.broker.Job -> Nat
-cantor.broker.Job.key = cases cantor.broker.Job.Job _ _ _ _ _ k _ -> k
+cantor.broker.Job.key = cases cantor.broker.Job.Job _ _ _ _ _ _ k _ -> k
 
 cantor.broker.Job.conn : cantor.broker.Job -> Nat
-cantor.broker.Job.conn = cases cantor.broker.Job.Job _ _ _ _ _ _ c -> c
+cantor.broker.Job.conn = cases cantor.broker.Job.Job _ _ _ _ _ _ _ c -> c
 
 -- A job that a worker has: its connection, its platform, and the worker's socket (to cancel it).
 unique type cantor.broker.Running = Running Nat Text Socket
@@ -237,7 +237,7 @@ cantor.broker.timeoutNoWorker state platform key =
 -- that are only busy are waited for).
 cantor.broker.watchNoWorker : cantor.broker.State -> Nat -> Text -> cantor.broker.Job ->{IO} ()
 cantor.broker.watchNoWorker state waitSeconds platform job = match job with
-  cantor.broker.Job.Job _ _ reply _ _ key _ ->
+  cantor.broker.Job.Job _ _ reply _ _ _ key _ ->
     _ = IO.concurrent.fork do
       _ = catch do
         IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
@@ -330,7 +330,8 @@ cantor.broker.serveClient state waitSeconds socket =
                 TVar.write inflight (n + 1)
                 true
             if admitted then
-              job = cantor.broker.Job.Job id request (response -> reply "result" id response) 0 lease (cantor.broker.State.newKey state) conn
+              early event = cantor.net.Out.send out (cantor.broker.done "early" id event)
+              job = cantor.broker.Job.Job id request (response -> reply "result" id response) early 0 lease (cantor.broker.State.newKey state) conn
               cantor.broker.enqueue state platform job
               cantor.broker.watchNoWorker state waitSeconds platform job
             else
@@ -342,6 +343,18 @@ cantor.broker.serveClient state waitSeconds socket =
   STM.atomically do TVar.write open false
   cantor.broker.dropConnection state conn
 
+-- Lease expiry and delivery of an early frame are admitted in one STM transaction. Visibility is
+-- recorded before user forwarding, so a forwarding failure can never make a second attempt safe.
+-- Later early frames remain deliverable until the terminal result or lease expiry.
+cantor.broker.admitEarly : TVar Boolean -> TVar Boolean -> TVar Boolean ->{IO} Boolean
+cantor.broker.admitEarly finished expired visible =
+  STM.atomically do
+    terminal = TVar.read finished || TVar.read expired
+    if terminal then false
+    else
+      TVar.write visible true
+      true
+
 -- A worker is handed jobs of its platform one at a time. If the worker is lost while it has a job
 -- (the connection closes, or the lease runs out), the job is queued again, up to maxAttempts
 -- attempts; after that it fails. A job whose Action failed is never retried: that is a result.
@@ -352,7 +365,7 @@ cantor.broker.serveWorker state waitSeconds platform socket =
   loop = do
     job = cantor.broker.dequeue state platform
     match job with
-      cantor.broker.Job.Job id request reply attempt lease key conn ->
+      cantor.broker.Job.Job id request reply forwardEarly attempt lease key conn ->
         sent = catch do cantor.net.writeFrame socket (cantor.broker.run id request)
         match sent with
           Left _ ->
@@ -362,41 +375,87 @@ cantor.broker.serveWorker state waitSeconds platform socket =
           Right _ ->
             STM.atomically do TVar.modify running (m -> Map.insert key (cantor.broker.Running.Running conn platform socket) m)
             finished = TVar.newIO false
+            expired = TVar.newIO false
+            earlyVisible = TVar.newIO false
+            earlyGate = MVar.new ()
+            expireEarly : () ->{IO} ((), Boolean)
+            expireEarly u =
+              close = STM.atomically do
+                if TVar.read finished then false
+                else
+                  TVar.write expired true
+                  true
+              (u, close)
             _ = IO.concurrent.fork do
               _ = catch do
                 IO.concurrent.sleepMicroseconds (lease * 1000000)
-                if TVar.readIO finished then () else Socket.close socket
+                -- Admission and forwarding hold the other side of this gate. Once expiry wins, no
+                -- already-buffered early frame can subsequently be forwarded to the client.
+                close = MVar.modify earlyGate expireEarly
+                if close then Socket.close socket else ()
               ()
-            received = cantor.net.readFrame socket
-            STM.atomically do
-              TVar.write finished true
-              TVar.modify running (m -> Map.delete key m)
-            -- a worker that is gone or that answered with something that is not a done frame is lost: the job
-            -- is tried again (bounded), and the connection of that worker is closed
+            -- A visible early digest makes another attempt unsafe: a second attempt could publish a
+            -- conflicting immutable binding. No early frame renews the lease or frees this worker.
             lost reason =
+              STM.atomically do
+                TVar.write finished true
+                TVar.modify running (m -> Map.delete key m)
               _ = catch do Socket.close socket
               next = attempt + 1
               if Set.contains conn (TVar.readIO (cantor.broker.State.gone state)) then ()
+              else if TVar.readIO earlyVisible then
+                _ = catch do reply (cantor.wire.encodeResponse (Left (reason ++ " after an early output became visible; the Action is not retried")))
+                ()
               else if next < cantor.broker.maxAttempts then
-                again = cantor.broker.Job.Job id request reply next lease key conn
+                again = cantor.broker.Job.Job id request reply forwardEarly next lease key conn
                 cantor.broker.enqueue state platform again
                 cantor.broker.watchNoWorker state waitSeconds platform again
               else
                 _ = catch do reply (cantor.wire.encodeResponse (Left (reason ++ " (" ++ Nat.toText next ++ " attempts)")))
                 ()
-            match received with
-              None -> lost "the worker was lost while running the job"
-              Some msg ->
-                r = catch do
-                  (_, r0) = cantor.codec.readText msg
-                  (_, r1) = cantor.codec.readNat r0
-                  (response, _) = cantor.codec.readBytes r1
-                  response
-                match r with
-                  Right response ->
-                    _ = catch do reply response
-                    loop()
-                  Left _ -> lost "the worker answered with a malformed response to the job"
+            forwardHeld : Bytes -> () ->{IO} ((), Optional Text)
+            forwardHeld event u =
+              admitted = cantor.broker.admitEarly finished expired earlyVisible
+              if not admitted then (u, Some "the worker published after its lease expired")
+              else
+                sent = catch do forwardEarly event
+                match sent with
+                  Right () -> (u, None)
+                  Left _ -> (u, Some "the client stopped accepting early output")
+            receive recurse =
+              received = catch do cantor.net.readFrame socket
+              match received with
+                Left _ -> lost "the worker was lost while running the job"
+                Right None -> lost "the worker was lost while running the job"
+                Right (Some msg) ->
+                  parsed = catch do
+                    (tag, r0) = cantor.codec.readText msg
+                    (answerId, r1) = cantor.codec.readNat r0
+                    if answerId != id then cantor.fail "worker answered for the wrong job"
+                    else
+                      (payload, trailing) = cantor.codec.readBytes r1
+                      if Bytes.size trailing != 0 then cantor.fail "trailing worker response data"
+                      else (tag, payload)
+                  match parsed with
+                    Right ("early", event) ->
+                      attempted = catch do MVar.modify earlyGate (forwardHeld event)
+                      match attempted with
+                        Right None -> receive()
+                        Right (Some reason) -> lost reason
+                        Left _ -> lost "the client stopped accepting early output"
+                    Right ("done", response) ->
+                      completed = STM.atomically do
+                        if TVar.read finished || TVar.read expired then false
+                        else
+                          TVar.write finished true
+                          TVar.modify running (m -> Map.delete key m)
+                          true
+                      if completed then
+                        _ = catch do reply response
+                        loop()
+                      else lost "the worker answered after its lease expired"
+                    _ -> lost "the worker answered with a malformed response to the job"
+            receive()
   loop()
   cantor.broker.addWorkers state platform -1
 
@@ -454,11 +513,14 @@ cantor.broker.acceptLoop state waitSeconds listening =
 -- Client (the build tool's side)
 -- ---------------------------------------------------------------------------------------------
 
+unique type cantor.broker.ClientPending =
+  ClientPending (cantor.EarlyOutputPublication ->{IO, Exception} ()) (Promise (Either Text Bytes))
+
 -- out, jobs waiting for their result, next job id, jobs in flight, the limit in force (the lower of the
 -- client's own and the broker's), the broker's limit, how many calls wait for a free slot
 unique type cantor.broker.Client =
   { out : cantor.net.Out
-  , pending : TVar (Map Nat (Promise (Either Text Bytes)))
+  , pending : TVar (Map Nat cantor.broker.ClientPending)
   , counter : TVar Nat
   , inflight : TVar Nat
   , limit : Nat
@@ -515,13 +577,21 @@ cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
       m = TVar.read pending
       TVar.write pending (Map.delete id m)
       match Map.get id m with
-        Some p ->
+        Some (cantor.broker.ClientPending.ClientPending _ p) ->
           TVar.modify inflight (n -> Int.truncate0 (Nat.toInt n Int.- +1))
           Some p
         None -> None
     match waiting with
       Some p -> Promise.write_ p result
       None -> ()
+  deliverEarly id payload =
+    match Map.get id (TVar.readIO pending) with
+      None -> ()
+      Some (cantor.broker.ClientPending.ClientPending callback _) ->
+        accepted = catch do callback (cantor.codec.decodeEarly payload)
+        match accepted with
+          Right () -> ()
+          Left failure -> deliver id (Left (cantor.failureText failure))
   waitingLine platform registered busy queued others ahead =
     "[waiting] " ++ platform ++ ": " ++ Nat.toText busy ++ " of " ++ Nat.toText registered ++ " workers busy, " ++ Nat.toText queued
       ++ " jobs waiting, " ++ Nat.toText others ++ " other connections waiting"
@@ -532,7 +602,7 @@ cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
         None ->
           STM.atomically do TVar.write closed true
           m = failAll "the broker closed the connection"
-          List.foreach (kv -> Promise.write_ (at2 kv) (Left "the broker closed the connection")) (Map.toList m)
+          List.foreach (cases (_, cantor.broker.ClientPending.ClientPending _ p) -> Promise.write_ p (Left "the broker closed the connection")) (Map.toList m)
         Some msg ->
           r = catch do
             (tag, r0) = cantor.codec.readText msg
@@ -551,6 +621,9 @@ cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
           match r with
             Right ("waiting", _, line, _) ->
               _ = catch do notify line
+              readLoop()
+            Right ("early", id, _, event) ->
+              deliverEarly id event
               readLoop()
             Right (_, id, _, response) ->
               deliver id (Right response)
@@ -576,7 +649,11 @@ cantor.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
 -- Submits a request and waits for the response bytes. Several threads may submit at the same time; at
 -- most `limit` jobs are in flight, the others wait here in the order they asked.
 cantor.broker.Client.call : cantor.broker.Client -> Text -> Nat -> Bytes ->{IO, Exception} Bytes
-cantor.broker.Client.call client platform lease request = match client with
+cantor.broker.Client.call client platform lease request = cantor.broker.Client.callWithEarly client platform lease request (_ -> ())
+
+cantor.broker.Client.callWithEarly : cantor.broker.Client -> Text -> Nat -> Bytes
+  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Bytes
+cantor.broker.Client.callWithEarly client platform lease request onEarly = match client with
   cantor.broker.Client.Client out pending counter inflight limit _ heldBack ->
     take = do STM.atomically do
       n = TVar.read inflight
@@ -597,7 +674,8 @@ cantor.broker.Client.call client platform lease request = match client with
       TVar.write counter (n + 1)
       n
     promise = Promise.new()
-    STM.atomically do TVar.modify pending (m -> Map.insert id promise m)
+    waiting = cantor.broker.ClientPending.ClientPending onEarly promise
+    STM.atomically do TVar.modify pending (m -> Map.insert id waiting m)
     cantor.net.Out.send out (cantor.broker.submit id platform lease request)
     match Promise.read promise with
       Right response -> response
@@ -606,11 +684,16 @@ cantor.broker.Client.call client platform lease request = match client with
 -- Runs an Action through the broker: a reference to the Action object goes in, an ActionResult comes out.
 -- The resolved platform includes the base environment and can differ between Actions of one build.
 cantor.broker.Client.run : cantor.broker.Client -> cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-cantor.broker.Client.run client store action =
+cantor.broker.Client.run client store action = cantor.broker.Client.runWithEarly client store action (_ -> ())
+
+cantor.broker.Client.runWithEarly : cantor.broker.Client -> cantor.Store -> cantor.ResolvedAction
+  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult
+cantor.broker.Client.runWithEarly client store action onEarly =
   ref = cantor.cas.put store (cantor.codec.encodeResolved action)
   (platform, lease) = match action with
     cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ timeout _ -> (platform, timeout + cantor.broker.leaseGrace)
-  response = cantor.broker.Client.call client platform lease (cantor.wire.encodeRequest ref)
+    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ timeout _ -> (platform, timeout + cantor.broker.leaseGrace)
+  response = cantor.broker.Client.callWithEarly client platform lease (cantor.wire.encodeRequest ref) onEarly
   match cantor.wire.decodeResponse response with
     Right r -> r
     Left msg -> cantor.fail ("worker error: " ++ msg)
@@ -632,7 +715,8 @@ cantor.worker.connectLoopAs store host port platformId version =
 cantor.worker.connectLoopWith : cantor.Store -> Text -> Text -> Text -> Nat -> Text ->{IO, Exception} ()
 cantor.worker.connectLoopWith store host port platformId version token =
   link = cantor.net.Link.connect host port
-  cantor.net.Link.write link (cantor.broker.helloWorkerWith platformId version token)
+  out = cantor.net.Out.new link
+  cantor.net.Out.send out (cantor.broker.helloWorkerWith platformId version token)
   -- the running job's cancel signal and completion; the job runs in its own thread so that this
   -- loop notices when the connection closes (the build tool was interrupted, the broker went
   -- away) and then kills the running command instead of letting it run on
@@ -662,8 +746,9 @@ cantor.worker.connectLoopWith store host port platformId version token =
           done = IO.concurrent.Promise.new()
           STM.atomically do TVar.write active (Some (cancel, done))
           _ = IO.concurrent.fork do
-            response = cantor.worker.serveCancellable store cancel request
-            _ = catch do cantor.net.Link.write link (cantor.broker.done "done" id response)
+            early event = cantor.net.Out.send out (cantor.broker.done "early" id (cantor.codec.encodeEarly event))
+            response = cantor.worker.serveWithEarly store cancel request early
+            _ = catch do cantor.net.Out.send out (cantor.broker.done "done" id response)
             IO.concurrent.Promise.write_ done ()
           loop()
         else loop()
@@ -677,16 +762,18 @@ cantor.worker.main = do
   args = IO.getArgs()
   fromStdin = List.contains "--token-from-stdin" args
   match List.filter (a -> a != "--token-from-stdin") args with
-    [root, endpoint, platform] ->
-      (host, port) = cantor.net.splitEndpoint endpoint
-      token = if fromStdin then Text.trim (cantor.pool.readLine Handle.stdIn) else cantor.broker.envToken "CANTOR_WORKER_TOKEN"
-      cantor.worker.connectLoopWith (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
+    ["--publish-early", control, path] ->
+      cantor.worker.publishEarlyChild control path
     ["--stage-fn", sourceRoot, destinationRoot, hex] ->
       cantor.fn.stage (cantor.Store.open sourceRoot) (cantor.Store.local destinationRoot) (cantor.fn.digestOfHex hex)
     ["--run-fn", root, hex, inputPath, resultPath] ->
       cantor.fn.runFile (cantor.Store.local root) hex inputPath resultPath
     ["--fetch", url, sha256, path, mode] ->
       cantor.fetch.child url sha256 path (mode == "executable")
+    [root, endpoint, platform] ->
+      (host, port) = cantor.net.splitEndpoint endpoint
+      token = if fromStdin then Text.trim (cantor.pool.readLine Handle.stdIn) else cantor.broker.envToken "CANTOR_WORKER_TOKEN"
+      cantor.worker.connectLoopWith (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin]"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]

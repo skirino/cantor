@@ -21,6 +21,7 @@ cantor.tests.discovery = do
   hostPlatform = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"platform\": \"host\"}"] noReads) with
     Right ([t], _, _) -> match cantor.target.action t with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform == "host"
+      cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ platform _ _ -> platform == "host"
       cantor.ActionSpec.FunctionAction _ _ _ _ _ -> false
     _ -> false
   good = adapt (doc "1" [target "//p:a" simple, target "//p:b" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"inputs\": [{\"as\": \"x\", \"target\": \"//p:a\", \"output\": \"o\"}, {\"as\": \"y\", \"source\": \"p/y.txt\"}], \"dependencies\": [\"//q:z\"]}"]
@@ -32,8 +33,15 @@ cantor.tests.discovery = do
         && Text.join "," files == "p/y.txt" && Text.join "," dirs == "p" && Text.join "," missing == "p/none"
         && Text.join "," (cantor.target.defaultOutputs a) == "o"
     _ -> false
+  early = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\", \"z\"], \"early_outputs\": [\"o\"]}"] noReads) with
+    Right ([t], _, _) -> match cantor.target.action t with
+      cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> Text.join "," early == "o"
+      _ -> false
+    _ -> false
   [ ok "a valid answer becomes TargetSpecs with the dependencies of its inputs" shape
   , ok "an Action can select the host platform" hostPlatform
+  , ok "an early output declaration is preserved" early
+  , ok "an early output must be declared" (failsWith "early output o" (doc "1" [target "//p:a" "{\"argv\": [\"x\"], \"outputs\": [\"z\"], \"early_outputs\": [\"o\"]}"] noReads))
   , ok "an unknown Action platform is an error" (failsWith "platform must be \"host\" or \"target\"" (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [\"o\"], \"platform\": \"plan9\"}"] noReads))
   , ok "an unknown protocol version is an error" (failsWith "protocol_version 2" (doc "2" [] noReads))
   , ok "a missing read_set is an error" (failsWith "missing field \"read_set\"" "{\"protocol_version\": 1, \"targets\": []}")

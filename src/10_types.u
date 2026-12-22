@@ -17,16 +17,21 @@ structural type cantor.ArtifactRef
 
 -- Plan-time declaration of an Action (inputs are references; no content digests).
 --   argv, inputs (sandbox path, artifact), declared outputs (sandbox paths), env (name, value),
---   platform id, network allowed, timeout in seconds (not part of the Action key)
+--   platform id, network allowed, timeout in seconds (not part of the Action key).
+-- EarlyActionSpec adds the subset of declared regular-file outputs eligible for early publication.
 structural type cantor.ActionSpec
   = ActionSpec [Text] [(Text, cantor.ArtifactRef)] [Text] [(Text, Text)] Text Boolean Nat
+  | EarlyActionSpec [Text] [(Text, cantor.ArtifactRef)] [Text] [Text] [(Text, Text)] Text Boolean Nat
   | FunctionAction cantor.Digest (Map Text Bytes -> Either Text (Map Text Bytes)) [(Text, cantor.ArtifactRef)] [Text] Text
 
+-- An immutable regular-file output whose complete contents are already in the shared CAS.
+structural type cantor.EarlyOutputPublication = EarlyOutputPublication Text cantor.Digest
+
 -- Action object: an ActionSpec whose inputs are resolved to content digests.
---   argv, inputs (sandbox path, digest), declared outputs, env, platform, network, timeout,
---   Action protocol version
+-- ResolvedEarlyAction adds the eligible subset and uses the early-output Action protocol version.
 structural type cantor.ResolvedAction
   = ResolvedAction [Text] [(Text, cantor.Digest)] [Text] [(Text, Text)] Text Boolean Nat Nat
+  | ResolvedEarlyAction [Text] [(Text, cantor.Digest)] [Text] [Text] [(Text, Text)] Text Boolean Nat Nat
 
 -- Result of an executed Action: exit status, outputs (sandbox path, digest), stdout, stderr
 structural type cantor.ActionResult
@@ -40,6 +45,7 @@ unique type cantor.TestInfo = TestInfo cantor.ActionSpec
 
 structural type cantor.TargetSpec
   = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
+  | TargetSpecWithFinalDeps cantor.Label [cantor.Label] [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
 
 -- The configuration a BUILD.u is evaluated against: the target platform and settings values
 -- (e.g. environment variables). BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
@@ -58,4 +64,34 @@ cantor.platform : Text
 cantor.platform = "macos-arm64"
 
 cantor.actionProtocolVersion : Nat
-cantor.actionProtocolVersion = 1
+cantor.actionProtocolVersion = 2
+
+cantor.finalActionProtocolVersion : Nat
+cantor.finalActionProtocolVersion = 1
+
+cantor.ActionSpec.inputs : cantor.ActionSpec -> [(Text, cantor.ArtifactRef)]
+cantor.ActionSpec.inputs = cases
+  cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
+  cantor.ActionSpec.EarlyActionSpec _ inputs _ _ _ _ _ _ -> inputs
+  cantor.ActionSpec.FunctionAction _ _ inputs _ _ -> inputs
+
+cantor.ActionSpec.outputs : cantor.ActionSpec -> [Text]
+cantor.ActionSpec.outputs = cases
+  cantor.ActionSpec.ActionSpec _ _ outputs _ _ _ _ -> outputs
+  cantor.ActionSpec.EarlyActionSpec _ _ outputs _ _ _ _ _ -> outputs
+  cantor.ActionSpec.FunctionAction _ _ _ outputs _ -> outputs
+
+cantor.ActionSpec.earlyOutputs : cantor.ActionSpec -> [Text]
+cantor.ActionSpec.earlyOutputs = cases
+  cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> early
+  _ -> []
+
+cantor.ResolvedAction.outputs : cantor.ResolvedAction -> [Text]
+cantor.ResolvedAction.outputs = cases
+  cantor.ResolvedAction.ResolvedAction _ _ outputs _ _ _ _ _ -> outputs
+  cantor.ResolvedAction.ResolvedEarlyAction _ _ outputs _ _ _ _ _ _ -> outputs
+
+cantor.ResolvedAction.earlyOutputs : cantor.ResolvedAction -> [Text]
+cantor.ResolvedAction.earlyOutputs = cases
+  cantor.ResolvedAction.ResolvedEarlyAction _ _ _ early _ _ _ _ _ -> early
+  _ -> []

@@ -18,4 +18,21 @@ cantor.tests.codecResolved = do
   d1 = cantor.Digest.ofBytes (Text.toUtf8 "i")
   a = cantor.ResolvedAction.ResolvedAction ["/bin/cp", "a b", "o"] [("a b", d1)] ["o"] [("K", "V")] "macos-arm64" false 30 1
   back = cantor.codec.decodeResolved (cantor.codec.encodeResolved a)
-  [ cantor.test.check "action object round trip" (cantor.codec.encodeResolved back == cantor.codec.encodeResolved a) ]
+  early = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out", "meta"] ["meta"] [] "macos-arm64" false 30 2
+  earlyBack = cantor.codec.decodeResolved (cantor.codec.encodeResolved early)
+  event = cantor.EarlyOutputPublication.EarlyOutputPublication "meta" d1
+  eventBack = cantor.codec.decodeEarly (cantor.codec.encodeEarly event)
+  trailing = catch do cantor.codec.decodeEarly (cantor.codec.encodeEarly event Bytes.++ Text.toUtf8 "x")
+  tree = cantor.Digest.withMarker 2 d1
+  wrongKind = catch do cantor.codec.decodeEarly (cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "meta" tree))
+  badVersion = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out"] ["out"] [] "macos-arm64" false 30 999
+  unsupported = catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved badVersion)
+  undeclared = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out"] ["other"] [] "macos-arm64" false 30 2
+  outsideOutputs = catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved undeclared)
+  [ cantor.test.check "action object round trip" (cantor.codec.encodeResolved back == cantor.codec.encodeResolved a)
+  , cantor.test.check "v2 action object and early event round trips"
+      (cantor.codec.encodeResolved earlyBack == cantor.codec.encodeResolved early && cantor.codec.encodeEarly eventBack == cantor.codec.encodeEarly event)
+  , cantor.test.check "early event trailing data and non-regular digests are rejected" (Either.isLeft trailing && Either.isLeft wrongKind)
+  , cantor.test.check "unsupported Action object versions and undeclared early outputs are rejected"
+      (Either.isLeft unsupported && Either.isLeft outsideOutputs)
+  ]

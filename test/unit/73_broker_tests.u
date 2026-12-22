@@ -314,6 +314,213 @@ cantor.tests.brokerFailures = do
     , check "a job whose client went away is not run again when its worker is lost" (orphanNotRun && orphanQueueEmpty && orphanNotRunning)
     ]
 
+cantor.tests.brokerEarlyAdmission : '{IO, Exception} [Result]
+cantor.tests.brokerEarlyAdmission = do
+  finished = TVar.newIO false
+  expired = TVar.newIO false
+  visible = TVar.newIO false
+  first = cantor.broker.admitEarly finished expired visible
+  later = cantor.broker.admitEarly finished expired visible
+  STM.atomically do TVar.write expired true
+  afterExpiry = cantor.broker.admitEarly finished expired visible
+  STM.atomically do TVar.write finished true
+  afterFinish = cantor.broker.admitEarly finished expired visible
+  otherVisible = TVar.newIO false
+  expiredBefore = cantor.broker.admitEarly (TVar.newIO false) (TVar.newIO true) otherVisible
+  [ check "early events remain ordered and deliverable before the terminal result or lease expiry"
+      (first && later && TVar.readIO visible)
+  , check "lease expiry and final completion both reject subsequent buffered early frames"
+      (not afterExpiry && not afterFinish)
+  , check "expiry wins without recording visibility when it precedes early admission"
+      (not expiredBefore && not (TVar.readIO otherVisible))
+  ]
+
+cantor.tests.brokerEarly : '{IO, Exception} [Result]
+cantor.tests.brokerEarly = do
+  withStore cases store ->
+    state = cantor.broker.State.new()
+    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    port = Nat.toText portNumber
+    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 30 listening
+    client = cantor.broker.Client.connect "127.0.0.1" port
+    empty = cantor.cas.put store Bytes.empty
+    digest = cantor.cas.put store (Text.toUtf8 "early metadata")
+    result = cantor.ActionResult.ActionResult 0 [("a", digest)] empty empty
+    answer = cantor.wire.encodeResponse (Right result)
+    earlyAction platform = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] ["a"] ["a"] [] platform false 30 2
+    event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
+    receiveRun socket =
+      match cantor.net.readFrame socket with
+        None -> cantor.fail "the worker did not receive a job"
+        Some msg ->
+          (_, r0) = cantor.codec.readText msg
+          (id, r1) = cantor.codec.readNat r0
+          (request, _) = cantor.codec.readBytes r1
+          (id, request)
+    spawnWorker : Text -> (Socket -> Nat -> Bytes ->{IO, Exception} ()) ->{IO} ()
+    spawnWorker platform behavior =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          (id, request) = receiveRun socket
+          behavior socket id request
+          Socket.close socket
+        ()
+      ()
+    orderedPlatform = "ordered+e"
+    orderedBehavior socket id _request =
+      earlyFrame = cantor.broker.done "early" id event
+      doneFrame = cantor.broker.done "done" id answer
+      cantor.net.writeFrame socket earlyFrame
+      cantor.net.writeFrame socket doneFrame
+    _ = spawnWorker orderedPlatform orderedBehavior
+    orderedEvents = IO.ref ([] : [Text])
+    ordered = cantor.broker.Client.runWithEarly client store (earlyAction orderedPlatform) (cases
+      cantor.EarlyOutputPublication.EarlyOutputPublication path d ->
+        if cantor.Digest.toHex d == cantor.Digest.toHex digest then IO.ref.modify orderedEvents (xs -> xs :+ path)
+        else cantor.fail "the broker changed the early digest")
+    visibleAtFinal = Ref.read orderedEvents
+    orderedOk = match ordered with
+      cantor.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex digest && Text.join "," visibleAtFinal == "a"
+      _ -> false
+
+    -- Before visibility, a lost worker is replaced and only the replacement returns a final result.
+    beforePlatform = "before+e"
+    beforeTaken = Promise.new()
+    beforeLost _socket _id _request = Promise.write_ beforeTaken ()
+    _ = spawnWorker beforePlatform beforeLost
+    beforeRun = Promise.new()
+    _ = IO.concurrent.fork do Promise.write_ beforeRun (catch do cantor.broker.Client.run client store (earlyAction beforePlatform))
+    Promise.read beforeTaken
+    beforeRuns = IO.ref 0
+    beforeHealthy socket id _request =
+      doneFrame = cantor.broker.done "done" id answer
+      IO.ref.modify beforeRuns (n -> n + 1)
+      cantor.net.writeFrame socket doneFrame
+    _ = spawnWorker beforePlatform beforeHealthy
+    beforeResult = Promise.read beforeRun
+    beforeOk = Either.isRight beforeResult && Ref.read beforeRuns == 1
+
+    -- A partial frame at worker loss also follows the loss path; it must not escape receive and strand
+    -- the client without either a terminal response or a replacement attempt.
+    truncatedPlatform = "truncated+e"
+    truncatedSent = Promise.new()
+    truncatedWorker socket _id _request =
+      Socket.send socket (cantor.canon.nat 1000 Bytes.++ Text.toUtf8 "partial")
+      Promise.write_ truncatedSent ()
+    _ = spawnWorker truncatedPlatform truncatedWorker
+    truncatedRun = Promise.new()
+    _ = IO.concurrent.fork do Promise.write_ truncatedRun (catch do
+      cantor.broker.Client.runWithEarly client store (earlyAction truncatedPlatform) (_event -> ()))
+    Promise.read truncatedSent
+    truncatedReplacementRuns = IO.ref 0
+    truncatedHealthy socket id _request =
+      IO.ref.modify truncatedReplacementRuns (n -> n + 1)
+      cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+    _ = spawnWorker truncatedPlatform truncatedHealthy
+    truncatedResult = Promise.read truncatedRun
+    truncatedOk = Either.isRight truncatedResult && Ref.read truncatedReplacementRuns == 1
+
+    -- Once a client has accepted an early event, worker loss is terminal and no replacement runs it again.
+    afterPlatform = "after+e"
+    afterTaken = Promise.new()
+    afterLost socket id _request =
+      earlyFrame = cantor.broker.done "early" id event
+      cantor.net.writeFrame socket earlyFrame
+      Promise.write_ afterTaken ()
+    _ = spawnWorker afterPlatform afterLost
+    afterEvents = IO.ref 0
+    afterRun = Promise.new()
+    _ = IO.concurrent.fork do Promise.write_ afterRun (catch do
+      cantor.broker.Client.runWithEarly client store (earlyAction afterPlatform) (_event -> IO.ref.modify afterEvents (n -> n + 1)))
+    Promise.read afterTaken
+    afterRuns = IO.ref 0
+    afterHealthy socket id _request =
+      doneFrame = cantor.broker.done "done" id answer
+      IO.ref.modify afterRuns (n -> n + 1)
+      cantor.net.writeFrame socket doneFrame
+    _ = spawnWorker afterPlatform afterHealthy
+    afterResult = Promise.read afterRun
+    afterOk = match afterResult with
+      Left failure -> Text.contains "after an early output became visible" (cantor.failureText failure) && Ref.read afterRuns == 0 && Ref.read afterEvents == 1
+      Right _ -> false
+    [ check "ordered early delivery precedes the final result without releasing the job" orderedOk
+    , check "worker loss before an early event retains ordinary bounded retry" beforeOk
+    , check "a truncated worker frame is treated as loss and retried instead of stranding the client" truncatedOk
+    , check "worker loss after visible publication is terminal and is not retried" afterOk
+    ]
+
+cantor.tests.brokerEarlyOverlap : '{IO, Exception} [Result]
+cantor.tests.brokerEarlyOverlap = do
+  withStore cases store ->
+    platform = cantor.platform.fullId "early-overlap" "test-base"
+    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off "early-overlap" "test-base"
+    pl = cantor.Label.Label "//broker:producer"
+    cl = cantor.Label.Label "//broker:consumer"
+    producerSpec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] "early-overlap" false 30
+    consumerSpec = cantor.ActionSpec.ActionSpec ["consumer"] [("in", cantor.ArtifactRef.OutputRef pl "a")] ["out"] [] "early-overlap" false 30
+    targets = Map.fromList [
+        (cantor.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerSpec [] None)
+      , (cantor.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerSpec [] None) ]
+    producerRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (cantor.engine.resolve config Map.empty producerSpec)))
+    earlyDigest = cantor.cas.put store (Text.toUtf8 "metadata")
+    dependentDigest = cantor.cas.put store (Text.toUtf8 "dependent")
+    empty = cantor.cas.put store Bytes.empty
+    releaseProducer = Promise.new()
+    consumerStarted = Promise.new()
+    state = cantor.broker.State.new()
+    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    port = Nat.toText portNumber
+    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 30 listening
+    worker _ =
+      _ = IO.concurrent.fork do
+        _ = catch do
+          socket = Socket.client (HostName "127.0.0.1") (Port port)
+          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          serve recurse =
+            match cantor.net.readFrame socket with
+              None -> ()
+              Some msg ->
+                (_, r0) = cantor.codec.readText msg
+                (id, r1) = cantor.codec.readNat r0
+                (request, _) = cantor.codec.readBytes r1
+                if request == producerRequest then
+                  event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "a" earlyDigest)
+                  cantor.net.writeFrame socket (cantor.broker.done "early" id event)
+                  Promise.read releaseProducer
+                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("a", earlyDigest)] empty empty))
+                  cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+                else
+                  Promise.write_ consumerStarted ()
+                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("out", dependentDigest)] empty empty))
+                  cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+                serve()
+          serve()
+        ()
+      ()
+    worker()
+    worker()
+    client = cantor.broker.Client.connect "127.0.0.1" port
+    built = Promise.new()
+    progress = IO.ref []
+    _ = IO.concurrent.fork do Promise.write_ built (catch do
+      engine.buildWithEarly config (cantor.broker.Client.runWithEarly client store) targets true
+        (label _status -> IO.ref.modify progress (xs -> xs :+ cantor.label.text label)) [cl])
+    Promise.read consumerStarted
+    overlapOk = List.isEmpty (Ref.read progress)
+    Promise.write_ releaseProducer ()
+    report = match Promise.read built with
+      Left failure -> Exception.raise failure
+      Right r -> r
+    finalOk = match report with
+      engine.Report.Report [(lp, engine.Status.Ran), (lc, engine.Status.Ran)] _ _ ->
+        cantor.label.text lp == cantor.label.text pl && cantor.label.text lc == cantor.label.text cl
+      _ -> false
+    [ check "two Unison-broker workers overlap a dependent with the incomplete early producer" overlapOk
+    , check "broker overlap still gates every final target on producer success" finalOk
+    ]
+
 -- Sharing a broker (docs/spec/execution/scheduling.md#sharing-a-broker-and-workers): fairness between
 -- connections, the limit on jobs in flight, dropping the jobs of a connection that went away, and the
 -- reports of why a job waits. Broker, workers and clients are threads of the test process.
@@ -587,7 +794,7 @@ cantor.tests.brokerNoWorkerWatchdog : '{IO, Exception} [Result]
 cantor.tests.brokerNoWorkerWatchdog = do
   state = cantor.broker.State.newWith 100 3
   platform = "watchdog+p"
-  job key = cantor.broker.Job.Job 0 Bytes.empty (_ -> ()) 0 30 key 0
+  job key = cantor.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0
   key1 = cantor.broker.State.newKey state
   cantor.broker.enqueue state platform (job key1)
   cantor.broker.addWorkers state platform +1

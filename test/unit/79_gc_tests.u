@@ -19,6 +19,11 @@ cantor.tests.gc = do
     goneRef = blob "only the old entry refers to it"
     orphanOld = blob "orphan, old"
     orphanYoung = blob "orphan, young"
+    earlyOnly = blob "early output without an Action Cache entry yet"
+    earlyMarker = root ++ "/inflight/run-test/" ++ cantor.Digest.toHex (cantor.Digest.content earlyOnly)
+    cantor.fs.mkdirp (root ++ "/inflight/run-test")
+    FilePath.writeFileUtf8 (FilePath earlyMarker) ""
+    FilePath.writeFileUtf8 (FilePath (root ++ "/inflight/run-test/.heartbeat")) ""
     -- the entries
     keyNew = cantor.Digest.ofBytes (Text.toUtf8 "key new")
     keyOld = cantor.Digest.ofBytes (Text.toUtf8 "key old")
@@ -31,7 +36,7 @@ cantor.tests.gc = do
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/new")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/instantiation/old")) "x"
     -- ages
-    List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old"]
+    List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, blobPath earlyOnly, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old"]
     exists p = FilePath.exists (FilePath p)
     hit key = Optional.isSome (cantor.acache.lookup store key)
 
@@ -48,6 +53,18 @@ cantor.tests.gc = do
     unreferencedGone = not (exists (blobPath goneRef)) && not (exists (blobPath orphanOld))
     youngKept = exists (blobPath orphanYoung)
     stillHits = hit keyNew && freed > 0
+    earlyRetained = exists (blobPath earlyOnly)
+    staleOnly = blob "early output retained by a crashed build"
+    staleDir = root ++ "/inflight/run-stale"
+    staleMarker = staleDir ++ "/" ++ cantor.Digest.toHex (cantor.Digest.content staleOnly)
+    cantor.fs.mkdirp staleDir
+    FilePath.writeFileUtf8 (FilePath staleMarker) ""
+    FilePath.writeFileUtf8 (FilePath (staleDir ++ "/.heartbeat")) ""
+    List.foreach cantor.test.makeOld [blobPath staleOnly, staleDir ++ "/.heartbeat"]
+    FilePath.removeFile (FilePath earlyMarker)
+    _ = cantor.gc.run root (30 * 86400) 0 false
+    earlyReclaimedAfterRelease = not (exists (blobPath earlyOnly))
+    staleReclaimed = not (exists (blobPath staleOnly)) && not (exists staleDir)
 
     -- a failure in the middle of the sweep: a blob that cannot be removed. Entries went first and blobs
     -- are removed only when no remaining entry refers to them, so what is left is consistent.
@@ -66,6 +83,53 @@ cantor.tests.gc = do
     , check "blobs that no remaining entry refers to are removed" unreferencedGone
     , check "a young blob is kept for the grace period" youngKept
     , check "the remaining entry still hits after the run" stillHits
+    , check "an old early-only blob stays while its in-flight marker exists" earlyRetained
+    , check "an early-only blob becomes collectable after its in-flight marker is released" earlyReclaimedAfterRelease
+    , check "an expired heartbeat stops a crashed build from retaining early-only blobs" staleReclaimed
     , check "a failure in the middle leaves every remaining entry with its blobs" (Either.isLeft failed || not (exists (blobPath stuck)) || consistent)
     , check "after a failure in the middle the store is consistent" consistent
+    ]
+
+-- Regression for the interval between GC's roots snapshot and its CAS unlink. The publisher holds the
+-- per-content lock while the reclaimer starts with an empty roots snapshot, then installs the marker.
+cantor.tests.gcEarlyPublicationRace : '{IO, Exception} [Result]
+cantor.tests.gcEarlyPublicationRace = do
+  withStore cases store ->
+    root = cantor.Store.root store
+    digest = cantor.cas.put store (Text.toUtf8 "early marker installed during collection")
+    path = cantor.Store.objectPath "cas" store digest
+    name = cantor.Digest.toHex (cantor.Digest.content digest)
+    runDir = root ++ "/inflight/run-race"
+    marker = runDir ++ "/" ++ name
+    cantor.fs.mkdirp runDir
+    FilePath.writeFileUtf8 (FilePath (runDir ++ "/.heartbeat")) ""
+    cantor.test.makeOld path
+    locked = Promise.new()
+    deletionStarted = Promise.new()
+    installMarker = Promise.new()
+    deletionDone = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        cantor.gc.withContentLock root name do
+          Promise.write_ locked ()
+          Promise.read installMarker
+          FilePath.writeFileUtf8 (FilePath marker) ""
+      ()
+    Promise.read locked
+    rootsBeforeMarker = Set.fromList (cantor.gc.inFlightDigests root)
+    _ = IO.concurrent.fork do
+      Promise.write_ deletionStarted ()
+      Promise.write_ deletionDone (catch do cantor.gc.reclaimBlob root rootsBeforeMarker 0 false path)
+    Promise.read deletionStarted
+    Promise.write_ installMarker ()
+    reclaimed = Promise.read deletionDone
+    orphaned = root ++ "/retention-locks/" ++ name
+    cantor.fs.mkdirp orphaned
+    lockRan = IO.ref false
+    abandoned = catch do cantor.gc.withContentLockRetry 0 root name do Ref.write lockRan true
+    [ check "GC rechecks an in-flight marker under the publication lock before unlinking"
+        (Either.isRight reclaimed && FilePath.exists (FilePath marker) && FilePath.exists (FilePath path))
+    , check "an abandoned lock fails at the retry bound" (Either.isLeft abandoned)
+    , check "an abandoned lock does not run the protected operation" (not (Ref.read lockRan))
+    , check "an abandoned lock is not stolen" (FilePath.isDirectory (FilePath orphaned))
     ]

@@ -12,9 +12,7 @@ unique type cantor.Target p = Target cantor.TargetSpec p
 -- Provider), each once, in the order of first use.
 cantor.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
 cantor.ActionSpec.upstream action =
-  inputs = match action with
-    cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
-    cantor.ActionSpec.FunctionAction _ _ inputs _ _ -> inputs
+  inputs = cantor.ActionSpec.inputs action
   texts = List.filterMap (cases (_, ref) -> match ref with
     cantor.ArtifactRef.OutputRef (cantor.Label.Label t) _ -> Some t
     cantor.ArtifactRef.SourceRef _ -> None) inputs
@@ -33,7 +31,12 @@ cantor.Target.new label extraDeps action defaults test info =
   self = asText label
   all = List.distinct (List.map asText (cantor.ActionSpec.upstream action ++ testDeps ++ extraDeps))
   deps = List.map cantor.Label.Label (List.filter (t -> t != self) all)
-  cantor.Target.Target (cantor.TargetSpec.TargetSpec label deps action defaults test) info
+  -- An explicit/test edge remains a final barrier even when the same target also supplies an input.
+  final = List.map cantor.Label.Label (List.distinct (List.filter (t -> t != self) (List.map asText (testDeps ++ extraDeps))))
+  spec =
+    if List.isEmpty final then cantor.TargetSpec.TargetSpec label deps action defaults test
+    else cantor.TargetSpec.TargetSpecWithFinalDeps label deps final action defaults test
+  cantor.Target.Target spec info
 
 cantor.Target.spec : cantor.Target p -> cantor.TargetSpec
 cantor.Target.spec = cases cantor.Target.Target s _ -> s
@@ -47,7 +50,9 @@ cantor.Target.info : cantor.Target p -> p
 cantor.Target.info = cases cantor.Target.Target _ i -> i
 
 cantor.Target.label : cantor.Target p -> cantor.Label
-cantor.Target.label = cases cantor.Target.Target (cantor.TargetSpec.TargetSpec l _ _ _ _) _ -> l
+cantor.Target.label = cases
+  cantor.Target.Target (cantor.TargetSpec.TargetSpec l _ _ _ _) _ -> l
+  cantor.Target.Target (cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _) _ -> l
 
 -- A reference to a declared output of the target; using it as an input of another Action makes
 -- that Action depend on the target.

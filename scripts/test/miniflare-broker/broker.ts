@@ -5,9 +5,9 @@
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
 //   client -> broker   hello-client token | submit id platform lease request
-//   worker -> broker   hello-worker platform version token | done id response
+//   worker -> broker   hello-worker platform version token | early id event | done id response
 //   broker -> worker   run id request | cancel | rejected reason
-//   broker -> client   welcome limit | result id response |
+//   broker -> client   welcome limit | early id event | result id response |
 //                      waiting platform registered busy queued others ahead
 //
 // State is in the memory of the Durable Object and the sockets are not hibernated: enough for a
@@ -23,7 +23,7 @@ interface Env {
   WORKER_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 3;
+const PROTOCOL_VERSION = 4;
 const MAX_ATTEMPTS = 3;
 
 const enc = new TextEncoder();
@@ -93,6 +93,7 @@ interface Job {
   lease: number;
   request: Uint8Array;
   attempt: number;
+  earlyVisible: boolean;
   client: Conn;
 }
 
@@ -216,17 +217,23 @@ export class Broker {
         return;
       }
       conn.inflight += 1;
-      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: 0, client: conn };
+      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: 0, earlyVisible: false, client: conn };
       this.enqueue(job);
     } else if (conn.kind === "worker") {
-      // done <id> <response>: a worker handles one job at a time, so the id is not needed to find it
-      r.nat();
-      const response = r.bytes();
+      // one frame leases no slots, renews no leases, and frees no workers: only done is terminal.
+      const answerId = r.nat();
+      const payload = r.bytes();
       const job = conn.current;
-      if (!job) return;
+      if (!job || answerId !== job.id) throw new Error("worker answered for the wrong job");
+      if (tag === "early") {
+        this.send(job.client, concat([text("early"), nat(job.id), bytes(payload)]));
+        job.earlyVisible = true;
+        return;
+      }
+      if (tag !== "done") throw new Error("malformed worker response");
       conn.current = undefined;
       clearTimeout(conn.leaseTimer);
-      this.reply(job, response);
+      this.reply(job, payload);
       this.dispatch(conn.platform);
     }
   }
@@ -327,6 +334,11 @@ export class Broker {
     if (!job) return;
     // the client is gone (its running jobs were told to stop): the job is finished, not retried
     if (job.client.closed) return;
+    if (job.earlyVisible) {
+      // another attempt could publish a conflicting immutable binding for an output already in use
+      this.reply(job, failedResponse("the worker was lost while running the job after an early output became visible; the Action is not retried"));
+      return;
+    }
     job.attempt += 1;
     if (job.attempt < MAX_ATTEMPTS) {
       this.enqueue(job);

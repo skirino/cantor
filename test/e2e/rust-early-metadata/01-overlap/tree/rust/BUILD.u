@@ -1,0 +1,42 @@
+use lib.base
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+-- Rust 1.100.1 (aarch64-apple-darwin), pinned by URL and SHA-256.
+
+rustcArchive : cantor.Configuration -> cantor.TargetSpec
+rustcArchive cfg =
+  TargetSpec
+    (Label "//rust:rustc-archive")
+    []
+    (cantor.fetch.spec "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-apple-darwin.tar.xz" "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201" "rustc.tar.xz" (cantor.Configuration.platform cfg))
+    ["rustc.tar.xz"]
+    None
+
+stdArchive : cantor.Configuration -> cantor.TargetSpec
+stdArchive cfg =
+  TargetSpec
+    (Label "//rust:std-archive")
+    []
+    (cantor.fetch.spec "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz" "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84" "std.tar.xz" (cantor.Configuration.platform cfg))
+    ["std.tar.xz"]
+    None
+
+toolchain : cantor.Configuration -> cantor.TargetSpec
+toolchain cfg =
+  TargetSpec
+    (Label "//rust:toolchain")
+    [Label "//rust:rustc-archive", Label "//rust:std-archive"]
+    (ActionSpec
+      ["/bin/sh", "-c", "mkdir ex && cd ex && /usr/bin/tar xf ../rustc.tar.xz && /usr/bin/tar xf ../std.tar.xz && ./rustc-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../toolchain --disable-ldconfig && ./rust-std-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../toolchain --disable-ldconfig"]
+      [ ("rustc.tar.xz", OutputRef (Label "//rust:rustc-archive") "rustc.tar.xz")
+      , ("std.tar.xz", OutputRef (Label "//rust:std-archive") "std.tar.xz") ]
+      ["toolchain"]
+      []
+      (cantor.Configuration.platform cfg)
+      false
+      900)
+    ["toolchain"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets cfg = [rustcArchive cfg, stdArchive cfg, toolchain cfg]

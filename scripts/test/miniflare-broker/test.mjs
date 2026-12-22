@@ -64,7 +64,7 @@ const client = async (p = port, token = "") => {
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 3, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const worker = async (platform, version = 4, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -76,6 +76,7 @@ const resultOf = async (c) => {
   }
 };
 const done = (w, id, response) => w.send(concat([text("done"), nat(id), bytes(response)]));
+const early = (w, id, event) => w.send(concat([text("early"), nat(id), bytes(event)]));
 const parseResult = (m) => { const r = new Reader(m); assert.equal(r.text(), "result"); return { id: r.nat(), response: r.bytes() }; };
 const errorText = (response) => { const r = new Reader(response); assert.equal(r.text(), "error"); return r.text(); };
 const ok = (name) => console.log(`ok: ${name}`);
@@ -145,6 +146,25 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.equal(dec.decode((await resultOf(c)).response), "second");
   w2.close(); c.close();
   ok("a job whose worker went away is run again by another worker");
+}
+
+// an early event is ordered before the result, and visibility makes worker loss terminal
+{
+  const w = await worker("early");
+  const c = await client();
+  submit(c, 9, "early", 60, enc.encode("request"));
+  const run = parseRun(await w.next());
+  early(w, run.id, enc.encode("immutable-publication"));
+  const event = new Reader(await c.next());
+  assert.equal(event.text(), "early");
+  assert.equal(event.nat(), 9);
+  assert.equal(dec.decode(event.bytes()), "immutable-publication");
+  w.close();
+  const { id, response } = await resultOf(c);
+  assert.equal(id, 9);
+  assert.match(errorText(response), /after an early output became visible; the Action is not retried/);
+  c.close();
+  ok("an early event is forwarded and its job is not retried after worker loss");
 }
 
 // after the last attempt the job fails and names the attempts
@@ -295,10 +315,10 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const workerAsClient = await connect(secured.port);
   workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 3, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 3, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 4, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 4, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 3, secured.port, "worker-secret");
+  const w = await worker("sec", 4, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());
