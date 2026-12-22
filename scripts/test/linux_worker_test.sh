@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Runs the tests that depend on the file system and on process isolation inside the Linux image
-# (the same unit tests as on macOS: tree digests with symlinks and modes, the worker and its sandbox).
+# (the same unit tests as on macOS: tree digests with symlinks and modes, the worker, fetch and its sandbox).
 # Needs scripts/linux-worker/build.sh to have been run.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/scripts/dev.sh" sync >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-linux-worker:current}"
-TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden cantor.tests.mode cantor.tests.treeAction cantor.tests.worker cantor.tests.bwrap cantor.tests.fnAction}"
+TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden cantor.tests.mode cantor.tests.treeAction cantor.tests.worker cantor.tests.bwrap cantor.tests.fnAction cantor.tests.fetchHttp cantor.tests.fetchCancellation}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 { echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"

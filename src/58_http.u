@@ -309,3 +309,12 @@ cantor.fetch.run url sha256 path executable =
     Left (Failure _ msg _) ->
       _ = catch do FilePath.removeFile (FilePath staging)
       failed msg
+
+-- The worker runs this in a dedicated child so its deadline can interrupt every blocking network,
+-- TLS, and digest operation. Stdout is a private status protocol, not fetched output; stderr keeps
+-- the ordinary Action diagnostic. An abnormal child exit is interpreted by the parent instead.
+cantor.fetch.child : Text -> Text -> Text -> Boolean ->{IO, Exception} ()
+cantor.fetch.child url sha256 path executable =
+  (code, _, stderr) = cantor.fetch.run url sha256 path executable
+  Handle.putBytes Handle.stdOut (Text.toUtf8 (Nat.toText code))
+  Handle.putBytes Handle.stdErr stderr

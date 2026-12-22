@@ -206,6 +206,114 @@ cantor.tests.mise = do
   , cantor.test.check "cantor platform ids map to mise platform names" (cantor.mise.key "linux-x86_64" == "linux-x64" && cantor.mise.key "macos-arm64:abc" == "macos-arm64")
   ]
 
+-- Hold the response open until the fetch child dies. The request/head signal makes each terminal
+-- condition deterministic: timeout expires while awaiting a head, and cancellation follows a partial body.
+cantor.test.awaitFetchServer : IO.concurrent.Promise (Either Failure ()) -> Nat ->{IO, Exception} Optional (Either Failure ())
+cantor.test.awaitFetchServer done remaining =
+  match Promise.tryRead done with
+    Some result -> Some result
+    None ->
+      if remaining == 0 then None
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        cantor.test.awaitFetchServer done (remaining - 1)
+
+cantor.test.awaitFetchSignal : IO.concurrent.Promise () -> Nat ->{IO, Exception} Boolean
+cantor.test.awaitFetchSignal started remaining =
+  if Optional.isSome (Promise.tryRead started) then true
+  else if remaining == 0 then false
+  else
+    IO.concurrent.sleepMicroseconds 50000
+    cantor.test.awaitFetchSignal started (remaining - 1)
+
+cantor.test.awaitFetchAction : IO.concurrent.Promise (Either Failure cantor.ActionResult) -> Nat ->{IO, Exception} Optional cantor.ActionResult
+cantor.test.awaitFetchAction answer remaining =
+  match Promise.tryRead answer with
+    Some (Right result) -> Some result
+    Some (Left failure) -> Exception.raise failure
+    None ->
+      if remaining == 0 then None
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        cantor.test.awaitFetchAction answer (remaining - 1)
+
+cantor.test.stalledFetchAction : Boolean -> Boolean ->{IO, Exception} (cantor.ActionResult, Optional (Either Failure ()), Boolean)
+cantor.test.stalledFetchAction body cancel =
+  bound = Socket.server (Some (HostName "127.0.0.1")) (Port "0")
+  portNumber = match bound with BoundServerSocket.BoundServerSocket socket -> Socket.portNumber socket
+  listening = Socket.listen bound
+  url = "http://127.0.0.1:" ++ Nat.toText portNumber ++ "/artifact"
+  started = Promise.new()
+  serverDone = Promise.new()
+  _ = IO.concurrent.fork do
+    result = catch do
+      socket = Socket.accept listening
+      requestDone = catch do cantor.test.readHttpRequest socket Bytes.empty
+      match requestDone with
+        Left failure -> Exception.raise failure
+        Right _ ->
+          if body then Socket.send socket (Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial") else ()
+          Promise.write_ started ()
+          _ = Socket.receiveAtMost socket 1
+          _ = catch do Socket.close socket
+          ()
+    Promise.write_ serverDone result
+  root = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  store = cantor.Store.local root
+  -- Process startup can be slow when every CI stage is running; the blocked-I/O assertion starts at
+  -- the server's signal, and all test waits remain bounded so a regression fails instead of hanging.
+  timeout = if cancel then 300 else 5
+  action = cantor.ResolvedAction.ResolvedAction [cantor.fetch.builtinMarker, url, Text.repeat 64 "0"] [] ["artifact"] [] "macos-arm64" true timeout 1
+  cancelled = Promise.new()
+  answer = Promise.new()
+  _ = IO.concurrent.fork do Promise.write_ answer (catch do cantor.worker.executeCancellable store cancelled action)
+  startedOk = cantor.test.awaitFetchSignal started 200
+  if cancel then Promise.write_ cancelled () else ()
+  outcome = cantor.test.awaitFetchAction answer 400
+  if Optional.isNone outcome then Promise.write_ cancelled () else ()
+  failedDigest = cantor.Digest.ofBytes Bytes.empty
+  result = Optional.getOrElse (cantor.ActionResult.ActionResult 127 [] failedDigest failedDigest) outcome
+  server = cantor.test.awaitFetchServer serverDone 200
+  _ = catch do cantor.fs.rmrf root
+  (result, server, startedOk)
+
+cantor.tests.fetchCancellation : '{IO, Exception} [Result]
+cantor.tests.fetchCancellation = do
+  (timedOut, timeoutServer, timeoutStarted) = cantor.test.stalledFetchAction false false
+  (cancelled, cancelServer, cancelStarted) = cantor.test.stalledFetchAction true true
+  successResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
+  (base, done) = cantor.test.serveHttp successResponses
+  successRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  successStore = cantor.Store.local successRoot
+  argv = [cantor.fetch.builtinMarker, base ++ "/artifact", cantor.s3.sha256Hex (Text.toUtf8 "hello")]
+  successful = cantor.worker.execute successStore (cantor.ResolvedAction.ResolvedAction argv [] ["artifact"] [] "macos-arm64" true 30 1)
+  successOk = match successful with
+    cantor.ActionResult.ActionResult 0 [("artifact", digest)] _ _ ->
+      Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get successStore digest)) == "hello"
+    _ -> false
+  _ = catch do cantor.fs.rmrf successRoot
+  mismatchResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
+  (mismatchBase, mismatchDone) = cantor.test.serveHttp mismatchResponses
+  mismatchRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  mismatchStore = cantor.Store.local mismatchRoot
+  mismatchArgv = [cantor.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
+  mismatch = cantor.worker.execute mismatchStore (cantor.ResolvedAction.ResolvedAction mismatchArgv [] ["artifact"] [] "macos-arm64" true 30 1)
+  mismatchOk = match mismatch with
+    cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "cantor fetch: checksum mismatch" (Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get mismatchStore err)))
+    _ -> false
+  _ = catch do cantor.fs.rmrf mismatchRoot
+  noOutputs = cases cantor.ActionResult.ActionResult _ outputs _ _ -> List.isEmpty outputs
+  serverClosed = cases
+    Some (Right ()) -> true
+    _ -> false
+  successServer = cantor.test.awaitFetchServer done 200
+  mismatchServer = cantor.test.awaitFetchServer mismatchDone 200
+  [ cantor.test.check "a timeout interrupts a blocked response-head read with exit 124" (timeoutStarted && cantor.test.exitOf timedOut == 124 && noOutputs timedOut && serverClosed timeoutServer)
+  , cantor.test.check "cancellation interrupts a blocked response-body read with exit 143" (cancelStarted && cantor.test.exitOf cancelled == 143 && noOutputs cancelled && serverClosed cancelServer)
+  , cantor.test.check "the ordinary fetch child publishes its output" (successOk && serverClosed successServer)
+  , cantor.test.check "the fetch child preserves checksum diagnostics without outputs" (mismatchOk && serverClosed mismatchServer)
+  ]
+
 cantor.tests.fetchExecutable : '{IO, Exception} [Result]
 cantor.tests.fetchExecutable = do
   argvOf = cases

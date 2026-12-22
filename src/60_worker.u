@@ -56,6 +56,16 @@ cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
 -- children, so loader setup and execution cannot each receive a fresh timeout or exceed it by rounding.
 cantor.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
 cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
+  cantor.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel
+
+-- Privileged worker helpers may need the worker's proxy and CA settings rather than an Action's
+-- declared environment. Ordinary Actions always use the isolated-environment form above.
+cantor.proc.runCancellableInheritedEnvUntil : [Text] -> [Text] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.runCancellableInheritedEnvUntil wrapper argv cwd deadline cancel =
+  cantor.proc.runCancellableUntilEnv true wrapper argv [] cwd deadline cancel
+
+cantor.proc.runCancellableUntilEnv : Boolean -> [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
+cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel =
   cancelledBeforeStart = Optional.isSome (IO.concurrent.Promise.tryRead cancel)
   expiredBeforeStart = Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline
   if cancelledBeforeStart then cantor.ProcOutcome.ProcOutcome 143 Bytes.empty Bytes.empty
@@ -66,9 +76,10 @@ cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
     -- command exits. Fall back to a parent-tree snapshot only where neither facility is available.
     script = "cd \"$1\" || exit 127; shift; tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; grouped=0; cleanup_group() { if /bin/kill -TERM -- \"-$child\" 2>/dev/null; then (sleep 1; /bin/kill -KILL -- \"-$child\" 2>/dev/null) & killer=$!; wait \"$killer\"; fi; }; cleanup_tree() { pids=$(tree_pids \"$child\"); for p in $pids; do /bin/kill -TERM \"$p\" 2>/dev/null; done; (sleep 1; for p in $pids; do /bin/kill -KILL \"$p\" 2>/dev/null; done) & killer=$!; wait \"$killer\"; }; cleanup() { if [ \"$grouped\" = 1 ]; then cleanup_group; else cleanup_tree; fi; }; child=; trap 'cleanup; exit 143' TERM INT; if command -v setsid >/dev/null 2>&1; then grouped=1; setsid \"$@\" & child=$!; else if set -m 2>/dev/null; then grouped=1; \"$@\" & child=$!; set +m 2>/dev/null || :; else \"$@\" & child=$!; fi; fi; wait \"$child\"; rc=$?; cleanup; exit \"$rc\""
     envArgs = List.map (cases (k, v) -> k ++ "=" ++ v) env
-    -- cd first (outside the sandbox, so the sandboxed command starts in its own directory), then the
-    -- sandbox wrapper (if any), then env -i with only the declared variables, then the command.
-    args = ["-c", script, "sh", cwd] ++ wrapper ++ ["/usr/bin/env", "-i"] ++ envArgs ++ argv
+    -- The sandbox wrapper follows the host-side cd. Only ordinary Actions add env -i; privileged
+    -- helpers retain the worker environment selected above.
+    environment = if inheritEnvironment then [] else ["/usr/bin/env", "-i"] ++ envArgs
+    args = ["-c", script, "sh", cwd] ++ wrapper ++ environment ++ argv
     (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" args
     Handle.close stdin
     po = IO.concurrent.Promise.new()
@@ -307,6 +318,21 @@ cantor.worker.executeFunction store hex visible inputs env sandbox timeout cance
       match outcome with cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
     cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
 
+-- A built-in fetch is privileged worker code, but runs in its own process group so cancellation and
+-- the Action deadline also interrupt blocking DNS, socket/TLS I/O, teardown, and hashing. The child
+-- reports ordinary fetch failures in-band; only an uninterrupted zero exit uses that private status.
+cantor.worker.executeFetch :
+  Text -> Text -> Text -> Text -> Text -> Boolean -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFetch executable sandbox url sha256 path exec deadline cancel =
+  mode = if exec then "executable" else "plain"
+  outcome = cantor.proc.runCancellableInheritedEnvUntil [] [executable, "--fetch", url, sha256, path, mode] sandbox deadline cancel
+  match outcome with
+    cantor.ProcOutcome.ProcOutcome 0 out err ->
+      match Nat.fromText (Text.fromUtf8 out) with
+        Some code -> (code, Bytes.empty, err)
+        None -> (1, Bytes.empty, err Bytes.++ Text.toUtf8 "cantor fetch: invalid response from the fetch child\n")
+    cantor.ProcOutcome.ProcOutcome code _ err -> (code, Bytes.empty, err)
+
 cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
 cantor.worker.execute store = cantor.worker.executeCancellable store (IO.concurrent.Promise.new())
 
@@ -339,7 +365,10 @@ cantor.worker.executeCancellable store cancel = cases
       else []
       fetchTo = Optional.getOrElse "" (List.head outputs)
       fetched url sha256 executable =
-        if network then cantor.fetch.run url sha256 (sandbox ++ "/" ++ fetchTo) executable
+        if network then
+          fetchExecutable = cantor.fn.workerExecutable()
+          deadline = cantor.proc.deadlineAfter timeout
+          cantor.worker.executeFetch fetchExecutable sandbox url sha256 (sandbox ++ "/" ++ fetchTo) executable deadline cancel
         else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
       (code, out, err) = match argv with
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false

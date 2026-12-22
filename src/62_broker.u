@@ -685,6 +685,8 @@ cantor.worker.main = do
       cantor.fn.stage (cantor.Store.open sourceRoot) (cantor.Store.local destinationRoot) (cantor.fn.digestOfHex hex)
     ["--run-fn", root, hex, inPath, outPath] ->
       cantor.fn.runFile (cantor.Store.local root) hex inPath outPath
+    ["--fetch", url, sha256, path, mode] ->
+      cantor.fetch.child url sha256 path (mode == "executable")
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin]"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]
