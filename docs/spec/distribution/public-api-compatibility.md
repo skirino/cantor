@@ -1,0 +1,48 @@
+# Public Unison API compatibility
+
+## Purpose and scope
+
+This defines how managed Unison API changes are identified and evaluated when a repository selects another cantor-build release. It concerns the typed public declaration surface used by build sources and independent rule libraries. It is separate from exact source-dependency locking in [managed dependencies](../build-sources/managed-dependencies.md), runtime and wire compatibility in [runtime compatibility](runtime-compatibility.md), implementation identity, and long-term Action cache identity.
+
+## Generated public API identity
+
+For each managed dependency, its designated public Unison surface is inspected automatically from the release's definitions. The comparison includes changes throughout that inspected public surface; correctness cannot depend on a hand-maintained inventory that omits, for example, newly added Base declarations. Generation and checking cover at least:
+
+- for each exposed data type, its public name and the hash of that type declaration;
+- for each other exposed declaration kind, including abilities, the corresponding declaration identity; and
+- for each exposed function or value, its public name and the hash of its declared type, including referenced declaration identities and ability requirements.
+
+A function's implementation term hash is not its API signature hash. Changing its body while retaining its name, declared type, and all referenced type declarations need not be reported as an API signature change, although it necessarily changes the managed closure identity and can change behavior. Conversely, a renamed declaration or a change to a referenced public type declaration is not made compatible merely because source spelling or structural shape looks similar.
+
+An API comparison between selected releases identifies per-name additions, removals, and changes to these declaration or type hashes. It is generated mechanically from whatever declaration membership defines the managed public surface, and does not silently inspect only a small supported list while claiming that the entire managed library was checked. Inspecting the full public Base or JSON surface for changes does not, by itself, promise compatibility for every name in those libraries.
+
+Loading a code bundle still checks the expected type before evaluation under [UCM](../build-sources/ucm.md#loading-rule-code-code-bundle). Independent `Target<P>` and Provider types still follow [runtime compatibility](runtime-compatibility.md#provider-type-compatibility): equal names or shapes and unrelated API reports cannot substitute for type identity or a deliberate adapter.
+
+## Fixed releases versus upgrades
+
+At a fixed selected release and fixed user dependency pins, the locked definition roots and public API hashes reproduce exactly under [exact-closure reproducibility](../build-sources/managed-dependencies.md#repository-selected-release-and-locked-closure). No compatibility negotiation is used to reinterpret those roots.
+
+Selecting a different release is a different guarantee. The generated API check is performed whenever managed dependency compatibility is evaluated or an upgrade is proposed as compatible. A declaration/signature difference cannot be dismissed because the implementation has the same name or because an arbitrary old consumer still works. It is either handled compatibly within the supported contract or treated as an incompatible transition.
+
+An incompatible transition must have an explicit version boundary and, for existing consumers intended to keep working, an explicit adapter, a preserved compatible API, or another deliberate coexistence mechanism. An adapter exposes the intended old/new type identities and performs any necessary conversion; renaming a new definition to an old public name does not retrofit type compatibility. Independent dependency releases are never automatically unified on the basis of names.
+
+Within the managed rule libraries and types for which cantor-build declares a stability commitment, representative **old consumers** are compiled and evaluated against the appropriate old and new managed versions. These tests exercise source-level public API use and any values exchanged through the supported boundary, rather than testing only that the library itself compiles. The public hash report and old-consumer tests complement each other: the former detects declaration changes across the generated surface, while the latter checks supported source use and behavior that a hash cannot establish.
+
+No blanket compatibility promise is made for arbitrary `BUILD.u` source using every managed Base API after a managed-base upgrade. A direct use outside cantor-build's declared stability surface can require source changes or a separately pinned user-declared version. The names covered by any stronger stability commitment must be identified by the corresponding managed API and its compatibility policy, not implied by the presence of a complete generated change report.
+
+## Not runtime, wire, or native compatibility
+
+Public API declaration and signature hashes do not establish any of the following:
+
+- that function behavior is unchanged when its implementation changes;
+- that serialized values, code bundles, or object references can cross different runtime or codec versions;
+- that a broker/client or native subprocess protocol remains compatible;
+- that different platform-native artifacts can be substituted; or
+- that Action results or plan-side caches remain valid across a change whose semantics enter their cache identity.
+
+Those compatibility requirements are checked and versioned separately under [runtime compatibility](runtime-compatibility.md), [definition loading](definition-loading.md), [broker protocol](broker-protocol.md), and the managed release's native identity. An API-compatible release does not weaken those checks or implicit version handshakes. Conversely, a changed native/runtime implementation can retain exactly the same public Unison API while still requiring new artifacts or incompatible execution-protocol versions.
+
+## Open questions
+
+- The concrete declaration enumerator, public-name membership metadata, hash report format, and release tooling are design subjects.
+- Which managed rule APIs and shared Provider/data types carry an explicit stability commitment, and which old consumers establish it for each release, must be recorded with the release's compatibility policy. Public Base and JSON availability alone does not settle that question.

@@ -23,6 +23,10 @@ To distribute definitions and serialized values to workers, at least the followi
 
 A content-addressed definition hash is useful for the identity of definitions, but does not fully replace runtime / codec compatibility, the broker protocol version, authentication, and permissions. The runtime compatibility needed for an object reference is associated with it, while it is kept separate from the long-term Action identity.
 
+The repository-selected [managed release closure](../build-sources/managed-dependencies.md) locks the UCM / runtime, platform-native artifacts, serialization formats, wire protocols, and native protocols separately. A release that retains a compatible source API is not thereby entitled to exchange serialized values or native-protocol messages across these versions. The relevant identity and handshake requirements remain in force when the launcher acquires an artifact or a resident engine, build tool, worker, or native helper is replaced.
+
+Public Unison declaration and function-signature compatibility across managed releases follows [public API compatibility](public-api-compatibility.md). Implementation term hashes are not API signature hashes, and compatible public types do not relax any runtime, codec, wire, native, cache-identity, or authorization boundary.
+
 ## Provider type compatibility
 
 Unison bases identity on definition hashes rather than names, so even if different libraries have `Target<P>` or Provider types that look identical in name and shape, they are not necessarily type-compatible by that alone. The language-independent core does not interpret `P`, and it is not assumed that `Target<P>` with an arbitrary `P` can be automatically restored by passing only a type name to the runtime.

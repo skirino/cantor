@@ -22,17 +22,19 @@ Examples of settings:
 
 ## Pinning the cantor-build version
 
-The repo settings record the required version of cantor-build. If the version of the build tool that was run differs from the record, it is an error. The version of UCM used by cantor-build is pinned together with the cantor-build version, so that users need not be aware of the UCM version.
+The repo settings record the required version of cantor-build. If the version of the build tool that was run differs from the record, it is an error. The launcher selects the repository's required release and obtains, verifies, caches, and runs the selected release and its complete dependency closure under [managed dependencies](managed-dependencies.md). An already running selected engine still performs its required version and compatibility checks.
 
-A mechanism that automatically obtains and runs the correct version (like Bazel's bazelisk) is considered in the [design](../../design/build-sources/settings.md).
+The UCM, runtime, managed library, and platform-native identities follow the cantor-build version and are locked separately within its selected closure. Users do not independently choose a UCM version or inherit a substitute from `PATH`. Exact closure reproduction and the limited compatibility guarantee across upgrades must not be conflated.
 
 ## Precedence
 
-Later entries override earlier ones.
+For ordinary overrideable settings, later entries override earlier ones.
 
 1. Repo settings
 2. User and machine settings
 3. Per-run specification (command line)
+
+The repository-selected cantor version and dependency pins are identity-bearing build-source records rather than ambient overrides. Uncommitted user / machine settings cannot silently change the managed Base or JSON version, replace a user library's release or namespace hash, or make internal libraries visible to otherwise compatible source. A deliberate local experiment with another dependency environment is identified as such; it cannot claim the exact-closure guarantee of the checked-in pin. The ordinary build configuration may still affect target and Action semantics under their existing rules.
 
 ## Effect on results
 

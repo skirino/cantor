@@ -17,6 +17,14 @@ Each term has a one-sentence description and only a link to the authoritative sp
 | configuration | The target platform of a build and the setting values the user passes. | [platform](execution/platform.md) |
 | label | The name that specifies a target. | [query-resolution](planning/query-resolution.md) |
 
+## build sources
+
+| Term | Description | Authoritative spec |
+| --- | --- | --- |
+| Managed public dependency | A dependency deliberately provided to `BUILD.u` by the selected cantor release, such as Base or JSON. | [managed-dependencies](build-sources/managed-dependencies.md) |
+| Internal dependency | A dependency of cantor or its managed implementation that is not thereby exposed to build authors. | [managed-dependencies](build-sources/managed-dependencies.md) |
+| Exact-closure reproducibility | Reconstruction of the same managed and user source-resolution, runtime, native, and protocol identities for fixed pins and platforms. | [managed-dependencies](build-sources/managed-dependencies.md#repository-selected-release-and-locked-closure) |
+
 ## planning
 
 | Term | Description | Authoritative spec |

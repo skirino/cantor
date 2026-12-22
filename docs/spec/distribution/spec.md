@@ -39,5 +39,6 @@ An Action object is data that contains no functions or code, and the worker inte
 - [object references](object-references.md): digest / size / codec / runtime compatibility and the constraints on inline transfer.
 - [definition loading](definition-loading.md): publishing the data type definitions of Action objects, and recursive filling in on a fresh worker.
 - [runtime compatibility](runtime-compatibility.md): `.uc` / unisonrt / bundle, runtime / codec, Provider types, and performance verification.
+- [Public Unison API compatibility](public-api-compatibility.md): automatic declaration/signature identities, compatibility and upgrades, adapters, and old-consumer verification distinct from transport compatibility.
 
 The child specs are the authoritative source for individual control fields, references, filling in type definitions, and the unverified assumptions about the runtime. The trust boundary between workers and external processes is left to [hermeticity](../hermeticity/spec.md), and storage of content to [storage](../storage/spec.md).

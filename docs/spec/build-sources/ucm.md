@@ -26,6 +26,7 @@ For the concrete execution format and the way of connecting to the frontend, see
 - It is preferable that the build tool manages starting the UCM it uses, preparing the project / codebase, and importing the source, so that users are not made aware of UCM operations or of its existence. However, this does not prevent users from using UCM directly (for rule library development and debugging). This preference must not be used as a reason to blur the explicit boundary with the frontend.
 - Selecting the necessary source such as `BUILD.u`, and parsing / typechecking / compiling it into a code bundle, is the responsibility of the source frontend (UCM). In contrast, fetching from storage the dependency closure of the serialized root value and the type definitions it refers to, and deserializing it in the worker, is the responsibility of the definition transport. Even when the latter is used, it is not assumed that package resolution or typechecking of unprocessed Unison source is performed automatically. The details of the definition transport are left to [definition loading](../distribution/definition-loading.md).
 - The choices of execution format are subject to verification and are not treated as a settled execution base.
+- Source typechecking uses the repository's logical dependency environment in [managed dependencies](managed-dependencies.md). Base and JSON are deliberately available without repeated user declarations, whereas an internal transitive dependency such as HTTP is not implicitly source-visible. A shared UCM codebase is reusable storage only; names and dependency definitions installed for one repository must not leak into another repository's source resolution.
 
 ## Loading rule code (code bundle)
 
@@ -41,7 +42,7 @@ The concrete format and the method of type checking are decided in the [design](
 
 ## UCM version
 
-The UCM version used by the build tool is pinned together with the cantor-build version. This is to avoid the evaluation result of the same `BUILD.u` changing because of a version difference. The only version the repository records is the [cantor-build version](settings.md#pinning-the-cantor-build-version), and users need not manage the UCM version separately.
+The UCM version used by the build tool is pinned together with the cantor-build version. This is to avoid the evaluation result of the same `BUILD.u` changing because of a version difference. The repository selects the [cantor-build version](settings.md#pinning-the-cantor-build-version), whose locked release closure records the associated UCM and runtime identities; users do not manage those versions independently or select a substitute from their environment.
 
 ## Open questions
 
