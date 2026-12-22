@@ -9,7 +9,7 @@ Defines which files the "repo-wide settings" and the per-user and per-machine se
 - **Repo settings**: placed at the root of the repository and committed. Shared by everyone who uses the repository. The directory containing this file is the [repository root](../planning/query-resolution.md#repository-root-and-labels).
 - **User and machine settings**: read if present. Not committed. They hold values specific to a user or a machine.
 
-There are only these two kinds, and there is no distinction that divides settings into those that affect results and those that do not. Either file can hold the same kinds of settings.
+There are only these two kinds, and there is no distinction that divides ordinary overrideable settings into those that affect results and those that do not. Either file can hold those ordinary settings. Identity-bearing build-source records follow the explicit exception in [Precedence](#precedence).
 
 ## Contents of settings
 
@@ -34,7 +34,7 @@ For ordinary overrideable settings, later entries override earlier ones.
 2. User and machine settings
 3. Per-run specification (command line)
 
-The repository-selected cantor version and dependency pins are identity-bearing build-source records rather than ambient overrides. Uncommitted user / machine settings cannot silently change the managed Base or JSON version, replace a user library's release or namespace hash, or make internal libraries visible to otherwise compatible source. A deliberate local experiment with another dependency environment is identified as such; it cannot claim the exact-closure guarantee of the checked-in pin. The ordinary build configuration may still affect target and Action semantics under their existing rules.
+The repository-selected cantor version and dependency pins and their name bindings are identity-bearing build-source records rather than ambient overrides. Uncommitted user / machine settings and ordinary per-run precedence cannot silently change the managed Base or JSON version, replace a user library's release, namespace hash, or qualification root, or make internal libraries visible to source. An explicitly invoked local experiment is outside the checked-in-pin contract: it must expose and use its complete effective release, dependency, and name-binding identities for validation and plan-cache reuse, and cannot claim the exact-closure guarantee of the checked-in pins. The ordinary build configuration may still affect target and Action semantics under their existing rules.
 
 ## Effect on results
 
