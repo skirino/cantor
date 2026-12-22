@@ -12,6 +12,10 @@ Initially, the commands are limited to the following three.
 - **`test`**: Runs the tests of the specified targets after building the necessary outputs. Result reporting follows the same spec.
 - **`query`**: Obtains information about the graph. It is a [read-only query](../planning/graph-validation.md) and does not run build Actions.
 
+## Resident-engine controls
+
+The user can select the non-resident path for these operations and explicitly inspect, retire, or discard the resident engine and its managed local execution state as required by [resident engine](../planning/resident-engine.md). Ordinary build / test / query does not require the user to invoke separate service-management operations. These controls do not change the meaning of the three build operations. Concrete command names, options, status output, and confirmation behavior for destructive control operations are decided in design.
+
 ## Direct execution of application outputs
 
 The way to run an application is to `build` it and directly execute an entry point from the [default outputs intended for direct execution](build-results.md#outputs-intended-for-direct-execution), after those outputs have been materialized for the user. This is a normal user-launched process, not another build or test Action.
