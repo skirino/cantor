@@ -52,6 +52,7 @@ Details follow [Target discovery](target-discovery.md) and [dynamic graph expans
 
 - [Query resolution](query-resolution.md)
 - [Lazy evaluation](lazy-evaluation.md)
+- [Resident engine daemon](resident-engine.md)
 - [Target discovery](target-discovery.md)
 - [Graph freezing](graph-freezing.md)
 - [Dynamic graph expansion](dynamic-graph.md)

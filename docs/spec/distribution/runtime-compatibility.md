@@ -31,13 +31,15 @@ Verification of `Target<P>` / Provider compatibility between independent rule mo
 
 ## Performance measurement items
 
-In choosing the runtime for the build tool and workers, the time and cache effect of definition load / dependency filling / deserialize, and the execution overhead of workers are measured. The comparison of short-lived CLI / daemon, interpreter / JIT, and graph evaluation performance, together with the notes on the JIT as of the time of investigation, have the [compile cache](../caching/compile-cache.md) as the authoritative source, and performance is not guaranteed here.
+In choosing and operating the runtime for the build tool and workers, the time and cache effect of definition load / dependency filling / deserialize, and the execution overhead of workers are measured. Comparisons of resident / non-resident evaluation, interpreter / JIT, and graph evaluation performance follow the [compile cache](../caching/compile-cache.md); no particular runtime speedup is a semantic requirement.
+
+The [resident engine](../planning/resident-engine.md) uses these compatibility requirements to decide whether it can accept a CLI or reuse retained code. Compatible definitions alone do not establish that runtime state, a protocol, or a local worker can be reused. Any retained runtime or JIT state can be discarded without changing evaluation or Action results.
 
 ## Unverified assumptions and open questions
 
 - With which combinations of `.uc` / `unisonrt` / bundle do filling in unknown definitions and deserialization work.
 - How to display the runtime / codec version, and how far compatible operation is possible on update.
 - Provider type compatibility between independent libraries and error display.
-- Whether sufficient performance is achieved with short-lived queries and long-lived daemons, and interpreter / JIT.
+- Runtime and JIT costs on real workloads, and resource tradeoffs between resident and non-resident operation. These affect optimization, not compatibility or build semantics.
 
 Related: [definition loading](definition-loading.md), [object references](object-references.md), [build sources / UCM](../build-sources/ucm.md).

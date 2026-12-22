@@ -45,6 +45,7 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 - The two roles are separate. A credential that lets a client submit jobs does not let its holder register as a worker (and so receive other clients' Action objects), and a worker's credential does not let its holder submit jobs.
 - Credentials are not part of the committed [settings](../build-sources/settings.md), of an Action, or of an Action key. They can be revoked without changing any of those.
 - A broker started only for one build, by that build, on the same machine accepts only the processes that build started: another process of the machine, which can reach a loopback port, is not allowed to use it.
+- A broker and engine reused across local builds authenticate their authorized local security owners rather than treating a loopback address or former build process as sufficient proof ([resident engine](../planning/resident-engine.md#authentication-and-permission-boundaries)). Each build keeps its own client boundary, cancellation, permissions, and fair share; sharing a transport or service process does not merge all builds into a single broker client. Credentials expire or are revoked independently of the lifetime of the connection.
 - Authentication proves who is connecting; it does not protect the credentials in transit. A broker that is reached over a network that is not trusted is reached through an encrypted channel.
 
 ### Early output events

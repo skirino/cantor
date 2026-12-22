@@ -43,6 +43,14 @@ The instantiation of the same target ID is not repeated within the same build / 
 
 Discovery is also memoized, with the target package and the discovery key etc. as the unit. When multiple query targets need the same discovery result, the same process is not simply repeated. However, the design does not share a persistent cache by target ID alone. The inputs of the long-lived cache are defined in the [instantiation cache](../caching/instantiation-cache.md).
 
+## Reuse across invocations
+
+Interactive local use normally runs the query through a [resident engine daemon](resident-engine.md), rather than treating a short-lived CLI and a retained evaluator as mutually exclusive execution models. The engine can carry compiled definitions, loaded code, evaluation results, partial graphs, and their dependency indexes over to a later query. The user need not manage the engine separately.
+
+Reusing those entries does not replace the memoization or cache identity for the current invocation. Every build or query has its own source snapshot and configuration, and a retained value is used only when its definitions, discovery dependencies, configuration, and read set match that invocation. An unused entry does not justify eager registration or evaluation of unrelated targets.
+
+A selectable non-resident path remains available for CI, diagnosis, recovery, and performance measurements. The loss or bypass of the resident engine cannot alter the expected graph or build results. Watch-based maintenance and the lifecycle of retained local execution state follow the resident-engine spec.
+
 ## Limitations
 
 - A global registry that collects all targets is not a required input.
@@ -54,5 +62,4 @@ Discovery is also memoized, with the target package and the discovery key etc. a
 ## Open questions
 
 - The granularity of the starting point of a code bundle (per target or per package) ([UCM](../build-sources/ucm.md))
-- The process form of a long-lived evaluator, and cache sharing when used from a short-lived CLI
 - The cache keys and update scope of repo-wide settings, rule libraries, and package definitions

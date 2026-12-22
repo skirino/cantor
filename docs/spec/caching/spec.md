@@ -22,7 +22,7 @@ Each cache key is built from the inputs that its processing depends on, and is n
 
 Incremental compile / caching of build definitions and rule libraries is combined with query-driven lazy evaluation. Compiling / linking the whole repository into a single executable is not a precondition for execution, and loading or recompiling unrelated subtrees is not required.
 
-A small build CLI and a long-lived evaluator / compiler may be separated, but this is a choice of implementation form. The performance of a short-lived CLI, a daemon, and Unison's interpreter / JIT is not an established advantage; it is measured and compared.
+A short-lived CLI and a long-lived evaluator are separated through the [resident engine daemon](../planning/resident-engine.md) for ordinary interactive use. State retained in memory does not replace these cache identities or relax read-set validation. Persistent plan caches and disposable process-local representations are two forms of the same optimization responsibility, not distinct sources of truth. Their performance, including interpreter / JIT behavior, is measured and compared against the non-resident path.
 
 ## Plan-side caches and the cantor-build version
 
