@@ -202,6 +202,8 @@ suite_weight() {
 cmd_test() {
   cmd_build >/dev/null
   export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+  export CANTOR_TEST_CONTAINMENT_FIXTURE="$DEV/test-bin/containment-fixture"
+  export CANTOR_TEST_FUNCTION_FIXTURE="$DEV/bin/cantor-function-fixture"
   local jobs="${CANTOR_TEST_JOBS:-4}" t i best
   local tests
   tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/unit/*.u | sort -u)
@@ -277,6 +279,21 @@ cmd_build() {
   CANTOR_UCM_RELEASE="$(ucm_release)"
   export CANTOR_UCM_RELEASE
   mkdir -p "$DEV/bin"
+  if [ "$(uname -s)" = Darwin ]; then
+    for helper in cantor-containment cantor-supervisor; do
+      source="$ROOT/native/${helper//-/_}.c"
+      output="$DEV/bin/$helper.tmp.$$"
+      libraries=()
+      [ "$helper" != cantor-containment ] || libraries=(-lbsm)
+      clang -Wall -Wextra -Werror -O2 "$source" "${libraries[@]}" -o "$output"
+      mv -f "$output" "$DEV/bin/$helper"
+    done
+    mkdir -p "$DEV/test-bin"
+    clang -Wall -Wextra -Werror -O2 "$ROOT/test/native/containment_fixture.c" -o "$DEV/test-bin/containment-fixture.tmp.$$"
+    mv -f "$DEV/test-bin/containment-fixture.tmp.$$" "$DEV/test-bin/containment-fixture"
+    clang -Wall -Wextra -Werror -O2 "$ROOT/test/native/containment_function_fixture.c" -o "$DEV/bin/cantor-function-fixture.tmp.$$"
+    mv -f "$DEV/bin/cantor-function-fixture.tmp.$$" "$DEV/bin/cantor-function-fixture"
+  fi
   # not rewritten when it is the same: scripts that run in parallel execute this file while they call build
   if ! cmp -s "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"; then
     cp "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"

@@ -28,10 +28,11 @@ cantor.tests.worker = do
       _ -> false
     envRes = cantor.test.exec store ["/usr/bin/env"] [] [] [("A", "1")] 30
     envOk = match envRes with
-      cantor.ActionResult.ActionResult 0 [] o _ ->
-        names = List.sortBy id (List.map (l -> Text.take (Optional.getOrElse 0 (Text.indexOf "=" l)) l) (List.filter (l -> l != "") (Text.split ?\n (cantor.test.textOf store o))))
-        Text.join "," names == "A,HOME,TMPDIR"
-      _ -> false
+      cantor.ActionResult.ActionResult c outputs out err ->
+        text = cantor.test.textOf store out
+        names = List.sortBy id (List.map (l -> Text.take (Optional.getOrElse 0 (Text.indexOf "=" l)) l) (List.filter (l -> l != "") (Text.split ?\n text)))
+        if c == 0 && List.isEmpty outputs && Text.join "," names == "A,HOME,TMPDIR" then true
+        else cantor.fail ("unexpected environment Action result: code=" ++ Nat.toText c ++ " outputs=" ++ Nat.toText (List.size outputs) ++ "\nstdout=" ++ text ++ "\nstderr=" ++ cantor.test.textOf store err)
     missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 30
     timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
     -- Coordinate on the descendant's pid file, not on how long a sleep happens to take. Cancellation

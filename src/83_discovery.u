@@ -236,13 +236,18 @@ cantor.discovery.run repo storeRoot platform decl = match decl with
       env =
         [ ("PATH", "/usr/bin:/bin"), ("HOME", realScratch), ("TMPDIR", realScratch)
         , ("CANTOR_PLATFORM", platform), ("CANTOR_PROTOCOL_VERSION", Nat.toText cantor.discovery.protocolVersion) ]
-      match cantor.proc.run wrapper command env repo timeout with
+      executable = cantor.fn.workerExecutable()
+      deadline = cantor.proc.deadlineAfter timeout
+      outcome = cantor.proc.runCancellableContainedUntilEnv storeRoot executable false wrapper command env repo scratch deadline (IO.concurrent.Promise.new()) (do ())
+      match outcome with
         cantor.ProcOutcome.ProcOutcome code out err ->
           if code == 0 then Text.fromUtf8 out
           else if code == 124 then cantor.fail ("the discovery process timed out after " ++ Nat.toText timeout ++ "s")
           else cantor.fail ("the discovery process failed (exit " ++ Nat.toText code ++ "): " ++ Text.take 500 (Text.trim (Text.fromUtf8 err)))
-    cantor.worker.rmrf scratch
-    cantor.worker.rmrf (scratch ++ ".sb")
+    if Either.isLeft result || FilePath.exists (FilePath (cantor.containment.quarantine scratch)) then ()
+    else
+      cantor.worker.rmrf scratch
+      cantor.worker.rmrf (scratch ++ ".sb")
     match result with
       Right t -> t
       Left f -> Exception.raise f

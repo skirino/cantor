@@ -12,6 +12,7 @@
 # Layout (see test/e2e/README.md):
 #   test/e2e/<case>/<NN-step>/remove          optional: paths (one per line, relative to the work directory) deleted before tree/ is copied
 #   test/e2e/<case>/env                       optional: NAME=VALUE lines set for every step ($HOME, $RUN_ID expand); a CANTOR_STORE is removed afterwards
+#   test/e2e/<case>/isolate-codebase          optional: use a private snapshot of the frontend codebase
 #   test/e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
 #   test/e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
 #   test/e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
@@ -27,6 +28,7 @@ source "$ROOT/scripts/lib/proc.sh"
 if [ -n "${CANTOR_E2E_BIN:-}" ]; then
   # an installed cantor (scripts/package.sh): its launcher sets the rest up itself
   CANTOR="$CANTOR_E2E_BIN"
+  E2E_CODEBASE_SOURCE="$(cd "$(dirname "$CANTOR_E2E_BIN")/../share/codebase" && pwd -P)"
 else
   "$ROOT/scripts/dev.sh" build >/dev/null
   DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -34,6 +36,7 @@ else
   CANTOR="$DEV/bin/cantor"
   # The frontend runs UCM against the dev codebase (it contains the cantor definitions).
   export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+  E2E_CODEBASE_SOURCE="$DEV/codebase"
   export CANTOR_LIB_DIR="$ROOT/src"
   export CANTOR_UCM="$(command -v ucm || mise which ucm)"
   CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
@@ -68,7 +71,8 @@ run_step() {
   fi
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
   # optional case-level environment (the case's `env` file): NAME=VALUE lines, $HOME and $RUN_ID expand
-  local envs=()
+  local envs=() codebase_env=()
+  if [ -n "${4:-}" ]; then codebase_env=("CANTOR_FRONTEND_CODEBASE=$4"); fi
   if [ -f "$case_dir/env" ]; then
     while IFS= read -r line; do
       [ -n "$line" ] && envs+=("$(RUN_ID="$(basename "$work")" eval "echo \"$line\"")")
@@ -77,7 +81,7 @@ run_step() {
   # shellcheck disable=SC2046
   local cwd="."
   if [ -f "$sdir/cwd" ]; then cwd="$(tr -d '[:space:]' < "$sdir/cwd")"; fi
-  (cd "$work/$cwd" && run_limited "${CANTOR_E2E_TIMEOUT:-600}" env ${envs[@]+"${envs[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
+  (cd "$work/$cwd" && run_limited "${CANTOR_E2E_TIMEOUT:-600}" env ${envs[@]+"${envs[@]}"} ${codebase_env[@]+"${codebase_env[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
   if [ "$code" -eq 124 ]; then printf 'cantor step timed out after %s seconds\n' "${CANTOR_E2E_TIMEOUT:-600}" >> "$err"; fi
   local actual
   actual="$(sed "s|$work|\$WORK|g" "$out")"
@@ -148,9 +152,14 @@ run_case() {
   echo "case $c"
   case_start="$(now)"
   work="$(cd "$(mktemp -d)" && pwd -P)"
+  isolated_codebase=""
+  if [ -f "$case_dir/isolate-codebase" ]; then
+    isolated_codebase="$work/.frontend-codebase"
+    "$ROOT/scripts/codebase_snapshot.sh" "$E2E_CODEBASE_SOURCE" "$isolated_codebase"
+  fi
   for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do
     step_start="$(now)"
-    run_step "$case_dir" "$step" "$work"
+    run_step "$case_dir" "$step" "$work" "$isolated_codebase"
     step_time="$(elapsed "$step_start" "$(now)")"
     echo "  $step (${step_time}s)"
     echo "step $step_time $c/$step" >> "$timings"

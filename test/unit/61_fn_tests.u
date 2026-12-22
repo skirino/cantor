@@ -137,8 +137,10 @@ cantor.tests.fnAction = do
     timedOut = runWithTimeout 1 loopD
     crashed = run crashD
     crashReported = match crashed with
-      cantor.ActionResult.ActionResult c [] _ e -> c != 0 && Text.contains "intentional Function Action crash" (cantor.test.textOf store e)
-      _ -> false
+      cantor.ActionResult.ActionResult c outputs out err ->
+        diagnostic = "unexpected Function crash result: code=" ++ Nat.toText c ++ " outputs=" ++ Nat.toText (List.size outputs) ++ "\nstdout=" ++ cantor.test.textOf store out ++ "\nstderr=" ++ cantor.test.textOf store err ++ "\nstore=" ++ cantor.Store.root store
+        ok = c != 0 && List.isEmpty outputs && Text.contains "intentional Function Action crash" (cantor.test.textOf store err)
+        if ok then true else cantor.fail diagnostic
     heapExhausted = cantor.worker.execute store (resolvedForRunEnv 30 runtime hungryD [("in", inD)] ["out"] (("GHCRTS", "-M100g") +: hostileTransport))
     heapReported = match heapExhausted with
       cantor.ActionResult.ActionResult c [] _ e ->

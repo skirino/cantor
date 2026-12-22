@@ -12,11 +12,19 @@ archive="$(CANTOR_DIST="$tmp/dist" "$ROOT/scripts/package.sh")"
 mkdir -p "$tmp/unpacked"
 tar -C "$tmp/unpacked" -xzf "$archive"
 bin="$(echo "$tmp"/unpacked/cantor-*/bin/cantor)"
+if [ "$(uname -s)" = Darwin ]; then
+  libexec="$(dirname "$bin")/../libexec"
+  for helper in cantor-containment cantor-supervisor; do
+    [ -x "$libexec/$helper" ] || { echo "FAIL: packaged $helper is missing" >&2; exit 1; }
+  done
+  [ ! -e "$libexec/cantor-function-fixture" ] || { echo "FAIL: packaged a test-only Function fixture" >&2; exit 1; }
+  "$libexec/cantor-containment" check >/dev/null || { echo "FAIL: packaged native containment preflight" >&2; exit 1; }
+fi
 # a user cache that is empty: the launcher copies the frontend codebase there
 export XDG_CACHE_HOME="$tmp/cache"
 unset CANTOR_FRONTEND_CODEBASE CANTOR_LIB_DIR CANTOR_WORKER_BIN CANTOR_UCM_RELEASE
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
-CANTOR_E2E_BIN="$bin" "$ROOT/scripts/test/e2e.sh" hello-basic hello-test hello-config
+CANTOR_E2E_BIN="$bin" "$ROOT/scripts/test/e2e.sh" hello-basic hello-test hello-config libs-pin
 [ -d "$XDG_CACHE_HOME/cantor" ] || { echo "FAIL: the launcher did not prepare the frontend codebase" >&2; exit 1; }
 # the version pin
 repo="$tmp/repo"; mkdir -p "$repo"
