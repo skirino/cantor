@@ -34,7 +34,7 @@ A plan may declare a Unison function as its Action. The build tool publishes the
 - Serialized Unison values, code closures, and their declared entry-point type are **not a type or effect security boundary**. The worker must treat both repository-authored and externally supplied functions as untrusted code. There is no trusted in-process execution exception for code originating in the repository's own build.
 - The worker executes every Function Action in a separate child process. Loading or deserializing untrusted code must not occur in the worker process either. A crash, fatal runtime error, or exhausted memory allowance in either the loader or the function's execution child is an unsuccessful Action, not a worker crash, and the worker remains able to serve subsequent Actions.
 - Before the function runs, its required closure is staged into an Action-local object store. The function execution child sees only that store, its declared inputs, and its writable execution area. The staged store and inputs are read-only, it receives no remote-store credentials, and external network access remains disabled by its Action network policy. Only the loader may use the configured store connection and may not apply the loaded function.
-- Timeout and cancellation cover closure staging and execution together, including output collection. Process cleanup covers descendants in each child's execution group. A descendant that deliberately detaches into another session or process group is killed only where the host provides subtree containment, but it must not be able to keep the Action waiting for output collection beyond timeout or cancellation. The memory allowance applies independently to each child.
+- Timeout and cancellation cover closure staging and execution together, including output collection. Each child has the [descendant containment](#action-process-containment) required of every process Action. A detached descendant must not be able to keep the Action waiting for output collection beyond timeout or cancellation. The memory allowance applies independently to each child.
 - A timeout, cancellation, crash, or memory-limit failure produces no cacheable successful ActionResult. The mechanism used to establish the memory ceiling is an execution-runtime concern and does not change the function's declaration or input identity.
 - The function receives each declared regular-file input as its exact bytes at the declared path. No UTF-8 decoding, newline conversion, or other content normalization is part of the function boundary. A successful function returns output byte sequences by path. Every declared output must be present; a missing declared output is an unsuccessful Action. Returned entries outside the declared output set are ignored rather than collected. Directory/tree inputs, executable-output declarations, symlinks, and streaming files require separately specified forms.
 - A function can report an expected failure as a value with a diagnostic message. This is an unsuccessful Action with no successful partial output set, like a raised exception, deserialization failure, crash, timeout, cancellation, or memory-limit failure. None of these failures produces a cacheable successful ActionResult.
@@ -47,6 +47,18 @@ Every Action has a timeout. A default timeout is also applied to Actions for whi
 
 - An Action that reaches its timeout is a failure. As with ordinary failures, it is [not cached](../caching/action-cache-identity.md).
 - The timeout is [not included in the Action key](../caching/action-cache-identity.md#items-in-the-key).
+
+## Action process containment
+
+Every child launched to execute an Action must have per-attempt containment that covers its recursive descendants, not just the direct child and processes remaining in its original execution group.
+
+- Normal return, timeout, and cancellation must terminate all of the child's remaining descendants before the worker deletes or reuses the Action sandbox. This includes descendants whose intermediate parent has exited, whose session or process group has changed, and which ignore an initial graceful-termination signal. This applies independently to both Function Action children.
+- Containment is scoped to one Action child. Concurrent Actions and unrelated host processes must not be signalled because of PID reuse, name matching, a shared process group, or ancestry that has already disappeared.
+- Losing a worker must not abandon recursive cleanup. Containment ownership must therefore be recoverable independently of that worker and of the direct child's original parent. A worker without functioning containment cannot claim support for contained process execution, and there is no silent process-group-only fallback.
+- Timeout and cancellation remain Action failures with their existing result codes. They must not wait indefinitely for stdout/stderr EOF from a descendant retained pipe. Containment completion and output-drain completion are separate observations.
+- These guarantees describe containment of processes created by the Action. They do not by themselves protect against a cooperating process outside the Action with equivalent host-user privileges.
+
+See [design: macOS per-Action containment](../../design/execution/macos-containment.md) for one execution mechanism and its compatibility boundary.
 
 ## Input and output paths inside the sandbox
 
