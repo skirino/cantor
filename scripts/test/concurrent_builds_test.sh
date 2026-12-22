@@ -3,7 +3,7 @@
 # docs/spec/execution/local-execution.md. Cold start (every build compiles BUILD.u and runs the Actions) and
 # overlapping target sets, then the results are the same as those of a build that runs alone.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -14,7 +14,7 @@ CANTOR="$DEV/bin/cantor"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cp -R "$ROOT/e2e/hello-parallel/01-diamond-in-parallel/tree/." "$work/"
+cp -R "$ROOT/test/e2e/hello-parallel/01-diamond-in-parallel/tree/." "$work/"
 cd "$work"
 
 run_all() { # name target... : starts one build per argument group in the background

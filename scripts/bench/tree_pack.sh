@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Store-only tree-pack measurements: no Rust archive download/install and no Action execution.
-# usage: BENCH_TREE_DIR=/path/to/rust-toolchain scripts/bench_tree_pack.sh
+# usage: BENCH_TREE_DIR=/path/to/rust-toolchain scripts/bench/tree_pack.sh
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 fixture="${BENCH_TREE_DIR:-}"
 if [ -z "$fixture" ] || [ ! -d "$fixture" ]; then
@@ -25,7 +25,7 @@ work="$(mktemp -d)"
 pids=()
 cleanup() {
   for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done
-  printf 'CANTOR_TREE_PACKS=1 CANTOR_TREE_PACK_CHUNK_BYTES=%s CANTOR_IO_JOBS=%s BENCH_LATENCY_MS=%s \\\n  BENCH_TREE_DIR=%q scripts/bench_tree_pack.sh | tee measurement.txt\n' \
+  printf 'CANTOR_TREE_PACKS=1 CANTOR_TREE_PACK_CHUNK_BYTES=%s CANTOR_IO_JOBS=%s BENCH_LATENCY_MS=%s \\\n  BENCH_TREE_DIR=%q scripts/bench/tree_pack.sh | tee measurement.txt\n' \
     "${CANTOR_TREE_PACK_CHUNK_BYTES:-16777216}" "$CANTOR_IO_JOBS" "${BENCH_LATENCY_MS:-0}" "$source_dir"
   echo "entry/bytewise source: $source_dir"
   find "$source_dir" \( -type f -o -type l \) -print0 | python3 -c 'import os,sys
@@ -35,7 +35,7 @@ print(f"entries {len(paths)}, content bytes {size}")'
   rm -rf "$work"
 }
 trap cleanup EXIT
-S3_TEST_LATENCY_MS="${BENCH_LATENCY_MS:-0}" python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+S3_TEST_LATENCY_MS="${BENCH_LATENCY_MS:-0}" python3 "$ROOT/scripts/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$(awk '/listening/ {print $2}' "$work/s3.log")/cantor"

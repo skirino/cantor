@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The remote object store (CANTOR_REMOTE_STORE): a build uploads its objects, and a second build with an
 # empty local store gets everything from the bucket (a cache hit, the output restored from there).
-# The server is scripts/s3_test_server.py; it verifies the request signatures.
+# The server is scripts/test/s3_test_server.py; it verifies the request signatures.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -16,9 +16,9 @@ work="$(mktemp -d)"
 pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
-cp -R "$ROOT/e2e/hello-basic/01-first-build/tree/." "$work/"
+cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
 
-python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+python3 "$ROOT/scripts/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"

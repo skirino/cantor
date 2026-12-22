@@ -1,6 +1,6 @@
 # Spike: overlap package loading and Action execution
 
-Issue: cantor-it2. UCM release/2.0.2, macOS arm64 (8 cores), 2026-12-22. Measured with `scripts/bench_graph_pipelining.sh 30 3`, plus one initial run of the same command with one trial. The default `CANTOR_COMPILE_JOBS=4` was used. No CI jobs or other builds ran during these measurements.
+Issue: cantor-it2. UCM release/2.0.2, macOS arm64 (8 cores), 2026-12-22. Measured with `scripts/bench/graph_pipelining.sh 30 3`, plus one initial run of the same command with one trial. The default `CANTOR_COMPILE_JOBS=4` was used. No CI jobs or other builds ran during these measurements.
 
 ## Question
 

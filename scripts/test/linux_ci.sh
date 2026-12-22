@@ -6,10 +6,10 @@
 # (docs/design/hermeticity/sandbox.md); the container route (a Linux arm64 worker on Apple silicon) is
 # what runs today.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v docker >/dev/null 2>&1 || { echo "linux_ci: docker is not installed" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "linux_ci: the docker daemon is not running (colima start)" >&2; exit 1; }
 "$ROOT/scripts/linux-worker/build.sh"
-"$ROOT/scripts/linux-worker/test.sh"
-CANTOR_E2E_LINUX=1 "$ROOT/scripts/e2e.sh" hello-linux
+"$ROOT/scripts/test/linux_worker_test.sh"
+CANTOR_E2E_LINUX=1 "$ROOT/scripts/test/e2e.sh" hello-linux
 echo "LINUX CI OK"

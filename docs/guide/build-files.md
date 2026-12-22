@@ -84,7 +84,7 @@ targets config =
   [archive(), uvTool archive()]
 ```
 
-The complete `e2e/python-uv-env` rule uses this pattern to run `uv sync --locked` into an exact managed CPython prefix. It publishes that prefix, including Python and locked packages, without retaining uv's cache or depending on a host interpreter.
+The complete `test/e2e/python-uv-env` rule uses this pattern to run `uv sync --locked` into an exact managed CPython prefix. It publishes that prefix, including Python and locked packages, without retaining uv's cache or depending on a host interpreter.
 
 ## Pitfalls
 

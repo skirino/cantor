@@ -2,7 +2,7 @@
 # The tokens of the local pool (cantor-u30e) must not be on any command line: the argument list of a process is
 # visible to every user of the machine. While a build runs its Action, look at every process's arguments.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -67,6 +67,6 @@ fi
 # the new channel is in use: the broker and the worker were started to read their tokens from the standard input
 grep -q "cantor-broker.*--tokens-from-stdin" <<< "$args" || { echo "FAIL: the broker was not started with --tokens-from-stdin" >&2; exit 1; }
 grep -q "cantor-worker.*--token-from-stdin" <<< "$args" || { echo "FAIL: the worker was not started with --token-from-stdin" >&2; exit 1; }
-# (not //s:slow: scripts/interrupt_test.sh runs at the same time and pkills its own build by that name)
+# (not //s:slow: scripts/test/interrupt_test.sh runs at the same time and pkills its own build by that name)
 stop_build
 echo "POOL ARGS OK"

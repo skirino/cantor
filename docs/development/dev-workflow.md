@@ -5,8 +5,8 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 ## Layout
 
 - `src/*.u`: Unison sources of the product. These files are the **authoritative source**. They are loaded in file name order (`00_`, `10_`, and so on), so a definition must be in a file that sorts before the files that use it.
-- `test/*.u`: the Unison unit tests and their helpers (`cantor.tests.*`, `cantor.test.*`, fixtures). They are loaded after all of `src/` and nothing in `src/` refers to them. The names only matter where one test file uses a helper of another (`test/00_smoke_tests.u` has `cantor.test.check`, `test/50_store_tests.u` has `withStore`). The packaged codebase is built from `src/` alone.
-- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` and `test/*.u` at any time.
+- `test/unit/*.u`: the Unison unit tests and their helpers (`cantor.tests.*`, `cantor.test.*`, fixtures). They are loaded after all of `src/` and nothing in `src/` refers to them. The names only matter where one test file uses a helper of another (`test/unit/00_smoke_tests.u` has `cantor.test.check`, `test/unit/50_store_tests.u` has `withStore`). The packaged codebase is built from `src/` alone.
+- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` and `test/unit/*.u` at any time.
 - `scripts/dev.sh`: the development script.
 
 ## Commands
@@ -14,14 +14,14 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | Command | Content |
 | --- | --- |
 | `scripts/dev.sh setup` | Creates the development codebase (installs the pinned `@unison/base` and `@unison/json`: `BASE_RELEASE` and `JSON_RELEASE` in `scripts/dev.sh`). |
-| `scripts/dev.sh sync` | Loads `src/*.u`, then `test/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
+| `scripts/dev.sh sync` | Loads `src/*.u`, then `test/unit/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
 | `scripts/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*` in `CANTOR_TEST_JOBS` (default 4) parallel UCM processes, each on its own copy of the codebase. If any fail, the exit status is 1. |
 | `scripts/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hash of the template and of the files loaded so far, checkpoints every 8 files and after the last `src/` file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it: unchanged sources take 1 s instead of 110 s, an edit of the last file 2 s, an edit in the middle loads the files from there on. `sync` and the bundles are skipped when the sources have not changed (stamps in `.cantor-dev/`: `synced`, `bin/.built`; `reset` removes them), so calling it again is instant. |
 | `scripts/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>-base<release>-json<release>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Changing a pinned release makes a new template (and the names `lib.unison_json_<version>` in `src/` change with it). |
-| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `scripts/`, recreates the codebase from `src/*.u` and `test/*.u` only, and runs the tests and the e2e. It prints the elapsed time of every stage; `scripts/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`; `1` runs them in order) and prints the time of every step and case and ranks the slowest. Run it under `caffeinate -i` on a laptop (a sleeping machine stops it). With `CANTOR_CI_LINUX=1` it also runs `scripts/linux_ci.sh` (the Linux worker image, its unit tests and `hello-linux`; docker/colima needed). |
-| `scripts/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
-| `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
-| `scripts/e2e.sh` | Actually builds and checks the cases under `e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([e2e/README.md](../../e2e/README.md)). |
+| `scripts/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `scripts/`, recreates the codebase from `src/*.u` and `test/unit/*.u` only, and runs the tests and the e2e. It prints the elapsed time of every stage; `scripts/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`; `1` runs them in order) and prints the time of every step and case and ranks the slowest. Run it under `caffeinate -i` on a laptop (a sleeping machine stops it). With `CANTOR_CI_LINUX=1` it also runs `scripts/test/linux_ci.sh` (the Linux worker image, its unit tests and `hello-linux`; docker/colima needed). |
+| `scripts/test/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
+| `CANTOR_E2E_SLOW=1 scripts/test/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
+| `scripts/test/e2e.sh` | Actually builds and checks the cases under `test/e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([test/e2e/README.md](../../test/e2e/README.md)). |
 
 - UCM's version is pinned in `mise.toml`. If `ucm` is not on `PATH`, use `mise exec -- ucm`.
 - The environment variable `CANTOR_DEV` changes the location of `.cantor-dev/`.
@@ -44,7 +44,7 @@ export CANTOR_LIB_DIR=src                              # sources of cantor's lib
 .cantor-dev/bin/cantor build //hello:shout   # launcher. The main binary is cantor-bin. Exit status: design/execution/cli.md
 ```
 
-- A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. No rule API such as genrule is provided. For an example, see `e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
+- A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. No rule API such as genrule is provided. For an example, see `test/e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
 - `BUILD.u` is compiled by UCM, and the build tool loads it as a bundle. The bundle is cached in `<store>/frontend/` under a key determined by the contents of `BUILD.u` and the fingerprint of the library (the source and version of `CANTOR_LIB_DIR`).
 - The directory where it is run becomes the repository root. Sources are read by paths relative to that root, such as `hello/input.txt`.
 - Outputs are placed in `cantor-out/<package>/<name>/` and the store in `.cantor/store/` (changeable with the environment variable `CANTOR_STORE`).
@@ -57,13 +57,13 @@ On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) con
 | Operation | Content |
 | --- | --- |
 | `scripts/linux-worker/build.sh` | Builds the base image and the worker image. Run again after changing `src/`. |
-| `scripts/linux-worker/test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
-| `CANTOR_E2E_LINUX=1 scripts/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`e2e/hello-linux/env`). |
+| `scripts/test/linux_worker_test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
+| `CANTOR_E2E_LINUX=1 scripts/test/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`test/e2e/hello-linux/env`). |
 
-The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `scripts/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
+The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `scripts/test/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
 
 ## Packaging
 
-`scripts/package.sh` builds `dist/cantor-<version>-<os>-<arch>.tar.gz` (see [packaging](../design/build-sources/packaging.md)); `scripts/package_test.sh` unpacks it into an empty place and runs e2e cases with it. The archive needs UCM of the version recorded in it on the PATH.
+`scripts/package.sh` builds `dist/cantor-<version>-<os>-<arch>.tar.gz` (see [packaging](../design/build-sources/packaging.md)); `scripts/test/package_test.sh` unpacks it into an empty place and runs e2e cases with it. The archive needs UCM of the version recorded in it on the PATH.
 
-`scripts/bench_remote_io.sh <latency ms>` measures the build tool against a delayed test S3 server (see `docs/development/spikes/client-io.md`); `CANTOR_IO_JOBS` bounds the build tool's concurrent store requests (default 8, 1 = serial). `BENCH_TREE_FILES`, `BENCH_MANY_TARGETS` and `BENCH_JOBS` select the workload, and `CANTOR_TREE_PACKS=0/1` compares per-file and packed trees. `scripts/remote_tree_pack_test.sh` checks whole trees, subpaths, legacy fallback, small trees and a separate worker against S3.
+`scripts/bench/remote_io.sh <latency ms>` measures the build tool against a delayed test S3 server (see `docs/development/spikes/client-io.md`); `CANTOR_IO_JOBS` bounds the build tool's concurrent store requests (default 8, 1 = serial). `BENCH_TREE_FILES`, `BENCH_MANY_TARGETS` and `BENCH_JOBS` select the workload, and `CANTOR_TREE_PACKS=0/1` compares per-file and packed trees. `scripts/test/remote_tree_pack_test.sh` checks whole trees, subpaths, legacy fallback, small trees and a separate worker against S3.

@@ -2,7 +2,7 @@
 # A function declared in BUILD.u is published by the build tool, not by BUILD.u evaluation. A worker
 # with an empty local store loads it from the remote store; publication is deduplicated and reused.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -15,14 +15,14 @@ work="$(mktemp -d)"
 pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
-cp -R "$ROOT/e2e/hello-fn/01-first-build/tree/." "$work/"
+cp -R "$ROOT/test/e2e/hello-fn/01-first-build/tree/." "$work/"
 cd "$work"
 # Populate the compile and instantiation caches without a remote. The cached raw function value must
 # still be able to publish into a newly configured bucket (a local envelope is not enough).
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper >"$work/local.out" 2>&1 || { echo "FAIL: local-only function build"; cat "$work/local.out"; exit 1; }
 find "$work/store-a/plan-cache/instantiation" -type f | grep -q . || { echo "FAIL: no instantiation cache was written"; exit 1; }
 
-python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+python3 "$ROOT/scripts/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"

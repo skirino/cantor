@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Scale of discovery and the engine (cantor-3oin, docs/development/spikes/many-targets.md):
-#   scripts/bench_many_targets.sh [N ...]      default: 200 1000 2000
+#   scripts/bench/many_targets.sh [N ...]      default: 200 1000 2000
 # One discovery process returns N tiny targets as N/10 chains of 10 plus one target that depends on the chain ends.
 # Reported per N: a cold build (the discovery process runs in it), the same build again (all cached),
 # with the elapsed time and the peak memory of the cantor process (BSD time -l, bytes).
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"

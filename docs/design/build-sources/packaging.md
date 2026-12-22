@@ -26,7 +26,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 2. on first use copies `share/codebase` to `${XDG_CACHE_HOME:-~/.cache}/cantor/<version>/codebase`, a writable codebase for the frontend (library installs go there; see [rule-libraries](rule-libraries.md));
 3. sets `CANTOR_WORKER_BIN`, `CANTOR_LIB_DIR` and `CANTOR_FRONTEND_CODEBASE` unless the caller set them.
 
-The development layout (binaries side by side, variables set by `scripts/e2e.sh`) is unchanged.
+The development layout (binaries side by side, variables set by `scripts/test/e2e.sh`) is unchanged.
 
 ## The pin
 
@@ -34,7 +34,7 @@ The development layout (binaries side by side, variables set by `scripts/e2e.sh`
 
 ## Checks
 
-`scripts/package_test.sh` (part of `scripts/ci.sh`): packages, unpacks into an empty place, runs the e2e cases `hello-basic`, `hello-test` and `hello-config` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
+`scripts/test/package_test.sh` (part of `scripts/ci.sh`): packages, unpacks into an empty place, runs the e2e cases `hello-basic`, `hello-test` and `hello-config` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
 
 ## Not done
 
@@ -52,6 +52,6 @@ When a repository pins another version (`version = "x"` in the `cantor.toml` of 
 
 `CANTOR_NO_FETCH=1` also turns the lookup off for a build tool that must run as it is. The development layout (binaries side by side) never fetches.
 
-**Publishing.** `scripts/package.sh` writes `dist/cantor-<version>-<os>-<arch>.tar.gz` and the `.sha256` file next to it (checked by `scripts/package_test.sh`). Publishing is putting those two files, for every platform, under one URL prefix that users set as `CANTOR_DIST_URL`: a GitHub release (`gh release upload v<version> dist/*`), a public R2 or S3 bucket (`aws s3 cp dist/ s3://bucket/cantor/ --recursive`, and the bucket of `deploy/cloudflare/` can serve it), or any static host. There is no official place yet: the repository has no remote, so the choice is left to whoever distributes cantor. Tested without a network by `scripts/launcher_test.sh` (a `file://` source, a cache hit, a wrong checksum, no source).
+**Publishing.** `scripts/package.sh` writes `dist/cantor-<version>-<os>-<arch>.tar.gz` and the `.sha256` file next to it (checked by `scripts/test/package_test.sh`). Publishing is putting those two files, for every platform, under one URL prefix that users set as `CANTOR_DIST_URL`: a GitHub release (`gh release upload v<version> dist/*`), a public R2 or S3 bucket (`aws s3 cp dist/ s3://bucket/cantor/ --recursive`, and the bucket of `scripts/deploy/cloudflare/` can serve it), or any static host. There is no official place yet: the repository has no remote, so the choice is left to whoever distributes cantor. Tested without a network by `scripts/test/launcher_test.sh` (a `file://` source, a cache hit, a wrong checksum, no source).
 
 Not done: signatures (the checksum travels with the archive, so it guards against a corrupt download, not against a compromised host: pin the checksum in the repository or sign the files when that matters), a download progress display, an automatic `latest`.

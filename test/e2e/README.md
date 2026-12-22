@@ -1,18 +1,18 @@
 # e2e: tests that actually run builds
 
-The real executables (`cantor`, `cantor-worker`) are run against a tree of files placed as ordinary files, and the results are checked. Run with `scripts/e2e.sh`.
+The real executables (`cantor`, `cantor-worker`) are run against a tree of files placed as ordinary files, and the results are checked. Run with `scripts/test/e2e.sh`.
 
 ```text
-scripts/e2e.sh              run all cases
-scripts/e2e.sh hello-basic  run only the specified case
-E2E_JOBS=N scripts/e2e.sh   run N cases at the same time (default 4; 1 = one after the other, in order)
-UPDATE=1 scripts/e2e.sh     rewrite expect.out with the actual output (always review the diff)
+scripts/test/e2e.sh              run all cases
+scripts/test/e2e.sh hello-basic  run only the specified case
+E2E_JOBS=N scripts/test/e2e.sh   run N cases at the same time (default 4; 1 = one after the other, in order)
+UPDATE=1 scripts/test/e2e.sh     rewrite expect.out with the actual output (always review the diff)
 ```
 
 ## Layout
 
 ```text
-e2e/<case>/                      one case. An empty work directory (and, unless `env` sets it, its own store) is created for each run, so cases can run in parallel
+test/e2e/<case>/                      one case. An empty work directory (and, unless `env` sets it, its own store) is created for each run, so cases can run in parallel
   env                            optional. Environment variables set in all steps of the case (`NAME=VALUE`, one per line. `$HOME` and `$RUN_ID` are expanded). When `CANTOR_STORE` is set, that location is deleted after the case
   requires                       optional. What is required (one per line). If not satisfied, the case is skipped. A command name, `env:NAME` (the environment variable is set), `url:URL` (reachable)
   <NN-step>/                     a step. Run in name order. The same work directory continues to be used
@@ -34,8 +34,8 @@ e2e/<case>/                      one case. An empty work directory (and, unless 
 
 ## Adding a case
 
-1. Create `e2e/<new case>/01-<name>/` and place `tree/` and `command` in it.
-2. Create `expect.out` with `UPDATE=1 scripts/e2e.sh <new case>`.
+1. Create `test/e2e/<new case>/01-<name>/` and place `tree/` and `command` in it.
+2. Create `expect.out` with `UPDATE=1 scripts/test/e2e.sh <new case>`.
 3. Check by eye that the created `expect.out` is the intended result, then commit.
 
 ## List of cases
@@ -58,7 +58,7 @@ e2e/<case>/                      one case. An empty work directory (and, unless 
 | `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |
 | `hello-modes` | Executable bits (the executable bit of a source, an executable created by a tool, a mode change alters the key) |
 | `rust-hello` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) Fetches the Rust toolchain, builds hello world, and runs it |
-| `rust-workspace` | (Slow, like `rust-hello`) A Cargo workspace (proc-macro, build script, libraries, binary) built as one Action per rustc invocation by a discovery process; editing one crate reruns only its dependents ([spike](../docs/development/spikes/rust-per-invocation-actions.md)) |
+| `rust-workspace` | (Slow, like `rust-hello`) A Cargo workspace (proc-macro, build script, libraries, binary) built as one Action per rustc invocation by a discovery process; editing one crate reruns only its dependents ([spike](../../docs/development/spikes/rust-per-invocation-actions.md)) |
 | `hello-fetch` | The built-in fetch Action: a file pinned by URL and SHA-256 is downloaded and used, cached, and a wrong checksum fails the fetch (needs network access) |
 | `hello-toolchain` | jq pinned by `mise.lock` (read with `cantor.Build`), fetched as an executable, used by an Action; a wrong checksum in the lockfile fails (needs network access) |
 | `python-uv-env` | (Slow. Needs `CANTOR_E2E_SLOW=1` and network access) A uv archive pinned by `mise.lock` is extracted; `uv sync --locked` installs a package into a managed CPython ArtifactTree, which imports it after relocation in a non-network Action |

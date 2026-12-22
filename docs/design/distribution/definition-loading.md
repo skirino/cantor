@@ -2,7 +2,7 @@
 
 Corresponding spec: [definition loading](../../spec/distribution/definition-loading.md). Findings: [spike: definition completion](../../development/spikes/definition-completion.md).
 
-Implementation: `src/51_uo.u`, tests `test/78_uo_tests.u`.
+Implementation: `src/51_uo.u`, tests `test/unit/78_uo_tests.u`.
 
 ## What needs filling in
 

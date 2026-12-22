@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# End-to-end tests: run the real executables against file trees stored under e2e/.
+# End-to-end tests: run the real executables against file trees stored under test/e2e/.
 #
-#   scripts/e2e.sh              run every case
-#   scripts/e2e.sh hello-basic  run the named case(s)
-#   E2E_JOBS=N scripts/e2e.sh   run N cases at the same time (default 4; 1 = in order)
+#   scripts/test/e2e.sh              run every case
+#   scripts/test/e2e.sh hello-basic  run the named case(s)
+#   E2E_JOBS=N scripts/test/e2e.sh   run N cases at the same time (default 4; 1 = in order)
 #   CANTOR_E2E_TIMEOUT=N        fail a foreground step after N seconds (default 600)
-#   UPDATE=1 scripts/e2e.sh     rewrite expect.out from the actual output (review the diff!)
+#   UPDATE=1 scripts/test/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
 # A case may have a `requires` file, or the case is skipped. One requirement per line:
 #   <command>   must exist;  env:NAME   must be set;  url:URL   must be reachable (curl -I).
-# Layout (see e2e/README.md):
-#   e2e/<case>/<NN-step>/remove          optional: paths (one per line, relative to the work directory) deleted before tree/ is copied
-#   e2e/<case>/env                       optional: NAME=VALUE lines set for every step ($HOME, $RUN_ID expand); a CANTOR_STORE is removed afterwards
-#   e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
-#   e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
-#   e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
-#   e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
-#   e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
-#   e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
-#   e2e/<case>/<NN-step>/expect.absent   optional: paths (one per line, relative to the work directory) that must not exist
-#   e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
-#   e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
+# Layout (see test/e2e/README.md):
+#   test/e2e/<case>/<NN-step>/remove          optional: paths (one per line, relative to the work directory) deleted before tree/ is copied
+#   test/e2e/<case>/env                       optional: NAME=VALUE lines set for every step ($HOME, $RUN_ID expand); a CANTOR_STORE is removed afterwards
+#   test/e2e/<case>/<NN-step>/tree/...        files copied over the work directory before the step
+#   test/e2e/<case>/<NN-step>/command         arguments of `cantor` (one line)
+#   test/e2e/<case>/<NN-step>/cwd             optional: directory (relative to the work directory) to run in
+#   test/e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
+#   test/e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
+#   test/e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
+#   test/e2e/<case>/<NN-step>/expect.absent   optional: paths (one per line, relative to the work directory) that must not exist
+#   test/e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
+#   test/e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 if [ -n "${CANTOR_E2E_BIN:-}" ]; then
   # an installed cantor (scripts/package.sh): its launcher sets the rest up itself
@@ -38,7 +38,7 @@ else
   export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 fi
 
-if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/e2e" && ls -d */ | tr -d /)); fi
+if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/test/e2e" && ls -d */ | tr -d /)); fi
 
 # elapsed seconds (GNU date): one line per case and per step, ranked at the end
 now() { date +%s.%N; }
@@ -130,7 +130,7 @@ run_step() {
 # local `failures` (bash scoping is dynamic), so cases can run as parallel jobs.
 run_case() {
   local c="$1" failures=0
-  case_dir="$ROOT/e2e/$c"
+  case_dir="$ROOT/test/e2e/$c"
   missing=""
   if [ -f "$case_dir/requires" ]; then
     while IFS= read -r cmd; do
@@ -167,7 +167,7 @@ run_case() {
 }
 
 for c in "${cases[@]}"; do
-  if [ ! -d "$ROOT/e2e/$c" ]; then echo "no such case: $c" >&2; exit 2; fi
+  if [ ! -d "$ROOT/test/e2e/$c" ]; then echo "no such case: $c" >&2; exit 2; fi
 done
 # E2E_JOBS cases run at the same time (each has its own work directory and store); the report of a case is
 # printed when it has finished, so with more than one job the order of the cases varies.

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One target out of many packages (docs/development/spikes/many-targets.md): only the closure of the requested
 # target may be loaded (BUILD.u compiled, Actions run), so the time must not depend on the number of other packages.
-#   scripts/bench_one_of_many.sh [N ...]      default: 10 60
+#   scripts/bench/one_of_many.sh [N ...]      default: 10 60
 # Per N: a repository of N independent packages; `cantor build //p1:copy` with an empty store (cold), then
 # the same build of every package (`//...` is not used: all labels are listed) for comparison.
 # Reported: seconds.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"

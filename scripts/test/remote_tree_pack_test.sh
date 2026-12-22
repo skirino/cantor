@@ -2,7 +2,7 @@
 # Tree packs against the signature-verifying S3 test server: replacement upload/download, legacy fallback,
 # small-tree threshold, file/directory subpaths, and a worker with its own empty local store.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -93,7 +93,7 @@ targets : cantor.Configuration -> [cantor.TargetSpec]
 targets _ = [packed, legacy, legacyPack, tiny, whole, file, dir, small, workerFile, workerWhole, workerOutput]
 XEOF
 
-python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret > "$work/s3.log" 2>&1 &
+python3 "$ROOT/scripts/test/s3_test_server.py" cantor AKIATESTKEY testsecret > "$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"

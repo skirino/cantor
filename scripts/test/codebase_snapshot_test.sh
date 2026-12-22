@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Snapshot absent/transient SQLite sidecars and an active WAL database without copying sidecars.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 tmp="$(mktemp -d)"
 writer=""
 case_no=0

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Measures the client-side I/O against a remote store with a latency (docs/development/spikes/client-io.md):
 # one target with a tree and independent one-file targets; a first build uploads everything, a second build
-# with an empty local store fetches it. usage: scripts/bench_remote_io.sh [latency ms, default 30]
+# with an empty local store fetches it. usage: scripts/bench/remote_io.sh [latency ms, default 30]
 # BENCH_TREE_FILES, BENCH_MANY_TARGETS, BENCH_JOBS and CANTOR_IO_JOBS select the workload and concurrency.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -57,7 +57,7 @@ for i in range(count):
 lines += ['targets : cantor.Configuration -> [cantor.TargetSpec]', 'targets _ = [' + ', '.join(f't{i}' for i in range(count)) + ']']
 open(sys.argv[1], 'w').write('\n'.join(lines) + '\n')
 PYEOF
-S3_TEST_LATENCY_MS="$latency" python3 "$ROOT/scripts/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+S3_TEST_LATENCY_MS="$latency" python3 "$ROOT/scripts/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$(awk '/listening/ {print $2}' "$work/s3.log")/cantor"

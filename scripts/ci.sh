@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run before committing: everything from a clean slate.
-#   1. no untracked files in src/, test/, scripts/ or e2e/ (a file that is not committed is invisible to others)
-#   2. recreate the dev codebase from src/*.u and test/*.u only (no stale definitions)
+#   1. no untracked files in src/, test/ or scripts/ (a file that is not committed is invisible to others)
+#   2. recreate the dev codebase from src/*.u and test/unit/*.u only (no stale definitions)
 #   3. unit tests, launcher and interruption tests
 #   4. end-to-end check with the real executables
 #   5. with CANTOR_CI_LINUX=1: the Linux worker image, its unit tests and hello-linux (docker needed)
@@ -9,14 +9,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-untracked="$(git ls-files --others --exclude-standard src test scripts e2e)"
+untracked="$(git ls-files --others --exclude-standard src test scripts)"
 if [ -n "$untracked" ]; then
   echo "CI FAILED: untracked files (git add them or remove them):" >&2
   echo "$untracked" >&2
   exit 1
 fi
 
-before="$(git status --porcelain src test scripts e2e)"
+before="$(git status --porcelain src test scripts)"
 stage_log="$(mktemp)"
 logs="$(mktemp -d)"
 stage() {
@@ -45,21 +45,21 @@ bg() {
 # tests work on copies), so they run at the same time. The longest are started first.
 stage "$ROOT/scripts/dev.sh" reset
 stage "$ROOT/scripts/dev.sh" build
-bg "$ROOT/scripts/package_test.sh"
-bg "$ROOT/scripts/e2e.sh"
+bg "$ROOT/scripts/test/package_test.sh"
+bg "$ROOT/scripts/test/e2e.sh"
 bg "$ROOT/scripts/dev.sh" test
-bg "$ROOT/scripts/launcher_test.sh"
-bg "$ROOT/scripts/interrupt_test.sh"
-bg "$ROOT/scripts/pool_args_test.sh"
-bg "$ROOT/scripts/external_broker_test.sh"
-bg "$ROOT/scripts/remote_store_test.sh"
-bg "$ROOT/scripts/remote_tree_pack_test.sh"
-bg "$ROOT/scripts/fn_action_test.sh"
-bg "$ROOT/scripts/miniflare_broker_test.sh"
-bg "$ROOT/scripts/concurrent_builds_test.sh"
-bg "$ROOT/scripts/codebase_snapshot_test.sh"
+bg "$ROOT/scripts/test/launcher_test.sh"
+bg "$ROOT/scripts/test/interrupt_test.sh"
+bg "$ROOT/scripts/test/pool_args_test.sh"
+bg "$ROOT/scripts/test/external_broker_test.sh"
+bg "$ROOT/scripts/test/remote_store_test.sh"
+bg "$ROOT/scripts/test/remote_tree_pack_test.sh"
+bg "$ROOT/scripts/test/fn_action_test.sh"
+bg "$ROOT/scripts/test/miniflare_broker_test.sh"
+bg "$ROOT/scripts/test/concurrent_builds_test.sh"
+bg "$ROOT/scripts/test/codebase_snapshot_test.sh"
 # opt-in: needs docker and the Linux worker image (a few minutes)
-if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then bg "$ROOT/scripts/linux_ci.sh"; fi
+if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then bg "$ROOT/scripts/test/linux_ci.sh"; fi
 wait
 failed=0
 for ((i = 1; i <= ${#names[@]}; i++)); do
@@ -83,9 +83,9 @@ if [ -n "$leftover" ]; then
   exit 1
 fi
 
-after="$(git status --porcelain src test scripts e2e)"
+after="$(git status --porcelain src test scripts)"
 if [ "$before" != "$after" ]; then
-  echo "CI FAILED: src/, test/, scripts/ or e2e/ changed while running (UCM must not rewrite sources):" >&2
+  echo "CI FAILED: src/, test/ or scripts/ changed while running (UCM must not rewrite sources):" >&2
   diff <(echo "$before") <(echo "$after") >&2 || true
   exit 1
 fi

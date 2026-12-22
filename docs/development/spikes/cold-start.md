@@ -1,6 +1,6 @@
 # Spike: cold start of the frontend (BUILD.u compile)
 
-Issue: cantor-9ts. UCM release/2.0.2, macOS arm64 (8 cores), 2026-12-19. Measured with `scripts/bench_cold_start.sh`: a repository of N packages (three targets each) loaded by `cantor query validate`.
+Issue: cantor-9ts. UCM release/2.0.2, macOS arm64 (8 cores), 2026-12-19. Measured with `scripts/bench/cold_start.sh`: a repository of N packages (three targets each) loaded by `cantor query validate`.
 
 ## Measurements
 

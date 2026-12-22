@@ -7,12 +7,12 @@ Creates what the remote object store needs on Cloudflare, so that it can be test
 | an **R2 bucket** (default `cantor-test`) | the remote store: `cas/` and `action-cache/` (`CANTOR_REMOTE_STORE`) |
 | an **API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
 
-The broker (Worker + Durable Object, `scripts/miniflare-broker/`) is **not** created here yet: it needs the work of cantor-zc0 (`wss://`, hibernation, deployment). The split planned for it: Terraform for the infrastructure above and for the secrets, `wrangler` for the code of the Worker and its Durable Object migrations.
+The broker (Worker + Durable Object, `scripts/test/miniflare-broker/`) is **not** created here yet: it needs the work of cantor-zc0 (`wss://`, hibernation, deployment). The split planned for it: Terraform for the infrastructure above and for the secrets, `wrangler` for the code of the Worker and its Durable Object migrations.
 
 ## Steps
 
 ```sh
-cd deploy/cloudflare
+cd scripts/deploy/cloudflare
 export CLOUDFLARE_API_TOKEN=...          # see "The token that runs Terraform"
 terraform init
 terraform apply -var account_id=<your account id> [-var bucket_name=...]

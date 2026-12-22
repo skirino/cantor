@@ -4,11 +4,11 @@ Issue: cantor-3ii. Question: can a language rule keep the user's own build descr
 
 ## Result in one paragraph
 
-Approach (A), a generator, works with the core as it is. A discovery process (`DISCOVER.json`, no core change) reads the output of `cargo metadata` and returns one `cantor.command` target per rustc invocation. The fixture `e2e/rust-workspace` (4 crates: a proc-macro, a library, a library with a `build.rs`, a binary) builds in 40 s cold (most of it fetching and extracting the toolchain). Editing the util library reruns util, the crates that depend on it, and the binary, and leaves the proc-macro and the build script cached (about 10 s); editing only the binary reruns only the binary (4 s); nothing changes on a second build (1 s). Approach (B) (a `RUSTC_WRAPPER` shim) needs a core feature that does not exist (an Action calling back for sub-Actions); it is sketched below, not built.
+Approach (A), a generator, works with the core as it is. A discovery process (`DISCOVER.json`, no core change) reads the output of `cargo metadata` and returns one `cantor.command` target per rustc invocation. The fixture `test/e2e/rust-workspace` (4 crates: a proc-macro, a library, a library with a `build.rs`, a binary) builds in 40 s cold (most of it fetching and extracting the toolchain). Editing the util library reruns util, the crates that depend on it, and the binary, and leaves the proc-macro and the build script cached (about 10 s); editing only the binary reruns only the binary (4 s); nothing changes on a second build (1 s). Approach (B) (a `RUSTC_WRAPPER` shim) needs a core feature that does not exist (an Action calling back for sub-Actions); it is sketched below, not built.
 
 ## The prototype (approach A)
 
-Files: `e2e/rust-workspace/01-build-all/tree/` (`ws/tools/cargo_units.py` is the rule; `ws/DISCOVER.json` is its one-line declaration; `rust/BUILD.u` fetches and installs the toolchain as `//rust:toolchain`, copied from `e2e/rust-hello`).
+Files: `test/e2e/rust-workspace/01-build-all/tree/` (`ws/tools/cargo_units.py` is the rule; `ws/DISCOVER.json` is its one-line declaration; `rust/BUILD.u` fetches and installs the toolchain as `//rust:toolchain`, copied from `test/e2e/rust-hello`).
 
 For each package of the metadata the tool emits:
 
@@ -24,7 +24,7 @@ The discovery result carries a read set: `ws/cargo-metadata.json` and the `src/`
 
 Why `$(cat flags.txt)` and not dynamic expansion: cargo's build-script protocol lets the script decide arguments of the *later* rustc call. With a shell substitution at Action time the target graph stays static and the flags stay a cached output of the run Action. This covers `cargo:rustc-cfg`; `cargo:rustc-link-lib`, `rustc-link-search`, `rustc-env` and `rerun-if-*` work the same way (more lines into files). A rule that needs the build script to decide *which inputs exist* (for example it generates source files that the next unit lists) would need dynamic expansion (gap 2).
 
-The case's steps (`CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-workspace`, needs the network):
+The case's steps (`CANTOR_E2E_SLOW=1 scripts/test/e2e.sh rust-workspace`, needs the network):
 
 1. `01-build-all`: everything runs (toolchain archives, units, run). The output of the binary is checked (it uses the proc-macro, `OUT_DIR`, the build-script cfg and the util library).
 2. `02-same-again`: all cached, discovery cached.

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Baseline for cantor-it2: separate cold package loading from Action execution in a repository whose
-# packages have three dependent, short Actions each. A cold query has the same compile/load work as a
-# cold build but runs no Actions. The warm --cache=off build then measures execution/materialization
-# without BUILD.u compilation. See docs/development/spikes/graph-load-pipelining.md.
+# Cold-start measurements of the frontend (docs/development/spikes/cold-start.md):
+#   scripts/bench/cold_start.sh [N packages ...]      default: 1 10 30
+# For each N: a repository of N packages (three targets each) is loaded with `cantor query validate`
+#   cold    empty store: every BUILD.u is compiled by UCM
+#   warm    the same again: bundles and instantiations come from plan-cache/
+#   edit    one BUILD.u changed: one compile
+#   lib     a library source file (src/) changed by a comment: the fingerprint changes
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -12,16 +15,10 @@ export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
 export CANTOR_LIB_DIR="$ROOT/src"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 CANTOR="$DEV/bin/cantor"
-N="${1:-30}"
-TRIALS="${2:-3}"
+[ "$#" -gt 0 ] || set -- 1 10 30
 
 now() { python3 -c 'import time; print(time.time())'; }
-elapsed() { python3 -c "print(f'{$2 - $1:.2f}')"; }
-run() {
-  local log="$1"
-  shift
-  "$@" >"$log" 2>&1 || { cat "$log" >&2; return 1; }
-}
+elapsed() { python3 -c "print(f'{$2 - $1:6.2f}s')"; }
 
 gen_package() {
   local dir="$1" i="$2"
@@ -54,28 +51,20 @@ targets _ = [copy, upper, twice]
 EOT
 }
 
-printf '%-6s %12s %12s %14s %10s\n' trial cold-query cold-build warm-actions warm-hit
-for trial in $(seq 1 "$TRIALS"); do
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
+printf '%-9s %10s %10s %10s %10s\n' packages cold warm edit lib
+for n in "$@"; do
+  work="$(mktemp -d)"; libcopy="$(mktemp -d)"
+  trap 'rm -rf "$work" "$libcopy"' EXIT
   : > "$work/cantor.toml"
-  for i in $(seq 1 "$N"); do gen_package "$work" "$i"; done
+  for i in $(seq 1 "$n"); do gen_package "$work" "$i"; done
   export CANTOR_STORE="$work/.store"
   cd "$work"
-  t0=$(now)
-  run "$work/query.out" "$CANTOR" query validate
-  t1=$(now)
-  rm -rf "$CANTOR_STORE" "$work/cantor-out"
-  t2=$(now)
-  run "$work/build.out" "$CANTOR" build //...
-  t3=$(now)
-  t4=$(now)
-  run "$work/actions.out" "$CANTOR" build --cache=off //...
-  t5=$(now)
-  t6=$(now)
-  run "$work/hit.out" "$CANTOR" build //...
-  t7=$(now)
-  printf '%-6s %12s %12s %14s %10s\n' "$trial" "$(elapsed "$t0" "$t1")" "$(elapsed "$t2" "$t3")" "$(elapsed "$t4" "$t5")" "$(elapsed "$t6" "$t7")"
-  cd "$ROOT"
-  rm -rf "$work"
+  t0=$(now); "$CANTOR" query validate >/dev/null 2>&1; t1=$(now)
+  "$CANTOR" query validate >/dev/null 2>&1; t2=$(now)
+  echo "-- edited" >> p1/BUILD.u
+  "$CANTOR" query validate >/dev/null 2>&1; t3=$(now)
+  cp "$ROOT"/src/*.u "$libcopy/"; echo "-- changed" >> "$libcopy/00_smoke.u"
+  CANTOR_LIB_DIR="$libcopy" "$CANTOR" query validate >/dev/null 2>&1; t4=$(now)
+  printf '%-9s %10s %10s %10s %10s\n' "$n" "$(elapsed "$t0" "$t1")" "$(elapsed "$t1" "$t2")" "$(elapsed "$t2" "$t3")" "$(elapsed "$t3" "$t4")"
+  cd "$ROOT"; rm -rf "$work" "$libcopy"
 done

@@ -2,7 +2,7 @@
 # A build through a broker and a worker that were started separately (--broker): it works, it needs
 # the worker, an unreachable broker is an error and does not fall back to a local pool.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/scripts/lib/proc.sh"
 "$ROOT/scripts/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -16,7 +16,7 @@ work="$(mktemp -d)"
 pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
-cp -R "$ROOT/e2e/hello-basic/01-first-build/tree/." "$work/"
+cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
 store="$work/.cantor/store"; mkdir -p "$store"
 export CANTOR_STORE="$store"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"

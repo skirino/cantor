@@ -2,7 +2,7 @@
 # Dev workflow for the cantor-build Unison project.
 #   scripts/dev.sh setup   create the dev codebase (once)
 #   scripts/dev.sh reset   delete and recreate the dev codebase (src/*.u is the source of truth)
-#   scripts/dev.sh sync    load src/*.u, then test/*.u, into the codebase (CANTOR_NO_TESTS=1: src/ only)
+#   scripts/dev.sh sync    load src/*.u, then test/unit/*.u, into the codebase (CANTOR_NO_TESTS=1: src/ only)
 #   scripts/dev.sh test    sync, then run all tests (cantor.tests.*)
 #   scripts/dev.sh build   sync, then bundle cantor and cantor-worker into .cantor-dev/bin
 set -euo pipefail
@@ -113,7 +113,7 @@ cmd_sync_load() {
   # definitions depend on. Load copies, so src/ is never touched.
   rm -rf "$DEV/load"; mkdir -p "$DEV/load"
   local files=("$ROOT"/src/*.u) nsrc=${#files[@]}
-  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/*.u); fi
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
   local n=${#files[@]} i
   cp "${files[@]}" "$DEV/load/"
   # hashes[k] = the key of the codebase after the first k files
@@ -189,7 +189,7 @@ cmd_test() {
   export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
   local jobs="${CANTOR_TEST_JOBS:-4}" t i best
   local tests
-  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/*.u | sort -u)
+  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/unit/*.u | sort -u)
   local -a load=() lists=()
   for ((i = 0; i < jobs; i++)); do load[i]=0; lists[i]=""; done
   # heaviest first, each to the job with the least load so far
@@ -231,7 +231,7 @@ cmd_test() {
 # are included) lets a sync of an unchanged tree be skipped; reset and a failed sync remove it.
 cmd_sync() {
   local files=("$ROOT"/src/*.u) want stamp="$DEV/synced"
-  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/*.u); fi
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
   want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-${CANTOR_NO_TESTS:-tests}"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ ! -e "$DEV/sync-failed" ] && [ -d "$CB" ]; then
     return 0

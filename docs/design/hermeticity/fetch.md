@@ -1,6 +1,6 @@
 # Network fetching and toolchain implementation
 
-Corresponding spec: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md). Implementation: `src/58_http.u`, `src/88_fetch.u`, `e2e/rust-hello/`, `e2e/hello-toolchain/`. This is provisional (not final).
+Corresponding spec: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md). Implementation: `src/58_http.u`, `src/88_fetch.u`, `test/e2e/rust-hello/`, `test/e2e/hello-toolchain/`. This is provisional (not final).
 
 ## The fetch Action (built-in, form (a))
 
@@ -22,12 +22,12 @@ mise was investigated (cantor-94x) and is used **only as the lockfile format and
 - `mise lock --platform macos-arm64,linux-x64` records, for each tool and platform, `url` and `checksum = "sha256:..."` (for the aqua backend it downloads the file once for provenance, and records the checksum of what it downloaded). A single-binary tool installed by `mise install --locked` runs from any path (checked with jq 1.8.1 copied elsewhere).
 - `cantor.mise.locked lockText tool miseKey` reads `(url, sha256)` out of the lockfile text; `cantor.mise.key platformId` maps `macos-arm64`, `linux-arm64`, `linux-x86_64` to mise's `macos-arm64`, `linux-arm64`, `linux-x64`. `BUILD.u` reads `mise.lock` with `cantor.Build.readFile`, so the read set covers it: a lockfile edit invalidates the instantiation. A tool or platform that is not locked gives an empty URL, so the fetch Action fails by naming the problem.
 - The fetched file is the output of a built-in fetch Action, so the pin appears as the digest of an input of later Actions. `locked` fetches an executable single-file tool; `lockedFile` fetches an ordinary file such as an archive. Archives (tar.gz and the like) are extracted by an ordinary non-network Action into an ArtifactTree. This separates archive acquisition from extraction and preserves the executable bits of the tools within the archive.
-- `e2e/hello-toolchain/`: jq from `mise.lock` extracts a field of a JSON source; a wrong checksum in the lockfile fails the fetch. `e2e/python-uv-env/` fetches and extracts uv this way on both supported target platforms.
+- `test/e2e/hello-toolchain/`: jq from `mise.lock` extracts a field of a JSON source; a wrong checksum in the lockfile fails the fetch. `test/e2e/python-uv-env/` fetches and extracts uv this way on both supported target platforms.
 - Not done: running `mise install` in a fetch Action (form (b)), backends that record only versions (cargo, go, gem, asdf: not usable for pinning), and the API call of the aqua backend at install time (not needed, because the URLs are taken from the lockfile).
 
 ## Toolchain (Python from uv.lock)
 
-`e2e/python-uv-env/` combines built-in fetch for the uv archive with form (b) for Python distribution and package acquisition.
+`test/e2e/python-uv-env/` combines built-in fetch for the uv archive with form (b) for Python distribution and package acquisition.
 
 - `mise.lock` pins the platform-specific uv archive. The BUILD.u passes `Configuration.platform` to `lockedFileOn`. An ordinary extraction rule supplies `uv/uv`; neither mise nor uv is read from the worker.
 - `pyproject.toml` pins CPython 3.13.17 and `six==1.17.0`; `uv.lock` pins package hashes. `UV_NO_CONFIG=1` prevents host configuration discovery. `UV_CACHE_DIR` and `UV_PYTHON_INSTALL_DIR` are fresh paths inside the Action sandbox and are not outputs.
@@ -40,7 +40,7 @@ A cached second build reuses the fetch, environment, and validation results with
 
 ## Toolchain (Rust)
 
-`e2e/rust-hello/` checks end to end, from fetching the toolchain for Rust 1.100.1 (aarch64-apple-darwin) to running hello world.
+`test/e2e/rust-hello/` checks end to end, from fetching the toolchain for Rust 1.100.1 (aarch64-apple-darwin) to running hello world.
 
 ```text
 //rust:rustc-archive   fetch(url + sha256)         → rustc.tar.xz
@@ -51,7 +51,7 @@ A cached second build reuses the fetch, environment, and validation results with
 
 - The version and checksums are pinned in `BUILD.u` (values obtained from `channel-rust-stable.toml`).
 - `cc` and similar tools used for linking `rustc` are the OS's (the base environment), and `PATH=/usr/bin:/bin` is declared and passed as an environment variable of the Action.
-- The archives to fetch are about 80 MB. This check is slow and needs the network, so the default e2e skips it (run it with `CANTOR_E2E_SLOW=1 scripts/e2e.sh rust-hello`).
+- The archives to fetch are about 80 MB. This check is slow and needs the network, so the default e2e skips it (run it with `CANTOR_E2E_SLOW=1 scripts/test/e2e.sh rust-hello`).
 
 ## Not implemented
 

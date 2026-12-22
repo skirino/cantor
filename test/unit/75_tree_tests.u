@@ -146,7 +146,7 @@ cantor.tests.treeAction = do
 
 -- The digest of a fixed tree must not depend on the platform (macOS, Linux): it is made of the
 -- contents, the executable bit and the symlink targets only. The expected value was taken on macOS
--- and is checked on Linux by scripts/linux-worker/test.sh.
+-- and is checked on Linux by scripts/test/linux_worker_test.sh.
 cantor.tests.treeGolden : '{IO, Exception} [Result]
 cantor.tests.treeGolden = do
   withStore cases store ->
@@ -202,7 +202,7 @@ cantor.tests.treePack = do
     , check "tree pack chunk index rejects an oversized chunk" (Either.isLeft oversizedChunk)
     ]
 
--- A store-only driver for scripts/bench_tree_pack.sh; it is not a unit-test entry point.
+-- A store-only driver for scripts/bench/tree_pack.sh; it is not a unit-test entry point.
 cantor.bench.treePack : '{IO, Exception} ()
 cantor.bench.treePack = do
   match IO.getArgs() with

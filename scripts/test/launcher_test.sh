@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests of the exit status mapping of the launcher, with a fake cantor-bin.
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 cp "$ROOT/scripts/cantor-launcher.sh" "$dir/cantor"
