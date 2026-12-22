@@ -36,6 +36,8 @@ else
   export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
   export CANTOR_LIB_DIR="$ROOT/src"
   export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+  CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
+  export CANTOR_UCM_RELEASE
 fi
 
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/test/e2e" && ls -d */ | tr -d /)); fi

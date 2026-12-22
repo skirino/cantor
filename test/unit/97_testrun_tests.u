@@ -29,8 +29,12 @@ cantor.tests.testrun = do
         []
         None
     targets = Map.fromList [("//t:pass", pass), ("//t:fail", failing), ("//t:broken", broken), ("//t:plain", plain)]
-    testFn : Text -> [Text]
-    testFn t = List.map Text.toUppercase (Text.split ?\n t)
+    testFn : Map Text Bytes -> Either Text (Map Text Bytes)
+    testFn inputs = match Map.get "in" inputs with
+      None -> Left "missing input: in"
+      Some bytes -> match catch do Text.fromUtf8 bytes with
+        Left _ -> Left "input is not UTF-8"
+        Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
     -- A separate probe store reveals the deterministic packed object ID without pre-publishing into
     -- the build store, whose absence before runTests is the behavior under test.
     testFnDigest = cantor.fn.publish (cantor.Store.local (cantor.Store.root store ++ "/probe")) testFn
@@ -39,7 +43,7 @@ cantor.tests.testrun = do
       cantor.TargetSpec.TargetSpec
         fnLabel []
         (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
-        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn (cantor.ArtifactRef.SourceRef "t/test-input.txt") cantor.platform)))
+        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn [("in", cantor.ArtifactRef.SourceRef "t/test-input.txt")] ["out"] cantor.platform)))
     fnTargets = Map.insert "//t:fn" fnTarget targets
     script "test-input.txt" "hello"
     p = cantor.Label.Label "//t:pass"

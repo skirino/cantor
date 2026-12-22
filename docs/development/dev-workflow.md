@@ -24,6 +24,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | `scripts/test/e2e.sh` | Actually builds and checks the cases under `test/e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([test/e2e/README.md](../../test/e2e/README.md)). |
 
 - UCM's version is pinned in `mise.toml`. If `ucm` is not on `PATH`, use `mise exec -- ucm`.
+- `scripts/dev.sh build` records the normalized build-time release in `.cantor-dev/bin/.ucm-release` and rebuilds bundles when that release changes. The launcher and test scripts export it as `CANTOR_UCM_RELEASE`; export the same sidecar value when starting `cantor-worker` directly. It is required lazily for Function publication/execution, not for non-Function work, and is never inferred with an execution-time `PATH` fallback.
 - The environment variable `CANTOR_DEV` changes the location of `.cantor-dev/`.
 
 ## Rules
@@ -39,6 +40,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ```text
 export CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker
+export CANTOR_UCM_RELEASE="$(cat .cantor-dev/bin/.ucm-release)" # exact UCM release used for the bundles
 export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # UCM codebase holding cantor's definitions
 export CANTOR_LIB_DIR=src                              # sources of cantor's library (used for the bundle cache key)
 .cantor-dev/bin/cantor build //hello:shout   # launcher. The main binary is cantor-bin. Exit status: design/execution/cli.md
@@ -60,7 +62,7 @@ On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) con
 | `scripts/test/linux_worker_test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
 | `CANTOR_E2E_LINUX=1 scripts/test/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`test/e2e/hello-linux/env`). |
 
-The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `scripts/test/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
+The base image pins its own Linux UCM release, verifies the token reported by `ucm version` while building, and exports it through image `ENV CANTOR_UCM_RELEASE`. Do not pass the host macOS `CANTOR_UCM_RELEASE` into the Linux worker. The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `scripts/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `scripts/test/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
 
 ## Packaging
 

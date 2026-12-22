@@ -20,6 +20,21 @@ else
   UCM=(mise exec -- ucm)
 fi
 
+# Capture the runtime identity at build time; workers must not rediscover UCM from PATH when they execute.
+ucm_release() {
+  local release
+  release="$("${UCM[@]}" version 2>/dev/null | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+  case "$release" in
+    ""|*[[:space:],]*) echo "dev.sh: cannot determine a valid UCM release from '${UCM[*]} version'" >&2; return 1 ;;
+  esac
+  printf '%s\n' "$release"
+}
+
+write_ucm_release() {
+  printf '%s\n' "$CANTOR_UCM_RELEASE" > "$DEV/bin/.ucm-release.tmp.$$"
+  mv -f "$DEV/bin/.ucm-release.tmp.$$" "$DEV/bin/.ucm-release"
+}
+
 # Guard against hung transcripts (e.g. a test that blocks on a pipe) with the shared process-tree runner.
 source "$ROOT/scripts/lib/proc.sh"
 
@@ -255,10 +270,12 @@ cmd_sync() {
   echo "$want" > "$stamp"
 }
 
-# The bundles depend on src/*.u only (not on test/), and `ucm bundle` takes about 40 s each, so a stamp
-# of the sources lets the many scripts that call `dev.sh build` (ci.sh runs it seven times) skip it.
+# The bundles depend on src/*.u only (not on test/) and on the UCM release, and `ucm bundle` takes about
+# 40 s each, so a stamp lets the many scripts that call `dev.sh build` (ci.sh runs it seven times) skip it.
 cmd_build() {
   cmd_sync
+  CANTOR_UCM_RELEASE="$(ucm_release)"
+  export CANTOR_UCM_RELEASE
   mkdir -p "$DEV/bin"
   # not rewritten when it is the same: scripts that run in parallel execute this file while they call build
   if ! cmp -s "$ROOT/scripts/cantor-launcher.sh" "$DEV/bin/cantor"; then
@@ -266,8 +283,9 @@ cmd_build() {
     chmod +x "$DEV/bin/cantor"
   fi
   local stamp="$DEV/bin/.built" want
-  want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)"
+  want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)-ucm=$CANTOR_UCM_RELEASE"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
+    write_ucm_release
     echo "built: $DEV/bin (up to date)"
     return 0
   fi
@@ -282,6 +300,7 @@ cmd_build() {
     (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
     echo "built: $DEV/bin/cantor-worker"
   fi
+  write_ucm_release
   echo "$want" > "$stamp"
 }
 

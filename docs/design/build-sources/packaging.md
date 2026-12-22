@@ -22,11 +22,12 @@ The version is `cantor.version` in `src/00_smoke.u`. Only the platform it was bu
 
 When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
-1. finds UCM (`CANTOR_UCM` or the `ucm` on the PATH) and checks that its version is the one in `share/VERSION`; otherwise it exits with status 2 ("cantor X needs UCM Y"). The user does not choose the UCM version: it follows the cantor-build version;
-2. on first use copies `share/codebase` to `${XDG_CACHE_HOME:-~/.cache}/cantor/<version>/codebase`, a writable codebase for the frontend (library installs go there; see [rule-libraries](rule-libraries.md));
-3. sets `CANTOR_WORKER_BIN`, `CANTOR_LIB_DIR` and `CANTOR_FRONTEND_CODEBASE` unless the caller set them.
+1. finds UCM (`CANTOR_UCM` or the `ucm` on the PATH) and checks that its release token (`release/2.0.2` in `ucm version: release/2.0.2 (...)`) is the non-empty, comma-and-whitespace-free one in `share/VERSION`; otherwise it exits with status 2 ("cantor X needs UCM Y"). The user does not choose the UCM version: it follows the cantor-build version;
+2. exports that validated token as `CANTOR_UCM_RELEASE`, replacing any inherited value. Function publication and execution consume this build metadata and do not probe for UCM on `PATH` to reconstruct it;
+3. on first use copies `share/codebase` to `${XDG_CACHE_HOME:-~/.cache}/cantor/<version>/codebase`, a writable codebase for the frontend (library installs go there; see [rule-libraries](rule-libraries.md));
+4. sets `CANTOR_WORKER_BIN`, `CANTOR_LIB_DIR` and `CANTOR_FRONTEND_CODEBASE` unless the caller set them.
 
-The development layout (binaries side by side, variables set by `scripts/test/e2e.sh`) is unchanged.
+`scripts/package.sh` takes the release from `scripts/dev.sh`'s `.ucm-release` sidecar for the exact bundles being packaged. `scripts/dev.sh` validates and captures the token during `build`, includes it in the build stamp so a UCM change rebuilds the bundles, exports it to unit tests, and writes it to `<dev>/bin/.ucm-release`. The development launcher and integration scripts read this file; no execution-time UCM discovery supplies runtime identity. A missing sidecar or variable does not prevent non-Function builds and tests.
 
 ## The pin
 

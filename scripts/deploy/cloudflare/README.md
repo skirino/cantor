@@ -24,6 +24,8 @@ export CANTOR_S3_SECRET_KEY="$(terraform output -raw CANTOR_S3_SECRET_KEY)"
 export CANTOR_S3_REGION=auto
 ```
 
+An externally started `cantor-worker` also needs `CANTOR_UCM_RELEASE`: set it from the `ucm` line in the **worker installation's own** `share/VERSION` (or from `.ucm-release` beside a development build), not from the build tool host. Function Actions require this metadata and perform no `PATH`-based UCM discovery at execution time; non-Function work does not. See [External worker runtime identity](../../../docs/design/distribution/broker.md#external-worker-runtime-identity) for startup examples and the Linux container rule.
+
 Remove everything with one command: `terraform destroy` (the bucket is deleted together with its objects: `force_destroy`; it is a cache, everything in it is rebuilt by the next build).
 
 ## The token that runs Terraform

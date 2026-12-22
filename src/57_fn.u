@@ -1,7 +1,7 @@
 use lib.base
 
--- A Unison function as an Action. The function `Text -> [Text]` and its code closure are published
--- as one object in unison-objects/, and an Action names that object by its content digest.
+-- A Unison function as an Action. The function and its code closure are published as one object in
+-- unison-objects/, and an Action names that object and the runtime contract by content digest.
 -- Execution is deliberately outside the worker: the serialized value and code are not a type or effect
 -- security boundary (docs/spec/execution/action-semantics.md).
 
@@ -9,15 +9,31 @@ cantor.fn.marker : Text
 cantor.fn.marker = "cantor:fn"
 
 cantor.fn.tag : Bytes
-cantor.fn.tag = Text.toUtf8 "cantor-fn-text-to-lines-v1"
+cantor.fn.tag = Text.toUtf8 "cantor-fn-byte-file-map-v1"
 
-cantor.fn.publish : cantor.Store -> (Text -> [Text]) ->{IO, Exception} cantor.Digest
+cantor.fn.publish : cantor.Store -> (Map Text Bytes -> Either Text (Map Text Bytes)) ->{IO, Exception} cantor.Digest
 cantor.fn.publish store f = cantor.uo.publishClosure store cantor.fn.tag f
 
 -- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
 -- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
-cantor.fn.action : (Text -> [Text]) -> cantor.ArtifactRef -> Text -> cantor.ActionSpec
-cantor.fn.action f input platform = cantor.ActionSpec.FunctionAction (cantor.uo.digest cantor.fn.tag f) f input platform
+cantor.fn.action : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [(Text, cantor.ArtifactRef)] -> [Text] -> Text -> cantor.ActionSpec
+cantor.fn.action f inputs outputs platform = cantor.ActionSpec.FunctionAction (cantor.uo.digest cantor.fn.tag f) f inputs outputs platform
+
+-- Runtime identity is trusted launcher/build metadata, never a value supplied by a BUILD file.
+-- In particular, execution does not silently fall back to whichever ucm happens to be on PATH.
+cantor.fn.runtimeIdFor : Text ->{Exception} Text
+cantor.fn.runtimeIdFor release =
+  invalid = release == "" || List.any (s -> Text.contains s release) [",", " ", "\t", "\n", "\r"]
+  if invalid then cantor.fail "CANTOR_UCM_RELEASE must be a non-empty UCM release token without commas or whitespace"
+  else
+    "cantor-fn-runtime-v1,abi=byte-file-map-v1,ucm=" ++ release
+      ++ ",value=v4,code=v4,cantor=" ++ cantor.version
+
+cantor.fn.runtimeId : '{IO, Exception} Text
+cantor.fn.runtimeId = do
+  match IO.getEnv.impl "CANTOR_UCM_RELEASE" with
+    Right release -> cantor.fn.runtimeIdFor release
+    Left _ -> cantor.fail "Function Actions require CANTOR_UCM_RELEASE from the cantor launcher or worker environment"
 
 -- Successful publication is shared by all Actions prepared with one Publisher. The lock also keeps
 -- accidental concurrent preparation from walking and writing the same closure twice.
@@ -29,7 +45,7 @@ cantor.fn.Publisher.new store = cantor.fn.Publisher.Publisher store (MVar.new Ma
 cantor.fn.publishAction : cantor.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
 cantor.fn.publishAction publisher action = match (publisher, action) with
   (_, cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _) -> action
-  (cantor.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f input platform) ->
+  (cantor.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f inputs outputs platform) ->
     declaration = cantor.uo.digest cantor.fn.tag f
     if cantor.Digest.toHex declaration != cantor.Digest.toHex expected then
       cantor.fail "internal error: function declaration ID does not match its function"
@@ -40,7 +56,8 @@ cantor.fn.publishAction publisher action = match (publisher, action) with
         None ->
           digest = cantor.fn.publish store f
           (Map.insert hex digest published, digest))
-      cantor.fn.spec actual input platform
+      runtime = cantor.fn.runtimeId()
+      cantor.fn.spec runtime actual inputs outputs platform
 
 cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
 cantor.fn.publishTarget publisher = cases cantor.TargetSpec.TargetSpec label deps action defaults test ->
@@ -54,10 +71,57 @@ cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) wi
   Right b -> cantor.Digest.Digest b
   Left _ -> cantor.fail ("not a digest: " ++ hex)
 
--- The Action form: argv = [marker, hex digest of the published function]; input "in", output "out".
-cantor.fn.spec : cantor.Digest -> cantor.ArtifactRef -> Text -> cantor.ActionSpec
-cantor.fn.spec fnDigest input platform =
-  cantor.ActionSpec.ActionSpec [cantor.fn.marker, cantor.Digest.toHex fnDigest] [("in", input)] ["out"] [] platform false 60
+-- The erased Action is data. Runtime identity precedes the closure reference so a differently keyed
+-- runtime can never silently interpret the same packed value with its own codec.
+cantor.fn.spec : Text -> cantor.Digest -> [(Text, cantor.ArtifactRef)] -> [Text] -> Text -> cantor.ActionSpec
+cantor.fn.spec runtime fnDigest inputs outputs platform =
+  cantor.ActionSpec.ActionSpec [cantor.fn.marker, runtime, cantor.Digest.toHex fnDigest] inputs outputs [] platform false 60
+
+-- Internal worker-child protocol. It is a strict canonical byte stream rather than a Unison value:
+-- loading a serialized Map in the parent would put repository-controlled decoding in the worker.
+cantor.fn.inputMagic : Text
+cantor.fn.inputMagic = "cantor-fn-byte-inputs-v1"
+
+cantor.fn.resultMagic : Text
+cantor.fn.resultMagic = "cantor-fn-byte-result-v1"
+
+cantor.fn.encodeMap : Map Text Bytes -> Bytes
+cantor.fn.encodeMap m = cantor.canon.list (cases (path, bytes) -> cantor.canon.text path Bytes.++ cantor.canon.bytes bytes) (Map.toList m)
+
+cantor.fn.decodeMap : Bytes ->{Exception} (Map Text Bytes, Bytes)
+cantor.fn.decodeMap bytes =
+  (entries, rest) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readBytes) bytes
+  (Map.fromList entries, rest)
+
+cantor.fn.encodeInputs : Map Text Bytes -> Bytes
+cantor.fn.encodeInputs inputs = cantor.canon.text cantor.fn.inputMagic Bytes.++ cantor.fn.encodeMap inputs
+
+cantor.fn.decodeInputs : Bytes ->{Exception} Map Text Bytes
+cantor.fn.decodeInputs bytes =
+  (magic, rest) = cantor.codec.readText bytes
+  if magic != cantor.fn.inputMagic then cantor.fail "function child: bad input protocol"
+  else
+    (inputs, trailing) = cantor.fn.decodeMap rest
+    if Bytes.size trailing != 0 then cantor.fail "function child: trailing input data" else inputs
+
+cantor.fn.encodeResult : Either Text (Map Text Bytes) -> Bytes
+cantor.fn.encodeResult = cases
+  Left message -> cantor.canon.text cantor.fn.resultMagic Bytes.++ cantor.canon.text "left" Bytes.++ cantor.canon.text message
+  Right outputs -> cantor.canon.text cantor.fn.resultMagic Bytes.++ cantor.canon.text "right" Bytes.++ cantor.fn.encodeMap outputs
+
+cantor.fn.decodeResult : Bytes ->{Exception} Either Text (Map Text Bytes)
+cantor.fn.decodeResult bytes =
+  (magic, r0) = cantor.codec.readText bytes
+  if magic != cantor.fn.resultMagic then cantor.fail "function child: bad result protocol"
+  else
+    (tag, r1) = cantor.codec.readText r0
+    if tag == "left" then
+      (message, trailing) = cantor.codec.readText r1
+      if Bytes.size trailing != 0 then cantor.fail "function child: trailing failure data" else Left message
+    else if tag == "right" then
+      (outputs, trailing) = cantor.fn.decodeMap r1
+      if Bytes.size trailing != 0 then cantor.fail "function child: trailing output data" else Right outputs
+    else cantor.fail "function child: unknown result tag"
 
 -- The installed worker path is available in embedded/unit-test processes too. A directly started
 -- worker without that setting discovers its own path through /proc (Linux) or ps (macOS).
@@ -87,14 +151,16 @@ cantor.fn.stage source destination expected =
       else
         -- Deserialize and install before exposing the destination. Copying the verified bytes avoids
         -- making code serialization after Code.cache_ part of the staging identity.
-        f : Text -> [Text]
+        f : Map Text Bytes -> Either Text (Map Text Bytes)
         f = cantor.uo.loadClosure cantor.fn.tag bytes
         cantor.uo.put destination expected bytes
 
--- Runs the function from an already staged local store, reading `inPath` and writing `outPath`.
+-- Runs the function from an already staged local store. Exact input and output bytes cross a private
+-- file protocol; the worker materializes only declared entries from a successful Right result.
 cantor.fn.runFile : cantor.Store -> Text -> Text -> Text ->{IO, Exception} ()
-cantor.fn.runFile store hex inPath outPath =
-  f : Text -> [Text]
+cantor.fn.runFile store hex inputPath resultPath =
+  f : Map Text Bytes -> Either Text (Map Text Bytes)
   f = cantor.uo.load store cantor.fn.tag (cantor.fn.digestOfHex hex)
-  lines = f (Text.fromUtf8 (FilePath.readFile (FilePath inPath)))
-  FilePath.writeFileUtf8 (FilePath outPath) (Text.join "\n" lines ++ "\n")
+  inputs = cantor.fn.decodeInputs (FilePath.readFile (FilePath inputPath))
+  result = f inputs
+  FilePath.writeFile (FilePath resultPath) (cantor.fn.encodeResult result)

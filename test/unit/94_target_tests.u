@@ -18,16 +18,23 @@ cantor.tests.target = do
   loner = cantor.Target.new (cantor.Label.Label "//p:loner") [] (action ["/usr/bin/true"] [("src", cantor.ArtifactRef.SourceRef "p/in.txt")] []) [] None ()
   depsOf = cases cantor.TargetSpec.TargetSpec _ ds _ _ _ -> List.map cantor.label.text ds
   selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.TestInfo (action ["/bin/sh"] [("prog", cantor.ArtifactRef.OutputRef greeter "prog")] []))) ()
-  fnUser = cantor.Target.new other [] (cantor.fn.action (t -> [t]) (cantor.Target.output g "w.txt") cantor.platform) ["out"] None ()
-  retainedFn = match cantor.target.action (cantor.Target.erase fnUser) with
-    cantor.ActionSpec.FunctionAction _ _ _ _ -> true
+  fnIdentity = _ -> Right Map.empty
+  fnDeclaration = cantor.fn.action fnIdentity [("in", cantor.Target.output g "w.txt"), ("again", cantor.Target.output g "w.txt")] ["out", "extra"] cantor.platform
+  fnUser = cantor.Target.new other [] fnDeclaration ["out", "extra"] None ()
+  erasedFn = cantor.Target.erase fnUser
+  retainedFn = match cantor.target.action erasedFn with
+    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> true
     _ -> false
+  fnQueryPreserved =
+    Text.join "," (List.map at1 (cantor.query.actionInputs (cantor.target.action erasedFn))) == "in,again"
+      && Text.join "," (cantor.query.actionOutputs (cantor.target.action erasedFn)) == "out,extra"
   [ check "the public information is an ordinary value" (wordOf g == "hi")
   , check "erase gives the TargetSpec the engine uses" (cantor.label.text (cantor.target.label (cantor.Target.erase g)) == "//p:greeter")
   , check "an input that is an output of another target adds the dependency, once" (Text.join "," (depsOf (cantor.Target.spec user)) == "//p:greeter,//p:other")
   , check "a source input adds no dependency" (List.isEmpty (depsOf (cantor.Target.spec loner)))
   , check "a test that uses the target's own output does not make it depend on itself" (List.isEmpty (depsOf (cantor.Target.spec selfTest)))
   , check "the public information of another target is kept" (cantor.Target.info user == 7)
-  , check "a function Action input adds its target dependency" (Text.join "," (depsOf (cantor.Target.spec fnUser)) == "//p:greeter")
+  , check "function Action inputs add their target dependency, once" (Text.join "," (depsOf (cantor.Target.spec fnUser)) == "//p:greeter")
+  , check "Function input/output queries retain all declared paths" fnQueryPreserved
   , check "erasing public information retains the function declaration for publication" retainedFn
   ]

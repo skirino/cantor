@@ -52,10 +52,18 @@ workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > out.txt" false
 
 -- Also exercises the isolated loader/executor children and their read-only bubblewrap mounts.
 fnPackage = cantor.dsl.package "l"
+fnUppercase : Map Text Bytes -> Either Text (Map Text Bytes)
+fnUppercase inputs = match Map.get "in" inputs with
+  None -> Left "missing input: in"
+  Some bytes -> match catch do Text.fromUtf8 bytes with
+    Left _ -> Left "input is not UTF-8"
+    Right text ->
+      lines = List.map Text.toUppercase (Text.split ?\n text)
+      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
 fnUpper =
-  cantor.dsl.function fnPackage "fn-upper"
-    (t -> List.map Text.toUppercase (Text.split ?\n t))
-    (cantor.dsl.src fnPackage "fn-input.txt")
+  cantor.dsl.function fnPackage "fn-upper" fnUppercase
+    [("in", cantor.dsl.src fnPackage "fn-input.txt")]
+    ["out"]
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
 targets _ = [os, hostOs, mixed, isolated, workdir, fnUpper]

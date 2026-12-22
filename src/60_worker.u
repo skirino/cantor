@@ -291,32 +291,79 @@ cantor.worker.functionWrapper sandbox executable readOnlyRelative readPaths netw
     cantor.bwrap.exe +: args
   else []
 
+-- Prepare exact regular-file input bytes in the parent; the untrusted child never supplies a decoder
+-- or value to this process. Tree inputs need their own ABI and are rejected rather than flattened.
+cantor.worker.functionInputMap : Text -> [(Text, cantor.Digest)] ->{IO, Exception} Map Text Bytes
+cantor.worker.functionInputMap sandbox inputs =
+  go remaining acc = match remaining with
+    [] -> acc
+    (path, digest) +: rest ->
+      if cantor.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
+      else
+        rel = cantor.worker.checkPath path
+        bytes = FilePath.readFile (FilePath (sandbox ++ "/" ++ rel))
+        go rest (Map.insert path bytes acc)
+  go inputs Map.empty
+
+-- Only an exact declared-path match can reach the filesystem. In particular an undeclared absolute
+-- path or one containing .. is discarded without ever being passed to checkPath or a file operation.
+cantor.worker.functionOutputs : Text -> [Text] -> Map Text Bytes ->{IO, Exception} ()
+cantor.worker.functionOutputs sandbox outputs returned =
+  write path = match Map.get path returned with
+    None -> ()
+    Some bytes ->
+      full = sandbox ++ "/" ++ cantor.worker.checkPath path
+      cantor.worker.rmrf full
+      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+      FilePath.writeFile (FilePath full) bytes
+  List.foreach write outputs
+
 -- Loads a closure into an Action-local store, then applies it from that store without the original
 -- store or network. Both children have a 1 GiB runtime heap and share one timeout/cancellation scope.
 cantor.worker.executeFunction :
-  cantor.Store -> Text -> Text -> [(Text, cantor.Digest)] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunction store hex visible inputs env sandbox timeout cancel =
-  executable = cantor.fn.workerExecutable()
-  sourceRoot = cantor.fs.realpath (cantor.Store.root store)
-  stagedRoot = visible ++ "/.fn-store"
-  inputPath = visible ++ "/in"
-  outputPath = visible ++ "/out"
-  -- GHCRTS, unlike +RTS ... -RTS arguments, does not leak into the worker's IO.getArgs CLI parser.
-  -- Reserved Action variables cannot replace the runtime limit or the source store's loader settings.
-  limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
-  remote = Optional.isSome (cantor.Store.remote store)
-  transport = if remote then cantor.worker.functionTransportEnv() else []
-  deadline = cantor.proc.deadlineAfter timeout
-  stageWrapper = cantor.worker.functionWrapper sandbox executable [] [sourceRoot] remote
-  stageArgv = [executable, "--stage-fn", sourceRoot, stagedRoot, hex]
-  staged = cantor.proc.runCancellableUntil stageWrapper stageArgv (limitedEnv ++ transport) sandbox deadline cancel
-  match staged with
-    cantor.ProcOutcome.ProcOutcome 0 out err ->
-      runWrapper = cantor.worker.functionWrapper sandbox executable (List.map (cases (p, _) -> p) inputs ++ [".fn-store"]) [] false
-      runArgv = [executable, "--run-fn", stagedRoot, hex, inputPath, outputPath]
-      outcome = cantor.proc.runCancellableUntil runWrapper runArgv limitedEnv sandbox deadline cancel
-      match outcome with cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
-    cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
+  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFunction store requestedRuntime hex visible inputs outputs env sandbox timeout cancel =
+  actualRuntime = cantor.fn.runtimeId()
+  if actualRuntime != requestedRuntime then
+    (1, Bytes.empty, Text.toUtf8 ("Function Action runtime mismatch: requested " ++ requestedRuntime ++ ", worker provides " ++ actualRuntime ++ "\n"))
+  else
+    prepared = catch do cantor.worker.functionInputMap sandbox inputs
+    match prepared with
+      Left f -> (1, Bytes.empty, Text.toUtf8 (cantor.failureText f ++ "\n"))
+      Right inputMap ->
+        executable = cantor.fn.workerExecutable()
+        sourceRoot = cantor.fs.realpath (cantor.Store.root store)
+        stagedRoot = visible ++ "/.fn-store"
+        inputPath = visible ++ "/.fn-inputs"
+        resultPath = visible ++ "/.fn-result"
+        hostResultPath = sandbox ++ "/.fn-result"
+        FilePath.writeFile (FilePath (sandbox ++ "/.fn-inputs")) (cantor.fn.encodeInputs inputMap)
+        -- GHCRTS, unlike +RTS ... -RTS arguments, does not leak into the worker's IO.getArgs CLI parser.
+        -- Reserved Action variables cannot replace the runtime limit or the source store's loader settings.
+        limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
+        remote = Optional.isSome (cantor.Store.remote store)
+        transport = if remote then cantor.worker.functionTransportEnv() else []
+        deadline = cantor.proc.deadlineAfter timeout
+        stageWrapper = cantor.worker.functionWrapper sandbox executable [] [sourceRoot] remote
+        stageArgv = [executable, "--stage-fn", sourceRoot, stagedRoot, hex]
+        staged = cantor.proc.runCancellableUntil stageWrapper stageArgv (limitedEnv ++ transport) sandbox deadline cancel
+        outcome = match staged with
+          cantor.ProcOutcome.ProcOutcome 0 out err ->
+            runWrapper = cantor.worker.functionWrapper sandbox executable (List.map (cases (p, _) -> p) inputs ++ [".fn-store", ".fn-inputs"]) [] false
+            runArgv = [executable, "--run-fn", stagedRoot, hex, inputPath, resultPath]
+            cantor.proc.runCancellableUntil runWrapper runArgv limitedEnv sandbox deadline cancel
+          other -> other
+        match outcome with
+          cantor.ProcOutcome.ProcOutcome code out err ->
+            if code != 0 then (code, out, err)
+            else
+              decoded = catch do cantor.fn.decodeResult (FilePath.readFile (FilePath hostResultPath))
+              match decoded with
+                Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.failureText f ++ "\n"))
+                Right (Left message) -> (1, out, err Bytes.++ Text.toUtf8 (message ++ "\n"))
+                Right (Right returned) ->
+                  cantor.worker.functionOutputs sandbox outputs returned
+                  (0, out, err)
 
 -- A built-in fetch is privileged worker code, but runs in its own process group so cancellation and
 -- the Action deadline also interrupt blocking DNS, socket/TLS I/O, teardown, and hashing. The child
@@ -373,8 +420,10 @@ cantor.worker.executeCancellable store cancel = cases
       (code, out, err) = match argv with
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
-        [marker, hex] | marker == cantor.fn.marker ->
-          cantor.worker.executeFunction store hex visible inputs fullEnv sandbox timeout cancel
+        [marker, runtime, hex] | marker == cantor.fn.marker ->
+          cantor.worker.executeFunction store runtime hex visible inputs outputs fullEnv sandbox timeout cancel
+        marker +: _ | marker == cantor.fn.marker ->
+          (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
         _ -> match cantor.proc.runCancellable wrapper argv fullEnv sandbox timeout cancel with
           cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
       outD = cantor.cas.put store out

@@ -14,7 +14,7 @@ cantor.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
 cantor.ActionSpec.upstream action =
   inputs = match action with
     cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
-    cantor.ActionSpec.FunctionAction _ _ input _ -> [("in", input)]
+    cantor.ActionSpec.FunctionAction _ _ inputs _ _ -> inputs
   texts = List.filterMap (cases (_, ref) -> match ref with
     cantor.ArtifactRef.OutputRef (cantor.Label.Label t) _ -> Some t
     cantor.ArtifactRef.SourceRef _ -> None) inputs

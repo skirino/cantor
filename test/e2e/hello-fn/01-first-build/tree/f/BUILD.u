@@ -1,10 +1,16 @@
 use lib.base
 use cantor.dsl
 
-shout : Text -> [Text]
-shout t = List.map Text.toUppercase (Text.split ?\n t)
+shout : Map Text Bytes -> Either Text (Map Text Bytes)
+shout inputs = match Map.get "in" inputs with
+  None -> Left "missing input: in"
+  Some bytes -> match catch do Text.fromUtf8 bytes with
+    Left _ -> Left "input is not UTF-8"
+    Right text ->
+      lines = List.map Text.toUppercase (Text.split ?\n text)
+      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
 
 targets = targetsOf [
-  function here "upper" shout (src here "input.txt"),
-  function here "again" shout (src here "input.txt")
+  function here "upper" shout [("in", src here "input.txt")] ["out"],
+  function here "again" shout [("in", src here "input.txt")] ["out"]
 ]

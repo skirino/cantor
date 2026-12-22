@@ -10,6 +10,8 @@ export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
 export CANTOR_LIB_DIR="$ROOT/src"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
+export CANTOR_UCM_RELEASE
 CANTOR="$DEV/bin/cantor"
 
 work="$(mktemp -d)"

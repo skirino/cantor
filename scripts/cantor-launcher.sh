@@ -5,11 +5,13 @@
 #
 # Two layouts:
 #   development  cantor, cantor-bin, cantor-broker, cantor-worker side by side (scripts/dev.sh build);
-#                the caller sets CANTOR_WORKER_BIN, CANTOR_FRONTEND_CODEBASE and CANTOR_LIB_DIR.
+#                the caller sets CANTOR_WORKER_BIN, CANTOR_FRONTEND_CODEBASE and CANTOR_LIB_DIR; the
+#                launcher reads CANTOR_UCM_RELEASE from the build's .ucm-release when present.
 #   installed    <root>/bin/cantor with <root>/libexec/*, <root>/lib/*.u, <root>/share/codebase and
 #                <root>/share/VERSION (scripts/package.sh). The launcher checks the UCM version, puts
 #                a writable copy of the frontend codebase in the user's cache on first use, and sets
-#                the variables above itself (unless the caller has set them).
+#                the variables above itself (unless the caller has set them). CANTOR_UCM_RELEASE is
+#                always the validated UCM release in share/VERSION.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bin="$here/cantor-bin"
@@ -66,9 +68,14 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     echo "cantor $version needs UCM $ucm_wanted on the PATH (or CANTOR_UCM)" >&2; exit 2
   fi
   ucm_found="$("$CANTOR_UCM" version 2>/dev/null | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+  case "$ucm_wanted" in
+    ""|*[[:space:],]*) echo "cantor $version has an invalid UCM release in $root/share/VERSION" >&2; exit 2 ;;
+  esac
   if [ "$ucm_found" != "$ucm_wanted" ]; then
     echo "cantor $version needs UCM $ucm_wanted, but $CANTOR_UCM is $ucm_found" >&2; exit 2
   fi
+  # Runtime identity comes from the artifact's validated build metadata, never from an execution-time probe.
+  export CANTOR_UCM_RELEASE="$ucm_wanted"
   export CANTOR_WORKER_BIN="${CANTOR_WORKER_BIN:-$root/libexec/cantor-worker}"
   export CANTOR_LIB_DIR="${CANTOR_LIB_DIR:-$root/lib}"
   if [ -z "${CANTOR_FRONTEND_CODEBASE:-}" ]; then
@@ -81,6 +88,13 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     fi
     export CANTOR_FRONTEND_CODEBASE="$cache/codebase"
   fi
+fi
+if [ "$bin" = "$here/cantor-bin" ] && [ -f "$here/.ucm-release" ]; then
+  ucm_release="$(cat "$here/.ucm-release")"
+  case "$ucm_release" in
+    ""|*[[:space:],]*) echo "cantor has an invalid UCM release in $here/.ucm-release" >&2; exit 2 ;;
+  esac
+  export CANTOR_UCM_RELEASE="$ucm_release"
 fi
 status_file="$(mktemp)"
 trap 'rm -f "$status_file"' EXIT

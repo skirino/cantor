@@ -168,7 +168,7 @@ cantor.engine.resolve config outputs action =
 cantor.engine.resolveRecording :
   cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolveRecording config record outputs = cases
-  cantor.ActionSpec.FunctionAction _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
+  cantor.ActionSpec.FunctionAction _ _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
   cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
     cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
     cantor.path.requireDistinct "the outputs of an Action" outs

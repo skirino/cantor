@@ -44,7 +44,12 @@ cantor.tests.frontend = do
   exhaustedOk = match exhausted with
     (1, "", _) -> TVar.readIO exhaustedCalls == 2
     _ -> false
-  fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.SourceRef "f/input.txt")
+  fnUpper inputs = match Map.get "in" inputs with
+    None -> Left "missing input: in"
+    Some bytes -> match catch do Text.fromUtf8 bytes with
+      Left _ -> Left "input is not UTF-8"
+      Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
+  fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" fnUpper [("in", cantor.ArtifactRef.SourceRef "f/input.txt")] ["out"]
   fnTargets = [fnTarget]
   fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   fnf c = fnTargets
@@ -79,7 +84,12 @@ cantor.tests.expansion = do
     runner action = cantor.worker.execute store action
     extra name = match cantor.fixture.shout with
       cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps a outs t
-    generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" (t -> [Text.toUppercase t]) (cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt")
+    generatedFn inputs = match Map.get "in" inputs with
+      None -> Left "missing input: in"
+      Some bytes -> match catch do Text.fromUtf8 bytes with
+        Left _ -> Left "input is not UTF-8"
+        Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
+    generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" generatedFn [("in", cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt")] ["out"]
     generatedLabel = cantor.target.label generated
     fn : Text -> [cantor.TargetSpec]
     fn text = List.map extra (Text.split ?, text) ++ [generated]

@@ -19,6 +19,8 @@ export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
 export CANTOR_LIB_DIR="$ROOT/src"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
+export CANTOR_UCM_RELEASE
 case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") platform=linux-arm64 ;; *) platform=linux-x86_64 ;; esac
 
 work="$(mktemp -d)"

@@ -29,6 +29,21 @@ build tool ◀──result(id, response)────────── broker �
 - **local pool**: The build tool starts `cantor-broker` and `-j N` `cantor-worker`s per required worker group as child processes (the broker uses the one in the same directory as `cantor-worker`). A Linux-container build has a target group and a build-tool host group. Before submitting a job, it asks the broker for the registered worker count of every expected platform id on a separate client connection (`workers <platform id>`, answered by `workers <count>`) until all N workers in each group have registered. This additive client control message does not change the worker protocol version; a broker that closes the connection instead of answering it is reported as a startup error. The retry limit is 120 seconds per group, including an unresponsive query; it is a startup failure bound, not the shorter no-worker timeout for an already queued job. A startup failure stops and reaps the broker and every worker that was started. The client's own in-flight limit is additionally capped at N across both groups, so `-j` remains a build-wide concurrency limit rather than allowing N Actions per platform. The broker exits when standard input is closed, and the workers exit when their connection to the broker is closed. Nothing is left behind even if the build tool terminates abnormally (running Actions also stop through the cancellation above).
 - Multiple threads can `call` at the same time (the client matches responses by id). Concurrent execution by multiple workers was confirmed by a test. The engine runs targets without dependencies concurrently ([Commands and exit status](../execution/cli.md)).
 
+## External worker runtime identity
+
+An operator starting `cantor-worker` separately must provide `CANTOR_UCM_RELEASE` in that worker's environment. Set it to the non-empty normalized release token of the UCM that built **that worker executable**, without forwarding the build tool's value. For an installed archive, obtain it from the worker's own `share/VERSION`; for example:
+
+```sh
+root=/opt/cantor-0.1.0
+export CANTOR_UCM_RELEASE="$(sed -n 's/^ucm //p' "$root/share/VERSION")"
+export CANTOR_WORKER_BIN="$root/libexec/cantor-worker"
+"$CANTOR_WORKER_BIN" /var/lib/cantor/worker-store broker.example:8080 linux-x86_64
+```
+
+For a development worker built by `scripts/dev.sh build`, use `export CANTOR_UCM_RELEASE="$(cat .cantor-dev/bin/.ucm-release)"` (or the corresponding `$CANTOR_DEV/bin/.ucm-release`). Integration tests do this before starting their standalone workers. The Linux worker image instead bakes its own pinned release into `ENV CANTOR_UCM_RELEASE` and verifies it against Linux `ucm version` during the image build; operators must not pass the macOS host release into that container.
+
+The worker reads the variable lazily when a Function Action needs its runtime identity, and rejects a mismatched identity explicitly. There is no execution-time fallback to `ucm version` from `PATH`. Consequently, starting a worker without the variable still permits non-Function work, but Function execution requires this metadata; publication by the build tool has the same requirement.
+
 ## Spike: the broker on workerd (`scripts/test/miniflare-broker/`)
 
 `scripts/test/miniflare-broker/broker.ts` is the same broker as a Worker plus one Durable Object, run locally on workerd through Miniflare (`node run.mjs` prints `listening <port>`; types are stripped by Node, so there is no build step). It speaks the protocol of this document with one change of transport: a **WebSocket** per connection, one binary message per frame (the TCP frame without its length prefix; the payload encoding is unchanged). Workers cannot accept raw TCP connections, which is why the transport is the protocol question that this spike settles.

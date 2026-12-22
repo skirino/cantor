@@ -22,12 +22,15 @@ check "killed by SIGTERM"           4 'kill -TERM $$'
 check "killed by SIGKILL"           4 'kill -KILL $$'
 check "crash without status is 1"   1 'exit 1'
 check "clean exit without status"   0 'exit 0'
+printf 'release/9.9\n' > "$dir/.ucm-release"
+check "development UCM release"     0 'test "$CANTOR_UCM_RELEASE" = release/9.9'
+rm "$dir/.ucm-release"
 
 # ---- a repository that pins another version (bazelisk-like) ----
 inst="$dir/inst"
 mkdir -p "$inst/bin" "$inst/libexec" "$inst/share" "$dir/home"
 cp "$ROOT/scripts/cantor-launcher.sh" "$inst/bin/cantor"
-printf '#!/usr/bin/env bash\necho "own cantor-bin"\n' > "$inst/libexec/cantor-bin"; chmod +x "$inst/libexec/cantor-bin"
+printf '#!/usr/bin/env bash\necho "own cantor-bin UCM_RELEASE=$CANTOR_UCM_RELEASE"\n' > "$inst/libexec/cantor-bin"; chmod +x "$inst/libexec/cantor-bin"
 printf 'cantor 1.0.0\nucm 9.9\n' > "$inst/share/VERSION"
 printf '#!/bin/sh\necho "ucm version: 9.9 (fake)"\n' > "$dir/ucm"; chmod +x "$dir/ucm"
 target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
@@ -49,6 +52,6 @@ out="$(run env CANTOR_DIST_URL="file://$dir/dist")"
 case "$out" in *"checksum"*"does not match"*) echo "ok: a download with a wrong checksum is refused" ;; *) echo "FAIL: checksum: $out" >&2; exit 1 ;; esac
 [ -z "$(ls "$dir/home/.cache/cantor/dist" 2>/dev/null)" ] || { echo "FAIL: a refused download was installed" >&2; exit 1; }
 printf 'version = "1.0.0"\n' > "$dir/repo/cantor.toml"
-out="$(run env CANTOR_DIST_URL="file://$dir/dist")"
-case "$out" in *"own cantor-bin"*) echo "ok: the installed version runs when it is the pinned one" ;; *) echo "FAIL: own: $out" >&2; exit 1 ;; esac
+out="$(run env CANTOR_DIST_URL="file://$dir/dist" CANTOR_UCM_RELEASE=untrusted)"
+case "$out" in *"own cantor-bin UCM_RELEASE=9.9"*) echo "ok: the installed version exports its validated UCM release" ;; *) echo "FAIL: own: $out" >&2; exit 1 ;; esac
 echo "LAUNCHER OK"

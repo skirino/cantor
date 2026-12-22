@@ -12,9 +12,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV="$(mktemp -d)"
 export CANTOR_DEV="$DEV" CANTOR_NO_TESTS=1
 "$ROOT/scripts/dev.sh" build >/dev/null
-if command -v ucm >/dev/null 2>&1; then UCM=(ucm); else UCM=(mise exec -- ucm); fi
 version="$(sed -n 's/^cantor.version = "\(.*\)"/\1/p' "$ROOT/src/00_smoke.u")"
-ucm_version="$("${UCM[@]}" version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+# Use the release captured for these exact bundles, not a second execution-time lookup.
+ucm_version="$(cat "$DEV/bin/.ucm-release")"
+case "$ucm_version" in
+  ""|*[[:space:],]*) echo "package.sh: invalid UCM release in $DEV/bin/.ucm-release" >&2; exit 1 ;;
+esac
 target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
 name="cantor-$version"
 out="${CANTOR_DIST:-$ROOT/dist}"

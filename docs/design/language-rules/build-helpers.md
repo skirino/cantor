@@ -11,7 +11,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
 | `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`src/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
-| `function here "n" f input` | a pure `Text -> [Text]` Action: it reads `input` as Text and writes the returned lines to `out` (`src/89_dsl_tools.u`) |
+| `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in and it returns either a diagnostic or output bytes by declared path (`src/89_dsl_tools.u`) |
 | `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the declared outputs |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
 | `copy (src p "in.txt") "out.txt"` | `/bin/cp`, with the input and the output |
@@ -48,7 +48,7 @@ The user-facing description is [Writing a BUILD.u](../../guide/build-files.md).
 
 `cantor.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
 
-The first vertical slice keeps `cantor.fn.action : (Text -> [Text]) -> ArtifactRef -> ActionSpec`, `fnAction f a`, and `function pkg name f a`; the replacement byte-file ABI below is decided in `cantor-hpvk` and implemented by `cantor-mvu1`.
+Function declaration helpers use the byte-file ABI below; the declaration remains pure and publication supplies its runtime identity.
 
 ### Decided byte-file ABI
 

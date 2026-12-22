@@ -4,6 +4,10 @@ FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b4
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git procps \
  && rm -rf /var/lib/apt/lists/*
+# The Linux runtime has its own identity: never inherit CANTOR_UCM_RELEASE from a macOS build host.
+ARG UCM_RELEASE=release/2.0.2
 ARG UCM_URL=https://github.com/unisonweb/unison/releases/download/release%2F2.0.2/ucm-linux-arm64.tar.gz
 RUN mkdir -p /opt/ucm && curl -fsSL "$UCM_URL" | tar -xz -C /opt/ucm \
- && ln -s /opt/ucm/ucm /usr/local/bin/ucm
+ && ln -s /opt/ucm/ucm /usr/local/bin/ucm \
+ && test "$(ucm version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')" = "$UCM_RELEASE"
+ENV CANTOR_UCM_RELEASE=${UCM_RELEASE}
