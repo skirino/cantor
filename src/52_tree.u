@@ -374,7 +374,8 @@ cantor.tree.put store dir =
   cantor.path.requireDistinct "a directory (a tree output or a source directory)" files
   packed = cantor.tree.pack.enabled store (List.size files)
   digestEntry = if packed then cantor.tree.entryDigestLocal store dir links else cantor.tree.entryDigest store dir links
-  entries = cantor.par.map (rel -> (rel, digestEntry rel)) files
+  -- Pack contents follow this list directly, so it must retain the manifest's global path order rather than the walk order.
+  entries = List.sortBy at1 (cantor.par.map (rel -> (rel, digestEntry rel)) files)
   bytes = cantor.tree.encode entries
   if packed then
     manifest = cantor.cas.putLocal store bytes

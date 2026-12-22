@@ -20,6 +20,7 @@ cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$
 trap cleanup EXIT
 mkdir -p "$work/pack"
 echo "# remote tree packs" > "$work/cantor.toml"
+# A sibling that sorts before a same-named directory distinguishes global manifest order from walk order.
 cat > "$work/pack/BUILD.u" <<'XEOF'
 use lib.base
 use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
@@ -32,7 +33,7 @@ treeTarget label format =
     (ActionSpec
       [ "/bin/sh"
       , "-c"
-      , "mkdir -p out/lib/deep out/small && i=0 && while [ $i -lt 40 ]; do echo $i > out/lib/deep/f$i.txt; i=$((i+1)); done && echo a > out/small/a.txt && echo b > out/small/b.txt && ln -s a.txt out/small/alias && echo tool > out/run.sh && chmod +x out/run.sh"
+      , "mkdir -p out/lib/deep out/small && i=0 && while [ $i -lt 40 ]; do echo $i > out/lib/deep/f$i.txt; i=$((i+1)); done && : > out/lib/deep.html && echo a > out/small/a.txt && echo b > out/small/b.txt && ln -s a.txt out/small/alias && echo tool > out/run.sh && chmod +x out/run.sh"
       ]
       []
       ["out"]
@@ -123,7 +124,7 @@ before=$(wc -l < "$work/s3.log")
 CANTOR_TREE_PACKS=1 CANTOR_STORE="$work/store-v1-b" "$DEV/bin/cantor" build //pack:legacy-pack > "$work/v1-b.out" 2>&1 || { cat "$work/v1-b.out"; exit 1; }
 tail -n "+$((before + 1))" "$work/s3.log" > "$work/v1-b.requests"
 grep -q '\[cached\]  //pack:legacy-pack' "$work/v1-b.out" || { echo "FAIL: v1 pack did not hit the cache" >&2; cat "$work/v1-b.out"; exit 1; }
-[ "$(cat cantor-out/pack/legacy-pack/out/lib/deep/f39.txt)" = 39 ] || { echo "FAIL: v1 pack was not restored" >&2; exit 1; }
+[ "$(cat cantor-out/pack/legacy-pack/out/lib/deep/f39.txt)" = 39 ] && [ -f cantor-out/pack/legacy-pack/out/lib/deep.html ] && [ ! -s cantor-out/pack/legacy-pack/out/lib/deep.html ] || { echo "FAIL: v1 pack was not restored" >&2; exit 1; }
 ! grep -q ' pack-chunks/' "$work/v1-b.requests" || { echo "FAIL: v1 restore unexpectedly fetched chunks" >&2; exit 1; }
 
 # A packed parent, packed child and unpacked tiny/small trees.
@@ -155,7 +156,7 @@ grep -q '^GET pack-chunks/.* 200$' "$work/pack-b.requests" || { echo "FAIL: no p
 ! grep -E "^(PUT|GET|HEAD) $blob10 " "$work/pack-b.requests" && ! grep -E "^(PUT|GET|HEAD) $blob7 " "$work/pack-b.requests" || { echo "FAIL: pack restore fetched individual members" >&2; exit 1; }
 [ "$(cat cantor-out/pack/file/got.txt)" = 3 ] && [ "$(cat cantor-out/pack/dir/got.txt)" = 4 ] && [ "$(cat cantor-out/pack/whole/got.txt)" = 5 ] || { echo "FAIL: wrong whole/subpath outputs" >&2; exit 1; }
 printf 'a\nb\na\n' | cmp -s - cantor-out/pack/small/got.txt || { echo "FAIL: wrong small-subpath output" >&2; exit 1; }
-[ "$(cat cantor-out/pack/packed/out/lib/deep/f39.txt)" = 39 ] && [ -x cantor-out/pack/packed/out/run.sh ] && [ "$(readlink cantor-out/pack/packed/out/small/alias)" = a.txt ] || { echo "FAIL: packed tree round trip changed contents/mode/link" >&2; exit 1; }
+[ "$(cat cantor-out/pack/packed/out/lib/deep/f39.txt)" = 39 ] && [ -f cantor-out/pack/packed/out/lib/deep.html ] && [ ! -s cantor-out/pack/packed/out/lib/deep.html ] && [ -x cantor-out/pack/packed/out/run.sh ] && [ "$(readlink cantor-out/pack/packed/out/small/alias)" = a.txt ] || { echo "FAIL: packed tree round trip changed contents/mode/link" >&2; exit 1; }
 [ "$(cat cantor-out/pack/tiny/out/two)" = two ] || { echo "FAIL: tiny tree did not round trip" >&2; exit 1; }
 
 # Even a correctly content-addressed chunk must not bypass the manifest's per-member verification.
