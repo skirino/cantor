@@ -8,7 +8,7 @@ This spec defines the stable representation of `ActionSpec` used for the key of 
 
 The authoritative source is [the structure of `ActionSpec`](../execution/action-semantics.md) for the Action Cache and external execution.
 
-The key is built from the command, the inputs (resolved to content digests), the toolchain, the platform, the network access policy, the execution policy, the Action protocol version, and so on. Which items go into the key is decided by the following rule. The content digests of the inputs are determined only after the upstream Actions complete, so the key is computed after all inputs are determined. It is not computed at graph freezing. For long-term storage, the canonical digest of a stable `ActionSpec` is used, not the opaque object used for Unison's higher-level value transport.
+The key is built from the command, the inputs (resolved to content digests), the toolchain, the platform, the network access policy, the execution policy, the Action protocol version, and so on. Which items go into the key is decided by the following rule. Input content digests, and therefore the key, become computable when every actual input Artifact is ready. A final output becomes ready on producer success, while a declared early regular-file output can become ready independently before that completion. The key is not computed at graph freezing. For long-term storage, the canonical digest of a stable `ActionSpec` is used, not the opaque object used for Unison's higher-level value transport.
 
 ## Items in the key
 
@@ -18,7 +18,7 @@ The key is built from the command, the inputs (resolved to content digests), the
 | --- | --- |
 | command argv | timeout |
 | inputs (resolved to content digests) | resource requests such as CPU and memory |
-| declared output paths / ArtifactTree | worker / broker selection, routing |
+| declared output paths / ArtifactTree and eligibility of regular files for early publication | worker / broker selection, routing |
 | environment (variables passed to the Action), cwd | |
 | platform (the configuration's target, or the host for a host-pinned Action) and the identifier of the [base environment](../execution/platform.md#base-environment) | |
 | network access policy | |
@@ -28,6 +28,16 @@ The key is built from the command, the inputs (resolved to content digests), the
 - Changing the timeout does not change the key. A result that failed by timeout is [not cached](#results-that-are-cached), so a re-run with a longer timeout never returns an old failure result.
 - Even if the resource amounts or the worker the Action is placed on change, the Action guarantees that the result does not change. An Action whose result depends on resource amounts declares that difference as a command or environment and reflects it in the key.
 - The platform is also treated as part of the worker requirements, but it goes into the key because it changes the result. For the other worker requirements, whether they go into the key is decided by the rule above.
+
+### Early outputs
+
+The `ActionSpec` identifies which declared regular-file outputs may become ready before Action completion. Eligible output paths and eligibility semantics are part of the Action's meaning and therefore of its key. An early ready Artifact supplies its digest as an ordinary resolved input to dependent Actions. Dependent input readiness, not upstream Action completion, determines when their Action key can be computed.
+
+Publishing an early Artifact does not publish an `ActionResult` or a producer Action Cache entry. Only the complete final successful result, including all outputs and logs and reconciliation of every early digest, is cached for the producer. There are no partial or producer-success-independent producer entries.
+
+A dependent successful Action Cache entry is keyed by its complete immutable input snapshot. It may remain valid even if an upstream producer subsequently fails: its entry records execution over immutable inputs, not certification of every upstream target outcome. That cached Action success does not bypass the [final target and build-result gates](../execution/scheduling.md#artifact-readiness-action-completion-and-final-outcomes).
+
+See [design: early outputs](../../design/execution/early-outputs.md) for the execution forms.
 
 ## Results that are cached
 

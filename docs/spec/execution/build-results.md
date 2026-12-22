@@ -31,6 +31,14 @@ With remote execution, outputs are in the CAS.
 - By default, starting new Actions is stopped when a failure is detected. How running Actions are handled (wait for completion or cancel) is left as an abnormal-case issue in [scheduling](scheduling.md).
 - A **keep-going** mode may be provided that continues the parts without dependency relationships as far as possible and collects all failures. With keep-going, targets that depend on a failed Action cannot be built, and this is reported.
 
+## Results before final Action success
+
+An [early output](action-semantics.md#early-output-publication) is not a successful build or target result. Even though a dependent Action can already use its immutable bytes, default-output materialization waits for final success of all relevant producing targets. A dependent target also does not become successful until every upstream target whose early output it used has succeeded. Its tests do not run before those upstream outcomes are successful. Final reports and logs retain the distinction between Action readiness, Action completion, and target completion.
+
+If the producer later fails, the build follows ordinary fail-fast or keep-going policy. A dependent Action that has already run is not retroactively changed, and its valid cache entry is retained, but that Action's success does not make its target, its tests, materialization, or the build successful. Cancellation likewise makes no result successful merely because an early Artifact was accepted; already completed ordinary cache entries remain governed by their own keys.
+
+See [design: early outputs](../../design/execution/early-outputs.md).
+
 ## Errors during plan construction
 
 Errors that occur before Actions (typecheck of `BUILD.u`, target instantiation, graph validation, invalid results returned by discovery or dynamic expansion) are handled under the same rules as Action failures.

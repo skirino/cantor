@@ -90,9 +90,10 @@ execution    : shared early-event stream and final ActionResult
 6. Even after its Action succeeds, a dependent target's final success waits for final success of the
    upstream targets whose early readiness it used. A late upstream failure prevents successful target
    outcomes, tests, default-output materialization, and successful build completion.
-7. Provider construction, dynamic graph expansion, producer progress (`[ran]`/`[cached]` success), and
-   producer Action Cache publication remain final-result operations. Final-only graph mutation avoids
-   partially installing a graph after an early expansion Artifact is published.
+7. Provider evaluation whose value depends on generated content, dynamic graph expansion, producer
+   progress (`[ran]`/`[cached]` success), and producer Action Cache publication remain final-result
+   operations. Final-only graph mutation avoids partially installing a graph after an early expansion
+   Artifact is published.
 
 Progress remains a dependency-ordered final report, not an assertion about real completion order.
 Early events consume no worker-dispatch fairness turn, do not renew a lease, and do not release

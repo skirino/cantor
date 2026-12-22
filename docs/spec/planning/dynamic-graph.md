@@ -18,7 +18,9 @@ How expansions are evaluated and the shape of the types are not covered. Here th
 - What can be read is limited to the content of Artifacts declared as inputs of the expansion point. Operations that read arbitrary files or storage are not allowed.
 - While the Artifact to be read is not yet frozen, evaluation that depends on that read waits until the Artifact is frozen. While waiting, evaluation of other independent parts and execution of Actions may proceed.
 - Validation of the JSON and normalization into the common representation are done by the language-dependent adapter, as with [the JSON of external rule processes](../language-rules/external-rule-process.md).
-- When information must be obtained from content other than JSON, such as import analysis of a generated source tree, the analysis is structured as an Action and its result is output as a JSON Artifact.
+- An [early output](../execution/action-semantics.md#early-output-publication) has an immutable digest before its producer completes, but this does not make it an expansion input. Evaluation waits until final success of every Action whose generated content is required by the expansion. This prevents changes to the frozen graph or Providers on the basis of a producer that subsequently fails. Early Artifact readiness by itself never authorizes graph mutation.
+
+When information must be obtained from content other than JSON, such as import analysis of a generated source tree, the analysis is structured as an Action and its result is output as a JSON Artifact.
 
 When expansion is used, the dependency between the Action that generates its input Artifact and the targets that depend on the expansion result must be declared on the graph before the expansion is evaluated.
 

@@ -39,6 +39,12 @@ Run the added Actions ...
 
 For a build that does not use dynamic expansion, an implementation may freeze and validate the whole dependency closure before starting any Action. This is an optimization choice, and even when evaluation / discovery outside the frozen part overlaps with Action execution, the following invariants apply. The implementation order and parallelization also follow [execution scheduling](../execution/scheduling.md).
 
+### Ready Artifacts without completing the graph
+
+[Early output publication](../execution/action-semantics.md#early-output-publication) changes when an already declared Artifact can be consumed, not what the graph contains. A frozen input Artifact can become ready while its producing Action is still running; its immutable digest then permits resolution of an actual dependent Action input. That readiness does not change frozen target definitions, dependencies, Providers, or declared outputs.
+
+A dependency that is not an actual Artifact input still requires final success of its prerequisite. Final failure is part of the target outcome even when another Action has consumed the early Artifact. Graph additions and Provider values that depend on generated content follow [dynamic expansion](dynamic-graph.md) and wait for final producer success, not merely early Artifact readiness. See [design: early outputs](../../design/execution/early-outputs.md).
+
 ## Information that is frozen
 
 The following information needed for the Action to start and for its dependencies must be available.

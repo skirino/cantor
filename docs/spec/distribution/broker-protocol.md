@@ -30,7 +30,7 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 
 ## Requirements and constraints
 
-- The job ID / attempt are treated as concepts necessary for controlling and observing the same job. Retry conditions and completion conditions are not defined here.
+- The job ID / attempt are treated as concepts necessary for controlling and observing the same job. Retry conditions follow [scheduling](../execution/scheduling.md#abnormal-cases), including no producer retry after an early output event becomes visible.
 - The worker pool / scheduling requirements express the requirements needed for routing. They include each Action's resolved platform and base environment: the configuration's target by default, or the build-tool host for a host-pinned Action. The broker dispatches only to matching workers. It is not used to interpret language rules or Providers. One broker accepts connections from multiple clients and workers with different configurations, and one client's Actions can have different resolved platform requirements ([supported platforms](../execution/platform.md)).
 - The broker tells the clients that submit to it apart, by connection, so that it can share the workers among them fairly ([sharing a broker and workers](../execution/scheduling.md#sharing-a-broker-and-workers)). That requirement also needs from the protocol: the limit on the jobs in flight that the broker tells a client when it connects, the refusal of a submission beyond it, dropping the waiting jobs of a client that went away, and the information that explains the wait of a job that is waiting.
 - lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate execution across multiple clients and the semantics at the time of result publication are undecided.
@@ -45,6 +45,17 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 - Credentials are not part of the committed [settings](../build-sources/settings.md), of an Action, or of an Action key. They can be revoked without changing any of those.
 - A broker started only for one build, by that build, on the same machine accepts only the processes that build started: another process of the machine, which can reach a loopback port, is not allowed to use it.
 - Authentication proves who is connecting; it does not protect the credentials in transit. A broker that is reached over a network that is not trusted is reached through an encrypted channel.
+
+### Early output events
+
+Workers can make a declared regular-file [early output](../execution/action-semantics.md#early-output-publication) visible to the build tool before the final `ActionResult`. Each event identifies one job and one immutable ready Artifact. The broker transports its payload without interpreting it and must not accept it as final success or an Action Cache entry.
+
+- Events and the final result preserve their order for a job; a final result cannot overtake an earlier event. An early event leaves the job active until its final result, with its execution quota and final-result responsibility unchanged.
+- Job events are evaluated in order. Every duplicate publication, including an exact repetition of a previously accepted event, is invalid. An invalid, conflicting, undeclared, ineligible, or post-final event is a job failure, not an alternate version. None can replace the original binding of a path to a digest. The worker remains responsible for final collection and digest reconciliation after accepted early publication.
+- An event becomes visible only after the referenced complete representation is retrievable by consumers and the event is accepted by the build tool. If worker loss happens before any such event becomes visible, ordinary bounded worker-loss retry applies. Loss after the first visible event is terminal for that producer Action: no retry may expose a different Artifact for an already consumed output.
+- Early events are not a lease extension and do not relax deadline, cancellation, timeout, or terminal-result requirements. Cancellation prevents acceptance of subsequent early events but does not delete previously accepted content. Losing a producer without an early event remains the only retryable worker-loss case for that Action.
+
+A protocol carrying early events requires explicit version negotiation; peers that do not support them must not silently interpret the stream as final-only. The behavioral requirements are independent of the concrete message format. See [design: early outputs](../../design/execution/early-outputs.md).
 
 ## Current status of schema and version
 
@@ -61,6 +72,6 @@ Permissions are likewise not assumed to be resolved automatically from ownership
 - The concrete message / error schema and wire encoding that express the above.
 - Concrete operational methods for exchanging protocol versions; finer permissions than a role (per platform, per team) and how credentials are issued and rotated.
 
-Because failure cases are left undesigned, this spec does not define any particular failure as "always re-runnable" or "always a failure".
+Other, otherwise unspecified failure cases are not classified here as always re-runnable or always a failure. This leaves their design open without weakening the early-publication retry rules above.
 
 Related: [execution scheduling](../execution/scheduling.md), [definition loading](definition-loading.md), [runtime compatibility](runtime-compatibility.md).

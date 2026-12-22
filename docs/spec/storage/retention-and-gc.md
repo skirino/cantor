@@ -27,6 +27,14 @@ A root is not merely a prefix in a bucket, but a design subject: from which vali
 - Both the case where an output is referenced from an Action Cache entry and the case where it is referenced directly from the plan / build side are considered.
 - The same content digest is shared by multiple referrers, so it is not assumed that deletion is allowed for the convenience of a single consumer alone.
 
+#### In-flight use of early Artifacts
+
+An accepted early output is referenced directly by a pending or running execution, even when it is not yet referenced by any final `ActionResult` or Action Cache entry. Every such required representation must be protected from reclamation for the whole period in which the producer still needs it for final reconciliation or a pending or running consumer might retrieve it. A producer failure, consumer cancellation, or lost final result does not permit reclamation while another such consumer still needs the object.
+
+After those in-flight references end, early-only objects have no special permanent-retention rule. Their reclamation follows ordinary CAS ownership and GC rules; an already materialized final result and any other legitimate root keep their usual references.
+
+See [design: early outputs](../../design/execution/early-outputs.md).
+
 ### `unison-objects/`
 
 - Type definitions and the dependency closure can be traced from the root value published by the build tool.

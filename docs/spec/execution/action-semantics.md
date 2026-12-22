@@ -14,9 +14,9 @@ Which `ActionSpec` items go into the Action key and which do not is defined in [
 
 `ActionSpec` is a **declaration** obtained at graph freezing. Inputs are expressed as references to Artifacts and do not hold the content digests of the inputs.
 
-Immediately before an Action is executed, all input Artifacts must be determined (the upstream Actions have completed or hit the cache). At that point the inputs are resolved to content digests, yielding the input root digest.
+Immediately before an Action is executed, all of its input Artifacts must have immutable, retrievable digests. They ordinarily come from final successful execution or an Action Cache hit, but a declared [early output](#early-output-publication) can become ready while its producer is still running. At that point the inputs are resolved to content digests, yielding the input root digest.
 
-- The **Action key** is the digest of the canonical representation of the `ActionSpec` with inputs resolved to content digests. It can be computed only after the upstream Actions complete, and is not computed at graph freezing.
+- The **Action key** is the digest of the canonical representation of the `ActionSpec` with inputs resolved to content digests. It can be computed only after every actual input is determined, and is not computed at graph freezing. Early input readiness does not require other outputs or completion of the producing Action.
 - The **Action object** (the data passed to the worker) represents the resolved `ActionSpec`. It includes the information the worker needs to fetch the inputs (such as the input root digest).
 
 For the field layout and how the types are divided, see [design: Structure of ActionSpec / ActionResult](../../design/execution/action-spec.md).
@@ -84,6 +84,18 @@ After an Action runs, the worker collects the declared outputs and reflects them
 - When a declared output is an ArtifactTree, all files created beneath it are the output.
 
 Among the attributes of output files (execute permission, symlinks, mtime, etc.), which are included in the digest and how they are normalized is decided in the [design](../../design/execution/action-spec.md). That worker-specific paths and timestamps do not leak into the output digest is a subject of verification for [hermeticity](../hermeticity/input-isolation.md).
+
+## Early output publication
+
+An Action declaration may identify a subset of its declared regular-file outputs as eligible for **early publication**. By default no output is eligible. An ArtifactTree, Function Action output, and output of a built-in fetch is published only with its final result. Early eligibility is part of the [Action key](../caching/action-cache-identity.md#early-outputs).
+
+Publication is optional: an eligible output that is not published early is collected on final success as usual. Early publication is permitted only after the complete output is finished and its exact immutable digest and full representation are retrievable from the CAS by dependent workers. File existence, observed size stability, or stdout text is not by itself proof of readiness.
+
+Once an early event has been accepted, its `(declared output path, digest)` binding cannot be replaced. The producer must leave the published output unchanged through final collection. Final collection must include all declared outputs and recalculate every early output's digest. Missing early output content, changed executable mode, changed bytes, or any other different final digest makes the Action unsuccessful rather than creating a second version. Duplicate publication, including a repeated request for the same path, and publication outside the declared eligible set are invalid.
+
+An early event makes only that Artifact ready for actual dependent Action inputs. It is not an `ActionResult`, final target success, or a partial Action Cache entry. It neither publishes the remaining outputs nor implies that the producing Action will succeed. If the producer instead exits nonzero, times out, is cancelled, loses another required output, or fails final reconciliation, the producer has no successful cacheable result. Dependents continue to use the original immutable input snapshot and follow the late-failure behavior in [build results](build-results.md#results-before-final-action-success) and [scheduling](scheduling.md#abnormal-cases).
+
+See [design: early outputs](../../design/execution/early-outputs.md) for execution forms and decisions about publication transport.
 
 ## Scope where REAPI is not required
 

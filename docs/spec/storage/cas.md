@@ -34,6 +34,14 @@ For each backend adopted, support for conditional write in the API actually used
 
 The design principle of immutable content is distinguished from the implementation means of conditional write. The description does not make the CAS depend on a specific conditional write API for it to hold.
 
+### Readiness of an early output
+
+A declared [early output](../execution/action-semantics.md#early-output-publication) must be published as complete immutable CAS content before it is reported ready. It has an ordinary digest, size, and representation: consumers verify and retrieve it like final Action output content. Readiness is not exposed until the complete representation is retrievable from the configured store by any worker that may execute a dependent Action; accessibility only through the producer's workspace or worker-local cache does not qualify.
+
+The digest is bound once to that declared output for that execution. The early content remains immutable even if the producer later fails or its workspace changes; no replacement or rollback changes the meaning of inputs already resolved from it. A final `ActionResult` referring to that output must confirm exactly the same digest. An early Artifact not referenced by a final result or cache entry is still an actual CAS reference while executions depend on it ([retention](retention-and-gc.md#in-flight-use-of-early-artifacts)). The requirement to make the representation available is independent of whether Action Cache writes are permitted.
+
+See [design: early outputs](../../design/execution/early-outputs.md).
+
 ## Many small files and measurement
 
 To reduce the number of object fetches / uploads per small file, ArtifactTree manifests, archives, and bulk upload are verified. The evaluation measures at least the following.
