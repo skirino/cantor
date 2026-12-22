@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds a distributable archive of cantor: dist/cantor-<version>-<os>-<arch>.tar.gz
 #   cantor-<version>/bin/cantor        the launcher
-#   cantor-<version>/libexec/          cantor-bin, cantor-broker, cantor-worker (Unison bundles)
+#   cantor-<version>/libexec/          cantor-bin, cantor-broker, cantor-worker (Unison bundles),
+#                                      plus the native containment helpers on macOS
 #   cantor-<version>/lib/*.u           the library sources (their content is part of the bundle cache key)
 #   cantor-<version>/share/codebase/   the UCM codebase with the cantor definitions (the frontend codebase)
 #   cantor-<version>/share/VERSION     the cantor version and the UCM version it needs
@@ -27,6 +28,9 @@ d="$stage/$name"
 mkdir -p "$d/bin" "$d/libexec" "$d/lib" "$d/share"
 cp "$ROOT/scripts/cantor-launcher.sh" "$d/bin/cantor"; chmod +x "$d/bin/cantor"
 for b in cantor-bin cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
+if [ "$(uname -s)" = Darwin ]; then
+  for b in cantor-containment cantor-supervisor; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
+fi
 cp "$ROOT"/src/*.u "$d/lib/"
 "$ROOT/scripts/codebase_snapshot.sh" "$DEV/codebase" "$d/share/codebase"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"

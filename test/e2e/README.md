@@ -14,6 +14,7 @@ UPDATE=1 scripts/test/e2e.sh     rewrite expect.out with the actual output (alwa
 ```text
 test/e2e/<case>/                      one case. An empty work directory (and, unless `env` sets it, its own store) is created for each run, so cases can run in parallel
   env                            optional. Environment variables set in all steps of the case (`NAME=VALUE`, one per line. `$HOME` and `$RUN_ID` are expanded). When `CANTOR_STORE` is set, that location is deleted after the case
+  isolate-codebase               optional. Give every step a private snapshot of the frontend codebase; use this for a case that installs libraries so they cannot affect other cases
   requires                       optional. What is required (one per line). If not satisfied, the case is skipped. A command name, `env:NAME` (the environment variable is set), `url:URL` (reachable)
   <NN-step>/                     a step. Run in name order. The same work directory continues to be used
     remove                       optional. Paths to delete from the work directory before the step (one per line, relative paths). Done before copying `tree/`
@@ -51,7 +52,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `hello-symlinks` | Relative symlinks inside a tree are kept. A symlink leading outside the tree, and a symlink as an output, are errors |
 | `hello-subpaths` | Part of a tree (a file) as an input. A change to an unrelated part of the tree leaves the consumer cached. A missing subpath is an error |
 | `hello-snapshot` | A symlink inside the repository is followed. A symlink pointing outside the repository is an error |
-| `libs-pin` | `[libs]` in `cantor.toml` (a Share release and the namespace hash). A hash mismatch, and a specification that is not a release, are errors before compile (needs network access to Share) |
+| `libs-pin` | `[libs]` in `cantor.toml` (a Share release and the namespace hash). A hash mismatch, and a specification that is not a release, are errors before compile. Its additional JSON release is installed only in a case-private codebase (needs network access to Share) |
 | `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it; the Action works in the fixed directory `/sandbox`. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `scripts/linux-worker/build.sh`) |
 | `hello-providers` | rule = ordinary function that returns `Target P`; a rule reads the typed information of another at plan time (into its command); an input that is an output of another target gives the dependency; a wrong type is a compile error |
 | `hello-discovery` | BUILD.u reads a directory with `cantor.Build` and generates targets. Adding, editing, and deleting (`remove`) an input invalidates instantiation |

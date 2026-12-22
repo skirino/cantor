@@ -18,7 +18,6 @@ fi
 
 before="$(git status --porcelain src test scripts)"
 stage_log="$(mktemp)"
-logs="$(mktemp -d)"
 stage() {
   local start end
   start="$(date +%s.%N)"
@@ -26,52 +25,28 @@ stage() {
   end="$(date +%s.%N)"
   awk -v a="$start" -v b="$end" -v n="${*#"$ROOT"/scripts/}" 'BEGIN { printf "%8.1f  %s\n", b - a, n }' | tee -a "$stage_log"
 }
-# Runs a stage in the background; its output goes to a log that is printed when all have finished.
-names=()
-bg() {
-  local name="${*#"$ROOT"/scripts/}"
-  names+=("$name")
-  (
-    start="$(date +%s.%N)"
-    rc=0
-    "$@" > "$logs/${#names[@]}.log" 2>&1 || rc=$?
-    end="$(date +%s.%N)"
-    awk -v a="$start" -v b="$end" -v n="$name" -v rc="$rc" 'BEGIN { printf "%8.1f  %s%s\n", b - a, n, (rc == 0 ? "" : "  FAILED (exit " rc ")") }' > "$logs/${#names[@]}.time"
-    echo "$rc" > "$logs/${#names[@]}.rc"
-  ) &
-}
-
-# Sync and bundles once, serially; after that the stages only read the codebase and the bundles (the unit
-# tests work on copies), so they run at the same time. The longest are started first.
+# Run the process-heavy suites serially. Starting every UCM, launchd service and Docker suite at once
+# can exhaust the host's startup capacity and turn Action deadlines into noisy host-load failures.
 stage "$ROOT/scripts/dev.sh" reset
 stage "$ROOT/scripts/dev.sh" build
-bg "$ROOT/scripts/test/package_test.sh"
-bg "$ROOT/scripts/test/e2e.sh"
-bg "$ROOT/scripts/dev.sh" test
-bg "$ROOT/scripts/test/launcher_test.sh"
-bg "$ROOT/scripts/test/interrupt_test.sh"
-bg "$ROOT/scripts/test/pool_args_test.sh"
-bg "$ROOT/scripts/test/external_broker_test.sh"
-bg "$ROOT/scripts/test/remote_store_test.sh"
-bg "$ROOT/scripts/test/remote_tree_pack_test.sh"
-bg "$ROOT/scripts/test/fn_action_test.sh"
-bg "$ROOT/scripts/test/miniflare_broker_test.sh"
-bg "$ROOT/scripts/test/concurrent_builds_test.sh"
-bg "$ROOT/scripts/test/codebase_snapshot_test.sh"
+stage "$ROOT/scripts/test/package_test.sh"
+stage "$ROOT/scripts/test/e2e.sh"
+stage "$ROOT/scripts/dev.sh" test
+if [ "$(uname -s)" = Darwin ]; then stage python3 "$ROOT/scripts/test/containment_death_test.py" "$ROOT"; fi
+stage "$ROOT/scripts/test/launcher_test.sh"
+stage "$ROOT/scripts/test/interrupt_test.sh"
+stage "$ROOT/scripts/test/pool_args_test.sh"
+stage "$ROOT/scripts/test/external_broker_test.sh"
+stage "$ROOT/scripts/test/remote_store_test.sh"
+stage "$ROOT/scripts/test/remote_tree_pack_test.sh"
+stage "$ROOT/scripts/test/fn_action_test.sh"
+stage "$ROOT/scripts/test/miniflare_broker_test.sh"
+stage "$ROOT/scripts/test/concurrent_builds_test.sh"
+stage "$ROOT/scripts/test/codebase_snapshot_test.sh"
 # opt-in: needs docker and the Linux worker image (a few minutes)
-if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then bg "$ROOT/scripts/test/linux_ci.sh"; fi
-wait
-failed=0
-for ((i = 1; i <= ${#names[@]}; i++)); do
-  echo "=== ${names[i-1]}"
-  cat "$logs/$i.log"
-  if [ "$(cat "$logs/$i.rc")" -ne 0 ]; then failed=1; fi
-done
-echo "CI stages (seconds; the parallel ones overlap):"
+if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then stage "$ROOT/scripts/test/linux_ci.sh"; fi
 cat "$stage_log"
-for ((i = 1; i <= ${#names[@]}; i++)); do cat "$logs/$i.time"; done
-rm -rf "$stage_log" "$logs"
-if [ "$failed" -ne 0 ]; then echo "CI FAILED: a stage failed (see its log above)" >&2; exit 1; fi
+rm -f "$stage_log"
 
 # the stages start brokers, workers and servers: none of them may outlive its script
 sleep 2

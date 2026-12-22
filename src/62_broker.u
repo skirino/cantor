@@ -762,6 +762,9 @@ cantor.worker.main = do
   args = IO.getArgs()
   fromStdin = List.contains "--token-from-stdin" args
   match List.filter (a -> a != "--token-from-stdin") args with
+    ["--contain", storeRoot] ->
+      executable = cantor.fn.workerExecutable()
+      cantor.containment.serveLoop storeRoot executable
     ["--publish-early", control, path] ->
       cantor.worker.publishEarlyChild control path
     ["--stage-fn", sourceRoot, destinationRoot, hex] ->
