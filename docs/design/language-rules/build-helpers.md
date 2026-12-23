@@ -71,6 +71,13 @@ constructors. Its Share namespace supplies code only: sources and generated outp
 caller's package. External tools and data are explicit local target outputs, optionally rebound by
 local alias targets.
 
+Higher-level application rules use these constructors to package complete target-owned default outputs. For example,
+a Python application helper can generate an executable launcher RegularFile and copy an environment/dependency
+ArtifactTree into a disjoint sibling runtime tree. Its typed Provider identifies the entry point; the core does not
+need a Python rule kind or application flag. The concrete contract is in
+[direct execution](../execution/direct-execution.md#concrete-python-application-and-generated-launcher) and is not
+implemented by these low-level helpers.
+
 ## Function declarations
 
 `cantor.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.

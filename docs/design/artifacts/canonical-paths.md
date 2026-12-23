@@ -347,6 +347,12 @@ exactly the same file or tree content, and materializes it under the alias targe
 there is still no copy Action or Action Cache entry. Only requested default outputs are fetched.
 Logs retain their existing per-target paths, and aliases have no Action log.
 
+A directly executable application uses these same declarations rather than adding dependency paths to its default
+outputs. Its packaging Action incorporates dependency/environment content into target-owned output roots; the chosen
+Python layout is a disjoint executable RegularFile and sibling runtime ArtifactTree beneath the user destination.
+The entry-point role remains typed Provider information, not common-IR metadata. Local/remote/digest-only result UX
+and the relocation contract are detailed in [direct execution](../execution/direct-execution.md#dependency-provided-runtime-files-and-canonical-paths).
+
 Implementation is split so planning semantics can be tested independently of filesystem backends:
 
 1. **IR and validation (`cantor-nclv`)**: add the three path domains, `OutputDecl`, typed

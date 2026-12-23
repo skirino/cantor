@@ -56,6 +56,10 @@ cantor.Target.erase  : Target p -> TargetSpec          -- what `targets` returns
 - **Dependencies follow inputs**: `Target.new` adds a dependency on every target whose output the Action (or its test) takes as an input (`ActionSpec.upstream`). `Target.aliasAs` likewise retains the original Artifact's producer edge; its output cell forwards readiness, including early publication, while final target success still waits for the original. Mentioning an Artifact in a Provider adds none ([spec](../../spec/model/provider-and-action.md#difference-between-referencing-metadata-and-an-execution-dependency)). `extraDeps` is for dependencies not implied by an input and remains a final-success barrier.
 - `Target.new` takes the standard public information (package-relative default outputs, test information) as arguments, as `TargetSpec` does. An alias has one default output (its alias path), no Action or test, and uses its explicitly supplied `p`; it does not implicitly recompute or forward a Provider. The erased production is `ActionProduction` or `AliasProduction`.
 - The e2e `hello-providers` shows a typed value (a word known at plan time) flowing into a consumer's command, the derived dependency, a rebuild when the value changes, and the compile error for a wrong type.
+- A directly executable application can expose its entry point and required default-output roots as ordinary typed
+  Provider information. This is an explicit rule/adapter contract, not a new kind of standard public information
+  interpreted by the core or a property inferred from an executable Artifact. See
+  [direct execution: explicit application contract](../execution/direct-execution.md#explicit-application-contract).
 
 ### Limits
 

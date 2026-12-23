@@ -70,6 +70,16 @@ A successfully resolved pure alias may be reported with the distinct final targe
 
 Default outputs retain the target-owned destination `cantor-out/<package>/<name>/<declared output path>`. An ordinary output is selected from `ActionResult` by its canonical `<package>/<declared path>` identity. Requesting an alias target follows its original `ArtifactRef` and materializes the exact same file or tree at the alias target's destination without running a copy command, storing an alias `ActionResult`, or creating an Action Cache entry. Only requested default outputs are retrieved. Subpaths retain their complete base-root-plus-subpath identity until resolution, and are never confused with a complete output whose declaration merely shares a string prefix.
 
+### Direct-execution result UX (designed, not implemented)
+
+[Direct execution of self-contained application outputs](direct-execution.md#output-discovery-retrieval-and-invocation-ux)
+keeps this destination mapping and extends ordinary result lines with the package-relative declaration, file/tree form,
+and absolute retrieved path. The proposed `cantor build --digest-only <target>...` instead reports output forms and
+immutable digests, skips materialization and target-owned Action-log writes, and explicitly states that no local
+invocation (or freshness of pre-existing destinations) follows from that result. Neither mode identifies applications
+from executable bits, retrieves dependency-only default outputs, or introduces a generic `run` command. Application
+entry-point metadata remains typed rule/adapter information; `query show` exposes the ordinary default-output list.
+
 ## test
 
 - `TargetSpec.test` (`Optional TestInfo`) is the test information. `TestInfo` holds the declaration (`ActionSpec`) of the Action that runs the test. Exit status 0 means success. The target's own output (`OutputRef`) can be used as an input and receives the normal canonical package-qualified path. An alias target has no test; a separate ordinary test target can consume it.
