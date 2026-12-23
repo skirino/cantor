@@ -87,7 +87,7 @@ cantor.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)] (Ref {IO} [Text])
+unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text])
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
 -- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
 -- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded)
@@ -104,7 +104,7 @@ cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l _ _ ->
 cantor.frontend.Config.libs : cantor.frontend.Config -> [(Text, Text)]
 cantor.frontend.Config.libs = cases cantor.frontend.Config.Config _ _ _ p _ -> p
 
-cantor.frontend.Config.discoveriesRun : cantor.frontend.Config -> Ref {IO} [Text]
+cantor.frontend.Config.discoveriesRun : cantor.frontend.Config -> TVar [Text]
 cantor.frontend.Config.discoveriesRun = cases cantor.frontend.Config.Config _ _ _ _ r -> r
 
 -- ---------------------------------------------------------------------------------------------
@@ -388,7 +388,7 @@ cantor.frontend.instantiate config store repo bundleKey configuration f =
     target = cantor.label.parse label
     match cantor.discovery.load store repo (cantor.label.package target) configuration with
       Some (_, providers, fromCache) ->
-        if not fromCache then IO.ref.modify (cantor.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.label.package target) else ()
+        if not fromCache then cantor.tvar.modify (cantor.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.label.package target) else ()
         match List.find (cases (k, _) -> k == label) providers with
           Some (_, (t, v, json)) ->
             if t == ty && v == version then Some json
@@ -526,7 +526,7 @@ cantor.frontend.loadPackages config store repo configuration initial =
             (bts, bexps, [shown])
           else ([], [], [])
         (dts, dstatuses) = match discovered with
-          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (Ref.read (cantor.frontend.Config.discoveriesRun config))) then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
+          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (TVar.readIO (cantor.frontend.Config.discoveriesRun config))) then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
           None -> ([], [])
         status = buildStatuses ++ dstatuses
         addTarget acc t =

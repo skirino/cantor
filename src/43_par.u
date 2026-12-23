@@ -5,6 +5,14 @@ use lib.base
 -- the items, and a failure of any item is raised after all started items have finished (the first one in the
 -- order of the items).
 
+-- Mutable state shared between threads is a TVar, never an IO.ref changed with IO.ref.modify: that is a
+-- compare-and-swap loop which has been seen to fail for ever after a Ref.write (CPU-bound, never returns).
+cantor.tvar.modify : TVar a -> (a -> a) ->{IO} ()
+cantor.tvar.modify var f = STM.atomically do TVar.modify var f
+
+cantor.tvar.write : TVar a -> a ->{IO} ()
+cantor.tvar.write var value = STM.atomically do TVar.write var value
+
 cantor.par.jobs : '{IO} Nat
 cantor.par.jobs = do
   match IO.getEnv.impl "CANTOR_IO_JOBS" with

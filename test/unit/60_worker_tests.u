@@ -163,11 +163,11 @@ cantor.tests.earlyPublicationProtocol = do
     _ = IO.Process.call "/usr/bin/mkfifo" [repository ++ "/fifo"]
     _ = IO.Process.call "/bin/ln" ["-s", "a", repository ++ "/link"]
     state = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
-    published = IO.ref ([] : [Text])
+    published = TVar.newIO ([] : [Text])
     publish event = match event with
       cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
         visible = Optional.isSome (cantor.cas.get store digest)
-        IO.ref.modify published (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing")))
+        cantor.tvar.modify published (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing")))
     server = cantor.worker.servePublication control store ["a", "dir", "fifo", "link", "missing", "other"] state publish
     cantor.worker.publishEarlyChildAt repository control "a"
     directory = catch do cantor.worker.publishEarlyChildAt repository control "dir"
@@ -187,7 +187,7 @@ cantor.tests.earlyPublicationProtocol = do
     retained = cantor.cas.get store digest
     cantor.worker.rmrf attempt
     [ cantor.test.check "the file callback acknowledges only after CAS visibility"
-        (Text.join "," (Ref.read published) == "a=visible" && cantor.test.optBytesIs retained bytes)
+        (Text.join "," (TVar.readIO published) == "a=visible" && cantor.test.optBytesIs retained bytes)
     , cantor.test.check "an unsafe repository root and duplicate, non-regular, symbolic-link, undeclared and missing publications are rejected"
         (Either.isLeft unsafeRepository && Either.isLeft duplicate && Either.isLeft directory && Either.isLeft missing && Either.isLeft undeclared && Either.isLeft fifo && Either.isLeft symlink)
     , cantor.test.check "a worker rejects early outputs outside the declared output set" (Either.isLeft invalidSubset)
@@ -199,12 +199,12 @@ cantor.tests.workerEarlyExecution = do
     helper = "\"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a"
     execute script timeout =
       action = cantor.test.earlyAction ["/bin/sh", "-c", script] [] ["a", "b"] ["a"] [] timeout
-      events = IO.ref []
+      events = TVar.newIO []
       result = cantor.worker.executeWithEarly store (Promise.new()) action (event -> match event with
         cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
           visible = Optional.isSome (cantor.cas.get store digest)
-          IO.ref.modify events (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing"))))
-      (result, Ref.read events)
+          cantor.tvar.modify events (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing"))))
+      (result, TVar.readIO events)
     (success, successEvents) = execute ("printf immutable > a; " ++ helper ++ "; printf final > b") 300
     successOk = match success with
       cantor.ActionResult.ActionResult 0 [("a", cantor.ResolvedArtifact.ResolvedArtifact a _), ("b", _)] _ _ ->
@@ -215,23 +215,23 @@ cantor.tests.workerEarlyExecution = do
     (missing, missingEvents) = execute ("printf immutable > a; " ++ helper) 300
     (timedOut, timeoutEvents) = execute ("sleep 3; printf late > a; " ++ helper) 1
     cancel = Promise.new()
-    cancelEvents = IO.ref []
+    cancelEvents = TVar.newIO []
     cancelAction = cantor.test.earlyAction ["/bin/sh", "-c", "printf first > a; printf second > b; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" b"] [] ["a", "b"] ["a", "b"] [] 300
     cancelledResult = cantor.worker.executeWithEarly store cancel cancelAction (event -> match event with
       cantor.EarlyOutputPublication.EarlyOutputPublication path _digest ->
-        IO.ref.modify cancelEvents (xs -> xs :+ path)
+        cantor.tvar.modify cancelEvents (xs -> xs :+ path)
         if path == "a" then Promise.write_ cancel () else ())
-    cancelledOk = List.contains (cantor.test.exitOf cancelledResult) [1, 143] && Text.join "," (Ref.read cancelEvents) == "a"
+    cancelledOk = List.contains (cantor.test.exitOf cancelledResult) [1, 143] && Text.join "," (TVar.readIO cancelEvents) == "a"
     -- Cancellation while the callback owns the admission gate must wait for that accepted event, not
     -- reject it retroactively or admit a later event. This also checks that process teardown cannot deadlock forwarding.
     inFlightCancel = Promise.new()
     callbackStarted = Promise.new()
     releaseCallback = Promise.new()
     inFlightDone = Promise.new()
-    inFlightEvents = IO.ref []
+    inFlightEvents = TVar.newIO []
     _ = IO.concurrent.fork do
       result = catch do cantor.worker.executeWithEarly store inFlightCancel cancelAction (cases cantor.EarlyOutputPublication.EarlyOutputPublication path _digest ->
-        IO.ref.modify inFlightEvents (xs -> xs :+ path)
+        cantor.tvar.modify inFlightEvents (xs -> xs :+ path)
         Promise.write_ callbackStarted ()
         Promise.read releaseCallback)
       Promise.write_ inFlightDone result
@@ -240,7 +240,7 @@ cantor.tests.workerEarlyExecution = do
     Promise.write_ releaseCallback ()
     inFlightResult = Promise.read inFlightDone
     inFlightOk = match inFlightResult with
-      Right result -> cantor.test.exitOf result == 143 && Text.join "," (Ref.read inFlightEvents) == "a"
+      Right result -> cantor.test.exitOf result == 143 && Text.join "," (TVar.readIO inFlightEvents) == "a"
       Left _ -> false
     unsupported argv =
       action = cantor.test.earlyAction argv [] ["a"] ["a"] [] 300

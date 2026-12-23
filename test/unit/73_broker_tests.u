@@ -375,12 +375,12 @@ cantor.tests.brokerEarly = do
       cantor.net.writeFrame socket earlyFrame
       cantor.net.writeFrame socket doneFrame
     _ = spawnWorker orderedPlatform orderedBehavior
-    orderedEvents = IO.ref ([] : [Text])
+    orderedEvents = TVar.newIO ([] : [Text])
     ordered = cantor.broker.Client.runWithEarly client store (earlyAction orderedPlatform) (cases
       cantor.EarlyOutputPublication.EarlyOutputPublication path d ->
-        if cantor.Digest.toHex d == cantor.Digest.toHex digest then IO.ref.modify orderedEvents (xs -> xs :+ path)
+        if cantor.Digest.toHex d == cantor.Digest.toHex digest then cantor.tvar.modify orderedEvents (xs -> xs :+ path)
         else cantor.fail "the broker changed the early digest")
-    visibleAtFinal = Ref.read orderedEvents
+    visibleAtFinal = TVar.readIO orderedEvents
     orderedOk = match ordered with
       cantor.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.Digest.toHex (cantor.ResolvedArtifact.digest d) == cantor.Digest.toHex digest && Text.join "," visibleAtFinal == "a" && cantor.ArtifactForm.isRegularFile (cantor.ResolvedArtifact.form d)
       _ -> false
@@ -393,14 +393,14 @@ cantor.tests.brokerEarly = do
     beforeRun = Promise.new()
     _ = IO.concurrent.fork do Promise.write_ beforeRun (catch do cantor.broker.Client.run client store (earlyAction beforePlatform))
     Promise.read beforeTaken
-    beforeRuns = IO.ref 0
+    beforeRuns = TVar.newIO 0
     beforeHealthy socket id _request =
       doneFrame = cantor.broker.done "done" id answer
-      IO.ref.modify beforeRuns (n -> n + 1)
+      cantor.tvar.modify beforeRuns (n -> n + 1)
       cantor.net.writeFrame socket doneFrame
     _ = spawnWorker beforePlatform beforeHealthy
     beforeResult = Promise.read beforeRun
-    beforeOk = Either.isRight beforeResult && Ref.read beforeRuns == 1
+    beforeOk = Either.isRight beforeResult && TVar.readIO beforeRuns == 1
 
     -- A partial frame at worker loss also follows the loss path; it must not escape receive and strand
     -- the client without either a terminal response or a replacement attempt.
@@ -414,13 +414,13 @@ cantor.tests.brokerEarly = do
     _ = IO.concurrent.fork do Promise.write_ truncatedRun (catch do
       cantor.broker.Client.runWithEarly client store (earlyAction truncatedPlatform) (_event -> ()))
     Promise.read truncatedSent
-    truncatedReplacementRuns = IO.ref 0
+    truncatedReplacementRuns = TVar.newIO 0
     truncatedHealthy socket id _request =
-      IO.ref.modify truncatedReplacementRuns (n -> n + 1)
+      cantor.tvar.modify truncatedReplacementRuns (n -> n + 1)
       cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
     _ = spawnWorker truncatedPlatform truncatedHealthy
     truncatedResult = Promise.read truncatedRun
-    truncatedOk = Either.isRight truncatedResult && Ref.read truncatedReplacementRuns == 1
+    truncatedOk = Either.isRight truncatedResult && TVar.readIO truncatedReplacementRuns == 1
 
     -- Once a client has accepted an early event, worker loss is terminal and no replacement runs it again.
     afterPlatform = "after+e"
@@ -430,20 +430,20 @@ cantor.tests.brokerEarly = do
       cantor.net.writeFrame socket earlyFrame
       Promise.write_ afterTaken ()
     _ = spawnWorker afterPlatform afterLost
-    afterEvents = IO.ref 0
+    afterEvents = TVar.newIO 0
     afterRun = Promise.new()
     _ = IO.concurrent.fork do Promise.write_ afterRun (catch do
-      cantor.broker.Client.runWithEarly client store (earlyAction afterPlatform) (_event -> IO.ref.modify afterEvents (n -> n + 1)))
+      cantor.broker.Client.runWithEarly client store (earlyAction afterPlatform) (_event -> cantor.tvar.modify afterEvents (n -> n + 1)))
     Promise.read afterTaken
-    afterRuns = IO.ref 0
+    afterRuns = TVar.newIO 0
     afterHealthy socket id _request =
       doneFrame = cantor.broker.done "done" id answer
-      IO.ref.modify afterRuns (n -> n + 1)
+      cantor.tvar.modify afterRuns (n -> n + 1)
       cantor.net.writeFrame socket doneFrame
     _ = spawnWorker afterPlatform afterHealthy
     afterResult = Promise.read afterRun
     afterOk = match afterResult with
-      Left failure -> Text.contains "after an early output became visible" (cantor.failureText failure) && Ref.read afterRuns == 0 && Ref.read afterEvents == 1
+      Left failure -> Text.contains "after an early output became visible" (cantor.failureText failure) && TVar.readIO afterRuns == 0 && TVar.readIO afterEvents == 1
       Right _ -> false
     [ check "ordered early delivery precedes the final result without releasing the job" orderedOk
     , check "worker loss before an early event retains ordinary bounded retry" beforeOk
@@ -503,12 +503,12 @@ cantor.tests.brokerEarlyOverlap = do
     worker()
     client = cantor.broker.Client.connect "127.0.0.1" port
     built = Promise.new()
-    progress = IO.ref []
+    progress = TVar.newIO []
     _ = IO.concurrent.fork do Promise.write_ built (catch do
       engine.buildWithEarly config (cantor.broker.Client.runWithEarly client store) targets true
-        (label _status -> IO.ref.modify progress (xs -> xs :+ cantor.label.text label)) [cl])
+        (label _status -> cantor.tvar.modify progress (xs -> xs :+ cantor.label.text label)) [cl])
     Promise.read consumerStarted
-    overlapOk = List.isEmpty (Ref.read progress)
+    overlapOk = List.isEmpty (TVar.readIO progress)
     Promise.write_ releaseProducer ()
     report = match Promise.read built with
       Left failure -> Exception.raise failure

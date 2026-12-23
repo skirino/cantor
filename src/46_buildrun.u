@@ -38,8 +38,8 @@ cantor.build.listing repo path =
 -- with the reads it made.
 cantor.build.eval : Text -> (Text -> Text -> Nat ->{IO, Exception} Optional Text) -> (a ->{cantor.Build} b) -> a ->{IO, Exception} (b, [cantor.build.Read])
 cantor.build.eval repo providerOf f arg =
-  reads = IO.ref []
-  record r = IO.ref.modify reads (xs -> xs :+ r)
+  reads = TVar.newIO []
+  record r = cantor.tvar.modify reads (xs -> xs :+ r)
   go : Request {cantor.Build} b ->{IO, Exception} b
   go = cases
     { result } -> result
@@ -62,7 +62,7 @@ cantor.build.eval repo providerOf f arg =
       handle resume found with go
     { cantor.Build.fail msg -> _ } -> cantor.failUser msg
   result = handle f arg with go
-  (result, Ref.read reads)
+  (result, TVar.readIO reads)
 
 -- True if every read would return the same today.
 cantor.build.holds : Text -> (Text -> Text -> Nat ->{IO, Exception} Optional Text) -> [cantor.build.Read] ->{IO, Exception} Boolean

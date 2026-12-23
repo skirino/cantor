@@ -112,15 +112,15 @@ cantor.tests.expansion = do
       _ -> false
     dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
     missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
-    invalidCalls = IO.ref 0
+    invalidCalls = TVar.newIO 0
     invalidRunner action =
-      IO.ref.modify invalidCalls (n -> n + 1)
+      cantor.tvar.modify invalidCalls (n -> n + 1)
       runner action
     conflictingAction = cantor.ActionSpec.ActionSpec ["generated-conflict"] [] [cantor.test.fileDeclaration "greeting.txt"] [] cantor.platform false 30
     conflicting = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//hello:conflicting") [] conflictingAction ["greeting.txt"] None
     invalidExpansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [generated, conflicting])
     invalidBatch = catch do cantor.engine.expand config invalidRunner targets [invalidExpansion] progress
-    callsAfterInvalid = Ref.read invalidCalls
+    callsAfterInvalid = TVar.readIO invalidCalls
     invalidBatchRejected = match invalidBatch with
       Left failure -> Text.contains "output roots overlap" (cantor.failureText failure)
       Right _ -> false

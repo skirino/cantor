@@ -4,17 +4,17 @@ use lib.base
 -- receive exception from a clean connection close, including after a close-delimited body.
 cantor.test.decodeHttp : [Bytes] -> Boolean ->{IO, Exception} Bytes
 cantor.test.decodeHttp fragments failAtEof =
-  remaining = IO.ref fragments
-  receive _ = match Ref.read remaining with
+  remaining = TVar.newIO fragments
+  receive _ = match TVar.readIO remaining with
     [] -> if failAtEof then cantor.fail "injected receive failure" else Bytes.empty
     bytes +: more ->
-      Ref.write remaining more
+      cantor.tvar.write remaining more
       bytes
   input0 = cantor.http.Input.Input receive Bytes.empty
   (head, input1) = cantor.http.Head.read input0
-  decoded = IO.ref Bytes.empty
-  cantor.http.Body.consume (bytes -> Ref.write decoded (Ref.read decoded Bytes.++ bytes)) (cantor.http.Body.forHead head) input1
-  Ref.read decoded
+  decoded = TVar.newIO Bytes.empty
+  cantor.http.Body.consume (bytes -> cantor.tvar.write decoded (TVar.readIO decoded Bytes.++ bytes)) (cantor.http.Body.forHead head) input1
+  TVar.readIO decoded
 
 cantor.test.httpFailure : ('{IO, Exception} a) ->{IO} Text
 cantor.test.httpFailure action =

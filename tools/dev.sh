@@ -199,6 +199,18 @@ suite_weight() {
 
 # The suites run in CANTOR_TEST_JOBS (default 4) UCM processes at the same time, each on its own copy of
 # the codebase (UCM locks a codebase), and the suites are spread over the jobs by weight.
+# report_stopped_suite <job> <suite of the job>...
+report_stopped_suite() {
+  local job="$1" marks=0
+  shift
+  if [ -f "$DEV/test-$job.progress" ]; then marks="$(wc -c < "$DEV/test-$job.progress")"; fi
+  if [ "$marks" -ge 1 ] && [ "$marks" -le "$#" ]; then
+    echo "test job $job stopped in ${!marks} (suite $((marks)) of $#)" >&2
+  else
+    echo "test job $job stopped before its first suite" >&2
+  fi
+}
+
 cmd_test() {
   cmd_build >/dev/null
   export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -223,10 +235,17 @@ cmd_test() {
     rm -rf "$cb"; cp -R "$CB" "$cb"; rm -f "$cb/.unison/v2/unison.lockfile"
     {
       echo '```ucm'
-      for t in ${lists[i]}; do echo "$PROJECT/$BRANCH> io.test $t"; done
+      for t in ${lists[i]}; do
+        echo "$PROJECT/$BRANCH> run cantor.test.progressMark"
+        echo "$PROJECT/$BRANCH> io.test $t"
+      done
       echo '```'
     } > "$md"
-    ( run_transcript "$md" "$cb" ) &
+    rm -f "$DEV/test-$i.progress"
+    (
+      export CANTOR_TEST_PROGRESS="$DEV/test-$i.progress"
+      run_transcript "$md" "$cb" || { report_stopped_suite "$i" ${lists[i]}; exit 1; }
+    ) &
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p" || failed=1; done

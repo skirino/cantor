@@ -125,11 +125,11 @@ cantor.tests.gcEarlyPublicationRace = do
     reclaimed = Promise.read deletionDone
     orphaned = root ++ "/retention-locks/" ++ name
     cantor.fs.mkdirp orphaned
-    lockRan = IO.ref false
-    abandoned = catch do cantor.gc.withContentLockRetry 0 root name do Ref.write lockRan true
+    lockRan = TVar.newIO false
+    abandoned = catch do cantor.gc.withContentLockRetry 0 root name do cantor.tvar.write lockRan true
     [ check "GC rechecks an in-flight marker under the publication lock before unlinking"
         (Either.isRight reclaimed && FilePath.exists (FilePath marker) && FilePath.exists (FilePath path))
     , check "an abandoned lock fails at the retry bound" (Either.isLeft abandoned)
-    , check "an abandoned lock does not run the protected operation" (not (Ref.read lockRan))
+    , check "an abandoned lock does not run the protected operation" (not (TVar.readIO lockRan))
     , check "an abandoned lock is not stolen" (FilePath.isDirectory (FilePath orphaned))
     ]

@@ -17,6 +17,17 @@ cantor.test.resultFor action digests stdout stderr =
   outputs = List.zip (cantor.ResolvedAction.outputPaths action) (List.map cantor.test.artifact digests)
   cantor.ActionResult.ActionResult 0 outputs stdout stderr
 
+-- tools/dev.sh runs this before each suite of a job: UCM writes a transcript's output only at its end, so
+-- this file is what says which suite a job that hung or aborted was in.
+cantor.test.progressMark : '{IO, Exception} ()
+cantor.test.progressMark = do
+  match catch do IO.getEnv "CANTOR_TEST_PROGRESS" with
+    Right path ->
+      file = FilePath path
+      before = if FilePath.exists file then FilePath.readFileUtf8 file else ""
+      FilePath.writeFileUtf8 file (before ++ ".")
+    Left _ -> ()
+
 cantor.tests.smoke : '{IO, Exception} [Result]
 cantor.tests.smoke = do
   [cantor.test.check "version is set" (cantor.version == "0.1.0")]
