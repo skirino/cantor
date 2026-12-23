@@ -6,7 +6,7 @@ lnk =
   TargetSpec
     (Label "//s:lnk")
     []
-    (ActionSpec ["/bin/sh", "-c", "echo x > real.txt && ln -s real.txt out.txt"] [] ["out.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/sh", "-c", "echo x > s/real.txt && ln -s real.txt s/out.txt"] [] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"]
     None
 

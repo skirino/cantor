@@ -1,10 +1,10 @@
 use lib.base
 
--- Helpers that make a BUILD.u short (docs/design/language-rules/build-helpers.md). They are ordinary functions
--- that build the same TargetSpec/ActionSpec values as writing them out: nothing here is known to the engine.
+-- Helpers that make a BUILD.u short (docs/design/language-rules/build-helpers.md). Commands consume
+-- Artifacts at their canonical repository paths; there is no consumer-selected `as` remapping.
 --
---   greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
---   shout    = target here "shout" (sh "tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+--   greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
+--   shout    = target here "shout" (sh "tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 --   targets = targetsOf [greeting, shout]
 -- `here` is the package of the BUILD.u: the frontend appends its definition to the file it compiles.
 
@@ -18,7 +18,7 @@ cantor.dsl.Pkg.label : cantor.dsl.Pkg -> Text -> cantor.Label
 cantor.dsl.Pkg.label pkg name = match pkg with
   cantor.dsl.Pkg.Pkg path -> cantor.Label.Label ("//" ++ path ++ ":" ++ name)
 
--- A source file of the package, as an input.
+-- A source Artifact of the package.
 cantor.dsl.src : cantor.dsl.Pkg -> Text -> cantor.ArtifactRef
 cantor.dsl.src pkg rel = match pkg with
   cantor.dsl.Pkg.Pkg path ->
@@ -28,8 +28,8 @@ cantor.dsl.src pkg rel = match pkg with
 -- A command with what it needs. Defaults: no inputs, no environment variables, no network, 60 seconds.
 unique type cantor.dsl.Cmd =
   { argv : [Text]
-  , inputs : [(Text, cantor.ArtifactRef)]
-  , outputs : [Text]
+  , inputs : [cantor.ArtifactRef]
+  , outputs : [cantor.OutputDecl]
   , earlyOutputs : [Text]
   , env : [(Text, Text)]
   , network : Boolean
@@ -46,22 +46,25 @@ cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 60 None None []
 cantor.dsl.sh : Text -> cantor.dsl.Cmd
 cantor.dsl.sh script = cantor.dsl.cmd ["/bin/sh", "-c", script]
 
--- Copies an input to the output of the same name as `to`.
-cantor.dsl.copy : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
-cantor.dsl.copy from to =
-  cantor.dsl.cmd ["/bin/cp", "in", to] |> cantor.dsl.reads "in" from |> cantor.dsl.out to
+-- Copies an input at its canonical path to this package's canonical output path.
+cantor.dsl.copy : cantor.dsl.Pkg -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.dsl.copy pkg from to = match pkg with
+  cantor.dsl.Pkg.Pkg package ->
+    destination = if Text.size package == 0 then to else Text.join "/" [package, to]
+    cantor.dsl.cmd ["/bin/cp", cantor.ArtifactRef.canonicalPath from, destination] |> cantor.dsl.reads from |> cantor.dsl.outFile to
 
--- An input under a name.
-cantor.dsl.reads : Text -> cantor.ArtifactRef -> cantor.dsl.Cmd -> cantor.dsl.Cmd
-cantor.dsl.reads name ref = cantor.dsl.Cmd.inputs.modify (xs -> xs :+ (name, ref))
+-- Consume an Artifact at its canonical repository path.
+cantor.dsl.reads : cantor.ArtifactRef -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.reads ref = cantor.dsl.Cmd.inputs.modify (xs -> xs :+ ref)
 
--- The output `path` of another target, under the same name (the dependency follows from it).
+-- The output `path` of another target, at its canonical path (the dependency follows from it).
 cantor.dsl.needs : cantor.TargetSpec -> Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.needs spec path =
   label = match spec with
     cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
     cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
-  cantor.dsl.reads path (cantor.ArtifactRef.OutputRef label path)
+    cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
+  cantor.dsl.reads (cantor.ArtifactRef.OutputRef label path)
 
 -- A dependency that no input implies (the target is built first).
 cantor.dsl.after : cantor.TargetSpec -> cantor.dsl.Cmd -> cantor.dsl.Cmd
@@ -69,11 +72,18 @@ cantor.dsl.after spec =
   label = match spec with
     cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
     cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
+    cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
   cantor.dsl.Cmd.after.modify (xs -> xs :+ label)
 
--- A declared output (also a default output of the target).
+cantor.dsl.outFile : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.outFile path = cantor.dsl.Cmd.outputs.modify (xs -> xs :+ cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile)
+
+cantor.dsl.outTree : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.outTree path = cantor.dsl.Cmd.outputs.modify (xs -> xs :+ cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.Tree)
+
+-- Compatibility spelling for the overwhelmingly common regular-file declaration.
 cantor.dsl.out : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
-cantor.dsl.out path = cantor.dsl.Cmd.outputs.modify (xs -> xs :+ path)
+cantor.dsl.out = cantor.dsl.outFile
 
 -- Makes an already declared regular-file output eligible for immutable publication before command exit.
 cantor.dsl.early : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
@@ -105,12 +115,26 @@ cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs 
 cantor.dsl.testedBy : cantor.dsl.Cmd -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.testedBy testCmd = cantor.dsl.Cmd.test.set (Some (cantor.dsl.toAction testCmd))
 
--- The target `name` of the package that runs `command`. The dependencies come from the inputs; the default
--- outputs are the declared outputs.
+-- Package-aware finalization keeps tests and explicit dependencies attached to this declaring target.
 cantor.dsl.target : cantor.dsl.Pkg -> Text -> cantor.dsl.Cmd -> cantor.TargetSpec
 cantor.dsl.target pkg name command =
   tested = Optional.map cantor.TestInfo.TestInfo (cantor.dsl.Cmd.test command)
-  cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.dsl.Cmd.after command) (cantor.dsl.toAction command) (cantor.dsl.Cmd.outputs command) tested ())
+  defaults = List.map cantor.OutputDecl.path (cantor.dsl.Cmd.outputs command)
+  cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.dsl.Cmd.after command) (cantor.dsl.toAction command) defaults tested ())
+
+cantor.dsl.aliasAs : cantor.dsl.Pkg -> Text -> Text -> cantor.ArtifactRef -> cantor.TargetSpec
+cantor.dsl.aliasAs pkg name path original =
+  cantor.Target.erase (cantor.Target.aliasAs (cantor.dsl.Pkg.label pkg name) path original ())
+
+cantor.dsl.`alias` : cantor.dsl.Pkg -> Text -> cantor.ArtifactRef -> cantor.TargetSpec
+cantor.dsl.`alias` pkg name original =
+  cantor.Target.erase (cantor.Target.`alias` (cantor.dsl.Pkg.label pkg name) original ())
+
+cantor.dsl.fileSubpath : cantor.ArtifactRef -> Text -> cantor.ArtifactRef
+cantor.dsl.fileSubpath = cantor.Target.fileSubpath
+
+cantor.dsl.treeSubpath : cantor.ArtifactRef -> Text -> cantor.ArtifactRef
+cantor.dsl.treeSubpath = cantor.Target.treeSubpath
 
 -- The output `path` of the target `name` of the package (for the test of that very target, or for a forward reference).
 cantor.dsl.outputOf : cantor.dsl.Pkg -> Text -> Text -> cantor.ArtifactRef

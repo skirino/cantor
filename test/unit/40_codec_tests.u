@@ -5,34 +5,75 @@ cantor.tests.codec = do
   d1 = cantor.Digest.ofBytes (Text.toUtf8 "o1")
   d2 = cantor.Digest.ofBytes (Text.toUtf8 "so")
   d3 = cantor.Digest.ofBytes (Text.toUtf8 "se")
-  r = cantor.ActionResult.ActionResult 3 [("out dir/a.txt", d1), ("b.txt", d1)] d2 d3
+  artifact = cantor.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile
+  r = cantor.ActionResult.ActionResult 3 [("p/out dir/a.txt", artifact), ("p/b.txt", artifact)] d2 d3
   back = cantor.codec.decodeActionResult (cantor.codec.encodeActionResult r)
   same = cantor.codec.encodeActionResult back == cantor.codec.encodeActionResult r
   truncated = catch do cantor.codec.decodeActionResult (Bytes.take 10 (cantor.codec.encodeActionResult r))
-  [ cantor.test.check "action result round trip" same
-  , cantor.test.check "truncated input fails" (Either.isLeft truncated)
+  wrongForm = cantor.ActionResult.ActionResult 0 [("p/tree", cantor.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.Tree)] d2 d3
+  mismatched = catch do cantor.codec.decodeActionResult (cantor.codec.encodeActionResult wrongForm)
+  legacy = catch do cantor.codec.decodeActionResult (cantor.canon.text "cantor-action-result-v1")
+  [ cantor.test.check "canonical action result round trip" same
+  , cantor.test.check "truncated and legacy inputs fail" (Either.isLeft truncated && Either.isLeft legacy)
+  , cantor.test.check "a result Artifact form inconsistent with its digest is rejected" (Either.isLeft mismatched)
   ]
 
 cantor.tests.codecResolved : '{IO, Exception} [Result]
 cantor.tests.codecResolved = do
   d1 = cantor.Digest.ofBytes (Text.toUtf8 "i")
-  a = cantor.ResolvedAction.ResolvedAction ["/bin/cp", "a b", "o"] [("a b", d1)] ["o"] [("K", "V")] "macos-arm64" false 30 1
+  inputs = [("p/a b", cantor.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile)]
+  outputs = [cantor.ResolvedOutput.ResolvedOutput "p/o" cantor.ArtifactForm.RegularFile]
+  a = cantor.ResolvedAction.ResolvedAction ["/bin/cp", "p/a b", "p/o"] inputs outputs [("K", "V")] "macos-arm64" false 30 cantor.finalActionProtocolVersion "p" (cantor.ActionKey.inputRoot inputs)
   back = cantor.codec.decodeResolved (cantor.codec.encodeResolved a)
-  early = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out", "meta"] ["meta"] [] "macos-arm64" false 30 2
+  earlyOutputs = [cantor.ResolvedOutput.ResolvedOutput "p/out" cantor.ArtifactForm.RegularFile, cantor.ResolvedOutput.ResolvedOutput "p/meta" cantor.ArtifactForm.RegularFile]
+  early = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] earlyOutputs ["p/meta"] [] "macos-arm64" false 30 cantor.actionProtocolVersion "p" (cantor.ActionKey.inputRoot [])
   earlyBack = cantor.codec.decodeResolved (cantor.codec.encodeResolved early)
-  event = cantor.EarlyOutputPublication.EarlyOutputPublication "meta" d1
+  event = cantor.EarlyOutputPublication.EarlyOutputPublication "p/meta" d1
   eventBack = cantor.codec.decodeEarly (cantor.codec.encodeEarly event)
   trailing = catch do cantor.codec.decodeEarly (cantor.codec.encodeEarly event Bytes.++ Text.toUtf8 "x")
   tree = cantor.Digest.withMarker 2 d1
-  wrongKind = catch do cantor.codec.decodeEarly (cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "meta" tree))
-  badVersion = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out"] ["out"] [] "macos-arm64" false 30 999
+  wrongKind = catch do cantor.codec.decodeEarly (cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "p/meta" tree))
+  badVersion = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/o"] [] "macos-arm64" false 30 999 "p" (cantor.ActionKey.inputRoot [])
   unsupported = catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved badVersion)
-  undeclared = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] ["out"] ["other"] [] "macos-arm64" false 30 2
+  undeclared = cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/other"] [] "macos-arm64" false 30 cantor.actionProtocolVersion "p" (cantor.ActionKey.inputRoot [])
   outsideOutputs = catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved undeclared)
+  wrongRoot = cantor.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" false 30 cantor.finalActionProtocolVersion "p" d1
+  badRoot = catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved wrongRoot)
+  rejected inputs outputs early =
+    decoded = if List.isEmpty early then
+        cantor.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" false 30 cantor.finalActionProtocolVersion "p" (cantor.ActionKey.inputRoot inputs)
+      else cantor.ResolvedAction.ResolvedEarlyAction ["cmd"] inputs outputs early [] "macos-arm64" false 30 cantor.actionProtocolVersion "p" (cantor.ActionKey.inputRoot inputs)
+    Either.isLeft (catch do cantor.codec.decodeResolved (cantor.codec.encodeResolved decoded))
+  foldedInputs = rejected (inputs ++ [("p/A b", cantor.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile)]) outputs []
+  duplicateOutputs = rejected inputs (outputs ++ outputs) []
+  ancestryOutputs = rejected inputs (outputs ++ [cantor.ResolvedOutput.ResolvedOutput "p/o/child" cantor.ArtifactForm.RegularFile]) []
+  foldedOutputs = rejected inputs (outputs ++ [cantor.ResolvedOutput.ResolvedOutput "p/O" cantor.ArtifactForm.RegularFile]) []
+  treeOutputs = [cantor.ResolvedOutput.ResolvedOutput "p/tree" cantor.ArtifactForm.Tree]
+  earlyTree = rejected [] treeOutputs ["p/tree"]
   [ cantor.test.check "action object round trip" (cantor.codec.encodeResolved back == cantor.codec.encodeResolved a)
-  , cantor.test.check "v2 action object and early event round trips"
+  , cantor.test.check "v4 action object and v2 early event round trips"
       (cantor.codec.encodeResolved earlyBack == cantor.codec.encodeResolved early && cantor.codec.encodeEarly eventBack == cantor.codec.encodeEarly event)
   , cantor.test.check "early event trailing data and non-regular digests are rejected" (Either.isLeft trailing && Either.isLeft wrongKind)
-  , cantor.test.check "unsupported Action object versions and undeclared early outputs are rejected"
-      (Either.isLeft unsupported && Either.isLeft outsideOutputs)
+  , cantor.test.check "unsupported Action versions, undeclared early outputs and forged input roots are rejected"
+      (Either.isLeft unsupported && Either.isLeft outsideOutputs && Either.isLeft badRoot)
+  , cantor.test.check "decoded Actions reject folded inputs and duplicate, ancestry and folded output collisions"
+      (foldedInputs && duplicateOutputs && ancestryOutputs && foldedOutputs)
+  , cantor.test.check "decoded early Actions require regular-file declared outputs" earlyTree
+  ]
+
+cantor.tests.resultValidation : '{IO, Exception} [Result]
+cantor.tests.resultValidation = do
+  d = cantor.Digest.ofBytes (Text.toUtf8 "result")
+  input = ("p/in", cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile)
+  output = cantor.ResolvedOutput.ResolvedOutput "p/out" cantor.ArtifactForm.RegularFile
+  action = cantor.ResolvedAction.ResolvedAction ["cmd"] [input] [output] [] "macos-arm64" false 30 cantor.finalActionProtocolVersion "p" (cantor.ActionKey.inputRoot [input])
+  validArtifact = cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile
+  valid = catch do cantor.validation.requireResult action (cantor.ActionResult.ActionResult 0 [("p/out", validArtifact)] d d)
+  missing = catch do cantor.validation.requireResult action (cantor.ActionResult.ActionResult 0 [] d d)
+  duplicate = catch do cantor.validation.requireResult action (cantor.ActionResult.ActionResult 0 [("p/out", validArtifact), ("p/out", validArtifact)] d d)
+  wrongForm = catch do cantor.validation.requireResult action (cantor.ActionResult.ActionResult 0 [("p/out", cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.Tree)] d d)
+  failed = catch do cantor.validation.requireResult action (cantor.ActionResult.ActionResult 1 [("p/out", validArtifact)] d d)
+  [ cantor.test.check "the shared result validator accepts an exact typed success" (Either.isRight valid)
+  , cantor.test.check "zero exit does not make missing, duplicate or wrongly typed outputs successful"
+      (Either.isLeft missing && Either.isLeft duplicate && Either.isLeft wrongForm && Either.isLeft failed)
   ]

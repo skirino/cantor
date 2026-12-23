@@ -7,9 +7,9 @@ noisy =
     (Label "//o:noisy")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "echo build-out; echo build-err 1>&2; /bin/cp in out.txt"]
-      [("in", SourceRef "o/in.txt")]
-      ["out.txt"]
+      ["/bin/sh", "-c", "echo build-out; echo build-err 1>&2; /bin/cp o/in.txt o/out.txt"]
+      [SourceRef "o/in.txt"]
+      [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

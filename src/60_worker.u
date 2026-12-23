@@ -164,16 +164,20 @@ cantor.worker.outputDigest store path =
   if cantor.fs.isSymlink path then cantor.fail ("a declared output may not be a symlink: " ++ path)
   else if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
 
-cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.Digest)] ->{IO, Exception} ()
+cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} ()
 cantor.worker.materialize store sandbox inputs =
-  cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
-  cantor.par.foreach (cases (path, d) ->
+  cantor.path.requireDistinct "the canonical inputs of an Action" (List.map (cases (p, _) -> p) inputs)
+  cantor.par.foreach (cases (path, artifact) ->
+    d = cantor.ResolvedArtifact.digest artifact
     rel = cantor.worker.checkPath path
     full = sandbox ++ "/" ++ rel
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-    if cantor.Digest.isTree d then cantor.tree.get store d full
+    if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
+      if cantor.Digest.isTree d then cantor.tree.get store d full
+      else cantor.fail ("tree input has a regular-file digest: " ++ path)
     else
-      if cantor.cas.copyTo store d full then ()
+      if cantor.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
+      else if cantor.cas.copyTo store d full then ()
       else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
       if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
 
@@ -303,11 +307,12 @@ cantor.worker.functionWrapper sandbox executable = cantor.worker.functionWrapper
 
 -- Prepare exact regular-file input bytes in the parent; the untrusted child never supplies a decoder
 -- or value to this process. Tree inputs need their own ABI and are rejected rather than flattened.
-cantor.worker.functionInputMap : Text -> [(Text, cantor.Digest)] ->{IO, Exception} Map Text Bytes
+cantor.worker.functionInputMap : Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
 cantor.worker.functionInputMap sandbox inputs =
   go remaining acc = match remaining with
     [] -> acc
-    (path, digest) +: rest ->
+    (path, artifact) +: rest ->
+      digest = cantor.ResolvedArtifact.digest artifact
       if cantor.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
       else
         rel = cantor.worker.checkPath path
@@ -317,31 +322,37 @@ cantor.worker.functionInputMap sandbox inputs =
 
 -- Only an exact declared-path match can reach the filesystem. In particular an undeclared absolute
 -- path or one containing .. is discarded without ever being passed to checkPath or a file operation.
-cantor.worker.functionOutputs : Text -> [Text] -> Map Text Bytes ->{IO, Exception} ()
-cantor.worker.functionOutputs sandbox outputs returned =
-  write path = match Map.get path returned with
-    None -> ()
-    Some bytes ->
-      full = sandbox ++ "/" ++ cantor.worker.checkPath path
-      cantor.worker.rmrf full
-      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-      FilePath.writeFile (FilePath full) bytes
+cantor.worker.functionOutputs : Text -> Text -> [cantor.ResolvedOutput] -> Map Text Bytes ->{IO, Exception} ()
+cantor.worker.functionOutputs sandbox declaringPackage outputs returned =
+  write = cases cantor.ResolvedOutput.ResolvedOutput canonical form ->
+    if not (cantor.ArtifactForm.isRegularFile form) then cantor.fail ("Function Actions may declare only regular files: " ++ canonical)
+    else
+      -- Function ABI keys stay package-relative; only the resolved owner maps them to canonical paths.
+      prefix = if declaringPackage == "" then "" else declaringPackage ++ "/"
+      local = Text.drop (Text.size prefix) canonical
+      match Map.get local returned with
+        None -> ()
+        Some bytes ->
+          full = sandbox ++ "/" ++ cantor.worker.checkPath canonical
+          cantor.worker.rmrf full
+          cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+          FilePath.writeFile (FilePath full) bytes
   List.foreach write outputs
 
 -- Loads a closure into an Action-local store, then applies it from that store without the original
 -- store or network. Both children have a 1 GiB runtime heap and share one timeout/cancellation scope.
 cantor.worker.executeFunction :
-  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunction store requestedRuntime hex visible inputs outputs env sandbox timeout cancel =
+  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFunction store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel =
   executable = cantor.fn.workerExecutable()
-  cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs env sandbox timeout cancel executable executable
+  cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel executable executable
 
 -- The test-only Function containment fixture separates its child entry point from the infrastructure
 -- bundle, while retaining this exact staging/execution and shared-deadline path.
 cantor.worker.executeFunctionUsing :
-  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
+  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
   ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs env sandbox timeout cancel childExecutable infrastructureExecutable =
+cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel childExecutable infrastructureExecutable =
   actualRuntime = cantor.fn.runtimeId()
   if actualRuntime != requestedRuntime then
     (1, Bytes.empty, Text.toUtf8 ("Function Action runtime mismatch: requested " ++ requestedRuntime ++ ", worker provides " ++ actualRuntime ++ "\n"))
@@ -381,7 +392,7 @@ cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs out
                 Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.failureText f ++ "\n"))
                 Right (Left message) -> (1, out, err Bytes.++ Text.toUtf8 (message ++ "\n"))
                 Right (Right returned) ->
-                  cantor.worker.functionOutputs sandbox outputs returned
+                  cantor.worker.functionOutputs sandbox declaringPackage outputs returned
                   (0, out, err)
 
 -- A built-in fetch is privileged worker code, but runs in its own process group so cancellation and
@@ -534,10 +545,11 @@ cantor.worker.executeCancellable store cancel action = cantor.worker.executeWith
 cantor.worker.executeWithEarly : cantor.Store -> IO.concurrent.Promise () -> cantor.ResolvedAction
   -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult
 cantor.worker.executeWithEarly store cancel action publish =
+  cantor.validation.requireResolved action
   earlyOutputs = cantor.ResolvedAction.earlyOutputs action
   deadline = cantor.proc.deadlineAfter (match action with
-    cantor.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ -> timeout
-    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ timeout _ -> timeout)
+    cantor.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ _ _ -> timeout
+    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ timeout _ _ _ -> timeout)
   earlyState = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
   terminal = match earlyState with cantor.worker.EarlyState.EarlyState done _ _ -> done
   earlyGate = MVar.new ()
@@ -556,20 +568,32 @@ cantor.worker.executeWithEarly store cancel action publish =
     observeTerminal ()
     cantor.worker.stopPublication server
   (argv, inputs, outputs, env, network, timeout) = match action with
-    cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version ->
+    cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
-    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform network timeout _version ->
+    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
-  List.foreach cantor.worker.requirePath outputs
+  declaringPackage = cantor.ResolvedAction.declaringPackage action
+  outputPaths = List.map cantor.ResolvedOutput.path outputs
+  List.foreach cantor.worker.requirePath outputPaths
+  List.foreach (o -> match o with
+    cantor.ResolvedOutput.ResolvedOutput path _ ->
+      owned = declaringPackage == "" || Text.startsWith (declaringPackage ++ "/") path
+      if not owned then cantor.fail ("canonical output is outside its declaring package: " ++ path) else ()) outputs
   cantor.path.requireDistinct "the early outputs of an Action" earlyOutputs
   List.foreach cantor.worker.requirePath earlyOutputs
-  List.foreach (path -> if List.contains path outputs then () else cantor.fail ("early output is not a declared output: " ++ path)) earlyOutputs
+  List.foreach (path -> match List.find (o -> cantor.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.ResolvedOutput.form o)) outputs with
+    Some _ -> ()
+    None -> cantor.fail ("early output is not a declared regular-file output: " ++ path)) earlyOutputs
   cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
   sandboxPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
   sandbox = FilePath.toText sandboxPath
   serverRef = TVar.newIO (None : Optional cantor.worker.PublicationServer)
   result = catch do
     cantor.worker.materialize store sandbox inputs
+    makeOutputParent path =
+      full = sandbox ++ "/" ++ path
+      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+    List.foreach makeOutputParent outputPaths
     -- fixed variables: a temp dir and a home inside the sandbox (PATH stays unset)
     cantor.fs.mkdirp (sandbox ++ "/.tmp")
     cantor.fs.mkdirp (sandbox ++ "/.home")
@@ -598,7 +622,7 @@ cantor.worker.executeWithEarly store cancel action publish =
       inputPaths = List.map (cases (p, _) -> p) inputs
       cantor.bwrap.exe +: cantor.bwrap.argsAtWithAccess real cantor.bwrap.guestDir inputPaths [] readExecutables network
     else []
-    fetchTo = Optional.getOrElse "" (List.head outputs)
+    fetchTo = Optional.getOrElse "" (List.head outputPaths)
     fetched url sha256 executable =
       if network then
         fetchExecutable = cantor.fn.workerExecutable()
@@ -612,7 +636,7 @@ cantor.worker.executeWithEarly store cancel action publish =
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
         [marker, runtime, hex] | marker == cantor.fn.marker ->
-          cantor.worker.executeFunction store runtime hex visible inputs outputs fullEnv sandbox timeout cancel
+          cantor.worker.executeFunction store runtime hex visible inputs outputs declaringPackage fullEnv sandbox timeout cancel
         marker +: _ | marker == cantor.fn.marker ->
           (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
         _ -> match cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) publisher false wrapper argv fullEnv sandbox sandbox deadline cancel observeTerminal with
@@ -629,15 +653,20 @@ cantor.worker.executeWithEarly store cancel action publish =
         errD2 = cantor.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
         cantor.ActionResult.ActionResult 1 [] outD errD2
       None ->
-        missing = List.filter (o -> not (FilePath.exists (FilePath (sandbox ++ "/" ++ o)))) outputs
+        missing = List.filter (o -> not (FilePath.exists (FilePath (sandbox ++ "/" ++ o)))) outputPaths
         match missing with
           m +: _ ->
             msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
             errD2 = cantor.cas.put store (err Bytes.++ msg)
             cantor.ActionResult.ActionResult 1 [] outD errD2
           [] ->
-            outDigests = cantor.par.map (o -> (o, cantor.worker.outputDigest store (sandbox ++ "/" ++ o))) outputs
-            finalOutputs = Map.fromList outDigests
+            outDigests = cantor.par.map (o -> match o with
+              cantor.ResolvedOutput.ResolvedOutput path form ->
+                d = cantor.worker.outputDigest store (sandbox ++ "/" ++ path)
+                actual = if Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+                if not (cantor.ArtifactForm.equal actual form) then cantor.fail ("declared output has the wrong Artifact form: " ++ path)
+                else (path, cantor.ResolvedArtifact.ResolvedArtifact d form)) outputs
+            finalOutputs = Map.fromList (List.map (cases (path, artifact) -> (path, cantor.ResolvedArtifact.digest artifact)) outDigests)
             published = match earlyState with cantor.worker.EarlyState.EarlyState _ bindings _ -> TVar.readIO bindings
             changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
               Some finalDigest | cantor.Digest.toHex finalDigest == cantor.Digest.toHex digest -> None

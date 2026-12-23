@@ -7,16 +7,19 @@ use lib.base
 -- The engine core never sees P: BUILD.u returns the TargetSpecs (`spec` / `erase`).
 unique type cantor.Target p = Target cantor.TargetSpec p
 
--- The targets whose outputs an ActionSpec uses as inputs (an execution-time dependency arises
--- where an Artifact is added to the command's inputs, not where it is merely mentioned in a
--- Provider), each once, in the order of first use.
+-- Every original-producing target named by an Artifact reference, recursively through subpaths.
+cantor.ArtifactRef.upstream : cantor.ArtifactRef -> [cantor.Label]
+cantor.ArtifactRef.upstream = cases
+  cantor.ArtifactRef.SourceRef _ -> []
+  cantor.ArtifactRef.OutputRef label _ -> [label]
+  cantor.ArtifactRef.SubpathRef base _ _ -> cantor.ArtifactRef.upstream base
+
+-- The targets whose outputs an ActionSpec uses as inputs, each once, in order of first use.
 cantor.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
 cantor.ActionSpec.upstream action =
-  inputs = cantor.ActionSpec.inputs action
-  texts = List.filterMap (cases (_, ref) -> match ref with
-    cantor.ArtifactRef.OutputRef (cantor.Label.Label t) _ -> Some t
-    cantor.ArtifactRef.SourceRef _ -> None) inputs
-  List.map cantor.Label.Label (List.distinct texts)
+  asText = cases cantor.Label.Label t -> t
+  texts = List.distinct (List.map asText (List.flatMap cantor.ArtifactRef.upstream (cantor.ActionSpec.inputs action)))
+  List.map cantor.Label.Label texts
 
 -- A target: label, extra dependencies (those not implied by the inputs), the Action, default
 -- outputs, test information, and the public information. Dependencies on the targets whose
@@ -38,6 +41,22 @@ cantor.Target.new label extraDeps action defaults test info =
     else cantor.TargetSpec.TargetSpecWithFinalDeps label deps final action defaults test
   cantor.Target.Target spec info
 
+-- A pure graph alias. It has exactly one output and retains all original-producer dependencies as
+-- final-success barriers; no ActionSpec, key or Provider computation is introduced.
+cantor.Target.aliasAs : cantor.Label -> Text -> cantor.ArtifactRef -> p -> cantor.Target p
+cantor.Target.aliasAs label path original info =
+  asText = cases cantor.Label.Label t -> t
+  self = asText label
+  upstream = List.filter (l -> asText l != self) (List.map cantor.Label.Label (List.distinct (List.map asText (cantor.ArtifactRef.upstream original))))
+  spec = cantor.TargetSpec.AliasTargetSpec label upstream path original
+  cantor.Target.Target spec info
+
+-- The common alias spelling uses its target name as the package-relative output path.
+cantor.Target.`alias` : cantor.Label -> cantor.ArtifactRef -> p -> cantor.Target p
+cantor.Target.`alias` label original info =
+  name = match label with cantor.Label.Label t -> Optional.getOrElse t (List.last (Text.split ?: t))
+  cantor.Target.aliasAs label name original info
+
 cantor.Target.spec : cantor.Target p -> cantor.TargetSpec
 cantor.Target.spec = cases cantor.Target.Target s _ -> s
 
@@ -53,8 +72,29 @@ cantor.Target.label : cantor.Target p -> cantor.Label
 cantor.Target.label = cases
   cantor.Target.Target (cantor.TargetSpec.TargetSpec l _ _ _ _) _ -> l
   cantor.Target.Target (cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _) _ -> l
+  cantor.Target.Target (cantor.TargetSpec.AliasTargetSpec l _ _ _) _ -> l
 
--- A reference to a declared output of the target; using it as an input of another Action makes
--- that Action depend on the target.
+-- Canonical repository-relative identity of a plan-time reference (no filesystem inspection).
+cantor.ArtifactRef.canonicalPath : cantor.ArtifactRef -> Text
+cantor.ArtifactRef.canonicalPath = cases
+  cantor.ArtifactRef.SourceRef p -> p
+  cantor.ArtifactRef.OutputRef label path -> match label with
+    cantor.Label.Label text ->
+      package = Optional.getOrElse (Text.drop 2 text) (List.head (Text.split ?: (Text.drop 2 text)))
+      if package == "" then path else package ++ "/" ++ path
+  cantor.ArtifactRef.SubpathRef base path _ -> cantor.ArtifactRef.canonicalPath base ++ "/" ++ path
+
+-- A repository source reference (the low-level adapter form).
+cantor.Target.sourceRepo : Text -> cantor.ArtifactRef
+cantor.Target.sourceRepo = cantor.ArtifactRef.SourceRef
+
+-- A reference to a declared output of an ordinary or alias target; using it as an input makes that
+-- Action depend on the target.
 cantor.Target.output : cantor.Target p -> Text -> cantor.ArtifactRef
 cantor.Target.output t name = cantor.ArtifactRef.OutputRef (cantor.Target.label t) name
+
+cantor.Target.fileSubpath : cantor.ArtifactRef -> Text -> cantor.ArtifactRef
+cantor.Target.fileSubpath base path = cantor.ArtifactRef.SubpathRef base path cantor.SubpathKind.FileSubpath
+
+cantor.Target.treeSubpath : cantor.ArtifactRef -> Text -> cantor.ArtifactRef
+cantor.Target.treeSubpath base path = cantor.ArtifactRef.SubpathRef base path cantor.SubpathKind.DirectorySubpath

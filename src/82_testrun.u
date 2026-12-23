@@ -20,19 +20,22 @@ cantor.engine.requireTests targets labels =
 
 cantor.engine.runTest :
   cantor.engine.Config -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
-  -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec
+  -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.Label -> cantor.ActionSpec
   ->{IO, Exception} (cantor.engine.TestStatus, cantor.ActionResult)
-cantor.engine.runTest config run outputs spec =
+cantor.engine.runTest config run outputs declaringLabel spec =
   publisher = cantor.fn.Publisher.new (cantor.engine.Config.store config)
   prepared = cantor.fn.publishAction publisher spec
-  action = cantor.engine.resolve config outputs prepared
+  action = cantor.engine.resolveFor config declaringLabel outputs prepared
   key = cantor.ActionKey.of action
   match cantor.engine.cacheLookup config key with
-    Some r -> (cantor.engine.TestStatus.TestPassed true, r)
+    Some r ->
+      cantor.validation.requireResult action r
+      (cantor.engine.TestStatus.TestPassed true, r)
     None ->
       r = run action
       match r with
         cantor.ActionResult.ActionResult 0 _ _ _ ->
+          cantor.validation.requireResult action r
           cantor.engine.cacheStore config key r
           (cantor.engine.TestStatus.TestPassed false, r)
         _ -> (cantor.engine.TestStatus.TestFailed, r)
@@ -58,7 +61,7 @@ cantor.engine.runTests config run targets report labels =
       None -> None
     match (built, spec) with
       (true, Some s) ->
-        (status, result) = cantor.engine.runTest config run outputs s
+        (status, result) = cantor.engine.runTest config run outputs l s
         (l, status, Some result)
       _ -> (l, cantor.engine.TestStatus.TestNotRun, None)
   List.map runOne labels

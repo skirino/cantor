@@ -6,7 +6,7 @@ dir =
   TargetSpec
     (Label "//s:dir")
     []
-    (ActionSpec ["/bin/sh", "-c", "mkdir out && ln -s ../../outside out/bad"] [] ["out"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/sh", "-c", "mkdir s/out && ln -s ../../outside s/out/bad"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 

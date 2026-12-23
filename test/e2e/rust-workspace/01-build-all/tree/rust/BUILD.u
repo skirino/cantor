@@ -28,10 +28,9 @@ toolchain cfg =
     (Label "//rust:toolchain")
     [Label "//rust:rustc-archive", Label "//rust:std-archive"]
     (ActionSpec
-      ["/bin/sh", "-c", "mkdir ex && cd ex && /usr/bin/tar xf ../rustc.tar.xz && /usr/bin/tar xf ../std.tar.xz && ./rustc-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../toolchain --disable-ldconfig && ./rust-std-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../toolchain --disable-ldconfig"]
-      [ ("rustc.tar.xz", OutputRef (Label "//rust:rustc-archive") "rustc.tar.xz")
-      , ("std.tar.xz", OutputRef (Label "//rust:std-archive") "std.tar.xz") ]
-      ["toolchain"]
+      ["/bin/sh", "-c", "mkdir ex && cd ex && /usr/bin/tar xf ../rust/rustc.tar.xz && /usr/bin/tar xf ../rust/std.tar.xz && ./rustc-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../rust/toolchain --disable-ldconfig && ./rust-std-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../rust/toolchain --disable-ldconfig"]
+      [OutputRef (Label "//rust:rustc-archive") "rustc.tar.xz", OutputRef (Label "//rust:std-archive") "std.tar.xz"]
+      [cantor.OutputDecl.OutputDecl "toolchain" cantor.ArtifactForm.Tree]
       []
       (cantor.Configuration.platform cfg)
       false
@@ -45,10 +44,9 @@ hello cfg =
     (Label "//rust:hello")
     [Label "//rust:toolchain"]
     (ActionSpec
-      ["/bin/sh", "-c", "./toolchain/bin/rustc main.rs -o hello"]
-      [ ("toolchain", OutputRef (Label "//rust:toolchain") "toolchain")
-      , ("main.rs", SourceRef "rust/main.rs") ]
-      ["hello"]
+      ["/bin/sh", "-c", "./rust/toolchain/bin/rustc rust/main.rs -o rust/hello"]
+      [OutputRef (Label "//rust:toolchain") "toolchain", SourceRef "rust/main.rs"]
+      [cantor.OutputDecl.OutputDecl "hello" cantor.ArtifactForm.RegularFile]
       [("PATH", "/usr/bin:/bin")]
       (cantor.Configuration.platform cfg)
       false
@@ -57,8 +55,8 @@ hello cfg =
     (Some
       (TestInfo
         (ActionSpec
-          ["/bin/sh", "-c", "./hello | /usr/bin/grep -q 'Hello, world'"]
-          [("hello", OutputRef (Label "//rust:hello") "hello")]
+          ["/bin/sh", "-c", "./rust/hello | /usr/bin/grep -q 'Hello, world'"]
+          [OutputRef (Label "//rust:hello") "hello"]
           []
           []
           (cantor.Configuration.platform cfg)

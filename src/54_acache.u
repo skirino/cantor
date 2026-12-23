@@ -6,7 +6,7 @@ use lib.base
 -- all of its members; stdout and stderr remain ordinary CAS references.
 cantor.actionResult.referenced : cantor.Store -> cantor.ActionResult ->{IO, Exception} [cantor.Digest]
 cantor.actionResult.referenced store = cases cantor.ActionResult.ActionResult _ outputs out err ->
-  perOutput = List.flatMap (cases (_, d) -> cantor.tree.closure store d) outputs
+  perOutput = List.flatMap (cases (_, artifact) -> cantor.tree.closure store (cantor.ResolvedArtifact.digest artifact)) outputs
   perOutput ++ [out, err]
 
 cantor.cas.hasAll : cantor.Store -> [cantor.Digest] ->{IO, Exception} Boolean

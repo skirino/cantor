@@ -7,9 +7,9 @@ top =
     (Label "//:top")
     []
     (ActionSpec
-      ["/bin/cp", "in", "top.txt"]
-      [("in", SourceRef "data.txt")]
-      ["top.txt"]
+      ["/bin/cp", "data.txt", "./top.txt"]
+      [SourceRef "data.txt"]
+      [cantor.OutputDecl.OutputDecl "top.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

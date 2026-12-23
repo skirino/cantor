@@ -3,6 +3,20 @@ use lib.base
 cantor.test.check : Text -> Boolean -> Result
 cantor.test.check name ok = if ok then Ok name else Fail name
 
+cantor.test.artifact : cantor.Digest -> cantor.ResolvedArtifact
+cantor.test.artifact d = cantor.ResolvedArtifact.ResolvedArtifact d (if cantor.Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile)
+
+cantor.test.fileOutputs : [Text] -> [cantor.ResolvedOutput]
+cantor.test.fileOutputs = List.map (p -> cantor.ResolvedOutput.ResolvedOutput p cantor.ArtifactForm.RegularFile)
+
+cantor.test.fileDeclaration : Text -> cantor.OutputDecl
+cantor.test.fileDeclaration p = cantor.OutputDecl.OutputDecl p cantor.ArtifactForm.RegularFile
+
+cantor.test.resultFor : cantor.ResolvedAction -> [cantor.Digest] -> cantor.Digest -> cantor.Digest -> cantor.ActionResult
+cantor.test.resultFor action digests stdout stderr =
+  outputs = List.zip (cantor.ResolvedAction.outputPaths action) (List.map cantor.test.artifact digests)
+  cantor.ActionResult.ActionResult 0 outputs stdout stderr
+
 cantor.tests.smoke : '{IO, Exception} [Result]
 cantor.tests.smoke = do
   [cantor.test.check "version is set" (cantor.version == "0.1.0")]

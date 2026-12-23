@@ -265,7 +265,7 @@ cantor.test.stalledFetchAction body cancel =
   -- Process startup can be slow when every CI stage is running; the blocked-I/O assertion starts at
   -- the server's signal, and all test waits remain bounded so a regression fails instead of hanging.
   timeout = if cancel then 300 else 5
-  action = cantor.ResolvedAction.ResolvedAction [cantor.fetch.builtinMarker, url, Text.repeat 64 "0"] [] ["artifact"] [] "macos-arm64" true timeout 1
+  action = cantor.ResolvedAction.ResolvedAction [cantor.fetch.builtinMarker, url, Text.repeat 64 "0"] [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true timeout cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
   cancelled = Promise.new()
   answer = Promise.new()
   _ = IO.concurrent.fork do Promise.write_ answer (catch do cantor.worker.executeCancellable store cancelled action)
@@ -288,10 +288,10 @@ cantor.tests.fetchCancellation = do
   successRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
   successStore = cantor.Store.local successRoot
   argv = [cantor.fetch.builtinMarker, base ++ "/artifact", cantor.s3.sha256Hex (Text.toUtf8 "hello")]
-  successful = cantor.worker.execute successStore (cantor.ResolvedAction.ResolvedAction argv [] ["artifact"] [] "macos-arm64" true 30 1)
+  successful = cantor.worker.execute successStore (cantor.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot []))
   successOk = match successful with
     cantor.ActionResult.ActionResult 0 [("artifact", digest)] _ _ ->
-      Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get successStore digest)) == "hello"
+      Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get successStore (cantor.ResolvedArtifact.digest digest))) == "hello"
     _ -> false
   _ = catch do cantor.fs.rmrf successRoot
   mismatchResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
@@ -299,7 +299,7 @@ cantor.tests.fetchCancellation = do
   mismatchRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
   mismatchStore = cantor.Store.local mismatchRoot
   mismatchArgv = [cantor.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
-  mismatch = cantor.worker.execute mismatchStore (cantor.ResolvedAction.ResolvedAction mismatchArgv [] ["artifact"] [] "macos-arm64" true 30 1)
+  mismatch = cantor.worker.execute mismatchStore (cantor.ResolvedAction.ResolvedAction mismatchArgv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot []))
   mismatchOk = match mismatch with
     cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "cantor fetch: checksum mismatch" (Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get mismatchStore err)))
     _ -> false

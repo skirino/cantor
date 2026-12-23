@@ -6,8 +6,8 @@ shOn platform name script network =
   TargetSpec
     (Label ("//l:" ++ name))
     []
-    (ActionSpec ["/bin/sh", "-c", script] [] ["out.txt"] [] platform network 60)
-    ["out.txt"]
+    (ActionSpec ["/bin/sh", "-c", script] [] [cantor.OutputDecl.OutputDecl (name ++ ".txt") cantor.ArtifactForm.RegularFile] [] platform network 60)
+    [name ++ ".txt"]
     None
 
 sh : Text -> Text -> Boolean -> cantor.TargetSpec
@@ -15,10 +15,10 @@ sh = shOn cantor.platform
 
 -- Two independent slow Actions make the build-wide -j 1 limit observable across both worker groups.
 os : cantor.TargetSpec
-os = sh "os" "sleep 6; uname -s > out.txt" false
+os = sh "os" "sleep 6; uname -s > l/os.txt" false
 
 hostOs : cantor.TargetSpec
-hostOs = shOn "host" "host-os" "sleep 6; uname -s > out.txt" false
+hostOs = shOn "host" "host-os" "sleep 6; uname -s > l/host-os.txt" false
 
 mixed : cantor.TargetSpec
 mixed =
@@ -26,16 +26,14 @@ mixed =
     (Label "//l:mixed")
     [Label "//l:host-os", Label "//l:os"]
     (ActionSpec
-      ["/bin/sh", "-c", "cat host-os.txt target-os.txt > out.txt"]
-      [ ("host-os.txt", OutputRef (Label "//l:host-os") "out.txt")
-      , ("target-os.txt", OutputRef (Label "//l:os") "out.txt")
-      ]
-      ["out.txt"]
+      ["/bin/sh", "-c", "cat l/host-os.txt l/os.txt > l/mixed.txt"]
+      [OutputRef (Label "//l:host-os") "host-os.txt", OutputRef (Label "//l:os") "os.txt"]
+      [cantor.OutputDecl.OutputDecl "mixed.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
       60)
-    ["out.txt"]
+    ["mixed.txt"]
     None
 
 -- inside the sandbox: the OS is read-only, the worker's own files are not visible, and the network
@@ -43,18 +41,18 @@ mixed =
 isolated : cantor.TargetSpec
 isolated =
   sh "isolated"
-    "{ if touch /usr/evil 2>/dev/null; then echo usr-writable; else echo usr-readonly; fi; if test -e /cantor; then echo worker-visible; else echo worker-hidden; fi; echo interfaces=$(tail -n +3 /proc/net/dev | wc -l); } > out.txt"
+    "{ if touch /usr/evil 2>/dev/null; then echo usr-writable; else echo usr-readonly; fi; if test -e /cantor; then echo worker-visible; else echo worker-hidden; fi; echo interfaces=$(tail -n +3 /proc/net/dev | wc -l); } > l/isolated.txt"
     false
 
 -- the directory the Action works in is the same path on every worker and in every store
 workdir : cantor.TargetSpec
-workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > out.txt" false
+workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > l/workdir.txt" false
 
 -- Also exercises the isolated loader/executor children and their read-only bubblewrap mounts.
 fnPackage = cantor.dsl.package "l"
 fnUppercase : Map Text Bytes -> Either Text (Map Text Bytes)
-fnUppercase inputs = match Map.get "in" inputs with
-  None -> Left "missing input: in"
+fnUppercase inputs = match Map.get "l/fn-input.txt" inputs with
+  None -> Left "missing input: l/fn-input.txt"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
     Right text ->
@@ -62,7 +60,7 @@ fnUppercase inputs = match Map.get "in" inputs with
       Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
 fnUpper =
   cantor.dsl.function fnPackage "fn-upper" fnUppercase
-    [("in", cantor.dsl.src fnPackage "fn-input.txt")]
+    [cantor.dsl.src fnPackage "fn-input.txt"]
     ["out"]
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

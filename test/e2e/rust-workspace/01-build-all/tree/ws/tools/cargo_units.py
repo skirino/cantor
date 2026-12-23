@@ -47,7 +47,7 @@ def sources(p):
 def artifact(p):
     k = kind_of(p)
     c = cname(p["name"])
-    return "lib%s.dylib" % c if k == "proc-macro" else ("lib%s.rlib" % c if k == "lib" else c)
+    return "lib%s.dylib" % c if k == "proc-macro" else ("lib%s.rlib" % c if k == "lib" else "bin-" + c)
 
 
 def closure(name, seen=None):
@@ -59,14 +59,15 @@ def closure(name, seen=None):
     return seen
 
 
-TOOLCHAIN = {"as": "toolchain", "target": "//rust:toolchain", "output": "toolchain"}
+TOOLCHAIN = {"target": "//rust:toolchain", "output": "toolchain"}
 ENV = {"PATH": "/usr/bin:/bin"}
 targets = []
 
 
-def target(label, argv, inputs, outputs):
-    targets.append({"label": label, "kind": "cantor.command", "kind_version": 1,
-                    "attributes": {"argv": argv, "inputs": inputs, "outputs": outputs, "env": ENV, "timeout": 600}})
+def target(label, argv, inputs, outputs, tree_outputs=()):
+    declarations = [{"path": path, "form": "tree" if path in tree_outputs else "file"} for path in outputs]
+    targets.append({"label": label, "kind": "cantor.command", "kind_version": 2,
+                    "attributes": {"argv": argv, "inputs": inputs, "outputs": declarations, "env": ENV, "timeout": 600}})
 
 
 files = ["ws/cargo-metadata.json"]
@@ -76,28 +77,31 @@ for name, p in sorted(pk.items()):
     k = kind_of(p)
     c = cname(name)
     ed = p["edition"]
-    srcs = [{"as": s, "source": s} for s in sources(p)]
+    srcs = [{"source": s} for s in sources(p)]
     dirs.append(cd + "/src")
     lib_src = [t["src_path"] for t in p["targets"] if t["kind"][0] in ("lib", "proc-macro", "bin")][0]
     main_src = cd + "/" + os.path.relpath(lib_src, os.path.dirname(p["manifest_path"]))
     pre, extra_inputs, flags = "", [], ""
     if has_build_script(p):
         bs = cd + "/build.rs"
+        build_program = "build-" + c
+        build_out = "out-" + c
+        build_flags = "flags-" + c + ".txt"
         target("//ws:%s-build" % name,
-               ["/bin/sh", "-c", "./toolchain/bin/rustc --crate-name build_script_build --crate-type bin --edition %s -o build_script_build %s" % (ed, bs)],
-               [TOOLCHAIN, {"as": bs, "source": bs}], ["build_script_build"])
+               ["/bin/sh", "-c", "./rust/toolchain/bin/rustc --crate-name build_script_build --crate-type bin --edition %s -o ws/%s %s" % (ed, build_program, bs)],
+               [TOOLCHAIN, {"source": bs}], [build_program])
         target("//ws:%s-build-run" % name,
-               ["/bin/sh", "-c", "mkdir -p out && OUT_DIR=$PWD/out ./build_script_build > raw.txt && { grep '^cargo:rustc-cfg=' raw.txt | sed 's/^cargo:rustc-cfg=/--cfg /' || true; } > flags.txt"],
-               [{"as": "build_script_build", "target": "//ws:%s-build" % name, "output": "build_script_build"}], ["out", "flags.txt"])
-        pre = "OUT_DIR=$PWD/out "
-        flags = "$(cat flags.txt) "
-        extra_inputs = [{"as": "out", "target": "//ws:%s-build-run" % name, "output": "out"},
-                        {"as": "flags.txt", "target": "//ws:%s-build-run" % name, "output": "flags.txt"}]
+               ["/bin/sh", "-c", "mkdir -p ws/%s && OUT_DIR=$PWD/ws/%s ./ws/%s > ws/raw-%s.txt && { grep '^cargo:rustc-cfg=' ws/raw-%s.txt | sed 's/^cargo:rustc-cfg=/--cfg /' || true; } > ws/%s" % (build_out, build_out, build_program, c, c, build_flags)],
+               [{"target": "//ws:%s-build" % name, "output": build_program}], [build_out, build_flags], tree_outputs=[build_out])
+        pre = "OUT_DIR=$PWD/ws/%s " % build_out
+        flags = "$(cat ws/%s) " % build_flags
+        extra_inputs = [{"target": "//ws:%s-build-run" % name, "output": build_out},
+                        {"target": "//ws:%s-build-run" % name, "output": build_flags}]
     direct = [d["name"] for d in p["dependencies"] if d["name"] in pk]
-    externs = " ".join("--extern %s=%s" % (cname(d), artifact(pk[d])) for d in sorted(direct))
-    dep_inputs = [{"as": artifact(pk[d]), "target": "//ws:%s" % d, "output": artifact(pk[d])} for d in sorted(closure(name))]
+    externs = " ".join("--extern %s=ws/%s" % (cname(d), artifact(pk[d])) for d in sorted(direct))
+    dep_inputs = [{"target": "//ws:%s" % d, "output": artifact(pk[d])} for d in sorted(closure(name))]
     crate_type = {"proc-macro": "proc-macro", "lib": "rlib", "bin": "bin"}[k]
-    cmd = "%s./toolchain/bin/rustc --crate-name %s --crate-type %s --edition %s --emit=link -o %s %s-L dependency=. %s%s" % (
+    cmd = "%s./rust/toolchain/bin/rustc --crate-name %s --crate-type %s --edition %s --emit=link -o ws/%s %s-L dependency=ws %s%s" % (
         pre, c, crate_type, ed, artifact(p), (externs + " ") if externs else "", flags, main_src)
     target("//ws:%s" % name, ["/bin/sh", "-c", cmd], [TOOLCHAIN] + srcs + dep_inputs + extra_inputs, [artifact(p)])
     if has_build_script(p):
@@ -106,8 +110,9 @@ for name, p in sorted(pk.items()):
 # a target that runs the binary
 for name, p in sorted(pk.items()):
     if kind_of(p) == "bin":
-        target("//ws:%s-run" % name, ["/bin/sh", "-c", "./%s > out.txt" % name],
-               [{"as": name, "target": "//ws:%s" % name, "output": name}], ["out.txt"])
+        run_output = cname(name) + "-out.txt"
+        target("//ws:%s-run" % name, ["/bin/sh", "-c", "./ws/%s > ws/%s" % (artifact(p), run_output)],
+               [{"target": "//ws:%s" % name, "output": artifact(p)}], [run_output])
 
 print(json.dumps({"protocol_version": 1, "targets": targets,
                   "read_set": {"files": files, "directories": sorted(set(dirs)), "missing": []}}, indent=1))

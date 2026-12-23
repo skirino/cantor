@@ -2,4 +2,4 @@
 [cached]  //gen:list
 [cached]  //gen:item-two
 built //gen:item-two
-  $WORK/cantor-out/gen/item-two/item.txt
+  $WORK/cantor-out/gen/item-two/item-two.txt

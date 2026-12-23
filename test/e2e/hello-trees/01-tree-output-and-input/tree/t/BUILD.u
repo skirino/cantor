@@ -7,9 +7,9 @@ make =
     (Label "//t:make")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt"]
+      ["/bin/sh", "-c", "mkdir -p t/lib/sub && echo one > t/lib/a.txt && echo two > t/lib/sub/b.txt"]
       []
-      ["lib"]
+      [cantor.OutputDecl.OutputDecl "lib" cantor.ArtifactForm.Tree]
       []
       cantor.platform
       false
@@ -23,9 +23,9 @@ consume =
     (Label "//t:consume")
     [Label "//t:make"]
     (ActionSpec
-      ["/bin/sh", "-c", "cat lib/a.txt lib/sub/b.txt > out.txt"]
-      [("lib", OutputRef (Label "//t:make") "lib")]
-      ["out.txt"]
+      ["/bin/sh", "-c", "cat t/lib/a.txt t/lib/sub/b.txt > t/out.txt"]
+      [OutputRef (Label "//t:make") "lib"]
+      [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -39,14 +39,14 @@ fromsrc =
     (Label "//t:fromsrc")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "cat data/x.txt data/y/z.txt > out.txt"]
-      [("data", SourceRef "t/data")]
-      ["out.txt"]
+      ["/bin/sh", "-c", "cat t/data/x.txt t/data/y/z.txt > t/source-out.txt"]
+      [SourceRef "t/data"]
+      [cantor.OutputDecl.OutputDecl "source-out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
       60)
-    ["out.txt"]
+    ["source-out.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

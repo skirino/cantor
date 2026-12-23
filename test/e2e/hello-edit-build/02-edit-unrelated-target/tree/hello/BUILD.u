@@ -7,9 +7,9 @@ greeting =
     (Label "//hello:greeting")
     []
     (ActionSpec
-      ["/bin/cp", "in", "greeting.txt"]
-      [("in", SourceRef "hello/input.txt")]
-      ["greeting.txt"]
+      ["/bin/cp", "hello/input.txt", "hello/greeting.txt"]
+      [SourceRef "hello/input.txt"]
+      [cantor.OutputDecl.OutputDecl "greeting.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -23,9 +23,9 @@ shout =
     (Label "//hello:shout")
     [Label "//hello:greeting"]
     (ActionSpec
-      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt"]
-      [("greeting.txt", OutputRef (Label "//hello:greeting") "greeting.txt")]
-      ["shout.txt"]
+      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
+      [OutputRef (Label "//hello:greeting") "greeting.txt"]
+      [cantor.OutputDecl.OutputDecl "shout.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -39,9 +39,9 @@ other =
     (Label "//hello:other")
     []
     (ActionSpec
-      ["/bin/cp", "in", "other.txt"]
-      [("in", SourceRef "hello/other_input.txt")]
-      ["other.txt"]
+      ["/bin/cp", "hello/other_input.txt", "hello/other.txt"]
+      [SourceRef "hello/other_input.txt"]
+      [cantor.OutputDecl.OutputDecl "other.txt" cantor.ArtifactForm.RegularFile]
       [("NOTE", "v2")]
       cantor.platform
       false

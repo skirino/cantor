@@ -42,7 +42,7 @@ use cantor Label.Label ArtifactRef.SourceRef ActionSpec.ActionSpec TargetSpec.Ta
 copy : cantor.TargetSpec
 copy =
   TargetSpec (Label "//p${i}:copy") []
-    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "p${i}/in.txt")] ["out.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/cp", "p${i}/in.txt", "p${i}/out.txt"] [SourceRef "p${i}/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"] None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

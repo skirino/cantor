@@ -1,9 +1,17 @@
 use lib.base
 
-cantor.test.exec : cantor.Store -> [Text] -> [(Text, cantor.Digest)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.ActionResult
-cantor.test.exec store argv inputs outputs env timeout =
+cantor.test.earlyAction : [Text] -> [(Text, cantor.ResolvedArtifact)] -> [Text] -> [Text] -> [(Text, Text)] -> Nat -> cantor.ResolvedAction
+cantor.test.earlyAction argv inputs outputs early env timeout =
+  cantor.ResolvedAction.ResolvedEarlyAction argv inputs (cantor.test.fileOutputs outputs) early env cantor.platform false timeout cantor.actionProtocolVersion "" (cantor.ActionKey.inputRoot inputs)
+
+cantor.test.execOutputs : cantor.Store -> [Text] -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.ActionResult
+cantor.test.execOutputs store argv inputs outputs env timeout =
   cantor.worker.execute store
-    (cantor.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" false timeout 1)
+    (cantor.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" false timeout cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot inputs))
+
+cantor.test.exec : cantor.Store -> [Text] -> [(Text, cantor.ResolvedArtifact)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.ActionResult
+cantor.test.exec store argv inputs outputs env timeout =
+  cantor.test.execOutputs store argv inputs (cantor.test.fileOutputs outputs) env timeout
 
 cantor.test.exitOf : cantor.ActionResult -> Nat
 cantor.test.exitOf = cases cantor.ActionResult.ActionResult c _ _ _ -> c
@@ -17,9 +25,9 @@ cantor.tests.worker : '{IO, Exception} [Result]
 cantor.tests.worker = do
   cantor.test.withStore cases store ->
     inD = cantor.cas.put store (Text.toUtf8 "payload")
-    copied = cantor.test.exec store ["/bin/cp", "in.txt", "out.txt"] [("in.txt", inD)] ["out.txt"] [] 30
+    copied = cantor.test.exec store ["/bin/cp", "in.txt", "out.txt"] [("in.txt", cantor.test.artifact inD)] ["out.txt"] [] 30
     copiedOk = match copied with
-      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
+      cantor.ActionResult.ActionResult 0 [("out.txt", cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
       _ -> false
     failing = cantor.test.exec store ["/bin/sh", "-c", "echo hi; echo err 1>&2; exit 3"] [] [] [] 30
     failingOk = match failing with
@@ -99,8 +107,14 @@ cantor.tests.worker = do
       cantor.ProcOutcome.ProcOutcome 124 _ _ -> true
       _ -> false
     cantor.worker.rmrf descendantDir
-    escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", inD)] [] [] 30
-    nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", inD)] [] [] 30
+    escape = catch do cantor.test.exec store ["/usr/bin/true"] [("../evil", cantor.test.artifact inD)] [] [] 30
+    nested = cantor.test.exec store ["/bin/cat", "a/b/in.txt"] [("a/b/in.txt", cantor.test.artifact inD)] [] [] 30
+    nestedOutput = cantor.test.exec store ["/bin/sh", "-c", "echo made > p/deep/out.txt"] [] ["p/deep/out.txt"] [] 30
+    wrongTreeInput = catch do
+      cantor.test.exec store ["/usr/bin/true"] [("p/in", cantor.ResolvedArtifact.ResolvedArtifact inD cantor.ArtifactForm.Tree)] [] [] 30
+    wrongFileInput = catch do
+      cantor.test.exec store ["/usr/bin/true"] [("p/in", cantor.ResolvedArtifact.ResolvedArtifact (cantor.Digest.withMarker 2 inD) cantor.ArtifactForm.RegularFile)] [] [] 30
+    sparse = cantor.test.exec store ["/bin/sh", "-c", "test ! -e undeclared.txt && cat p/in.txt"] [("p/in.txt", cantor.test.artifact inD)] [] [] 30
     [ cantor.test.check "cp copies the input to the declared output" copiedOk
     , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk
     , cantor.test.check "only the declared environment (plus TMPDIR and HOME) is visible" envOk
@@ -111,6 +125,10 @@ cantor.tests.worker = do
     , cantor.test.check "a detached pipe owner cannot block completion beyond the timeout" detachedDrainOk
     , cantor.test.check "input path escaping the sandbox is rejected" (Either.isLeft escape)
     , cantor.test.check "nested input paths are created" (cantor.test.exitOf nested == 0)
+    , cantor.test.check "canonical output parent directories are synthesized" (cantor.test.exitOf nestedOutput == 0)
+    , cantor.test.check "declared input forms are checked against digest forms before execution"
+        (Either.isLeft wrongTreeInput && Either.isLeft wrongFileInput)
+    , cantor.test.check "only declared sparse inputs are visible in the Action sandbox" (cantor.test.exitOf sparse == 0)
     ]
 
 cantor.tests.earlyPublicationProtocol : '{IO, Exception} [Result]
@@ -143,7 +161,7 @@ cantor.tests.earlyPublicationProtocol = do
     duplicateState = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
     cantor.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
     duplicate = catch do cantor.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
-    invalidAction = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] ["declared"] ["other"] [] cantor.platform false 30 2
+    invalidAction = cantor.test.earlyAction ["/usr/bin/true"] [] ["declared"] ["other"] [] 30
     invalidSubset = catch do cantor.worker.execute store invalidAction
     digest = cantor.Digest.ofBytes bytes
     retained = cantor.cas.get store digest
@@ -160,7 +178,7 @@ cantor.tests.workerEarlyExecution = do
   cantor.test.withStore cases store ->
     helper = "\"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a"
     execute script timeout =
-      action = cantor.ResolvedAction.ResolvedEarlyAction ["/bin/sh", "-c", script] [] ["a", "b"] ["a"] [] cantor.platform false timeout 2
+      action = cantor.test.earlyAction ["/bin/sh", "-c", script] [] ["a", "b"] ["a"] [] timeout
       events = IO.ref []
       result = cantor.worker.executeWithEarly store (Promise.new()) action (event -> match event with
         cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
@@ -169,7 +187,7 @@ cantor.tests.workerEarlyExecution = do
       (result, Ref.read events)
     (success, successEvents) = execute ("printf immutable > a; " ++ helper ++ "; printf final > b") 30
     successOk = match success with
-      cantor.ActionResult.ActionResult 0 [("a", a), ("b", _)] _ _ ->
+      cantor.ActionResult.ActionResult 0 [("a", cantor.ResolvedArtifact.ResolvedArtifact a _), ("b", _)] _ _ ->
         cantor.test.optBytesIs (cantor.cas.get store a) (Text.toUtf8 "immutable")
       _ -> false
     (mutated, mutatedEvents) = execute ("printf immutable > a; " ++ helper ++ "; printf changed > a; printf final > b") 30
@@ -178,7 +196,7 @@ cantor.tests.workerEarlyExecution = do
     (timedOut, timeoutEvents) = execute ("sleep 3; printf late > a; " ++ helper) 1
     cancel = Promise.new()
     cancelEvents = IO.ref []
-    cancelAction = cantor.ResolvedAction.ResolvedEarlyAction ["/bin/sh", "-c", "printf first > a; printf second > b; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" b"] [] ["a", "b"] ["a", "b"] [] cantor.platform false 30 2
+    cancelAction = cantor.test.earlyAction ["/bin/sh", "-c", "printf first > a; printf second > b; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" b"] [] ["a", "b"] ["a", "b"] [] 30
     cancelledResult = cantor.worker.executeWithEarly store cancel cancelAction (event -> match event with
       cantor.EarlyOutputPublication.EarlyOutputPublication path _digest ->
         IO.ref.modify cancelEvents (xs -> xs :+ path)
@@ -205,7 +223,7 @@ cantor.tests.workerEarlyExecution = do
       Right result -> cantor.test.exitOf result == 143 && Text.join "," (Ref.read inFlightEvents) == "a"
       Left _ -> false
     unsupported argv =
-      action = cantor.ResolvedAction.ResolvedEarlyAction argv [] ["a"] ["a"] [] cantor.platform false 30 2
+      action = cantor.test.earlyAction argv [] ["a"] ["a"] [] 30
       result = cantor.worker.executeWithEarly store (Promise.new()) action (_ -> ())
       match result with
         cantor.ActionResult.ActionResult 1 [] _ err -> cantor.test.textOf store err

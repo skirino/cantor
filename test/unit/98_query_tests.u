@@ -12,18 +12,23 @@ cantor.tests.query = do
   mk label deps inputs outs =
     cantor.TargetSpec.TargetSpec
       (cantor.Label.Label label) (List.map cantor.Label.Label deps)
-      (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] inputs outs [] cantor.platform false 30)
+      (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 30)
       outs
       None
+  treeTarget label path =
+    cantor.TargetSpec.TargetSpec (cantor.Label.Label label) []
+      (cantor.ActionSpec.ActionSpec ["tree"] [] [cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.Tree] [] cantor.platform false 30) [path] None
   out l n = cantor.ArtifactRef.OutputRef (cantor.Label.Label l) n
   badList =
     [ ("//q:undef", mk "//q:undef" ["//q:ghost"] [] [])
-    , ("//q:notdep", mk "//q:notdep" [] [("x", out "//q:a" "a.txt")] [])
+    , ("//q:notdep", mk "//q:notdep" [] [out "//q:a" "a.txt"] [])
     , ("//q:a", mk "//q:a" [] [] ["a.txt"])
-    , ("//q:noout", mk "//q:noout" ["//q:a"] [("x", out "//q:a" "missing.txt")] [])
-    , ("//q:dup", mk "//q:dup" ["//q:a"] [("p", out "//q:a" "a.txt"), ("p", cantor.ArtifactRef.SourceRef "q/s.txt")] [])
-    , ("//q:escape", mk "//q:escape" [] [("../x", cantor.ArtifactRef.SourceRef "q/s.txt")] ["/abs"])
+    , ("//q:noout", mk "//q:noout" ["//q:a"] [out "//q:a" "missing.txt"] [])
+    , ("//q:collision", mk "//q:collision" ["//q:a"] [out "//q:a" "a.txt", cantor.ArtifactRef.SourceRef "q/A.txt"] [])
+    , ("//q:escape", mk "//q:escape" [] [cantor.ArtifactRef.SourceRef "../x"] ["/abs"])
     , ("//q:twice", mk "//q:twice" [] [] ["o", "o"])
+    , ("//q:treeprod", treeTarget "//q:treeprod" "dir")
+    , ("//q:treeuse", mk "//q:treeuse" ["//q:treeprod"] [out "//q:treeprod" "dir", cantor.ArtifactRef.SourceRef "q/dir/file"] [])
     , ("//q:c1", mk "//q:c1" ["//q:c2"] [] [])
     , ("//q:c2", mk "//q:c2" ["//q:c1"] [] [])
     ]
@@ -36,10 +41,78 @@ cantor.tests.query = do
   , check "a consistent graph has no problems" (List.isEmpty fixtureProblems)
   , check "undefined dependency is reported" (has "//q:undef: undefined dependency //q:ghost")
   , check "input from a non-dependency is reported" (has "refers to //q:a, which is not a dependency")
-  , check "input of a missing output is reported" (has "//q:a has no output missing.txt")
-  , check "two artifacts at one input path are reported" (has "two different artifacts at the input path p")
-  , check "paths escaping the sandbox are reported" (has "input path escapes the sandbox: ../x" && has "output path escapes the sandbox: /abs")
-  , check "an output declared twice is reported" (has "output declared twice: o")
+  , check "input of a missing output is reported" (has "//q:a has no complete declared output missing.txt")
+  , check "folded canonical input paths are reported"
+      (has "folded canonical input paths collide: q/a.txt and q/A.txt" || has "folded canonical input paths collide: q/A.txt and q/a.txt")
+  , check "paths escaping the repository or package are reported" (has "source path escapes the repository: ../x" && has "invalid package-relative output path: /abs")
+  , check "overlapping output roots are reported" (has "output roots overlap: //q:twice q/o and //q:twice q/o")
+  , check "tree inputs are separated from other inputs" (has "tree input overlaps another input: q/dir and q/dir/file")
   , check "dependency cycles are reported" (has "dependency cycle")
-  , check "show describes the target" (Text.contains "deps: //hello:greeting" shown && Text.contains "test: no" shown)
+  , check "show describes the target and canonical Artifact path" (Text.contains "deps: //hello:greeting" shown && Text.contains "canonical hello/greeting.txt" shown && Text.contains "test: no" shown)
   ]
+
+cantor.tests.repositoryValidation : '{IO, Exception} [Result]
+cantor.tests.repositoryValidation = do
+  withStore cases store ->
+    repo = cantor.Store.root store ++ "/repo"
+    writeText (repo ++ "/r/trees/a/b/child.txt") "source tree\n"
+    writeText (repo ++ "/r/inputs/tree/file.txt") "test input\n"
+    sourceCase = repo ++ "/r/Src"
+    writeText sourceCase "not a directory\n"
+    writeText (repo ++ "/r/é.txt") "decomposed source\n"
+    writeText (repo ++ "/lib/source.txt") "indexed source\n"
+    packageMk name action defaults test =
+      cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//r:" ++ name)) [] action defaults test
+    firstAliasLabel = cantor.Label.Label "//r:first-alias"
+    secondAliasLabel = cantor.Label.Label "//r:second-alias"
+    consumerLabel = cantor.Label.Label "//r:tree-consumer"
+    firstAlias = cantor.Target.erase (cantor.Target.aliasAs firstAliasLabel "stage/tree" (cantor.ArtifactRef.SourceRef "r/trees") ())
+    secondAlias = cantor.Target.erase (cantor.Target.aliasAs secondAliasLabel "aliasTree" (cantor.ArtifactRef.OutputRef firstAliasLabel "stage/tree") ())
+    nested = cantor.ArtifactRef.SubpathRef (cantor.ArtifactRef.OutputRef secondAliasLabel "aliasTree") "a/b" cantor.SubpathKind.DirectorySubpath
+    consumerAction = cantor.ActionSpec.ActionSpec ["tree-consumer"] [nested, cantor.ArtifactRef.SourceRef "r/aliasTree/a/b/child.txt"] [] [] cantor.platform false 30
+    consumer = cantor.TargetSpec.TargetSpec consumerLabel [secondAliasLabel] consumerAction [] None
+    treeTargets =
+      Map.fromList
+        [ (cantor.label.text firstAliasLabel, firstAlias)
+        , (cantor.label.text secondAliasLabel, secondAlias)
+        , (cantor.label.text consumerLabel, consumer) ]
+    treeFailure = catch do cantor.query.validateRepoIO repo treeTargets
+    testAction = cantor.ActionSpec.ActionSpec ["test-tree"] [cantor.ArtifactRef.SourceRef "r/inputs/tree", cantor.ArtifactRef.SourceRef "r/inputs/tree/file.txt"] [] [] cantor.platform false 30
+    testTarget = packageMk "source-tree-test" (cantor.ActionSpec.ActionSpec ["build"] [] [] [] cantor.platform false 30) [] (Some (cantor.TestInfo.TestInfo testAction))
+    testTreeFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label testTarget), testTarget)])
+    foldedOutput = packageMk "folded-parent" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "src/out.txt"] [] cantor.platform false 30) ["src/out.txt"] None
+    foldedFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label foldedOutput), foldedOutput)])
+    decomposedOutput = packageMk "folded-root" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "é.txt"] [] cantor.platform false 30) ["é.txt"] None
+    decomposedFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label decomposedOutput), decomposedOutput)])
+    conflictingTestAction = cantor.ActionSpec.ActionSpec ["test"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
+    conflictingBuildAction = cantor.ActionSpec.ActionSpec ["build"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
+    testConflict = packageMk "test-output-conflict" conflictingBuildAction ["shared.txt"] (Some (cantor.TestInfo.TestInfo conflictingTestAction))
+    conflicts = cantor.query.validate (Map.fromList [(cantor.label.text (cantor.target.label testConflict), testConflict)])
+    libActiveLabel = cantor.Label.Label "//lib:active"
+    libCollisionLabel = cantor.Label.Label "//lib:collision"
+    libSourceLabel = cantor.Label.Label "//lib:source"
+    appLabel = cantor.Label.Label "//app:consumer"
+    outputAction path = cantor.ActionSpec.ActionSpec ["build"] [] [fileDeclaration path] [] cantor.platform false 30
+    libActive = cantor.TargetSpec.TargetSpec libActiveLabel [] (outputAction "one.txt") [] None
+    libCollision = cantor.TargetSpec.TargetSpec libCollisionLabel [] (outputAction "one.txt") [] None
+    libSource = cantor.TargetSpec.TargetSpec libSourceLabel [] (outputAction "source.txt") [] None
+    appConsumer = cantor.TargetSpec.TargetSpec appLabel [libActiveLabel] (cantor.ActionSpec.ActionSpec ["consume"] [] [] [] cantor.platform false 30) [] None
+    scopedTargets =
+      Map.fromList
+        [ (cantor.label.text libActiveLabel, libActive)
+        , (cantor.label.text libCollisionLabel, libCollision)
+        , (cantor.label.text libSourceLabel, libSource)
+        , (cantor.label.text appLabel, appConsumer) ]
+    scoped = cantor.query.validationScope scopedTargets [appConsumer]
+    scopedFailure = catch do cantor.query.validateRepoScope repo scoped
+    textOf = cases
+      Left f -> cantor.failureText f
+      Right _ -> ""
+    [ check "source directory forms recurse through nested subpaths and alias chains" (Text.contains "tree input overlaps another input: r/aliasTree/a/b and r/aliasTree/a/b/child.txt" (textOf treeFailure))
+    , check "repository-derived source trees are separated in Test Actions" (Text.contains "tree input overlaps another input: r/inputs/tree and r/inputs/tree/file.txt" (textOf testTreeFailure))
+    , check "output ancestry inspection uses folded real directory entries" (Text.contains "folding" (textOf foldedFailure))
+    , check "output equality with a Unicode-folded source is rejected" (Text.contains "folding" (textOf decomposedFailure))
+    , check "test outputs participate in canonical output identity" (List.any (Text.contains "output roots overlap:") conflicts)
+    , check "a dependency closure indexes every declaration in the packages it touches" (Text.contains "output roots overlap:" (textOf scopedFailure))
+    , check "indexed output declarations retain real-source validation without entering the closure" (Text.contains "output root equals an existing real file" (textOf scopedFailure))
+    ]

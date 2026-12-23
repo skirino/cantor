@@ -7,9 +7,9 @@ data =
     (Label "//lib:data")
     []
     (ActionSpec
-      ["/bin/cp", "in", "data.txt"]
-      [("in", SourceRef "lib/data.txt")]
-      ["data.txt"]
+      ["/bin/cp", "lib/source.txt", "lib/data.txt"]
+      [SourceRef "lib/source.txt"]
+      [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

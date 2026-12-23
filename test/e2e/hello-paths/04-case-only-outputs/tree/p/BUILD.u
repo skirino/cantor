@@ -9,7 +9,7 @@ clash =
     (ActionSpec
       ["/usr/bin/true"]
       []
-      ["Out.txt", "out.txt"]
+      [cantor.OutputDecl.OutputDecl "Out.txt" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

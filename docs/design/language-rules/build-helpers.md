@@ -16,7 +16,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `alias here "n" ref`, `aliasAs here "n" "dir/new" ref` | a pure graph alias at `hello/n` or `hello/dir/new`; exact file/tree/subpath content, no copy Action (`src/13_dsl.u`) |
 | `fileSubpath ref "dir/file"`, `treeSubpath ref "include"` | an explicit file or directory inside a tree, at the base tree's canonical path plus the tree-relative path; the intended form is frozen |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
-| `copy (src p "in.txt") "out.txt"` | `/bin/cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
+| `copy here (src p "in.txt") "out.txt"` | `/bin/cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
 | `\|> needs other "path"` | an input that is a complete output or alias of another target (and the dependency), at its own canonical path |
 | `\|> reads ref`, `src p "file"` | an Artifact input with no renaming; a repository source selected relative to package `p` |
 | `\|> outFile "path"`, `\|> outTree "path"` | a package-relative declared (and default) regular-file or tree output; actual collection must match |
@@ -37,7 +37,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | tc (jq pinned by mise.lock, one use) | 35 | 15 |
 
 ```unison
-greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
 shout =
   target here "shout"
     (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")

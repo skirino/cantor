@@ -7,9 +7,9 @@ main =
     (Label "//app:main")
     [Label "//lib:data"]
     (ActionSpec
-      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < data.txt > main.txt"]
-      [("data.txt", OutputRef (Label "//lib:data") "data.txt")]
-      ["main.txt"]
+      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < lib/data.txt > app/main.txt"]
+      [OutputRef (Label "//lib:data") "data.txt"]
+      [cantor.OutputDecl.OutputDecl "main.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

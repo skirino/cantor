@@ -34,20 +34,20 @@ use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.Ac
 copy : cantor.TargetSpec
 copy =
   TargetSpec (Label "//p$i:copy") []
-    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "p$i/input.txt")] ["out.txt"] [] cantor.platform false 60)
-    ["out.txt"] None
+    (ActionSpec ["/bin/cp", "p$i/input.txt", "p$i/copy-out.txt"] [SourceRef "p$i/input.txt"] [cantor.OutputDecl.OutputDecl "copy-out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    ["copy-out.txt"] None
 
 upper : cantor.TargetSpec
 upper =
   TargetSpec (Label "//p$i:upper") [Label "//p$i:copy"]
-    (ActionSpec ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < in.txt > out.txt"] [("in.txt", OutputRef (Label "//p$i:copy") "out.txt")] ["out.txt"] [] cantor.platform false 60)
-    ["out.txt"] None
+    (ActionSpec ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < p$i/copy-out.txt > p$i/upper-out.txt"] [OutputRef (Label "//p$i:copy") "copy-out.txt"] [cantor.OutputDecl.OutputDecl "upper-out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    ["upper-out.txt"] None
 
 twice : cantor.TargetSpec
 twice =
   TargetSpec (Label "//p$i:twice") [Label "//p$i:upper"]
-    (ActionSpec ["/bin/sh", "-c", "/bin/cat in.txt in.txt > out.txt"] [("in.txt", OutputRef (Label "//p$i:upper") "out.txt")] ["out.txt"] [] cantor.platform false 60)
-    ["out.txt"] None
+    (ActionSpec ["/bin/sh", "-c", "/bin/cat p$i/upper-out.txt p$i/upper-out.txt > p$i/twice-out.txt"] [OutputRef (Label "//p$i:upper") "upper-out.txt"] [cantor.OutputDecl.OutputDecl "twice-out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    ["twice-out.txt"] None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
 targets _ = [copy, upper, twice]

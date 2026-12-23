@@ -1,8 +1,8 @@
 use lib.base
 use cantor.dsl
 
-a = target here "a" (sh "echo a > a.txt" |> out "a.txt")
-b = target here "b" (sh "echo b > b.txt" |> out "b.txt")
-c = target here "c" (sh "echo c > c.txt" |> out "c.txt" |> after a |> after b)
+a = target here "a" (sh "echo a > p/a.txt" |> out "a.txt")
+b = target here "b" (sh "echo b > p/b.txt" |> out "b.txt")
+c = target here "c" (sh "echo c > p/c.txt" |> out "c.txt" |> after a |> after b)
 
 targets = targetsOf [a, b, c]

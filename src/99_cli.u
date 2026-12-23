@@ -31,6 +31,7 @@ cantor.cli.statusLine : cantor.Label -> engine.Status -> Text
 cantor.cli.statusLine l = cases
   engine.Status.Ran -> "[ran]     " ++ cantor.label.text l
   engine.Status.Cached -> "[cached]  " ++ cantor.label.text l
+  engine.Status.Aliased -> "[alias]   " ++ cantor.label.text l
   engine.Status.Failed _ -> "[failed]  " ++ cantor.label.text l
   engine.Status.Skipped -> "[skipped] " ++ cantor.label.text l
   engine.Status.NotStarted -> "[not started] " ++ cantor.label.text l
@@ -334,6 +335,7 @@ cantor.cli.runBuild session =
   isBuilt l = match engine.statusOf statuses l with
     Some engine.Status.Ran -> true
     Some engine.Status.Cached -> true
+    Some engine.Status.Aliased -> true
     _ -> false
   logOf l = match Map.get (cantor.label.text l) results with
     Some r -> engine.resultLog store r
@@ -342,7 +344,9 @@ cantor.cli.runBuild session =
   prepare l = match Map.get (cantor.label.text l) targets with
     Some t ->
       outputs = engine.materialize config t report
-      cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
+      match engine.statusOf statuses l with
+        Some engine.Status.Aliased -> ()
+        _ -> cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
       Some (l, outputs)
     None -> None
   prepared = cantor.par.map prepare (List.filter isBuilt (cantor.cli.Session.labels session))
@@ -485,10 +489,12 @@ cantor.cli.query args =
       else if sub == "validate" then
         (targets, errors) = loadAll()
         problems = cantor.query.validate targets
+        repositoryProblems = cantor.query.repositoryProblems repo targets
+        allProblems = List.distinct (problems ++ repositoryProblems)
         reportErrors errors
-        reportErrors problems
-        printLine ("validated " ++ Nat.toText (Map.size targets) ++ " targets: " ++ Nat.toText (List.size errors + List.size problems) ++ " problems")
-        if List.isEmpty errors && List.isEmpty problems then 0 else 1
+        reportErrors allProblems
+        printLine ("validated " ++ Nat.toText (Map.size targets) ++ " targets: " ++ Nat.toText (List.size errors + List.size allProblems) ++ " problems")
+        if List.isEmpty errors && List.isEmpty allProblems then 0 else 1
       else cantor.failUser (cantor.cli.queryUsage ++ "\n(unknown query: " ++ sub ++ ")")
 
 cantor.cli.gcUsage : Text

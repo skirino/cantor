@@ -4,17 +4,18 @@ use cantor.dsl
 -- a program that is copied from a source and then run as the test of the same target
 tested : Text -> Text -> cantor.TargetSpec
 tested name source =
+  progName = "prog-" ++ name ++ ".sh"
   target here name
-    (copy (src here source) "prog.sh"
-      |> testedBy (sh "/bin/sh prog.sh" |> reads "prog.sh" (outputOf here name "prog.sh")))
+    (copy here (src here source) progName
+      |> testedBy (sh ("/bin/sh t/" ++ progName) |> reads (outputOf here name progName)))
 
 pass = tested "pass" "pass.sh"
 fail = tested "fail" "fail.sh"
 
 broken =
   target here "broken"
-    (sh "exit 9" |> reads "in" (src here "pass.sh") |> out "prog.sh"
-      |> testedBy (sh "/bin/sh prog.sh" |> reads "prog.sh" (outputOf here "broken" "prog.sh")))
+    (sh "exit 9" |> reads (src here "pass.sh") |> out "prog-broken.sh"
+      |> testedBy (sh "/bin/sh t/prog-broken.sh" |> reads (outputOf here "broken" "prog-broken.sh")))
 
 lib = target here "lib" (cmd ["/usr/bin/true"])
 

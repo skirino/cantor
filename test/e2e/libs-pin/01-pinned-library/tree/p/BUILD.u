@@ -11,7 +11,7 @@ copy =
   TargetSpec
     (Label "//p:copy")
     []
-    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "p/in.txt")] ["out.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"]
     None
 

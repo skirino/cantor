@@ -14,5 +14,5 @@ provider=",
 [ "$mode" = none ] && provider=""
 # (no here-document: macOS's sh writes its temporary file to /var/tmp, which the sandbox does not allow)
 printf '{\n  "protocol_version": 1,\n  "targets": [\n'
-printf '    {"label": "//ext:tool", "kind": "cantor.command", "kind_version": 1, "attributes": {"argv": ["/usr/bin/true"], "outputs": []}%s}\n' "$provider"
+printf '    {"label": "//ext:tool", "kind": "cantor.command", "kind_version": 2, "attributes": {"argv": ["/usr/bin/true"], "outputs": []}%s}\n' "$provider"
 printf '  ],\n  "read_set": {"files": ["ext/info", "ext/mode"], "directories": [], "missing": []}\n}\n'

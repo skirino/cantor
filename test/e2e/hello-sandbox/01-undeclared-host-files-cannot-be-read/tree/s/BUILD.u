@@ -39,8 +39,8 @@ clobber =
     (Label "//s:clobber")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "echo changed > in.txt"]
-      [("in.txt", SourceRef "s/in.txt")]
+      ["/bin/sh", "-c", "echo changed > s/in.txt"]
+      [SourceRef "s/in.txt"]
       []
       []
       cantor.platform
@@ -59,7 +59,7 @@ loopbackProgram = Text.join "\n" [
   "thread.start()",
   "try:",
   "    with urllib.request.urlopen('http://127.0.0.1:' + str(server.server_port) + '/', timeout=10) as response:",
-  "        Path('out.txt').write_text(str(response.status))",
+  "        Path('s/out.txt').write_text(str(response.status))",
   "finally:",
   "    server.shutdown()",
   "    thread.join()",
@@ -74,7 +74,7 @@ loopback =
     (ActionSpec
       ["/usr/bin/python3", "-c", loopbackProgram]
       []
-      ["out.txt"]
+      [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

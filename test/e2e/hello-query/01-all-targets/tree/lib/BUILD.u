@@ -7,9 +7,9 @@ data =
     (Label "//lib:data")
     []
     (ActionSpec
-      ["/bin/cp", "in", "data.txt"]
-      [("in", SourceRef "lib/data.txt")]
-      ["data.txt"]
+      ["/bin/cp", "lib/source.txt", "lib/data.txt"]
+      [SourceRef "lib/source.txt"]
+      [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -23,9 +23,9 @@ user =
     (Label "//lib:user")
     [Label "//hello:shout"]
     (ActionSpec
-      ["/bin/cp", "s", "user.txt"]
-      [("s", OutputRef (Label "//hello:shout") "shout.txt")]
-      ["user.txt"]
+      ["/bin/cp", "hello/shout.txt", "lib/user.txt"]
+      [OutputRef (Label "//hello:shout") "shout.txt"]
+      [cantor.OutputDecl.OutputDecl "user.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

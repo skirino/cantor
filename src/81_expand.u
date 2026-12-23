@@ -12,17 +12,18 @@ use lib.base
 cantor.expansion.maxInputBytes : Nat
 cantor.expansion.maxInputBytes = 100 * 1024 * 1024
 
-cantor.expansion.input : cantor.Store -> Map Text (Map Text cantor.Digest) -> cantor.Expansion ->{IO, Exception} Text
+cantor.expansion.input : cantor.Store -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.Expansion ->{IO, Exception} Text
 cantor.expansion.input store outputs expansion =
   anchor = cantor.label.text (cantor.Expansion.anchor expansion)
   path = cantor.Expansion.path expansion
   where_ = "expansion of " ++ anchor ++ " (" ++ path ++ ")"
-  digest = match Map.get anchor outputs with
+  selected = match Map.get anchor outputs with
     None -> cantor.failUser (where_ ++ ": the anchor was not built")
     Some m -> match Map.get path m with
       None -> cantor.failUser (where_ ++ ": the anchor has no declared output " ++ path)
-      Some d -> d
-  if cantor.Digest.isTree digest then cantor.failUser (where_ ++ ": the output is a directory, not a file")
+      Some artifact -> artifact
+  digest = cantor.ResolvedArtifact.digest selected
+  if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form selected) then cantor.failUser (where_ ++ ": the output is a directory, not a file")
   else match cantor.cas.get store digest with
     None -> cantor.fail (where_ ++ ": the output is not in the store")
     Some bytes ->
@@ -63,6 +64,11 @@ cantor.engine.expandWithEarly config run targets expansions progress =
       else Map.insert key t m
     List.foldLeft addOne acc added
   merged = List.foldLeft addAll targets expansions
+  -- Additions become visible only as one fully validated package-local batch. Unrelated packages and
+  -- their repository trees are not evaluated merely because they are present in the outer target map.
+  addedTargets = List.filter (t -> not (Map.contains (cantor.label.text (cantor.target.label t)) targets)) (Map.values merged)
+  scope = cantor.query.validationScope merged addedTargets
+  cantor.query.validateRepoScope (cantor.engine.Config.repo config) scope
   (merged, List.map (cases (l, _) -> cantor.label.text l) statuses)
 
 -- Builds the closure of the roots. If a root is not defined, the expansions are evaluated first.

@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
     }
     record("released", pid);
     if (discovery) {
-        printf("{\"protocol_version\":1,\"targets\":[{\"label\":\"//p:c%llu\",\"kind\":\"cantor.command\",\"kind_version\":1,\"attributes\":{\"argv\":[\"/usr/bin/true\"],\"outputs\":[]}}],\"read_set\":{}}\n",
+        printf("{\"protocol_version\":1,\"targets\":[{\"label\":\"//p:c%llu\",\"kind\":\"cantor.command\",\"kind_version\":2,\"attributes\":{\"argv\":[\"/usr/bin/true\"],\"outputs\":[]}}],\"read_set\":{}}\n",
                (unsigned long long)coalition.coalition_id[0]);
         fflush(stdout);
     }

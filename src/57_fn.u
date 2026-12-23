@@ -9,14 +9,14 @@ cantor.fn.marker : Text
 cantor.fn.marker = "cantor:fn"
 
 cantor.fn.tag : Bytes
-cantor.fn.tag = Text.toUtf8 "cantor-fn-byte-file-map-v1"
+cantor.fn.tag = Text.toUtf8 "cantor-fn-byte-file-map-v2"
 
 cantor.fn.publish : cantor.Store -> (Map Text Bytes -> Either Text (Map Text Bytes)) ->{IO, Exception} cantor.Digest
 cantor.fn.publish store f = cantor.uo.publishClosure store cantor.fn.tag f
 
 -- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
 -- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
-cantor.fn.action : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [(Text, cantor.ArtifactRef)] -> [Text] -> Text -> cantor.ActionSpec
+cantor.fn.action : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
 cantor.fn.action f inputs outputs platform = cantor.ActionSpec.FunctionAction (cantor.uo.digest cantor.fn.tag f) f inputs outputs platform
 
 -- Runtime identity is trusted launcher/build metadata, never a value supplied by a BUILD file.
@@ -26,7 +26,7 @@ cantor.fn.runtimeIdFor release =
   invalid = release == "" || List.any (s -> Text.contains s release) [",", " ", "\t", "\n", "\r"]
   if invalid then cantor.fail "CANTOR_UCM_RELEASE must be a non-empty UCM release token without commas or whitespace"
   else
-    "cantor-fn-runtime-v1,abi=byte-file-map-v1,ucm=" ++ release
+    "cantor-fn-runtime-v2,abi=byte-file-map-v2,ucm=" ++ release
       ++ ",value=v4,code=v4,cantor=" ++ cantor.version
 
 cantor.fn.runtimeId : '{IO, Exception} Text
@@ -64,14 +64,13 @@ cantor.fn.publishTarget : cantor.fn.Publisher -> cantor.TargetSpec ->{IO, Except
 cantor.fn.publishTarget publisher target =
   -- A build does not run TestInfo. Its function remains in the raw plan until runTest requests it,
   -- so an unrequested test cannot cause closure traversal or remote-store writes.
-  action = match target with
-    cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
-    cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> a
-  prepared = cantor.fn.publishAction publisher action
   match target with
-    cantor.TargetSpec.TargetSpec label deps _ defaults test ->
+    cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> target
+    cantor.TargetSpec.TargetSpec label deps action defaults test ->
+      prepared = cantor.fn.publishAction publisher action
       cantor.TargetSpec.TargetSpec label deps prepared defaults test
-    cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps _ defaults test ->
+    cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps action defaults test ->
+      prepared = cantor.fn.publishAction publisher action
       cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps prepared defaults test
 
 cantor.fn.digestOfHex : Text ->{Exception} cantor.Digest
@@ -81,17 +80,17 @@ cantor.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) wi
 
 -- The erased Action is data. Runtime identity precedes the closure reference so a differently keyed
 -- runtime can never silently interpret the same packed value with its own codec.
-cantor.fn.spec : Text -> cantor.Digest -> [(Text, cantor.ArtifactRef)] -> [Text] -> Text -> cantor.ActionSpec
+cantor.fn.spec : Text -> cantor.Digest -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
 cantor.fn.spec runtime fnDigest inputs outputs platform =
   cantor.ActionSpec.ActionSpec [cantor.fn.marker, runtime, cantor.Digest.toHex fnDigest] inputs outputs [] platform false 60
 
 -- Internal worker-child protocol. It is a strict canonical byte stream rather than a Unison value:
 -- loading a serialized Map in the parent would put repository-controlled decoding in the worker.
 cantor.fn.inputMagic : Text
-cantor.fn.inputMagic = "cantor-fn-byte-inputs-v1"
+cantor.fn.inputMagic = "cantor-fn-byte-inputs-v2"
 
 cantor.fn.resultMagic : Text
-cantor.fn.resultMagic = "cantor-fn-byte-result-v1"
+cantor.fn.resultMagic = "cantor-fn-byte-result-v2"
 
 cantor.fn.encodeMap : Map Text Bytes -> Bytes
 cantor.fn.encodeMap m = cantor.canon.list (cases (path, bytes) -> cantor.canon.text path Bytes.++ cantor.canon.bytes bytes) (Map.toList m)

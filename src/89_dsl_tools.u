@@ -4,10 +4,12 @@ use lib.base
 
 -- A function Action receives its regular-file inputs as exact bytes and returns an expected failure
 -- or output bytes by declared path. The build tool, not pure BUILD.u evaluation, publishes the closure.
-cantor.dsl.fnAction : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [(Text, cantor.ArtifactRef)] -> [Text] -> cantor.ActionSpec
-cantor.dsl.fnAction f inputs outputs = cantor.fn.action f inputs outputs cantor.platform
+cantor.dsl.fnAction : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [Text] -> cantor.ActionSpec
+cantor.dsl.fnAction f inputs outputs =
+  declarations = List.map (path -> cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile) outputs
+  cantor.fn.action f inputs declarations cantor.platform
 
-cantor.dsl.function : cantor.dsl.Pkg -> Text -> (Map Text Bytes -> Either Text (Map Text Bytes)) -> [(Text, cantor.ArtifactRef)] -> [Text] -> cantor.TargetSpec
+cantor.dsl.function : cantor.dsl.Pkg -> Text -> (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [Text] -> cantor.TargetSpec
 cantor.dsl.function pkg name f inputs outputs =
   cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] (cantor.dsl.fnAction f inputs outputs) outputs None ())
 

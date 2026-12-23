@@ -103,14 +103,14 @@ cantor.tests.treeSubpath = do
 cantor.tests.treeAction : '{IO, Exception} [Result]
 cantor.tests.treeAction = do
   withStore cases store ->
-    exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
+    exec argv inputs outputs = cantor.test.execOutputs store argv inputs outputs [] 30
     stdoutOf = cases cantor.ActionResult.ActionResult _ _ o _ -> textOf store o
-    made = exec ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt && printf '#!/bin/sh\\necho from-tree\\n' > lib/tool && chmod +x lib/tool"] [] ["lib"]
+    made = exec ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt && printf '#!/bin/sh\\necho from-tree\\n' > lib/tool && chmod +x lib/tool"] [] [cantor.ResolvedOutput.ResolvedOutput "lib" cantor.ArtifactForm.Tree]
     treeDigest = match made with
       cantor.ActionResult.ActionResult 0 [("lib", d)] _ _ -> Some d
       _ -> None
     isTree = match treeDigest with
-      Some d -> Digest.isTree d
+      Some d -> Digest.isTree (cantor.ResolvedArtifact.digest d) && cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form d)
       None -> false
     used = match treeDigest with
       Some d -> Some (exec ["/bin/sh", "-c", "cat lib/a.txt lib/sub/b.txt; ./lib/tool"] [("lib", d)] [])
@@ -131,7 +131,7 @@ cantor.tests.treeAction = do
       cantor.ActionResult.ActionResult c o so se -> cantor.ActionResult.ActionResult c o so se)
     hit = cantor.acache.lookup store key
     entries = match treeDigest with
-      Some d -> cantor.tree.entries store d
+      Some d -> cantor.tree.entries store (cantor.ResolvedArtifact.digest d)
       None -> []
     lost = match List.head entries with
       Some (_, fd) -> FilePath.removeFile (FilePath (cantor.Store.objectPath "cas" store fd))

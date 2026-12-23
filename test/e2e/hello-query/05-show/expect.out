@@ -1,8 +1,8 @@
 //hello:shout
   deps: //hello:greeting
-  command: /bin/sh -c /usr/bin/tr a-z A-Z < greeting.txt > shout.txt
+  command: /bin/sh -c /usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt
   inputs:
-    greeting.txt <- //hello:greeting greeting.txt
+    //hello:greeting greeting.txt (canonical hello/greeting.txt)
   outputs: shout.txt
   default outputs: shout.txt
   test: no

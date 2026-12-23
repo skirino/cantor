@@ -1,9 +1,9 @@
 use lib.base
 use cantor Digest
 
--- Canonical encoding of the Action key materials. Length-prefixed fields in a fixed order;
--- inputs sorted by sandbox path, outputs sorted, env sorted by name.
--- Not part of the key: timeout (execution manner, not result), scheduling/worker choice.
+-- Canonical encoding of Action key material. Inputs and outputs are fully repository-qualified and
+-- forms are explicit; timeout and scheduling remain excluded. The versioned input root has its own
+-- domain separator from file and tree manifests.
 
 cantor.canon.nat : Nat -> Bytes
 cantor.canon.nat n = Bytes.encodeNat64be n
@@ -26,26 +26,47 @@ cantor.canon.list f xs =
 cantor.canon.digest : cantor.Digest -> Bytes
 cantor.canon.digest = cases Digest.Digest b -> cantor.canon.nat (Bytes.size b) Bytes.++ b
 
+cantor.canon.form : cantor.ArtifactForm -> Bytes
+cantor.canon.form = cases
+  cantor.ArtifactForm.RegularFile -> cantor.canon.nat 0
+  cantor.ArtifactForm.Tree -> cantor.canon.nat 1
+
+cantor.canon.resolvedInput : (Text, cantor.ResolvedArtifact) -> Bytes
+cantor.canon.resolvedInput = cases (path, artifact) -> match artifact with
+  cantor.ResolvedArtifact.ResolvedArtifact digest form ->
+    cantor.canon.text path Bytes.++ cantor.canon.form form Bytes.++ cantor.canon.digest digest
+
+cantor.ActionKey.inputRootMaterial : [(Text, cantor.ResolvedArtifact)] -> Bytes
+cantor.ActionKey.inputRootMaterial inputs =
+  cantor.canon.text "cantor-action-input-root-v1"
+    Bytes.++ cantor.canon.list cantor.canon.resolvedInput (List.sortBy at1 inputs)
+
+cantor.ActionKey.inputRoot : [(Text, cantor.ResolvedArtifact)] -> cantor.Digest
+cantor.ActionKey.inputRoot inputs = Digest.ofBytes (cantor.ActionKey.inputRootMaterial inputs)
+
 cantor.ActionKey.material : cantor.ResolvedAction -> Bytes
 cantor.ActionKey.material action =
-  common includeEarly earlyOutputs argv inputs outputs env platform network version =
+  common includeEarly earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot =
     sortedInputs = List.sortBy at1 inputs
-    sortedOutputs = List.sortBy id outputs
+    sortedOutputs = List.sortBy cantor.ResolvedOutput.path outputs
     sortedEnv = List.sortBy at1 env
     early = if includeEarly then cantor.canon.list cantor.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
+    encodeOutput = cases cantor.ResolvedOutput.ResolvedOutput path form -> cantor.canon.text path Bytes.++ cantor.canon.form form
     cantor.canon.nat version
       Bytes.++ cantor.canon.list cantor.canon.text argv
-      Bytes.++ cantor.canon.list (cases (p, d) -> cantor.canon.text p Bytes.++ cantor.canon.digest d) sortedInputs
-      Bytes.++ cantor.canon.list cantor.canon.text sortedOutputs
+      Bytes.++ cantor.canon.digest inputRoot
+      Bytes.++ cantor.canon.list cantor.canon.resolvedInput sortedInputs
+      Bytes.++ cantor.canon.list encodeOutput sortedOutputs
       Bytes.++ early
       Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) sortedEnv
       Bytes.++ cantor.canon.text platform
+      Bytes.++ cantor.canon.text declaringPackage
       Bytes.++ cantor.canon.bool network
   match action with
-    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version ->
-      common false [] argv inputs outputs env platform network version
-    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version ->
-      common true earlyOutputs argv inputs outputs env platform network version
+    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version declaringPackage inputRoot ->
+      common false [] argv inputs outputs env platform network version declaringPackage inputRoot
+    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version declaringPackage inputRoot ->
+      common true earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot
 
 cantor.ActionKey.of : cantor.ResolvedAction -> cantor.Digest
 cantor.ActionKey.of a = Digest.ofBytes (cantor.ActionKey.material a)

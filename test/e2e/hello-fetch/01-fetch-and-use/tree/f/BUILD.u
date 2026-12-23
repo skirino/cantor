@@ -16,9 +16,9 @@ sizeOf =
     (Label "//f:size")
     [Label "//f:blob"]
     (ActionSpec
-      ["/bin/sh", "-c", "/usr/bin/wc -c < blob.txt > size.txt"]
-      [("blob.txt", OutputRef (Label "//f:blob") "blob.txt")]
-      ["size.txt"]
+      ["/bin/sh", "-c", "/usr/bin/wc -c < f/blob.txt > f/size.txt"]
+      [OutputRef (Label "//f:blob") "blob.txt"]
+      [cantor.OutputDecl.OutputDecl "size.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

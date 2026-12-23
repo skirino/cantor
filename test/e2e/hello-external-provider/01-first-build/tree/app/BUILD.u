@@ -18,9 +18,9 @@ greeting _ = match info() with
       (Label "//app:greeting")
       [Label "//ext:tool"]
       (ActionSpec
-        ["/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > out.txt"]
+        ["/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > app/out.txt"]
         []
-        ["out.txt"]
+        [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
         []
         cantor.platform
         false

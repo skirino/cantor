@@ -58,22 +58,44 @@ cantor.discovery.get : [(Text, Json)] -> Text -> Json
 cantor.discovery.get fields name = Optional.getOrElse Json.Null (cantor.discovery.field fields name)
 
 -- ---------------------------------------------------------------------------------------------
--- Kind `cantor.command` version 1: a target that runs one command (the generic kind of the engine)
---   attributes: argv, outputs (required); inputs, env, dependencies, default_outputs, network, timeout
---   input: {"as": <path in the sandbox>, "source": <repository path>}
---        | {"as": ..., "target": <label>, "output": <path>}
+-- Canonical external Artifact objects (cantor.command v2 and cantor.alias v1). There is no `as`.
 -- ---------------------------------------------------------------------------------------------
 
-cantor.discovery.input : Text -> Json ->{Exception} (Text, cantor.ArtifactRef)
+cantor.discovery.input : Text -> Json ->{Exception} cantor.ArtifactRef
 cantor.discovery.input ctx j =
   o = cantor.discovery.object ctx j
-  cantor.discovery.checkKeys ctx o ["as"] ["source", "target", "output"]
-  as = cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".as") (cantor.discovery.get o "as"))
-  match (cantor.discovery.field o "source", cantor.discovery.field o "target", cantor.discovery.field o "output") with
-    (Some s, None, None) -> (as, cantor.ArtifactRef.SourceRef (cantor.build.checkPath (cantor.discovery.str (ctx ++ ".source") s)))
-    (None, Some t, Some out) ->
-      (as, cantor.ArtifactRef.OutputRef (cantor.label.parse (cantor.discovery.str (ctx ++ ".target") t)) (cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".output") out)))
-    _ -> cantor.fail (ctx ++ ": an input has either \"source\", or \"target\" and \"output\"")
+  cantor.discovery.checkKeys ctx o [] ["source", "target", "output", "subpath", "path", "kind"]
+  source = cantor.discovery.field o "source"
+  target = cantor.discovery.field o "target"
+  output = cantor.discovery.field o "output"
+  subpath = cantor.discovery.field o "subpath"
+  path = cantor.discovery.field o "path"
+  kind = cantor.discovery.field o "kind"
+  match (source, target, output, subpath, path, kind) with
+    (Some s, None, None, None, None, None) ->
+      cantor.ArtifactRef.SourceRef (cantor.build.checkPath (cantor.discovery.str (ctx ++ ".source") s))
+    (None, Some t, Some out, None, None, None) ->
+      cantor.ArtifactRef.OutputRef (cantor.label.parse (cantor.discovery.str (ctx ++ ".target") t))
+        (cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".output") out))
+    (None, None, None, Some base, Some p, Some k) ->
+      kindText = cantor.discovery.str (ctx ++ ".kind") k
+      subpathKind = if kindText == "file" then cantor.SubpathKind.FileSubpath
+        else if kindText == "tree" then cantor.SubpathKind.DirectorySubpath
+        else cantor.fail (ctx ++ ".kind must be \"file\" or \"tree\"")
+      cantor.ArtifactRef.SubpathRef (cantor.discovery.input (ctx ++ ".subpath") base)
+        (cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".path") p)) subpathKind
+    _ -> cantor.fail (ctx ++ ": expected one source, target/output, or explicitly typed subpath Artifact object (and no \"as\")")
+
+cantor.discovery.output : Text -> Json ->{Exception} cantor.OutputDecl
+cantor.discovery.output ctx j =
+  fields = cantor.discovery.object ctx j
+  cantor.discovery.checkKeys ctx fields ["path", "form"] []
+  path = cantor.worker.checkPath (cantor.discovery.str (ctx ++ ".path") (cantor.discovery.get fields "path"))
+  formText = cantor.discovery.str (ctx ++ ".form") (cantor.discovery.get fields "form")
+  form = if formText == "file" then cantor.ArtifactForm.RegularFile
+    else if formText == "tree" then cantor.ArtifactForm.Tree
+    else cantor.fail (ctx ++ ".form must be \"file\" or \"tree\"")
+  cantor.OutputDecl.OutputDecl path form
 
 cantor.discovery.env : Text -> Json ->{Exception} [(Text, Text)]
 cantor.discovery.env ctx j =
@@ -103,16 +125,31 @@ cantor.discovery.target package platform j =
   else
     kind = cantor.discovery.str (ctx ++ ": kind") (cantor.discovery.get fields "kind")
     version = cantor.discovery.nat (ctx ++ ": kind_version") (cantor.discovery.get fields "kind_version")
-    if kind != "cantor.command" then cantor.fail (ctx ++ ": unknown kind \"" ++ kind ++ "\" (known: cantor.command)")
-    else if version != 1 then cantor.fail (ctx ++ ": unknown kind_version " ++ Nat.toText version ++ " of cantor.command (known: 1)")
+    actx = ctx ++ ": attributes"
+    attrs = cantor.discovery.object actx (cantor.discovery.get fields "attributes")
+    provider = match cantor.discovery.field fields "provider" with
+      Some pj -> Some (cantor.discovery.provider ctx pj)
+      None -> None
+    if kind == "cantor.command" && version == 1 then
+      cantor.fail (ctx ++ ": cantor.command v1 uses legacy \"as\" input remapping; migrate to cantor.command v2 with canonical Artifact objects and typed outputs")
+    else if kind == "cantor.command" && version != 2 then
+      cantor.fail (ctx ++ ": unknown kind_version " ++ Nat.toText version ++ " of cantor.command (known: 2)")
+    else if kind == "cantor.alias" && version != 1 then
+      cantor.fail (ctx ++ ": unknown kind_version " ++ Nat.toText version ++ " of cantor.alias (known: 1)")
+    else if kind != "cantor.command" && kind != "cantor.alias" then
+      cantor.fail (ctx ++ ": unknown kind \"" ++ kind ++ "\" (known: cantor.command, cantor.alias)")
+    else if kind == "cantor.alias" then
+      cantor.discovery.checkKeys actx attrs ["path", "original"] []
+      path = cantor.worker.checkPath (cantor.discovery.str (actx ++ ".path") (cantor.discovery.get attrs "path"))
+      original = cantor.discovery.input (actx ++ ".original") (cantor.discovery.get attrs "original")
+      (cantor.Target.spec (cantor.Target.aliasAs label path original ()), provider)
     else
-      actx = ctx ++ ": attributes"
-      attrs = cantor.discovery.object actx (cantor.discovery.get fields "attributes")
       cantor.discovery.checkKeys actx attrs ["argv", "outputs"] ["inputs", "env", "dependencies", "default_outputs", "early_outputs", "network", "timeout", "platform"]
       argv = cantor.discovery.strings (actx ++ ".argv") (cantor.discovery.get attrs "argv")
       if List.isEmpty argv then cantor.fail (actx ++ ": argv is empty")
       else
-        outputs = List.map cantor.worker.checkPath (cantor.discovery.strings (actx ++ ".outputs") (cantor.discovery.get attrs "outputs"))
+        outputs = List.map (cantor.discovery.output (actx ++ ".outputs[]")) (cantor.discovery.array (actx ++ ".outputs") (cantor.discovery.get attrs "outputs"))
+        outputPaths = List.map cantor.OutputDecl.path outputs
         inputs = List.map (cantor.discovery.input (actx ++ ".inputs[]")) (match cantor.discovery.field attrs "inputs" with
           Some i -> cantor.discovery.array (actx ++ ".inputs") i
           None -> [])
@@ -124,7 +161,7 @@ cantor.discovery.target package platform j =
           None -> []
         defaults = match cantor.discovery.field attrs "default_outputs" with
           Some d -> cantor.discovery.strings (actx ++ ".default_outputs") d
-          None -> outputs
+          None -> outputPaths
         earlyOutputs = List.map cantor.worker.checkPath (match cantor.discovery.field attrs "early_outputs" with
           Some d -> cantor.discovery.strings (actx ++ ".early_outputs") d
           None -> [])
@@ -140,14 +177,13 @@ cantor.discovery.target package platform j =
             if selector == "host" || selector == "target" then selector
             else cantor.fail (actx ++ ".platform must be \"host\" or \"target\"")
           None -> platform
-        List.foreach (d -> if List.contains d outputs then () else cantor.fail (actx ++ ": default output " ++ d ++ " is not a declared output")) defaults
-        List.foreach (d -> if List.contains d outputs then () else cantor.fail (actx ++ ": early output " ++ d ++ " is not a declared output")) earlyOutputs
+        List.foreach (d -> if List.contains d outputPaths then () else cantor.fail (actx ++ ": default output " ++ d ++ " is not a declared output")) defaults
+        List.foreach (path -> match List.find (o -> cantor.OutputDecl.path o == path && cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) outputs with
+          Some _ -> ()
+          None -> cantor.fail (actx ++ ": early output " ++ path ++ " is not a declared regular-file output")) earlyOutputs
         action =
           if List.isEmpty earlyOutputs then cantor.ActionSpec.ActionSpec argv inputs outputs env actionPlatform network timeout
           else cantor.ActionSpec.EarlyActionSpec argv inputs outputs earlyOutputs env actionPlatform network timeout
-        provider = match cantor.discovery.field fields "provider" with
-          Some pj -> Some (cantor.discovery.provider ctx pj)
-          None -> None
         (cantor.Target.spec (cantor.Target.new label extra action defaults None ()), provider)
 
 -- (targets, the read set the process reported: files, directories, missing paths)
@@ -257,7 +293,7 @@ cantor.discovery.run repo storeRoot platform decl = match decl with
 -- ---------------------------------------------------------------------------------------------
 
 cantor.discovery.cacheMagic : Text
-cantor.discovery.cacheMagic = "cantor-discovery-v2"
+cantor.discovery.cacheMagic = "cantor-discovery-v3-canonical-artifacts"
 
 -- the reads to record: what the process reported, the tool, and the declaration
 cantor.discovery.reads : Text -> Text -> Text -> ([Text], [Text], [Text]) ->{IO, Exception} [cantor.build.Read]

@@ -7,9 +7,9 @@ a =
     (Label "//p:a")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "echo a > a.txt"]
+      ["/bin/sh", "-c", "echo a > p/a.txt"]
       []
-      ["a.txt"]
+      [cantor.OutputDecl.OutputDecl "a.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -23,9 +23,9 @@ b =
     (Label "//p:b")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "echo b > b.txt"]
+      ["/bin/sh", "-c", "echo b > p/b.txt"]
       []
-      ["b.txt"]
+      [cantor.OutputDecl.OutputDecl "b.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -39,9 +39,9 @@ c =
     (Label "//p:c")
     [Label "//p:a", Label "//p:b"]
     (ActionSpec
-      ["/bin/sh", "-c", "echo c > c.txt"]
+      ["/bin/sh", "-c", "echo c > p/c.txt"]
       []
-      ["c.txt"]
+      [cantor.OutputDecl.OutputDecl "c.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

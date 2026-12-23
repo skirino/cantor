@@ -6,7 +6,7 @@ t =
   TargetSpec
     (Label "//j:t")
     []
-    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef "j/in.txt")] ["out.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/cp", "j/in.txt", "j/out.txt"] [SourceRef "j/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"]
     None
 

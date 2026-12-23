@@ -691,8 +691,8 @@ cantor.broker.Client.runWithEarly : cantor.broker.Client -> cantor.Store -> cant
 cantor.broker.Client.runWithEarly client store action onEarly =
   ref = cantor.cas.put store (cantor.codec.encodeResolved action)
   (platform, lease) = match action with
-    cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ timeout _ -> (platform, timeout + cantor.broker.leaseGrace)
-    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ timeout _ -> (platform, timeout + cantor.broker.leaseGrace)
+    cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ timeout _ _ _ -> (platform, timeout + cantor.broker.leaseGrace)
+    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ timeout _ _ _ -> (platform, timeout + cantor.broker.leaseGrace)
   response = cantor.broker.Client.callWithEarly client platform lease (cantor.wire.encodeRequest ref) onEarly
   match cantor.wire.decodeResponse response with
     Right r -> r

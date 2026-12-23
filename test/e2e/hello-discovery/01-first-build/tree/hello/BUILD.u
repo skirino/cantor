@@ -7,14 +7,14 @@ copy name =
     (Label ("//hello:copy-" ++ name))
     []
     (ActionSpec
-      ["/bin/cp", "in", "out.txt"]
-      [("in", SourceRef ("hello/inputs/" ++ name))]
-      ["out.txt"]
+      ["/bin/cp", "hello/inputs/" ++ name, "hello/part-" ++ name ++ ".txt"]
+      [SourceRef ("hello/inputs/" ++ name)]
+      [cantor.OutputDecl.OutputDecl ("part-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
       60)
-    ["out.txt"]
+    ["part-" ++ name ++ ".txt"]
     None
 
 combine : [Text] -> cantor.TargetSpec
@@ -23,9 +23,9 @@ combine names =
     (Label "//hello:combined")
     (List.map (n -> Label ("//hello:copy-" ++ n)) names)
     (ActionSpec
-      ["/bin/sh", "-c", "/bin/cat part-*.txt > all.txt"]
-      (List.map (n -> ("part-" ++ n ++ ".txt", OutputRef (Label ("//hello:copy-" ++ n)) "out.txt")) names)
-      ["all.txt"]
+      ["/bin/sh", "-c", "/bin/cat hello/part-*.txt > hello/all.txt"]
+      (List.map (n -> OutputRef (Label ("//hello:copy-" ++ n)) ("part-" ++ n ++ ".txt")) names)
+      [cantor.OutputDecl.OutputDecl "all.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

@@ -66,7 +66,7 @@ cantor.tests.fnAction = do
     leakD = cantor.fn.publish store leaking
     auditD = cantor.fn.publish store audit
     runtime = cantor.fn.runtimeId()
-    declared = cantor.fn.action shout [("in", cantor.ArtifactRef.SourceRef "x")] ["out"] "macos-arm64"
+    declared = cantor.fn.action shout [cantor.ArtifactRef.SourceRef "x"] [cantor.test.fileDeclaration "out"] "macos-arm64"
     declarationNamesDigest = match declared with
       cantor.ActionSpec.FunctionAction d _ _ _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex (cantor.uo.digest cantor.fn.tag shout)
       _ -> false
@@ -74,7 +74,7 @@ cantor.tests.fnAction = do
     erased = cantor.fn.publishAction publisher declared
     erasedAgain = cantor.fn.publishAction publisher declared
     erasedOk = match erased with
-      cantor.ActionSpec.ActionSpec [m, r, h] [("in", _)] ["out"] _ _ false _ ->
+      cantor.ActionSpec.ActionSpec [m, r, h] [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ false _ ->
         m == cantor.fn.marker && r == runtime && h == cantor.Digest.toHex fnD
       _ -> false
     -- A cache hit retains the function value and can therefore populate a different execution store.
@@ -89,7 +89,8 @@ cantor.tests.fnAction = do
     (_, secondObjects, _) = cantor.proc.runInherit "/usr/bin/find" [cantor.Store.root secondStore ++ "/unison-objects", "-type", "f"]
     secondStoreHasOneObject = List.size (Text.split ?\n (Text.trim secondObjects)) == 1 && Text.trim secondObjects != ""
     resolvedForRunEnv timeout requestedRuntime d inputs outputs env =
-      cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, requestedRuntime, cantor.Digest.toHex d] inputs outputs env "macos-arm64" false timeout 1
+      canonical = List.map (cases (path, digest) -> (path, cantor.test.artifact digest)) inputs
+      cantor.ResolvedAction.ResolvedAction [cantor.fn.marker, requestedRuntime, cantor.Digest.toHex d] canonical (cantor.test.fileOutputs outputs) env "macos-arm64" false timeout cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot canonical)
     resolvedForRun timeout d = resolvedForRunEnv timeout runtime d [("in", inD)] ["out"] []
     runWithTimeout timeout d = cantor.worker.execute store (resolvedForRun timeout d)
     hostileTransport =
@@ -98,12 +99,12 @@ cantor.tests.fnAction = do
     run d = runWithTimeout 30 d
     ran = run fnD
     outText = match ran with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> "<failed>"
     bytesOf path result = match result with
       cantor.ActionResult.ActionResult 0 outputs _ _ ->
         match List.find (cases (p, _) -> p == path) outputs with
-          Some (_, d) -> Optional.getOrElse Bytes.empty (cantor.cas.get store d)
+          Some (_, artifact) -> Optional.getOrElse Bytes.empty (cantor.cas.get store (cantor.ResolvedArtifact.digest artifact))
           None -> Bytes.empty
       _ -> Bytes.empty
     arbitraryA = Bytes.fromList [0, 255, 65, 0, 10, 128]
@@ -149,7 +150,7 @@ cantor.tests.fnAction = do
       _ -> false
     audited = cantor.worker.execute store (resolvedForRunEnv 30 runtime auditD [("in", inD)] ["out"] hostileTransport)
     auditText = match audited with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> "<failed>"
     leaked = runWithTimeout 10 leakD
     -- The descendant lives in another PID namespace on Linux. Match its command line from this PID
@@ -168,7 +169,7 @@ cantor.tests.fnAction = do
         _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-fn-action-leak-61"]
         ()
     leakedOk = match leaked with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d == "returned\n" && leakedStopped
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d) == "returned\n" && leakedStopped
       _ -> false
     cancel = IO.concurrent.Promise.new()
     _ = IO.concurrent.fork do
@@ -183,16 +184,16 @@ cantor.tests.fnAction = do
     -- A later ordinary function must still run in this same worker after every child-level failure.
     healthyAfterFailures = run otherD
     healthyText = match healthyAfterFailures with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store d
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> "<failed>"
     -- Identity includes function, exact input bytes, declared paths and runtime, independently of process Actions.
-    spec d = cantor.fn.spec runtime d [("in", cantor.ArtifactRef.SourceRef "x")] ["out"] "macos-arm64"
+    spec d = cantor.fn.spec runtime d [cantor.ArtifactRef.SourceRef "x"] [cantor.test.fileDeclaration "out"] "macos-arm64"
     resolved d i = resolvedForRunEnv 60 runtime d [("in", i)] ["out"] []
     keyOf d i = cantor.Digest.toHex (cantor.ActionKey.of (resolved d i))
     otherIn = cantor.cas.put store (Text.toUtf8 "xy")
     runtimeKey = cantor.Digest.toHex (cantor.ActionKey.of (resolvedForRunEnv 60 (runtime ++ ",different") fnD [("in", inD)] ["out"] []))
     failureLabel = cantor.Label.Label "//fn:refusing"
-    failureDeclaration = cantor.fn.action refusing [] ["out"] "macos-arm64"
+    failureDeclaration = cantor.fn.action refusing [] [cantor.test.fileDeclaration "out"] "macos-arm64"
     failureTarget = cantor.TargetSpec.TargetSpec failureLabel [] failureDeclaration ["out"] None
     failureTargets = Map.fromList [(cantor.label.text failureLabel, failureTarget)]
     failureConfig = cantor.engine.Config.default store (cantor.Store.root store ++ "/repo")
@@ -211,7 +212,8 @@ cantor.tests.fnAction = do
         (bytesOf "first" binaryRan == arbitraryA && bytesOf "second" binaryRan == arbitraryB && cantor.test.exitOf binaryRan == 0)
     , cantor.test.check "undeclared returned entries are ignored rather than materialized or rejected" (cantor.test.exitOf binaryRan == 0)
     , cantor.test.check "a Function can declare zero inputs and zero outputs" (cantor.test.exitOf zeroRan == 0)
-    , cantor.test.check "zero inputs are delivered as an empty map" missingInputOk
+    , cantor.test.check ("zero inputs are delivered as an empty map: " ++ (match zeroInputsRan with
+        cantor.ActionResult.ActionResult c _ _ err -> "code=" ++ Nat.toText c ++ " stderr=" ++ cantor.test.textOf store err)) missingInputOk
     , cantor.test.check "a Left value is an unsuccessful Action with its diagnostic and no outputs" valueFailureOk
     , cantor.test.check "a value-level failure is not cached by the engine" valueFailureRanTwice
     , cantor.test.check "a Right missing a declared output is unsuccessful and returns no partial output set" missingOk
@@ -238,6 +240,6 @@ cantor.tests.fnAction = do
     , cantor.test.check "a retained function declaration can publish into a second empty store" (secondResult == "AB\n")
     , cantor.test.check "a retained function publishes as exactly one object" secondStoreHasOneObject
     , cantor.test.check "the Action spec is data: marker, runtime, digest, inputs, and outputs" (match spec fnD with
-        cantor.ActionSpec.ActionSpec [m, r, h] [("in", _)] ["out"] _ _ false _ -> m == cantor.fn.marker && r == runtime && h == cantor.Digest.toHex fnD
+        cantor.ActionSpec.ActionSpec [m, r, h] [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ false _ -> m == cantor.fn.marker && r == runtime && h == cantor.Digest.toHex fnD
         _ -> false)
     ]

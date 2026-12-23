@@ -7,9 +7,9 @@ ok =
     (Label "//f:ok")
     []
     (ActionSpec
-      ["/bin/cp", "in", "ok.txt"]
-      [("in", SourceRef "f/in.txt")]
-      ["ok.txt"]
+      ["/bin/cp", "f/in.txt", "f/ok.txt"]
+      [SourceRef "f/in.txt"]
+      [cantor.OutputDecl.OutputDecl "ok.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -39,9 +39,9 @@ dep =
     (Label "//f:dep")
     [Label "//f:bad"]
     (ActionSpec
-      ["/bin/cp", "in", "dep.txt"]
-      [("in", SourceRef "f/in.txt")]
-      ["dep.txt"]
+      ["/bin/cp", "f/in.txt", "f/dep.txt"]
+      [SourceRef "f/in.txt"]
+      [cantor.OutputDecl.OutputDecl "dep.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -55,9 +55,9 @@ indep =
     (Label "//f:indep")
     []
     (ActionSpec
-      ["/bin/cp", "in", "indep.txt"]
-      [("in", SourceRef "f/in.txt")]
-      ["indep.txt"]
+      ["/bin/cp", "f/in.txt", "f/indep.txt"]
+      [SourceRef "f/in.txt"]
+      [cantor.OutputDecl.OutputDecl "indep.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

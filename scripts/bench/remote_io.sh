@@ -32,9 +32,9 @@ tree =
     (Label "//big:tree")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "mkdir out && i=0 && while [ $i -lt __TREE_FILES__ ]; do echo $i > out/f$i.txt; i=$((i+1)); done"]
+      ["/bin/sh", "-c", "mkdir big/out && i=0 && while [ $i -lt __TREE_FILES__ ]; do echo $i > big/out/f$i.txt; i=$((i+1)); done"]
       []
-      ["out"]
+      [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree]
       []
       cantor.platform
       false
@@ -52,8 +52,8 @@ count = int(sys.argv[2])
 lines = ['use lib.base', 'use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec', '']
 for i in range(count):
     lines += [f't{i} : cantor.TargetSpec', f't{i} =', '  TargetSpec', f'    (Label "//many:t{i}")', '    []',
-              '    (ActionSpec', f'      ["/bin/sh", "-c", "echo {i} > out.txt"]', '      []', '      ["out.txt"]', '      []', '      cantor.platform', '      false', '      60)',
-              '    ["out.txt"]', '    None', '']
+              '    (ActionSpec', f'      ["/bin/sh", "-c", "echo {i} > many/out-{i}.txt"]', '      []', f'      [cantor.OutputDecl.OutputDecl "out-{i}.txt" cantor.ArtifactForm.RegularFile]', '      []', '      cantor.platform', '      false', '      60)',
+              f'    ["out-{i}.txt"]', '    None', '']
 lines += ['targets : cantor.Configuration -> [cantor.TargetSpec]', 'targets _ = [' + ', '.join(f't{i}' for i in range(count)) + ']']
 open(sys.argv[1], 'w').write('\n'.join(lines) + '\n')
 PYEOF

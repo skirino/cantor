@@ -7,9 +7,9 @@ both =
     (Label "//tools:both")
     [Label "//:top", Label "//a/b/c:deep"]
     (ActionSpec
-      ["/bin/sh", "-c", "/bin/cat top.txt deep.txt > both.txt"]
-      [("top.txt", OutputRef (Label "//:top") "top.txt"), ("deep.txt", OutputRef (Label "//a/b/c:deep") "deep.txt")]
-      ["both.txt"]
+      ["/bin/sh", "-c", "/bin/cat top.txt a/b/c/deep.txt > tools/both.txt"]
+      [OutputRef (Label "//:top") "top.txt", OutputRef (Label "//a/b/c:deep") "deep.txt"]
+      [cantor.OutputDecl.OutputDecl "both.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

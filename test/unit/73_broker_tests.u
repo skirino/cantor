@@ -19,12 +19,12 @@ cantor.tests.broker = do
     workersReady = cantor.pool.awaitWorkers "127.0.0.1" port "" cantor.platform 2
     client = cantor.broker.Client.connect "127.0.0.1" port
     actionOn platform argv inputs outputs =
-      cantor.ResolvedAction.ResolvedAction argv inputs outputs [] platform false 30 1
+      cantor.ResolvedAction.ResolvedAction argv inputs (cantor.test.fileOutputs outputs) [] platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot inputs)
     action = actionOn cantor.platform
     inD = cantor.cas.put store (Text.toUtf8 "via the broker")
-    copied = cantor.broker.Client.run client store (action ["/bin/cp", "in", "out"] [("in", inD)] ["out"])
+    copied = cantor.broker.Client.run client store (action ["/bin/cp", "in", "out"] [("in", cantor.test.artifact inD)] ["out"])
     copiedOk = match copied with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex inD
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.Digest.toHex (cantor.ResolvedArtifact.digest d) == cantor.Digest.toHex inD
       _ -> false
     failed = cantor.broker.Client.run client store (action ["/bin/sh", "-c", "exit 3"] [] [])
     failedOk = exitOf failed == 3
@@ -127,7 +127,7 @@ cantor.tests.brokerFailures = do
           serve()
         ()
       ()
-    action argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 1
+    action argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
     submit platform lease argv =
       p = Promise.new()
       attempt = do
@@ -345,9 +345,9 @@ cantor.tests.brokerEarly = do
     client = cantor.broker.Client.connect "127.0.0.1" port
     empty = cantor.cas.put store Bytes.empty
     digest = cantor.cas.put store (Text.toUtf8 "early metadata")
-    result = cantor.ActionResult.ActionResult 0 [("a", digest)] empty empty
+    result = cantor.ActionResult.ActionResult 0 [("a", cantor.test.artifact digest)] empty empty
     answer = cantor.wire.encodeResponse (Right result)
-    earlyAction platform = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] ["a"] ["a"] [] platform false 30 2
+    earlyAction platform = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] (cantor.test.fileOutputs ["a"]) ["a"] [] platform false 30 cantor.actionProtocolVersion "" (cantor.ActionKey.inputRoot [])
     event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
     receiveRun socket =
       match cantor.net.readFrame socket with
@@ -382,7 +382,7 @@ cantor.tests.brokerEarly = do
         else cantor.fail "the broker changed the early digest")
     visibleAtFinal = Ref.read orderedEvents
     orderedOk = match ordered with
-      cantor.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.Digest.toHex d == cantor.Digest.toHex digest && Text.join "," visibleAtFinal == "a"
+      cantor.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.Digest.toHex (cantor.ResolvedArtifact.digest d) == cantor.Digest.toHex digest && Text.join "," visibleAtFinal == "a" && cantor.ArtifactForm.isRegularFile (cantor.ResolvedArtifact.form d)
       _ -> false
 
     -- Before visibility, a lost worker is replaced and only the replacement returns a final result.
@@ -458,12 +458,12 @@ cantor.tests.brokerEarlyOverlap = do
     config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off "early-overlap" "test-base"
     pl = cantor.Label.Label "//broker:producer"
     cl = cantor.Label.Label "//broker:consumer"
-    producerSpec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] ["a"] ["a"] [] "early-overlap" false 30
-    consumerSpec = cantor.ActionSpec.ActionSpec ["consumer"] [("in", cantor.ArtifactRef.OutputRef pl "a")] ["out"] [] "early-overlap" false 30
+    producerSpec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30
+    consumerSpec = cantor.ActionSpec.ActionSpec ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] "early-overlap" false 30
     targets = Map.fromList [
         (cantor.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerSpec [] None)
       , (cantor.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerSpec [] None) ]
-    producerRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (cantor.engine.resolve config Map.empty producerSpec)))
+    producerRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (cantor.engine.resolveFor config pl Map.empty producerSpec)))
     earlyDigest = cantor.cas.put store (Text.toUtf8 "metadata")
     dependentDigest = cantor.cas.put store (Text.toUtf8 "dependent")
     empty = cantor.cas.put store Bytes.empty
@@ -486,14 +486,14 @@ cantor.tests.brokerEarlyOverlap = do
                 (id, r1) = cantor.codec.readNat r0
                 (request, _) = cantor.codec.readBytes r1
                 if request == producerRequest then
-                  event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "a" earlyDigest)
+                  event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "broker/a" earlyDigest)
                   cantor.net.writeFrame socket (cantor.broker.done "early" id event)
                   Promise.read releaseProducer
-                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("a", earlyDigest)] empty empty))
+                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("broker/a", cantor.test.artifact earlyDigest)] empty empty))
                   cantor.net.writeFrame socket (cantor.broker.done "done" id response)
                 else
                   Promise.write_ consumerStarted ()
-                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("out", dependentDigest)] empty empty))
+                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("broker/out", cantor.test.artifact dependentDigest)] empty empty))
                   cantor.net.writeFrame socket (cantor.broker.done "done" id response)
                 serve()
           serve()
@@ -538,7 +538,7 @@ cantor.tests.brokerSharing = do
         _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
-    action platform argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] platform false 60 1
+    action platform argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] platform false 60 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
     -- runs an Action in a thread of its own; the promise holds when it finished and whether it succeeded
     runIn client platform argv =
       p = Promise.new()
@@ -730,7 +730,7 @@ cantor.tests.brokerAuth = do
     workerReady = cantor.pool.awaitWorkers "127.0.0.1" port "ci-secret" cantor.platform 1
     served = match connect "ci-secret" with
       Right client ->
-        action = cantor.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform false 30 1
+        action = cantor.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
         Either.isRight (catch do cantor.broker.Client.run client store action)
       Left _ -> false
     [ check "a client with a token of the broker is welcomed and its job is served by a worker with a token" (workerReady && served)

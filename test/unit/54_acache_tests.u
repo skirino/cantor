@@ -8,13 +8,13 @@ cantor.tests.acache = do
     so = cantor.cas.put store Bytes.empty
     se = cantor.cas.put store Bytes.empty
     key = cantor.Digest.ofBytes (Text.toUtf8 "key1")
-    r1 = cantor.ActionResult.ActionResult 0 [("out.txt", out)] so se
+    r1 = cantor.ActionResult.ActionResult 0 [("out.txt", artifact out)] so se
     before = cantor.acache.lookup store key
     cantor.acache.store store key r1
     hit = cantor.acache.lookup store key
     -- first write wins while the entry is complete
     out3 = cantor.cas.put store (Text.toUtf8 "output3")
-    r2 = cantor.ActionResult.ActionResult 0 [("other.txt", out3)] so se
+    r2 = cantor.ActionResult.ActionResult 0 [("other.txt", artifact out3)] so se
     cantor.acache.store store key r2
     stillFirst = cantor.acache.lookup store key
     firstWins = match stillFirst with

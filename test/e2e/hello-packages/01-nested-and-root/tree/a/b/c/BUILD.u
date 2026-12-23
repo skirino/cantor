@@ -7,9 +7,9 @@ deep =
     (Label "//a/b/c:deep")
     []
     (ActionSpec
-      ["/bin/cp", "in", "deep.txt"]
-      [("in", SourceRef "a/b/c/data.txt")]
-      ["deep.txt"]
+      ["/bin/cp", "a/b/c/data.txt", "a/b/c/deep.txt"]
+      [SourceRef "a/b/c/data.txt"]
+      [cantor.OutputDecl.OutputDecl "deep.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

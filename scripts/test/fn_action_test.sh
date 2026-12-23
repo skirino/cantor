@@ -36,12 +36,13 @@ CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper //f:again >"$work
 grep -q '\[frontend\] cached   f/BUILD.u' "$work/first.out" || { echo "FAIL: the remote build did not reuse the local plan cache"; cat "$work/first.out"; exit 1; }
 grep -q "AB" cantor-out/f/upper/out || { echo "FAIL: wrong function output"; cat "$work/first.out"; exit 1; }
 grep -q "^PUT unison-objects/" "$work/s3.log" || { echo "FAIL: no function closure was uploaded"; cat "$work/s3.log"; exit 1; }
-# The two targets name one function: each closure object has one create-only PUT, not one per target.
+# The targets use two partially applied functions because their declared outputs differ: each closure
+# object has one create-only PUT, not one per build or target.
 grep '^PUT unison-objects/' "$work/s3.log" >"$work/first-puts"
 duplicates="$(awk '{print $2}' "$work/first-puts" | sort | uniq -d)"
 [ -z "$duplicates" ] || { echo "FAIL: closure objects were uploaded more than once: $duplicates"; exit 1; }
 uploads="$(wc -l <"$work/first-puts" | tr -d ' ')"
-[ "$uploads" = "1" ] || { echo "FAIL: one function was not uploaded as exactly one closure object (got $uploads)"; cat "$work/first-puts"; exit 1; }
+[ "$uploads" = "2" ] || { echo "FAIL: two functions were not uploaded as exactly two closure objects (got $uploads)"; cat "$work/first-puts"; exit 1; }
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper //f:again >"$work/cached.out" 2>&1 || { echo "FAIL: cached function build"; cat "$work/cached.out"; exit 1; }
 now="$(grep -c '^PUT unison-objects/' "$work/s3.log" || true)"
 [ "$now" = "$uploads" ] || { echo "FAIL: a cached build republished the closure"; grep '^PUT unison-objects/' "$work/s3.log"; exit 1; }

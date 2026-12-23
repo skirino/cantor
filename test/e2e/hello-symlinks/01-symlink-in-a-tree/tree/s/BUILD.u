@@ -6,7 +6,7 @@ dir =
   TargetSpec
     (Label "//s:dir")
     []
-    (ActionSpec ["/bin/sh", "-c", "mkdir out && echo hello > out/a.txt && ln -s a.txt out/link && mkdir out/d && ln -s ../a.txt out/d/up"] [] ["out"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/sh", "-c", "mkdir s/out && echo hello > s/out/a.txt && ln -s a.txt s/out/link && mkdir s/out/d && ln -s ../a.txt s/out/d/up"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 
@@ -15,7 +15,7 @@ use1 =
   TargetSpec
     (Label "//s:read")
     [Label "//s:dir"]
-    (ActionSpec ["/bin/sh", "-c", "cat tree/link tree/d/up > got.txt && test -L tree/link"] [("tree", OutputRef (Label "//s:dir") "out")] ["got.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/sh", "-c", "cat s/out/link s/out/d/up > s/got.txt && test -L s/out/link"] [OutputRef (Label "//s:dir") "out"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["got.txt"]
     None
 

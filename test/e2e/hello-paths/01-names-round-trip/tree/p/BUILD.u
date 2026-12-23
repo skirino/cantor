@@ -9,9 +9,9 @@ gen =
     (Label "//p:gen")
     []
     (ActionSpec
-      ["/bin/sh", "-c", "mkdir out && cd out && printf a > \"$(printf 'cafe-nfc-\\303\\251.txt')\" && printf b > \"$(printf 'nai\\314\\210ve-nfd.txt')\" && printf c > \"$(printf '\\343\\201\\213\\343\\202\\231-ga.txt')\" && printf d > \"$(printf '\\360\\237\\231\\202.txt')\""]
+      ["/bin/sh", "-c", "mkdir p/out && cd p/out && printf a > \"$(printf 'cafe-nfc-\\303\\251.txt')\" && printf b > \"$(printf 'nai\\314\\210ve-nfd.txt')\" && printf c > \"$(printf '\\343\\201\\213\\343\\202\\231-ga.txt')\" && printf d > \"$(printf '\\360\\237\\231\\202.txt')\""]
       []
-      ["out"]
+      [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree]
       []
       cantor.platform
       false
@@ -26,9 +26,9 @@ names =
     (Label "//p:names")
     [Label "//p:gen"]
     (ActionSpec
-      ["/bin/sh", "-c", "/bin/ls in | /usr/bin/od -An -tx1 -v > names.txt"]
-      [("in", OutputRef (Label "//p:gen") "out")]
-      ["names.txt"]
+      ["/bin/sh", "-c", "/bin/ls p/out | /usr/bin/od -An -tx1 -v > p/names.txt"]
+      [OutputRef (Label "//p:gen") "out"]
+      [cantor.OutputDecl.OutputDecl "names.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

@@ -8,9 +8,9 @@ list =
     (Label "//gen:list")
     []
     (ActionSpec
-      ["/bin/cp", "in", "list.txt"]
-      [("in", SourceRef "gen/names.txt")]
-      ["list.txt"]
+      ["/bin/cp", "gen/names.txt", "gen/list.txt"]
+      [SourceRef "gen/names.txt"]
+      [cantor.OutputDecl.OutputDecl "list.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
@@ -24,14 +24,14 @@ item name =
     (Label ("//gen:item-" ++ name))
     [Label "//gen:list"]
     (ActionSpec
-      ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " > item.txt"]
+      ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " > gen/item-" ++ name ++ ".txt"]
       []
-      ["item.txt"]
+      [cantor.OutputDecl.OutputDecl ("item-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
       60)
-    ["item.txt"]
+    ["item-" ++ name ++ ".txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

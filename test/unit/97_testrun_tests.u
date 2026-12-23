@@ -11,16 +11,17 @@ cantor.tests.testrun = do
     script path body = writeText (repo ++ "/t/" ++ path) body
     script "pass.sh" "echo hello\n"
     script "fail.sh" "echo nope 1>&2\nexit 1\n"
-    mkTest label src buildArgv =
+    mkTest label sourcePath buildArgv =
       self = cantor.Label.Label label
+      progName = "prog-" ++ cantor.label.name self ++ ".sh"
       cantor.TargetSpec.TargetSpec
         self []
-        (cantor.ActionSpec.ActionSpec buildArgv [("in", cantor.ArtifactRef.SourceRef src)] ["prog.sh"] [] cantor.platform false 30)
-        ["prog.sh"]
+        (cantor.ActionSpec.ActionSpec buildArgv [cantor.ArtifactRef.SourceRef sourcePath] [cantor.test.fileDeclaration progName] [] cantor.platform false 30)
+        [progName]
         (Some (cantor.TestInfo.TestInfo
-          (cantor.ActionSpec.ActionSpec ["/bin/sh", "prog.sh"] [("prog.sh", cantor.ArtifactRef.OutputRef self "prog.sh")] [] [] cantor.platform false 30)))
-    pass = mkTest "//t:pass" "t/pass.sh" ["/bin/cp", "in", "prog.sh"]
-    failing = mkTest "//t:fail" "t/fail.sh" ["/bin/cp", "in", "prog.sh"]
+          (cantor.ActionSpec.ActionSpec ["/bin/sh", "t/" ++ progName] [cantor.ArtifactRef.OutputRef self progName] [] [] cantor.platform false 30)))
+    pass = mkTest "//t:pass" "t/pass.sh" ["/bin/cp", "t/pass.sh", "t/prog-pass.sh"]
+    failing = mkTest "//t:fail" "t/fail.sh" ["/bin/cp", "t/fail.sh", "t/prog-fail.sh"]
     broken = mkTest "//t:broken" "t/pass.sh" ["/bin/sh", "-c", "exit 9"]
     plain =
       cantor.TargetSpec.TargetSpec
@@ -30,8 +31,8 @@ cantor.tests.testrun = do
         None
     targets = Map.fromList [("//t:pass", pass), ("//t:fail", failing), ("//t:broken", broken), ("//t:plain", plain)]
     testFn : Map Text Bytes -> Either Text (Map Text Bytes)
-    testFn inputs = match Map.get "in" inputs with
-      None -> Left "missing input: in"
+    testFn inputs = match Map.get "t/test-input.txt" inputs with
+      None -> Left "missing input: t/test-input.txt"
       Some bytes -> match catch do Text.fromUtf8 bytes with
         Left _ -> Left "input is not UTF-8"
         Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
@@ -43,7 +44,7 @@ cantor.tests.testrun = do
       cantor.TargetSpec.TargetSpec
         fnLabel []
         (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
-        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn [("in", cantor.ArtifactRef.SourceRef "t/test-input.txt")] ["out"] cantor.platform)))
+        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn [cantor.ArtifactRef.SourceRef "t/test-input.txt"] [cantor.test.fileDeclaration "out"] cantor.platform)))
     fnTargets = Map.insert "//t:fn" fnTarget targets
     script "test-input.txt" "hello"
     p = cantor.Label.Label "//t:pass"
@@ -76,7 +77,7 @@ cantor.tests.testrun = do
     fnTests = engine.runTests config run fnTargets fnBuild [fnLabel]
     testPublishedForTest = cantor.uo.has store testFnDigest
     fnOutput = match fnTests with
-      [(_, _, Some (cantor.ActionResult.ActionResult 0 [("out", d)] _ _))] -> cantor.test.textOf store d
+      [(_, _, Some (cantor.ActionResult.ActionResult 0 [("t/out", d)] _ _))] -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> ""
     notTest = catch do engine.requireTests targets [cantor.Label.Label "//t:plain"]
     isUser = cases

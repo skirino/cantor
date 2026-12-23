@@ -10,7 +10,7 @@ A package is a directory with a `BUILD.u`. It is a Unison file that lists the ta
 use lib.base
 use cantor.dsl
 
-greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
 
 shout = target here "shout" (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 
@@ -48,7 +48,7 @@ targets = targetsOf [greeting, shout]
 ```unison
 pass =
   target here "pass"
-    (copy (src here "pass.sh") "prog.sh" |> testedBy (sh "/bin/sh t/prog.sh" |> reads (outputOf here "pass" "prog.sh")))
+    (copy here (src here "pass.sh") "prog.sh" |> testedBy (sh "/bin/sh t/prog.sh" |> reads (outputOf here "pass" "prog.sh")))
 ```
 
 In package `t`, `cantor test //t:pass` builds `prog.sh`, then runs the test command against its canonical input `t/prog.sh`; the exit status is the result of the test, and a passing test is cached.

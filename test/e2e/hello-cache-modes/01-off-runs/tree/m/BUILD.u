@@ -7,9 +7,9 @@ t =
     (Label "//m:t")
     []
     (ActionSpec
-      ["/bin/cp", "in", "out.txt"]
-      [("in", SourceRef "m/in.txt")]
-      ["out.txt"]
+      ["/bin/cp", "m/in.txt", "m/out.txt"]
+      [SourceRef "m/in.txt"]
+      [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

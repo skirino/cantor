@@ -1,12 +1,12 @@
 use lib.base
 use cantor.dsl
 
-greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
 
 shout =
   target here "shout"
-    (sh "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+    (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
 
-other = target here "other" (copy (src here "other_input.txt") "other.txt")
+other = target here "other" (copy here (src here "other_input.txt") "other.txt")
 
 targets = targetsOf [greeting, shout, other]

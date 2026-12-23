@@ -359,7 +359,7 @@ cantor.frontend.fingerprint config =
 
 cantor.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
 cantor.frontend.cacheKey fingerprint buildSource =
-  material = cantor.canon.text "cantor-frontend-v1" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
+  material = cantor.canon.text "cantor-frontend-v2-canonical-artifacts" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
   cantor.Digest.ofBytes material
 
 structural type cantor.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
@@ -369,7 +369,7 @@ structural type cantor.frontend.Status = Compiled | FromCache | Discovered | Dis
 -- every read would still return the same (a changed or added file the evaluation looked at
 -- invalidates it, an unrelated change does not).
 cantor.frontend.instantiationMagic : Text
-cantor.frontend.instantiationMagic = "cantor-instantiation-v2"
+cantor.frontend.instantiationMagic = "cantor-instantiation-v3-canonical-artifacts"
 
 cantor.frontend.configurationBytes : cantor.Configuration -> Bytes
 cantor.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env ->

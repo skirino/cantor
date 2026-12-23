@@ -6,8 +6,8 @@ copy name src =
   TargetSpec
     (Label ("//d:" ++ name))
     []
-    (ActionSpec ["/bin/cp", "in", "out.txt"] [("in", SourceRef src)] ["out.txt"] [] cantor.platform false 60)
-    ["out.txt"]
+    (ActionSpec ["/bin/sh", "-c", "/bin/cp " ++ src ++ " d/" ++ name ++ "-out.txt"] [SourceRef src] [cantor.OutputDecl.OutputDecl (name ++ "-out.txt") cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    [name ++ "-out.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

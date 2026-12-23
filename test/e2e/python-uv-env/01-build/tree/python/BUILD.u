@@ -7,16 +7,16 @@ uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/
 uvTool : cantor.TargetSpec -> cantor.TargetSpec
 uvTool archive =
   target here "uv-tool"
-    (sh "set -eu; /bin/mkdir -p uv; /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1; ./uv/uv --version >/dev/null"
-      |> needs archive "uv.tar.gz" |> out "uv")
+    (sh "set -eu; /bin/mkdir -p python/uv; /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1; ./python/uv/uv --version >/dev/null"
+      |> needs archive "uv.tar.gz" |> outTree "uv")
 
 environment : cantor.TargetSpec -> cantor.TargetSpec
 environment tool =
   script = Text.join "\n" [ "set -eu"
     , "work=$PWD/work"
     , "/bin/mkdir -p \"$work/project\""
-    , "/bin/cp pyproject.toml uv.lock \"$work/project/\""
-    , "uv=$PWD/uv/uv"
+    , "/bin/cp python/pyproject.toml python/uv.lock \"$work/project/\""
+    , "uv=$PWD/python/uv/uv"
     , "export UV_CACHE_DIR=\"$work/uv-cache\" UV_PYTHON_INSTALL_DIR=\"$work/python-install\" UV_NO_CONFIG=1 UV_NO_PROGRESS=1 UV_PYTHON_DOWNLOADS=automatic"
     , "\"$uv\" --no-config --managed-python python install 3.13.17 --no-bin"
     , "python_exe=$(\"$uv\" --no-config --managed-python python find --no-project 3.13.17)"
@@ -25,11 +25,11 @@ environment tool =
     , "(cd \"$work/project\" && \"$uv\" --no-config --managed-python sync --locked --no-install-project --no-default-groups --no-build --link-mode=copy)"
     , "test -x \"$python_prefix/bin/python3.13\""
     , "test ! -e \"$python_prefix/pyvenv.cfg\""
-    , "/bin/cp -R \"$python_prefix/.\" python"
+    , "/bin/cp -R \"$python_prefix/.\" python/python"
     ]
   target here "environment"
-    (sh script |> needs tool "uv" |> reads "pyproject.toml" (src here "pyproject.toml")
-      |> reads "uv.lock" (src here "uv.lock") |> out "python" |> network |> timeout 900)
+    (sh script |> needs tool "uv" |> reads (src here "pyproject.toml")
+      |> reads (src here "uv.lock") |> outTree "python" |> network |> timeout 900)
 
 validate : cantor.TargetSpec
 validate =
@@ -49,11 +49,11 @@ validate =
     , "print(\"CPython 3.13.17; six 1.17.0; relocated direct prefix\")"
     ]
   script = Text.join "\n" [ "set -eu"
-    , "test ! -e relocated-python/pyvenv.cfg"
-    , "./relocated-python/bin/python3.13 -I -c '" ++ assertion ++ "' > validation.txt"
+    , "test ! -e python/python/pyvenv.cfg"
+    , "./python/python/bin/python3.13 -I -c '" ++ assertion ++ "' > python/validation.txt"
     ]
   target here "validate"
-    (sh script |> reads "relocated-python" (outputOf here "environment" "python")
+    (sh script |> reads (outputOf here "environment" "python")
       |> out "validation.txt" |> timeout 120)
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]

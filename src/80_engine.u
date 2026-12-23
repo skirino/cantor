@@ -5,7 +5,7 @@ use cantor Digest
 -- execution through an injected `run` function, and materialization of default outputs.
 
 -- NotStarted: fail-fast stopped the build before this target was started (never reported)
-structural type cantor.engine.Status = Cached | Ran | Failed Text | Skipped | NotStarted
+structural type cantor.engine.Status = Cached | Ran | Aliased | Failed Text | Skipped | NotStarted
 
 -- How the Action Cache is used by a build (not part of any Action key):
 --   ReadWrite: read and write.  ReadOnly: read, never write.  Off: neither (the caller supplies a
@@ -118,36 +118,54 @@ cantor.target.label : cantor.TargetSpec -> cantor.Label
 cantor.target.label = cases
   cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
   cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
+  cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
 
 cantor.target.deps : cantor.TargetSpec -> [cantor.Label]
 cantor.target.deps = cases
   cantor.TargetSpec.TargetSpec _ ds _ _ _ -> ds
   cantor.TargetSpec.TargetSpecWithFinalDeps _ ds explicit _ _ _ -> List.distinct (ds ++ explicit)
+  cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> ds
+
+cantor.target.optionalAction : cantor.TargetSpec -> Optional cantor.ActionSpec
+cantor.target.optionalAction = cases
+  cantor.TargetSpec.TargetSpec _ _ a _ _ -> Some a
+  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> Some a
+  cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> None
 
 cantor.target.action : cantor.TargetSpec -> cantor.ActionSpec
-cantor.target.action = cases
-  cantor.TargetSpec.TargetSpec _ _ a _ _ -> a
-  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> a
+cantor.target.action t = match cantor.target.optionalAction t with
+  Some a -> a
+  None -> cantor.fail ("internal error: alias target has no Action: " ++ cantor.label.text (cantor.target.label t))
+
+cantor.target.aliasBinding : cantor.TargetSpec -> Optional (Text, cantor.ArtifactRef)
+cantor.target.aliasBinding = cases
+  cantor.TargetSpec.AliasTargetSpec _ _ path original -> Some (path, original)
+  _ -> None
 
 cantor.target.defaultOutputs : cantor.TargetSpec -> [Text]
 cantor.target.defaultOutputs = cases
   cantor.TargetSpec.TargetSpec _ _ _ os _ -> os
   cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ os _ -> os
+  cantor.TargetSpec.AliasTargetSpec _ _ path _ -> [path]
 
 cantor.target.test : cantor.TargetSpec -> Optional cantor.TestInfo
 cantor.target.test = cases
   cantor.TargetSpec.TargetSpec _ _ _ _ t -> t
   cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ _ t -> t
+  cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> None
 
--- Legacy TargetSpecs retain their flattened dependency behavior. The extended form remembers which
--- explicit/test dependencies are completion barriers even when the same target also supplies an input.
+-- Ordinary explicit/test edges and every alias original edge are final-success barriers.
 cantor.target.finalDeps : cantor.TargetSpec -> [cantor.Label]
 cantor.target.finalDeps t =
-  inputs = List.map cantor.label.text (cantor.ActionSpec.upstream (cantor.target.action t))
-  automatic = List.filter (d -> not (List.contains (cantor.label.text d) inputs)) (cantor.target.deps t)
   match t with
-    cantor.TargetSpec.TargetSpec _ _ _ _ _ -> automatic
-    cantor.TargetSpec.TargetSpecWithFinalDeps _ _ explicit _ _ _ -> List.distinct (automatic ++ explicit)
+    cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> ds
+    _ ->
+      inputs = List.map cantor.label.text (cantor.ActionSpec.upstream (cantor.target.action t))
+      automatic = List.filter (d -> not (List.contains (cantor.label.text d) inputs)) (cantor.target.deps t)
+      match t with
+        cantor.TargetSpec.TargetSpec _ _ _ _ _ -> automatic
+        cantor.TargetSpec.TargetSpecWithFinalDeps _ _ explicit _ _ _ -> List.distinct (automatic ++ explicit)
+        _ -> automatic
 
 cantor.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
 cantor.engine.closure targets roots =
@@ -178,54 +196,100 @@ cantor.engine.sourcePath repo rel =
     cantor.fail ("source path must stay inside the repository: " ++ rel)
   else repo ++ "/" ++ rel
 
--- outputs: label text -> (declared output path -> digest)
+-- Outputs are grouped by producer and retain their package-relative declaration names.
+-- These compatibility wrappers resolve a root-package test Action; target builds use the For forms.
 cantor.engine.resolve :
-  cantor.engine.Config -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+  cantor.engine.Config -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolve config outputs action =
-  cantor.engine.resolveRecording config (_ _ -> ()) outputs action
+  cantor.engine.resolveFor config (cantor.Label.Label "//:root") outputs action
 
--- Like resolve; `record` gets every source path with the digest that was taken of it.
+cantor.engine.resolveFor :
+  cantor.engine.Config -> cantor.Label -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+cantor.engine.resolveFor config declaringLabel outputs action =
+  cantor.engine.resolveRecordingFor config (_ _ -> ()) outputs declaringLabel action
+
 cantor.engine.resolveRecording :
-  cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.Digest) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+  cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
 cantor.engine.resolveRecording config record outputs action =
-  process argv inputs outs earlyOutputs env authoredPlatform network timeout =
-    cantor.path.requireDistinct "the inputs of an Action" (List.map (cases (p, _) -> p) inputs)
-    cantor.path.requireDistinct "the outputs of an Action" outs
-    cantor.path.requireDistinct "the early outputs of an Action" earlyOutputs
-    List.foreach cantor.worker.requirePath earlyOutputs
-    List.foreach (path -> if List.contains path outs then () else cantor.fail ("early output is not a declared output: " ++ path)) earlyOutputs
-    platform = cantor.engine.Config.actionPlatformId config authoredPlatform
-    store = cantor.engine.Config.store config
-    repo = cantor.engine.Config.repo config
-    resolveOne = cases (path, ref) -> match ref with
+  cantor.engine.resolveRecordingFor config record outputs (cantor.Label.Label "//:root") action
+
+-- Resolve every Artifact occurrence to its exact selected content, then merge only identical
+-- canonical path/form/digest entries. Action outputs are qualified by their declaring package.
+cantor.engine.resolveRecordingFor :
+  cantor.engine.Config -> (Text -> cantor.Digest ->{IO, Exception} ()) -> Map Text (Map Text cantor.ResolvedArtifact)
+  -> cantor.Label -> cantor.ActionSpec ->{IO, Exception} cantor.ResolvedAction
+cantor.engine.resolveRecordingFor config record outputs declaringLabel action =
+  store = cantor.engine.Config.store config
+  repo = cantor.engine.Config.repo config
+  package = cantor.label.package declaringLabel
+  resolveRef ref =
+    canonical = cantor.ArtifactRef.canonicalPath ref
+    item = match ref with
       cantor.ArtifactRef.SourceRef rel ->
-        file = FilePath (cantor.engine.sourcePath repo rel)
+        full = cantor.engine.sourcePath repo rel
+        file = FilePath full
         if not (FilePath.exists file) then cantor.fail ("source file not found: " ++ rel)
         else
-          cantor.repo.requireInside repo (cantor.engine.sourcePath repo rel)
-          d = if FilePath.isDirectory file then cantor.tree.put store (cantor.engine.sourcePath repo rel)
-              else cantor.fs.fileDigest store (cantor.engine.sourcePath repo rel)
+          cantor.repo.requireInside repo full
+          d = if FilePath.isDirectory file then cantor.tree.put store full else cantor.fs.fileDigest store full
           record rel d
-          (path, d)
+          form = if FilePath.isDirectory file then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+          cantor.ResolvedArtifact.ResolvedArtifact d form
       cantor.ArtifactRef.OutputRef label name ->
         match Map.get (cantor.label.text label) outputs with
           None -> cantor.fail ("upstream target has not been built: " ++ cantor.label.text label)
           Some m -> match Map.get name m with
-            Some d -> (path, d)
-            None ->
-              -- a part of a declared output tree: `<output>/<path inside the tree>`
-              within = List.find (cases (o, od) -> Digest.isTree od && Text.startsWith (o ++ "/") name) (Map.toList m)
-              match within with
-                None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
-                Some (o, od) ->
-                  match cantor.tree.subpath store od (Text.drop (Text.size o + 1) name) with
-                    Some d -> (path, d)
-                    None -> cantor.fail ("upstream target has no " ++ name ++ ": " ++ cantor.label.text label)
-    resolved = List.map resolveOne inputs
-    if List.isEmpty earlyOutputs then
-      cantor.ResolvedAction.ResolvedAction argv resolved outs env platform network timeout cantor.finalActionProtocolVersion
-    else
-      cantor.ResolvedAction.ResolvedEarlyAction argv resolved outs earlyOutputs env platform network timeout cantor.actionProtocolVersion
+            Some artifact -> artifact
+            None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.label.text label)
+      cantor.ArtifactRef.SubpathRef base sub kind ->
+        if sub == "" || Text.startsWith "/" sub || List.contains ".." (Text.split ?/ sub) then cantor.fail ("unsafe tree subpath: " ++ sub)
+        else
+          (_, baseArtifact) = resolveRef base
+          baseDigest = cantor.ResolvedArtifact.digest baseArtifact
+          if not (cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form baseArtifact)) then
+            cantor.fail ("subpath base is not a tree: " ++ cantor.ArtifactRef.canonicalPath base)
+          else match cantor.tree.subpath store baseDigest sub with
+            None -> cantor.fail ("Artifact has no subpath " ++ sub ++ ": " ++ cantor.ArtifactRef.canonicalPath base)
+            Some d ->
+              isTree = Digest.isTree d
+              match kind with
+                cantor.SubpathKind.FileSubpath ->
+                  if isTree then cantor.fail ("file subpath selects a directory: " ++ canonical)
+                  else cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile
+                cantor.SubpathKind.DirectorySubpath ->
+                  if not isTree then cantor.fail ("directory subpath selects a regular file: " ++ canonical)
+                  else cantor.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.Tree
+    (canonical, item)
+  process argv inputs outs earlyOutputs env authoredPlatform network timeout =
+    resolvedOccurrences = List.map resolveRef inputs
+    add acc pair = match pair with
+      (path, artifact) -> match Map.get path acc with
+        None -> Map.insert path artifact acc
+        Some previous ->
+          sameDigest = Digest.toHex (cantor.ResolvedArtifact.digest previous) == Digest.toHex (cantor.ResolvedArtifact.digest artifact)
+          if sameDigest && cantor.ArtifactForm.equal (cantor.ResolvedArtifact.form previous) (cantor.ResolvedArtifact.form artifact) then acc
+          else cantor.fail ("distinct Artifacts resolve to one canonical input path: " ++ path)
+    resolved = Map.toList (List.foldLeft add Map.empty resolvedOccurrences)
+    localOutputs = cantor.ActionSpec.outputPaths action
+    List.foreach (o -> if o == "" || Text.startsWith "/" o || List.contains ".." (Text.split ?/ o) then cantor.fail ("unsafe declared output path: " ++ o) else ()) localOutputs
+    cantor.path.requireDistinct "the canonical outputs of an Action" (List.map (cantor.package.path package) localOutputs)
+    cantor.path.requireDistinct "the early outputs of an Action" earlyOutputs
+    List.foreach cantor.worker.requirePath earlyOutputs
+    List.foreach (path -> match List.find (o -> cantor.OutputDecl.path o == path && cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) outs with
+      Some _ -> ()
+      None -> cantor.fail ("early output is not a declared regular-file output: " ++ path)) earlyOutputs
+    platform = cantor.engine.Config.actionPlatformId config authoredPlatform
+    resolvedOutputs = List.map (cases cantor.OutputDecl.OutputDecl path form ->
+      cantor.ResolvedOutput.ResolvedOutput (cantor.package.path package path) form) outs
+    inputRoot = cantor.ActionKey.inputRoot resolved
+    resolvedAction =
+      if List.isEmpty earlyOutputs then
+        cantor.ResolvedAction.ResolvedAction argv resolved resolvedOutputs env platform network timeout cantor.finalActionProtocolVersion package inputRoot
+      else
+        earlyCanonical = List.map (cantor.package.path package) earlyOutputs
+        cantor.ResolvedAction.ResolvedEarlyAction argv resolved resolvedOutputs earlyCanonical env platform network timeout cantor.actionProtocolVersion package inputRoot
+    cantor.validation.requireResolved resolvedAction
+    resolvedAction
   match action with
     cantor.ActionSpec.FunctionAction _ _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
     cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
@@ -256,7 +320,7 @@ cantor.engine.sourceChanged config reads =
 
 -- Report of a build: per target (in execution order) its status, the outputs of every built target,
 -- and the Action result (exit status, stdout, stderr) of every built target.
-unique type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] (Map Text (Map Text cantor.Digest)) (Map Text cantor.ActionResult)
+unique type cantor.engine.Report = Report [(cantor.Label, cantor.engine.Status)] (Map Text (Map Text cantor.ResolvedArtifact)) (Map Text cantor.ActionResult)
 
 cantor.engine.failureMessage : cantor.Store -> cantor.Label -> cantor.ActionResult ->{IO, Exception} Text
 cantor.engine.failureMessage store label = cases cantor.ActionResult.ActionResult code _ out err ->
@@ -291,10 +355,10 @@ cantor.engine.Outcome.result = cases cantor.engine.Outcome.Outcome _ r -> r
 -- A target's cells have one indirection: same-key Action sharing chooses the execution whose
 -- promises they read, before any early event or final result is delivered.
 unique type cantor.engine.TargetOutputs =
-  TargetOutputs (Map Text (Promise (Promise (Either Text cantor.Digest)))) (Map Text (Promise (Either Text cantor.Digest)))
+  TargetOutputs (Map Text (Promise (Promise (Either Text cantor.ResolvedArtifact)))) (Map Text (Promise (Either Text cantor.ResolvedArtifact)))
 
 unique type cantor.engine.ActionExecution =
-  ActionExecution (Map Text (Promise (Either Text cantor.Digest))) (Promise (Either Text cantor.ActionResult)) (TVar (Boolean, Map Text cantor.Digest, Optional Text))
+  ActionExecution (Map Text (Promise (Either Text cantor.ResolvedArtifact))) (Promise (Either Text cantor.ActionResult)) (TVar (Boolean, Map Text cantor.Digest, Optional Text))
 
 -- Builds the closure of `roots`. Actual Artifact inputs use their individual readiness cells;
 -- ordering and test dependencies wait for final target outcomes. Target success, progress and the
@@ -311,6 +375,8 @@ cantor.engine.buildWithEarly :
 cantor.engine.buildWithEarly config run targets keepGoing progress roots =
   store = cantor.engine.Config.store config
   rawOrder = cantor.engine.closure targets roots
+  scope = cantor.query.validationScope targets rawOrder
+  cantor.query.validateRepoScope (cantor.engine.Config.repo config) scope
   publisher = cantor.fn.Publisher.new store
   order = List.map (cantor.fn.publishTarget publisher) rawOrder
   keyOf t = cantor.label.text (cantor.target.label t)
@@ -319,7 +385,10 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
     Some (_, p) -> p
     None -> cantor.fail ("internal error: no task for " ++ cantor.label.text label)
   targetOutput t =
-    paths = cantor.ActionSpec.outputs (cantor.target.action t)
+    package = cantor.label.package (cantor.target.label t)
+    paths = List.map (cantor.package.path package) (match cantor.target.optionalAction t with
+      Some action -> cantor.ActionSpec.outputPaths action
+      None -> cantor.target.defaultOutputs t)
     links = Map.fromList (List.map (path -> (path, Promise.new())) paths)
     cells = Map.fromList (List.map (path -> (path, Promise.new())) paths)
     (keyOf t, cantor.engine.TargetOutputs.TargetOutputs links cells)
@@ -379,39 +448,38 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
     STM.atomically do TVar.modify printState (cases (n, m) -> (n, Map.insert idx (label, status) m))
     MVar.modify printLock (u -> (u, flush()))
 
-  outputLink label name = match targetOutputOf label with
-    cantor.engine.TargetOutputs.TargetOutputs links _ ->
-      direct = match Map.get name links with
-        Some link -> Some (name, link)
-        None -> None
-      match direct with
-        Some _ -> direct
-        None -> List.find (cases (path, _) -> Text.startsWith (path ++ "/") name) (Map.toList links)
+  outputLink label name =
+    owner = cantor.label.parse label
+    canonical = cantor.package.path (cantor.label.package owner) name
+    match targetOutputOf label with
+      cantor.engine.TargetOutputs.TargetOutputs links _ ->
+        match Map.get canonical links with
+          Some link -> Some (name, link)
+          None -> None
   readyOutput label name = match outputLink label name with
     None -> cantor.fail ("internal error: unvalidated output reference " ++ label ++ " " ++ name)
     Some (declaredPath, link) -> match Promise.read (Promise.read link) with
-      Right digest -> (declaredPath, digest)
+      Right artifact -> (declaredPath, artifact)
       Left message -> cantor.fail message
   outputRef = cases
-    (_, cantor.ArtifactRef.OutputRef label name) -> Some (cantor.label.text label, name)
+    cantor.ArtifactRef.OutputRef label name -> Some (cantor.label.text label, name)
+    cantor.ArtifactRef.SubpathRef base _ _ -> outputRef base
     _ -> None
   addOutput acc pair = match pair with
     (label, name) ->
-      (declaredPath, digest) = readyOutput label name
+      (declaredPath, artifact) = readyOutput label name
       current = Optional.getOrElse Map.empty (Map.get label acc)
-      -- Keep the declared tree at its declared path: resolveRecording performs subpath extraction.
-      Map.insert label (Map.insert declaredPath digest current) acc
-  resolveActualOutputs action =
-    refs = List.filterMap outputRef (cantor.ActionSpec.inputs action)
-    List.foldLeft addOutput Map.empty refs
+      Map.insert label (Map.insert declaredPath artifact current) acc
+  resolveActualOutputs refs =
+    List.foldLeft addOutput Map.empty (List.filterMap outputRef refs)
   -- A malformed local reference is not an upstream readiness failure: it must fail the build even
   -- without keep-going. Validate before entering the catch whose Left means an upstream cell failed.
-  invalidActualOutputs action =
+  invalidActualOutputs refs =
     invalid ref = match ref with
       (label, name) -> match outputLink label name with
         None -> Some ("upstream target has no output " ++ name ++ ": " ++ label)
         Some _ -> None
-    List.filterMap invalid (List.filterMap outputRef (cantor.ActionSpec.inputs action))
+    List.filterMap invalid (List.filterMap outputRef refs)
   executionCells = cases cantor.engine.ActionExecution.ActionExecution cells _ _ -> cells
   executionState = cases cantor.engine.ActionExecution.ActionExecution _ _ state -> state
   failExecution execution message = match execution with
@@ -443,21 +511,23 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
                   else
                     TVar.write state (false, Map.insert path digest published, None)
                     true
-          if accepted then Promise.write_ cell (Right digest) else reject ("invalid duplicate or post-final early output: " ++ path)
+          artifact = cantor.ResolvedArtifact.ResolvedArtifact digest cantor.ArtifactForm.RegularFile
+          if accepted then Promise.write_ cell (Right artifact) else reject ("invalid duplicate or post-final early output: " ++ path)
   succeedExecution execution result = match (execution, result) with
     (cantor.engine.ActionExecution.ActionExecution cells final state, cantor.ActionResult.ActionResult _ outputs _ _) ->
       STM.atomically do TVar.modify state (cases (_, published, previous) -> (true, published, previous))
       List.foreach (cases (path, cell) ->
-        digest = match List.find (cases (p, _) -> p == path) outputs with
-          Some (_, d) -> Right d
+        artifact = match List.find (cases (p, _) -> p == path) outputs with
+          Some (_, resolved) -> Right resolved
           None -> Left ("successful Action has no declared output: " ++ path)
-        Promise.write_ cell digest) (Map.toList cells)
+        Promise.write_ cell artifact) (Map.toList cells)
       Promise.write_ final (Right result)
   validateFinal action execution result =
+    cantor.validation.requireResult action result
     early = cantor.ResolvedAction.earlyOutputs action
-    declared = cantor.ResolvedAction.outputs action
+    declared = cantor.ResolvedAction.outputPaths action
     finalOutputs = match result with
-      cantor.ActionResult.ActionResult _ outputs _ _ -> Map.fromList outputs
+      cantor.ActionResult.ActionResult _ outputs _ _ -> Map.fromList (List.map (cases (path, artifact) -> (path, cantor.ResolvedArtifact.digest artifact)) outputs)
     missing = List.filter (path -> not (Map.contains path finalOutputs)) declared
     (_, published, protocolError) = TVar.readIO (executionState execution)
     changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
@@ -516,11 +586,49 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
             failExecution mineExecution (cantor.failureText f)
             Exception.raise f
 
-  outputsOf o = match cantor.engine.Outcome.result o with
-    Some (cantor.ActionResult.ActionResult _ outs _ _) -> Map.fromList outs
-    None -> Map.empty
+  outputsAt t =
+    label = cantor.target.label t
+    package = cantor.label.package label
+    local path = if package == "" then path else Text.drop (Text.size package + 1) path
+    links = match targetOutputOf (cantor.label.text label) with
+      cantor.engine.TargetOutputs.TargetOutputs ls _ -> ls
+    one = cases (path, link) -> match Promise.read (Promise.read link) with
+      Right artifact -> Some (local path, artifact)
+      Left _ -> None
+    Map.fromList (List.filterMap one (Map.toList links))
 
-  computeValidated t =
+  computeAlias t original =
+    label = cantor.target.label t
+    labelText = cantor.label.text label
+    connectTarget labelText (ownCells labelText)
+    ready = catch do resolveActualOutputs [original]
+    match ready with
+      Left failure ->
+        failTargetOutputs labelText (cantor.failureText failure)
+        cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+      Right upstreamOutputs ->
+        probe = cantor.ActionSpec.ActionSpec [] [original] [] [] cantor.platform false 60
+        resolved = catch do
+          action = cantor.engine.resolveRecordingFor config recordSource upstreamOutputs label probe
+          match List.head (cantor.ResolvedAction.inputs action) with
+            Some (_, artifact) -> artifact
+            None -> cantor.fail "internal error: alias Artifact resolution returned no entry"
+        match resolved with
+          Left failure ->
+            -- A local missing source or invalid subpath is an invalid Action, not an upstream skip.
+            message = cantor.failureText failure
+            STM.atomically do TVar.write stopped true
+            failTargetOutputs labelText message
+            cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed message) None
+          Right artifact ->
+            List.foreach (cell -> Promise.write_ cell (Right artifact)) (Map.values (ownCells labelText))
+            -- Final target success is deliberately separate from early Artifact forwarding.
+            allUpstream = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.deps t)
+            blocked = List.any (cases (_, o) -> cantor.engine.isBlocking (cantor.engine.Outcome.status o)) allUpstream
+            if blocked then cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
+            else cantor.engine.Outcome.Outcome cantor.engine.Status.Aliased None
+
+  computeAction t actionSpec =
     label = cantor.target.label t
     labelText = cantor.label.text label
     depOutcomes = List.map (d -> (cantor.label.text d, Promise.read (promiseOf d))) (cantor.target.finalDeps t)
@@ -532,10 +640,9 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
       failTargetOutputs labelText "fail-fast stopped the build before this target started"
       cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
     else
-      ready = catch do resolveActualOutputs (cantor.target.action t)
+      ready = catch do resolveActualOutputs (cantor.ActionSpec.inputs actionSpec)
       match ready with
         Left failure ->
-          -- Artifact readiness failures already belong to an upstream target's outcome.
           failTargetOutputs labelText (cantor.failureText failure)
           cantor.engine.Outcome.Outcome cantor.engine.Status.Skipped None
         Right outputs ->
@@ -544,7 +651,7 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
             cantor.engine.Outcome.Outcome cantor.engine.Status.NotStarted None
           else
             attempt = catch do
-              action = cantor.engine.resolveRecording config recordSource outputs (cantor.target.action t)
+              action = cantor.engine.resolveRecordingFor config recordSource outputs label actionSpec
               runShared (cantor.ActionKey.of action) action label labelText
             match attempt with
               Right (result, status) ->
@@ -561,14 +668,23 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
 
   -- Local reference validation is independent of upstream readiness and global scheduling stop state.
   compute t =
-    invalid = invalidActualOutputs (cantor.target.action t)
-    if List.isEmpty invalid then computeValidated t
-    else
+    refs = match cantor.target.optionalAction t with
+      Some action -> cantor.ActionSpec.inputs action
+      None -> match cantor.target.aliasBinding t with
+        Some (_, original) -> [original]
+        None -> []
+    invalid = invalidActualOutputs refs
+    if not (List.isEmpty invalid) then
       labelText = cantor.label.text (cantor.target.label t)
       message = Text.join "; " invalid
       STM.atomically do TVar.write stopped true
       failTargetOutputs labelText message
       cantor.engine.Outcome.Outcome (cantor.engine.Status.Failed message) None
+    else match cantor.target.optionalAction t with
+      Some action -> computeAction t action
+      None -> match cantor.target.aliasBinding t with
+        Some (_, original) -> computeAlias t original
+        None -> cantor.fail "internal error: target is neither Action nor alias"
 
   startTask idx t =
     label = cantor.target.label t
@@ -599,14 +715,19 @@ cantor.engine.buildWithEarly config run targets keepGoing progress roots =
     match cantor.engine.sourceChanged config (TVar.readIO sourceReads) with
       Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
       None -> ()
-    built = List.filter (cases (_, o) -> Optional.isSome (cantor.engine.Outcome.result o)) outcomes
+    successful t = match statusOfKey t with
+      cantor.engine.Status.Ran -> true
+      cantor.engine.Status.Cached -> true
+      cantor.engine.Status.Aliased -> true
+      _ -> false
+    built = List.filter successful order
     resultOf = cases (k, o) -> match cantor.engine.Outcome.result o with
       Some r -> [(k, r)]
       None -> []
     match (keepGoing, firstFailure) with
       (false, Some (_, cantor.engine.Status.Failed msg)) -> cantor.fail msg
       _ ->
-        finalOutputs = Map.fromList (List.map (cases (k, o) -> (k, outputsOf o)) built)
+        finalOutputs = Map.fromList (List.map (t -> (keyOf t, outputsAt t)) built)
         finalResults = Map.fromList (List.flatMap resultOf outcomes)
         cantor.engine.Report.Report statuses finalOutputs finalResults
   STM.atomically do TVar.write retentionActive false
@@ -644,10 +765,11 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
     (path ->
       match List.find (cases (p, _) -> p == path) outputs with
         None -> cantor.fail ("default output was not produced: " ++ path)
-        Some (_, d) ->
+        Some (_, artifact) ->
+          d = cantor.ResolvedArtifact.digest artifact
           dest = dir ++ "/" ++ path
           cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
-          if Digest.isTree d then
+          if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
             cantor.worker.rmrf dest
             cantor.tree.get store d dest
           else
@@ -658,3 +780,341 @@ cantor.engine.materialize config target = cases cantor.engine.Report.Report _ al
             if Digest.isExecutable d then cantor.fs.setExecutable dest else ()
           dest)
     (cantor.target.defaultOutputs target)
+
+
+-- ---------------------------------------------------------------------------------------------
+-- Static graph and path validation
+-- ---------------------------------------------------------------------------------------------
+
+cantor.query.actionInputs : cantor.ActionSpec -> [cantor.ArtifactRef]
+cantor.query.actionInputs = cantor.ActionSpec.inputs
+
+cantor.query.declaredOutputPaths : cantor.TargetSpec -> [Text]
+cantor.query.declaredOutputPaths t = match cantor.target.optionalAction t with
+  Some a -> cantor.ActionSpec.outputPaths a
+  None -> cantor.target.defaultOutputs t
+
+-- Test Actions own canonical paths too, but are not target output declarations addressable by an
+-- OutputRef. Keep those notions separate while applying identity and repository checks to both.
+cantor.query.ownedOutputPaths : cantor.TargetSpec -> [Text]
+cantor.query.ownedOutputPaths t =
+  testOutputs = match cantor.target.test t with
+    Some info -> cantor.ActionSpec.outputPaths (cantor.TestInfo.action info)
+    None -> []
+  cantor.query.declaredOutputPaths t ++ testOutputs
+
+cantor.query.pathProblem : Text -> Boolean
+cantor.query.pathProblem p =
+  segments = Text.split ?/ p
+  p == "" || Text.startsWith "/" p || Text.endsWith "/" p || List.contains ".." segments || List.contains "." segments || List.contains "" segments
+
+cantor.query.refBytes : cantor.ArtifactRef -> Bytes
+cantor.query.refBytes r = reflection.Value.serialize_v4 (Value.value r)
+
+cantor.query.outputDeclAt : cantor.TargetSpec -> Text -> Optional cantor.OutputDecl
+cantor.query.outputDeclAt t path = match cantor.target.optionalAction t with
+  Some action -> List.find (o -> cantor.OutputDecl.path o == path) (cantor.ActionSpec.outputs action)
+  None -> None
+
+-- Static form derivation follows aliases and typed subpaths without executing or fetching anything.
+-- The fuel bound makes malformed alias cycles harmless; cycle validation reports them separately.
+cantor.query.refFormFuel : Nat -> Map Text cantor.TargetSpec -> cantor.ArtifactRef -> Optional cantor.ArtifactForm
+cantor.query.refFormFuel fuel targets ref =
+  if fuel == 0 then None
+  else match ref with
+    cantor.ArtifactRef.SourceRef _ -> None
+    cantor.ArtifactRef.OutputRef label path ->
+      match Map.get (cantor.label.text label) targets with
+        None -> None
+        Some target -> match cantor.target.optionalAction target with
+          Some action -> Optional.map cantor.OutputDecl.form (List.find (o -> cantor.OutputDecl.path o == path) (cantor.ActionSpec.outputs action))
+          None -> match cantor.target.aliasBinding target with
+            Some (aliasPath, original) -> if aliasPath == path then cantor.query.refFormFuel (fuel - 1) targets original else None
+            None -> None
+    cantor.ArtifactRef.SubpathRef base _ kind ->
+      match cantor.query.refFormFuel (fuel - 1) targets base with
+        Some cantor.ArtifactForm.Tree -> match kind with
+          cantor.SubpathKind.FileSubpath -> Some cantor.ArtifactForm.RegularFile
+          cantor.SubpathKind.DirectorySubpath -> Some cantor.ArtifactForm.Tree
+        _ -> None
+
+cantor.query.refForm : Map Text cantor.TargetSpec -> cantor.ArtifactRef -> Optional cantor.ArtifactForm
+cantor.query.refForm targets = cantor.query.refFormFuel (Map.size targets + 1) targets
+
+cantor.query.baseProblem : Map Text cantor.TargetSpec -> cantor.ArtifactRef -> [Text]
+cantor.query.baseProblem targets ref = match ref with
+  cantor.ArtifactRef.SubpathRef base _ _ ->
+    known = cantor.query.refForm targets base
+    wrong = match known with
+      Some form -> not (cantor.ArtifactForm.isTree form)
+      None -> false
+    (if wrong then ["subpath base is not statically a tree: " ++ cantor.ArtifactRef.canonicalPath base] else []) ++ cantor.query.baseProblem targets base
+  _ -> []
+
+cantor.query.outputRefProblem : Map Text cantor.TargetSpec -> Text -> [Text] -> Text -> cantor.ArtifactRef -> [Text]
+cantor.query.outputRefProblem targets ownerLabel deps prefix ref =
+  match ref with
+    cantor.ArtifactRef.SourceRef p ->
+      if cantor.query.pathProblem p then [prefix ++ "source path escapes the repository: " ++ p] else []
+    cantor.ArtifactRef.OutputRef l name ->
+      lt = cantor.label.text l
+      notDep = if lt != ownerLabel && not (List.contains lt deps) then [prefix ++ "input refers to " ++ lt ++ ", which is not a dependency"] else []
+      noOutput = match Map.get lt targets with
+        Some target -> if List.contains name (cantor.query.declaredOutputPaths target) then [] else [prefix ++ lt ++ " has no complete declared output " ++ name]
+        None -> []
+      pathProblem = if cantor.query.pathProblem name then [prefix ++ "invalid package-relative output reference: " ++ name] else []
+      notDep ++ noOutput ++ pathProblem
+    cantor.ArtifactRef.SubpathRef base sub _ ->
+      subProblems = if cantor.query.pathProblem sub then [prefix ++ "invalid tree subpath: " ++ sub] else []
+      cantor.query.outputRefProblem targets ownerLabel deps prefix base ++ subProblems
+        ++ List.map (m -> prefix ++ m) (cantor.query.baseProblem targets ref)
+
+cantor.query.equalOrAncestor : Text -> Text -> Boolean
+cantor.query.equalOrAncestor a b = a == b || Text.startsWith (a ++ "/") b
+
+cantor.query.overlap : Text -> Text -> Boolean
+cantor.query.overlap a b = cantor.query.equalOrAncestor a b || cantor.query.equalOrAncestor b a
+
+cantor.query.foldedOverlap : Text -> Text -> Boolean
+cantor.query.foldedOverlap a b = cantor.query.overlap (cantor.path.fold a) (cantor.path.fold b)
+
+-- Tree occurrences are traversed independently: duplicate trees must not be normalized away before
+-- this check. Ordinary duplicate regular files are permitted and coalesce only after resolution.
+cantor.query.treeSeparationProblems : Text -> [cantor.ArtifactRef] -> [Text] -> Map Text cantor.TargetSpec -> [Text]
+cantor.query.treeSeparationProblems prefix inputs ownOutputs targets =
+  occurrences = List.map (r -> (r, cantor.ArtifactRef.canonicalPath r)) inputs
+  canonicalOutputs = ownOutputs
+  one = cases (pair, index) -> match pair with
+    (ref, root) -> match cantor.query.refForm targets ref with
+      Some cantor.ArtifactForm.Tree ->
+        otherInput = List.filterMap (cases (other, j) -> match other with
+          (_, otherPath) -> if not ((Nat.==) j index) && cantor.query.foldedOverlap root otherPath then Some otherPath else None) (List.indexed occurrences)
+        outputOverlap = List.filter (o -> cantor.query.foldedOverlap root o) canonicalOutputs
+        List.map (p -> prefix ++ "tree input overlaps another input: " ++ root ++ " and " ++ p) otherInput
+          ++ List.map (p -> prefix ++ "tree input overlaps an own output: " ++ root ++ " and " ++ p) outputOverlap
+      _ -> []
+  List.flatMap one (List.indexed occurrences)
+
+cantor.query.actionProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> Text -> cantor.ActionSpec -> [Text]
+cantor.query.actionProblems targets owner what action =
+  ownerLabel = cantor.label.text (cantor.target.label owner)
+  package = cantor.label.package (cantor.target.label owner)
+  prefix = ownerLabel ++ " (" ++ what ++ "): "
+  deps = List.map cantor.label.text (cantor.target.deps owner)
+  inputs = cantor.query.actionInputs action
+  outputs = cantor.ActionSpec.outputs action
+  outputPaths = List.map cantor.OutputDecl.path outputs
+  canonicalOutputs = List.map (cantor.package.path package) outputPaths
+  refProblems = List.flatMap (cantor.query.outputRefProblem targets ownerLabel deps prefix) inputs
+  outProblems = List.flatMap (o -> if cantor.query.pathProblem o then [prefix ++ "invalid package-relative output path: " ++ o] else []) outputPaths
+  earlyProblems = List.flatMap (path -> match List.find (o -> cantor.OutputDecl.path o == path && cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) outputs with
+    Some _ -> []
+    None -> [prefix ++ "early output is not a declared regular-file output: " ++ path]) (cantor.ActionSpec.earlyOutputs action)
+  defaultProblems = if what == "action" then List.flatMap (d -> if List.contains d outputPaths then [] else [prefix ++ "default output is not declared: " ++ d]) (cantor.target.defaultOutputs owner) else []
+  inputCollision = match cantor.path.collision (List.map cantor.ArtifactRef.canonicalPath inputs) with
+    Some (a, b) -> [prefix ++ "folded canonical input paths collide: " ++ a ++ " and " ++ b]
+    None -> []
+  treeProblems = cantor.query.treeSeparationProblems prefix inputs canonicalOutputs targets
+  refProblems ++ outProblems ++ earlyProblems ++ defaultProblems ++ inputCollision ++ treeProblems
+
+cantor.query.targetProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> [Text]
+cantor.query.targetProblems targets t =
+  label = cantor.label.text (cantor.target.label t)
+  undefinedDeps = List.flatMap (d -> if Map.contains (cantor.label.text d) targets then [] else [label ++ ": undefined dependency " ++ cantor.label.text d]) (cantor.target.deps t)
+  testProblems = match cantor.target.test t with
+    Some info -> cantor.query.actionProblems targets t "test" (cantor.TestInfo.action info)
+    None -> []
+  ownProblems = match cantor.target.optionalAction t with
+    Some action -> cantor.query.actionProblems targets t "action" action
+    None -> match cantor.target.aliasBinding t with
+      Some (path, original) ->
+        prefix = label ++ " (alias): "
+        (if cantor.query.pathProblem path then [prefix ++ "invalid alias output path: " ++ path] else [])
+          ++ cantor.query.outputRefProblem targets label (List.map cantor.label.text (cantor.target.deps t)) prefix original
+      None -> []
+  undefinedDeps ++ ownProblems ++ testProblems
+
+cantor.query.cycleProblems : Map Text cantor.TargetSpec -> [Text]
+cantor.query.cycleProblems targets =
+  one t = match catch do cantor.engine.closure targets [cantor.target.label t] with
+    Left f -> if Text.startsWith "dependency cycle" (cantor.failureText f) then [cantor.failureText f] else []
+    Right _ -> []
+  List.flatMap one (Map.values targets)
+
+cantor.query.outputIdentityProblems : Map Text cantor.TargetSpec -> [Text]
+cantor.query.outputIdentityProblems targets =
+  declarationsFor t =
+    package = cantor.label.package (cantor.target.label t)
+    List.map (p -> (t, cantor.package.path package p)) (cantor.query.ownedOutputPaths t)
+  declarations = List.flatMap declarationsFor (Map.values targets)
+  pairProblems pair index = match pair with
+    (target, path) ->
+      otherProblem other j = match other with
+        (otherTarget, otherPath) ->
+          if (Nat.>) j index && cantor.query.foldedOverlap path otherPath then
+            Some ("output roots overlap: " ++ cantor.label.text (cantor.target.label target) ++ " " ++ path
+              ++ " and " ++ cantor.label.text (cantor.target.label otherTarget) ++ " " ++ otherPath)
+          else None
+      List.filterMap (cases (other, j) -> otherProblem other j) (List.indexed declarations)
+  one = cases (pair, index) -> pairProblems pair index
+  overlapProblems = List.flatMap one (List.indexed declarations)
+  foldProblem = match cantor.path.collision (List.map at2 declarations) with
+    Some (a, b) -> ["folded output directory spellings collide: " ++ a ++ " and " ++ b]
+    None -> []
+  overlapProblems ++ foldProblem
+
+-- A build freezes its dependency closure and the already evaluated output declarations in the
+-- packages it touches. The two scopes differ: unrelated same-package declarations contribute output
+-- identities, but their dependencies and cycles are not forced into this build. Expansion passes
+-- only its newly added targets as seeds, so its additions and package-local index freeze atomically.
+unique type cantor.query.ValidationScope = ValidationScope (Map Text cantor.TargetSpec) [cantor.TargetSpec]
+
+cantor.query.validationScope : Map Text cantor.TargetSpec -> [cantor.TargetSpec] ->{Exception} cantor.query.ValidationScope
+cantor.query.validationScope targets seeds =
+  order = cantor.engine.closure targets (List.map cantor.target.label seeds)
+  packages = Set.fromList (List.map (t -> cantor.label.package (cantor.target.label t)) order)
+  samePackage pair = match pair with
+    (_, t) -> Set.contains (cantor.label.package (cantor.target.label t)) packages
+  index = Map.fromList (List.filter samePackage (Map.toList targets))
+  cantor.query.ValidationScope.ValidationScope index order
+
+cantor.query.validateActive : Map Text cantor.TargetSpec -> [cantor.TargetSpec] -> [Text]
+cantor.query.validateActive targets order =
+  activeMap = Map.fromList (List.map (t -> (cantor.label.text (cantor.target.label t), t)) order)
+  problems =
+    List.flatMap (cantor.query.targetProblems targets) order
+      ++ cantor.query.cycleProblems activeMap ++ cantor.query.outputIdentityProblems targets
+  Set.toList (Set.fromList problems)
+
+-- All static problems, sorted and without duplicates.
+cantor.query.validate : Map Text cantor.TargetSpec -> [Text]
+cantor.query.validate targets = cantor.query.validateActive targets (Map.values targets)
+
+-- ---------------------------------------------------------------------------------------------
+-- Repository-local validation and whole-repository loading
+-- ---------------------------------------------------------------------------------------------
+
+-- Follow a source through any number of subpaths and aliases. This yields the actual repository
+-- path to inspect, rather than mistaking an alias or a nested source subpath for a regular file.
+cantor.query.sourceRepoPathFuel : Nat -> Map Text cantor.TargetSpec -> cantor.ArtifactRef -> Optional Text
+cantor.query.sourceRepoPathFuel fuel targets ref =
+  if fuel == 0 then None
+  else match ref with
+    cantor.ArtifactRef.SourceRef path -> Some path
+    cantor.ArtifactRef.SubpathRef base sub _ ->
+      match cantor.query.sourceRepoPathFuel (fuel - 1) targets base with
+        Some root -> Some (root ++ "/" ++ sub)
+        None -> None
+    cantor.ArtifactRef.OutputRef label path ->
+      match Map.get (cantor.label.text label) targets with
+        None -> None
+        Some target -> match cantor.target.optionalAction target with
+          Some _ -> None
+          None -> match cantor.target.aliasBinding target with
+            Some (aliasPath, original) ->
+              if aliasPath == path then cantor.query.sourceRepoPathFuel (fuel - 1) targets original else None
+            None -> None
+
+-- Source directories participate in tree separation even though the pure IR cannot infer their form.
+cantor.query.refFormRepoFuel : Nat -> Text -> Map Text cantor.TargetSpec -> cantor.ArtifactRef ->{IO, Exception} Optional cantor.ArtifactForm
+cantor.query.refFormRepoFuel fuel repo targets ref =
+  sourceForm path =
+    full = repo ++ "/" ++ path
+    if not (FilePath.exists (FilePath full)) then None
+    else if FilePath.isDirectory (FilePath full) then Some cantor.ArtifactForm.Tree
+    else Some cantor.ArtifactForm.RegularFile
+  match cantor.query.sourceRepoPathFuel fuel targets ref with
+    Some path -> sourceForm path
+    None -> cantor.query.refFormFuel fuel targets ref
+
+cantor.query.repoTreeProblems : Text -> Map Text cantor.TargetSpec -> cantor.TargetSpec -> cantor.ActionSpec ->{IO, Exception} [Text]
+cantor.query.repoTreeProblems repo targets owner action =
+  package = cantor.label.package (cantor.target.label owner)
+  ownOutputs = List.map (cantor.package.path package) (cantor.ActionSpec.outputPaths action)
+  occurrences = List.map (r -> (r, cantor.ArtifactRef.canonicalPath r)) (cantor.ActionSpec.inputs action)
+  prefix = cantor.label.text (cantor.target.label owner) ++ ": "
+  one pair index = match pair with
+    (ref, root) ->
+      form = cantor.query.refFormRepoFuel (Map.size targets + 1) repo targets ref
+      match form with
+        Some cantor.ArtifactForm.Tree ->
+          otherPath other j = match other with
+            (_, path) -> if not ((Nat.==) j index) && cantor.query.foldedOverlap root path then Some path else None
+          otherInput = List.filterMap (cases (other, j) -> otherPath other j) (List.indexed occurrences)
+          outputOverlap = List.filter (o -> cantor.query.foldedOverlap root o) ownOutputs
+          List.map (p -> prefix ++ "tree input overlaps another input: " ++ root ++ " and " ++ p) otherInput ++ List.map (p -> prefix ++ "tree input overlaps an own output: " ++ root ++ " and " ++ p) outputOverlap
+        _ -> []
+  List.flatMap (cases (pair, index) -> one pair index) (List.indexed occurrences)
+
+-- Inspect each source prefix through actual directory entries, comparing case/Unicode-folded names.
+-- Literal FilePath.exists misses both an output equal to a differently spelled source and a folded
+-- non-directory/ambiguous directory on the way to that output.
+cantor.query.sourceOutputProblems : Text -> Text -> Text ->{IO, Exception} [Text]
+cantor.query.sourceOutputProblems repo owner canonical =
+  walk parent remaining = match remaining with
+    [] -> []
+    segment +: rest ->
+      entries =
+        if FilePath.isDirectory (FilePath parent) && not (cantor.fs.isSymlink parent) then
+          List.map FilePath.toText (FilePath.directoryContents (FilePath parent))
+        else []
+      matches = List.filter (name -> cantor.path.fold name == cantor.path.fold segment) entries
+      if List.isEmpty rest then
+        if List.isEmpty matches then []
+        else [owner ++ ": output root equals an existing real file, directory or symlink after path folding: " ++ canonical]
+      else
+        exactDir = List.contains segment matches && FilePath.isDirectory (FilePath (parent ++ "/" ++ segment)) && not (cantor.fs.isSymlink (parent ++ "/" ++ segment))
+        nonDirectories = List.filter (name -> cantor.fs.isSymlink (parent ++ "/" ++ name) || not (FilePath.isDirectory (FilePath (parent ++ "/" ++ name)))) matches
+        variants = List.filter (name -> name != segment) matches
+        here =
+          (if List.isEmpty nonDirectories then [] else [owner ++ ": output traverses an existing non-directory after path folding: " ++ canonical])
+            ++ (if List.isEmpty variants then [] else [owner ++ ": output parent collides with a folded source spelling: " ++ canonical])
+        if exactDir && List.isEmpty variants then here ++ walk (parent ++ "/" ++ segment) rest else here
+  walk repo (Text.split ?/ canonical)
+
+cantor.query.repositoryOutputPathProblems : Text -> cantor.TargetSpec ->{IO, Exception} [Text]
+cantor.query.repositoryOutputPathProblems repo t =
+  label = cantor.target.label t
+  package = cantor.label.package label
+  owner = cantor.label.text label
+  oneOutput local =
+    canonical = cantor.package.path package local
+    rootAndParentProblems = cantor.query.sourceOutputProblems repo owner canonical
+    -- A BUILD.u or DISCOVER.json at any strict descendant segment is a nested package boundary.
+    packageProblem rel =
+      boundary = repo ++ "/" ++ cantor.package.path package rel
+      if rel == "" then []
+      else if FilePath.exists (FilePath (boundary ++ "/BUILD.u")) || FilePath.exists (FilePath (boundary ++ "/DISCOVER.json")) then
+        [owner ++ ": output enters a nested package: " ++ canonical]
+      else []
+    rootAndParentProblems ++ List.flatMap packageProblem (cantor.path.prefixes local)
+  List.flatMap oneOutput (cantor.query.ownedOutputPaths t)
+
+cantor.query.repositoryPathProblems : Text -> Map Text cantor.TargetSpec -> cantor.TargetSpec ->{IO, Exception} [Text]
+cantor.query.repositoryPathProblems repo targets t =
+  outputProblems = cantor.query.repositoryOutputPathProblems repo t
+  testTreeProblems = match cantor.target.test t with
+    Some info -> cantor.query.repoTreeProblems repo targets t (cantor.TestInfo.action info)
+    None -> []
+  treeProblems = match cantor.target.optionalAction t with
+    Some action -> cantor.query.repoTreeProblems repo targets t action ++ testTreeProblems
+    None -> testTreeProblems
+  outputProblems ++ treeProblems
+
+cantor.query.repositoryProblemsOn : Text -> Map Text cantor.TargetSpec -> [cantor.TargetSpec] ->{IO, Exception} [Text]
+cantor.query.repositoryProblemsOn repo targets order =
+  indexedOutputs = List.flatMap (cantor.query.repositoryOutputPathProblems repo) (Map.values targets)
+  active = List.flatMap (cantor.query.repositoryPathProblems repo targets) order
+  Set.toList (Set.fromList (indexedOutputs ++ active))
+
+cantor.query.repositoryProblems : Text -> Map Text cantor.TargetSpec ->{IO, Exception} [Text]
+cantor.query.repositoryProblems repo targets = cantor.query.repositoryProblemsOn repo targets (Map.values targets)
+
+cantor.query.validateRepoScope : Text -> cantor.query.ValidationScope ->{IO, Exception} ()
+cantor.query.validateRepoScope repo = cases cantor.query.ValidationScope.ValidationScope targets order ->
+  dynamic = cantor.query.repositoryProblemsOn repo targets order
+  problems = List.distinct (cantor.query.validateActive targets order ++ dynamic)
+  if List.isEmpty problems then () else cantor.failUser (Text.join "\n" problems)
+
+cantor.query.validateRepoIO : Text -> Map Text cantor.TargetSpec ->{IO, Exception} ()
+cantor.query.validateRepoIO repo scope = cantor.query.validateRepoScope repo (cantor.query.ValidationScope.ValidationScope scope (Map.values scope))

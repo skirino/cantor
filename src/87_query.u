@@ -1,17 +1,19 @@
 use lib.base
 
--- Read-only queries over loaded targets. Nothing here runs an Action.
+-- Read-only queries and static/package-local validation over loaded targets. No Action is run.
 
 cantor.query.refText : cantor.ArtifactRef -> Text
 cantor.query.refText = cases
   cantor.ArtifactRef.SourceRef p -> "source " ++ p
   cantor.ArtifactRef.OutputRef l n -> cantor.label.text l ++ " " ++ n
-
-cantor.query.actionInputs : cantor.ActionSpec -> [(Text, cantor.ArtifactRef)]
-cantor.query.actionInputs = cantor.ActionSpec.inputs
+  cantor.ArtifactRef.SubpathRef base p kind ->
+    suffix = match kind with
+      cantor.SubpathKind.FileSubpath -> "file-subpath"
+      cantor.SubpathKind.DirectorySubpath -> "directory-subpath"
+    suffix ++ " (" ++ cantor.query.refText base ++ ") " ++ p
 
 cantor.query.actionOutputs : cantor.ActionSpec -> [Text]
-cantor.query.actionOutputs = cantor.ActionSpec.outputs
+cantor.query.actionOutputs = cantor.ActionSpec.outputPaths
 
 cantor.query.actionArgv : cantor.ActionSpec -> [Text]
 cantor.query.actionArgv = cases
@@ -28,7 +30,6 @@ cantor.query.deps targets root =
   all = cantor.engine.closure targets [root]
   List.filter (t -> cantor.label.text (cantor.target.label t) != cantor.label.text root) all
 
--- Targets that depend (transitively) on `root`.
 cantor.query.rdeps : Map Text cantor.TargetSpec -> cantor.Label -> [cantor.TargetSpec]
 cantor.query.rdeps targets root =
   dependsOn t = match catch do cantor.query.deps targets (cantor.target.label t) with
@@ -38,83 +39,23 @@ cantor.query.rdeps targets root =
 
 cantor.query.show : cantor.TargetSpec -> Text
 cantor.query.show t =
-  action = cantor.target.action t
-  inputs = List.map (cases (p, r) -> "    " ++ p ++ " <- " ++ cantor.query.refText r) (cantor.query.actionInputs action)
   deps = List.map cantor.label.text (cantor.target.deps t)
   testLine = match cantor.target.test t with
     Some _ -> "yes"
     None -> "no"
-  Text.join "\n"
-    ([ cantor.label.text (cantor.target.label t)
-     , "  deps: " ++ Text.join ", " deps
-     , "  command: " ++ Text.join " " (cantor.query.actionArgv action)
-     , "  inputs:" ]
-      ++ inputs
-      ++ [ "  outputs: " ++ Text.join ", " (cantor.query.actionOutputs action)
-         , "  default outputs: " ++ Text.join ", " (cantor.target.defaultOutputs t)
-         , "  test: " ++ testLine ])
-
--- ---------------------------------------------------------------------------------------------
--- Validation (static; the graph is not executed)
--- ---------------------------------------------------------------------------------------------
-
-cantor.query.pathProblem : Text -> Boolean
-cantor.query.pathProblem p = p == "" || Text.startsWith "/" p || List.contains ".." (Text.split ?/ p)
-
-cantor.query.refBytes : cantor.ArtifactRef -> Bytes
-cantor.query.refBytes r = reflection.Value.serialize_v4 (Value.value r)
-
--- Problems of one action of target `owner` (its own outputs are allowed as inputs of its test).
-cantor.query.actionProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> Text -> cantor.ActionSpec -> [Text]
-cantor.query.actionProblems targets owner what action =
-  ownerLabel = cantor.label.text (cantor.target.label owner)
-  prefix = ownerLabel ++ " (" ++ what ++ "): "
-  deps = List.map cantor.label.text (cantor.target.deps owner)
-  inputs = cantor.query.actionInputs action
-  outputs = cantor.query.actionOutputs action
-  refProblem = cases (path, ref) -> match ref with
-    cantor.ArtifactRef.SourceRef p ->
-      if cantor.query.pathProblem p then [prefix ++ "source path escapes the repository: " ++ p] else []
-    cantor.ArtifactRef.OutputRef l name ->
-      lt = cantor.label.text l
-      notDep = if lt != ownerLabel && not (List.contains lt deps) then [prefix ++ "input refers to " ++ lt ++ ", which is not a dependency"] else []
-      noOutput = match Map.get lt targets with
-        Some t -> if List.contains name (cantor.query.actionOutputs (cantor.target.action t)) then [] else [prefix ++ lt ++ " has no output " ++ name]
-        None -> []
-      notDep ++ noOutput
-  pathProblems = List.flatMap (cases (p, _) -> if cantor.query.pathProblem p then [prefix ++ "input path escapes the sandbox: " ++ p] else []) inputs
-  outProblems = List.flatMap (o -> if cantor.query.pathProblem o then [prefix ++ "output path escapes the sandbox: " ++ o] else []) outputs
-  dupInputs = List.flatMap (cases (p, r) ->
-    same = List.filter (cases (p2, r2) -> p2 == p && not (cantor.query.refBytes r2 == cantor.query.refBytes r)) inputs
-    if List.isEmpty same then [] else [prefix ++ "two different artifacts at the input path " ++ p]) inputs
-  dupOutputs = List.flatMap (o -> if List.size (List.filter (o2 -> o2 == o) outputs) > 1 then [prefix ++ "output declared twice: " ++ o] else []) outputs
-  List.flatMap refProblem inputs ++ pathProblems ++ outProblems ++ dupInputs ++ dupOutputs
-
-cantor.query.targetProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> [Text]
-cantor.query.targetProblems targets t =
-  label = cantor.label.text (cantor.target.label t)
-  undefinedDeps = List.flatMap (d -> if Map.contains (cantor.label.text d) targets then [] else [label ++ ": undefined dependency " ++ cantor.label.text d]) (cantor.target.deps t)
-  testProblems = match cantor.target.test t with
-    Some info -> cantor.query.actionProblems targets t "test" (cantor.engine.testInfoAction info)
-    None -> []
-  undefinedDeps ++ cantor.query.actionProblems targets t "action" (cantor.target.action t) ++ testProblems
-
-cantor.query.cycleProblems : Map Text cantor.TargetSpec -> [Text]
-cantor.query.cycleProblems targets =
-  one t = match catch do cantor.engine.closure targets [cantor.target.label t] with
-    Left f -> if Text.startsWith "dependency cycle" (cantor.failureText f) then [cantor.failureText f] else []
-    Right _ -> []
-  List.flatMap one (Map.values targets)
-
--- All problems, sorted and without duplicates.
-cantor.query.validate : Map Text cantor.TargetSpec -> [Text]
-cantor.query.validate targets =
-  problems = List.flatMap (cantor.query.targetProblems targets) (Map.values targets) ++ cantor.query.cycleProblems targets
-  Set.toList (Set.fromList problems)
-
--- ---------------------------------------------------------------------------------------------
--- Whole-repository loading
--- ---------------------------------------------------------------------------------------------
+  header = [ cantor.label.text (cantor.target.label t), "  deps: " ++ Text.join ", " deps ]
+  match cantor.target.optionalAction t with
+    None -> match cantor.target.aliasBinding t with
+      Some (path, original) -> Text.join "\n" (header ++
+        [ "  alias: " ++ path ++ " <- " ++ cantor.query.refText original
+        , "  default outputs: " ++ path, "  test: no" ])
+      None -> Text.join "\n" header
+    Some action ->
+      inputs = List.map (r -> "    " ++ cantor.query.refText r ++ " (canonical " ++ cantor.ArtifactRef.canonicalPath r ++ ")") (cantor.query.actionInputs action)
+      Text.join "\n" (header ++
+        [ "  command: " ++ Text.join " " (cantor.query.actionArgv action), "  inputs:" ] ++ inputs ++
+        [ "  outputs: " ++ Text.join ", " (cantor.query.actionOutputs action)
+        , "  default outputs: " ++ Text.join ", " (cantor.target.defaultOutputs t), "  test: " ++ testLine ])
 
 -- Packages (relative directories, "" for the root) that have a BUILD.u, sorted.
 cantor.repo.packages : Text ->{IO, Exception} [Text]
@@ -131,12 +72,10 @@ cantor.repo.packages root =
     here ++ List.flatMap visit names
   walk root ""
 
--- Loads every package; a package that fails to load is reported and the others are still loaded.
 cantor.frontend.loadAll :
   cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)], [Text])
 cantor.frontend.loadAll config store repo configuration packages =
-  -- the BUILD.u files that are not compiled yet are compiled together, then loaded one by one
   compiledHere = cantor.frontend.precompile config store repo packages
   step acc package =
     (targets, statuses, errors) = acc

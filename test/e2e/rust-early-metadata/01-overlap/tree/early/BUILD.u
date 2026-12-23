@@ -3,14 +3,14 @@ use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.Ac
 
 producer : cantor.Configuration -> cantor.TargetSpec
 producer cfg =
-  script = "./toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=metadata=liba.rmeta a.rs && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" liba.rmeta && ./toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=link=liba.rlib a.rs && sleep 2 && /usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > producer-final.txt"
+  script = "./rust/toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=metadata=early/liba.rmeta early/a.rs && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" early/liba.rmeta && ./rust/toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=link=early/liba.rlib early/a.rs && sleep 2 && /usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/producer-final.txt"
   TargetSpec
     (Label "//early:producer")
     [Label "//rust:toolchain"]
     (cantor.ActionSpec.EarlyActionSpec
       ["/bin/sh", "-c", script]
-      [("toolchain", OutputRef (Label "//rust:toolchain") "toolchain"), ("a.rs", SourceRef "early/a.rs")]
-      ["liba.rmeta", "liba.rlib", "producer-final.txt"]
+      [OutputRef (Label "//rust:toolchain") "toolchain", SourceRef "early/a.rs"]
+      [cantor.OutputDecl.OutputDecl "liba.rmeta" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "liba.rlib" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "producer-final.txt" cantor.ArtifactForm.RegularFile]
       ["liba.rmeta"]
       [("PATH", "/usr/bin:/bin")]
       (cantor.Configuration.platform cfg)
@@ -21,16 +21,14 @@ producer cfg =
 
 consumer : cantor.Configuration -> cantor.TargetSpec
 consumer cfg =
-  script = "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > consumer-start.txt && ./toolchain/bin/rustc --crate-name b --crate-type rlib --edition 2024 --emit=metadata=libb.rmeta --extern a=liba.rmeta -L dependency=. b.rs"
+  script = "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/consumer-start.txt && ./rust/toolchain/bin/rustc --crate-name b --crate-type rlib --edition 2024 --emit=metadata=early/libb.rmeta --extern a=early/liba.rmeta -L dependency=early early/b.rs"
   TargetSpec
     (Label "//early:consumer")
     [Label "//early:producer", Label "//rust:toolchain"]
     (ActionSpec
       ["/bin/sh", "-c", script]
-      [ ("toolchain", OutputRef (Label "//rust:toolchain") "toolchain")
-      , ("liba.rmeta", OutputRef (Label "//early:producer") "liba.rmeta")
-      , ("b.rs", SourceRef "early/b.rs") ]
-      ["libb.rmeta", "consumer-start.txt"]
+      [OutputRef (Label "//rust:toolchain") "toolchain", OutputRef (Label "//early:producer") "liba.rmeta", SourceRef "early/b.rs"]
+      [cantor.OutputDecl.OutputDecl "libb.rmeta" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "consumer-start.txt" cantor.ArtifactForm.RegularFile]
       []
       (cantor.Configuration.platform cfg)
       false
@@ -40,15 +38,14 @@ consumer cfg =
 
 proof : cantor.Configuration -> cantor.TargetSpec
 proof _cfg =
-  script = "test \"$(cat consumer-start.txt)\" -lt \"$(cat producer-final.txt)\" && printf '%s\n' 'dependent metadata compilation started before producer completion' > proof.txt"
+  script = "test \"$(cat early/consumer-start.txt)\" -lt \"$(cat early/producer-final.txt)\" && printf '%s\n' 'dependent metadata compilation started before producer completion' > early/proof.txt"
   TargetSpec
     (Label "//early:proof")
     [Label "//early:producer", Label "//early:consumer"]
     (ActionSpec
       ["/bin/sh", "-c", script]
-      [ ("consumer-start.txt", OutputRef (Label "//early:consumer") "consumer-start.txt")
-      , ("producer-final.txt", OutputRef (Label "//early:producer") "producer-final.txt") ]
-      ["proof.txt"]
+      [OutputRef (Label "//early:consumer") "consumer-start.txt", OutputRef (Label "//early:producer") "producer-final.txt"]
+      [cantor.OutputDecl.OutputDecl "proof.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false

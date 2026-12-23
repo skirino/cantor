@@ -27,8 +27,8 @@ cantor.tests.gc = do
     -- the entries
     keyNew = cantor.Digest.ofBytes (Text.toUtf8 "key new")
     keyOld = cantor.Digest.ofBytes (Text.toUtf8 "key old")
-    cantor.acache.store store keyNew (cantor.ActionResult.ActionResult 0 [("a", kept1), ("b", kept2)] empty empty)
-    cantor.acache.store store keyOld (cantor.ActionResult.ActionResult 0 [("a", goneRef)] empty empty)
+    cantor.acache.store store keyNew (cantor.ActionResult.ActionResult 0 [("a", cantor.test.artifact kept1), ("b", cantor.test.artifact kept2)] empty empty)
+    cantor.acache.store store keyOld (cantor.ActionResult.ActionResult 0 [("a", cantor.test.artifact goneRef)] empty empty)
     -- plan-cache
     cantor.fs.mkdirp (root ++ "/plan-cache/compile")
     cantor.fs.mkdirp (root ++ "/plan-cache/instantiation")

@@ -2,4 +2,4 @@
 [ran]     //m:make
 [ran]     //m:usegen
 built //m:usegen
-  $WORK/cantor-out/m/usegen/out.txt
+  $WORK/cantor-out/m/usegen/generated-out.txt

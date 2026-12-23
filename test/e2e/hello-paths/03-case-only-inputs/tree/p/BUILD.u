@@ -8,7 +8,7 @@ clash =
     []
     (ActionSpec
       ["/usr/bin/true"]
-      [("Data.txt", SourceRef "p/BUILD.u"), ("data.txt", SourceRef "p/BUILD.u")]
+      [SourceRef "p/BUILD.u", SourceRef "p/build.u"]
       []
       []
       cantor.platform

@@ -6,16 +6,16 @@ pass =
   TargetSpec
     (Label "//t:pass")
     []
-    (ActionSpec ["/bin/cp", "in", "prog.sh"] [("in", SourceRef "t/pass.sh")] ["prog.sh"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/cp", "t/pass.sh", "t/prog.sh"] [SourceRef "t/pass.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["prog.sh"]
-    (Some (TestInfo (ActionSpec ["/bin/sh", "prog.sh"] [("prog.sh", OutputRef (Label "//t:pass") "prog.sh")] [] [] cantor.platform false 60)))
+    (Some (TestInfo (ActionSpec ["/bin/sh", "t/prog.sh"] [OutputRef (Label "//t:pass") "prog.sh"] [] [] cantor.platform false 60)))
 
 lib : cantor.TargetSpec
 lib =
   TargetSpec
     (Label "//t:lib")
     []
-    (ActionSpec ["/bin/sh", "-c", "echo lib > lib.txt"] [] ["lib.txt"] [] cantor.platform false 60)
+    (ActionSpec ["/bin/sh", "-c", "echo lib > t/lib.txt"] [] [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["lib.txt"]
     None
 

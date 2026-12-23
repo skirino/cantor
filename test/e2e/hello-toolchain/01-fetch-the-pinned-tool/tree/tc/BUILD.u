@@ -9,7 +9,7 @@ jq = do locked here "jq" "aqua:jqlang/jq" "jq"
 version : '{cantor.Build} cantor.TargetSpec
 version = do
   target here "version"
-    (sh "./jq -r .version data.json > version.txt" |> needs (jq()) "jq" |> reads "data.json" (src here "data.json") |> out "version.txt")
+    (sh "./tc/jq -r .version tc/data.json > tc/version.txt" |> needs (jq()) "jq" |> reads (src here "data.json") |> out "version.txt")
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets _ = [jq(), version()]

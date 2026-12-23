@@ -5,7 +5,7 @@ unique type cantor.test.Greeting = Greeting Text cantor.ArtifactRef
 
 cantor.tests.target : '{IO, Exception} [Result]
 cantor.tests.target = do
-  action argv inputs outs = cantor.ActionSpec.ActionSpec argv inputs outs [] cantor.platform false 60
+  action argv inputs outs = cantor.ActionSpec.ActionSpec argv inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 60
   greeter = cantor.Label.Label "//p:greeter"
   g : cantor.Target cantor.test.Greeting
   g = cantor.Target.new greeter [] (action ["/bin/sh", "-c", "echo hi > w.txt"] [] ["w.txt"]) ["w.txt"] None
@@ -14,22 +14,23 @@ cantor.tests.target = do
   wordOf t = match cantor.Target.info t with cantor.test.Greeting.Greeting w _ -> w
   other = cantor.Label.Label "//p:other"
   user : cantor.Target Nat
-  user = cantor.Target.new (cantor.Label.Label "//p:user") [other] (action ["/bin/cat", "in"] [("in", cantor.Target.output g "w.txt"), ("again", cantor.Target.output g "w.txt")] []) [] None 7
-  loner = cantor.Target.new (cantor.Label.Label "//p:loner") [] (action ["/usr/bin/true"] [("src", cantor.ArtifactRef.SourceRef "p/in.txt")] []) [] None ()
+  user = cantor.Target.new (cantor.Label.Label "//p:user") [other] (action ["/bin/cat", "in"] [cantor.Target.output g "w.txt", cantor.Target.output g "w.txt"] []) [] None 7
+  loner = cantor.Target.new (cantor.Label.Label "//p:loner") [] (action ["/usr/bin/true"] [cantor.ArtifactRef.SourceRef "p/in.txt"] []) [] None ()
   depsOf = cases
     cantor.TargetSpec.TargetSpec _ ds _ _ _ -> List.map cantor.label.text ds
     cantor.TargetSpec.TargetSpecWithFinalDeps _ ds _ _ _ _ -> List.map cantor.label.text ds
-  overlapping = cantor.Target.new (cantor.Label.Label "//p:barrier") [greeter] (action ["/bin/cat", "in"] [("in", cantor.Target.output g "w.txt")] []) [] None ()
-  selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.TestInfo (action ["/bin/sh"] [("prog", cantor.ArtifactRef.OutputRef greeter "prog")] []))) ()
+    cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> List.map cantor.label.text ds
+  overlapping = cantor.Target.new (cantor.Label.Label "//p:barrier") [greeter] (action ["/bin/cat", "in"] [cantor.Target.output g "w.txt"] []) [] None ()
+  selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.TestInfo (action ["/bin/sh"] [cantor.ArtifactRef.OutputRef greeter "prog"] []))) ()
   fnIdentity = _ -> Right Map.empty
-  fnDeclaration = cantor.fn.action fnIdentity [("in", cantor.Target.output g "w.txt"), ("again", cantor.Target.output g "w.txt")] ["out", "extra"] cantor.platform
+  fnDeclaration = cantor.fn.action fnIdentity [cantor.Target.output g "w.txt", cantor.Target.output g "w.txt"] (List.map cantor.test.fileDeclaration ["out", "extra"]) cantor.platform
   fnUser = cantor.Target.new other [] fnDeclaration ["out", "extra"] None ()
   erasedFn = cantor.Target.erase fnUser
   retainedFn = match cantor.target.action erasedFn with
     cantor.ActionSpec.FunctionAction _ _ _ _ _ -> true
     _ -> false
   fnQueryPreserved =
-    Text.join "," (List.map at1 (cantor.query.actionInputs (cantor.target.action erasedFn))) == "in,again"
+    Text.join "," (List.map cantor.ArtifactRef.canonicalPath (cantor.query.actionInputs (cantor.target.action erasedFn))) == "p/w.txt,p/w.txt"
       && Text.join "," (cantor.query.actionOutputs (cantor.target.action erasedFn)) == "out,extra"
   [ check "an explicit dependency remains a final barrier even when its output is also an input"
       (Text.join "," (List.map cantor.label.text (cantor.target.finalDeps (cantor.Target.spec overlapping))) == "//p:greeter")
