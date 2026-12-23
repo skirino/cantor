@@ -1,0 +1,47 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec
+
+fileDeclaration path = cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile
+
+generated =
+  cantor.Target.new (Label "//p:generated") []
+    (ActionSpec ["/bin/sh", "-c", "printf 'generated\\n' > p/shared/generated.txt"] [] [fileDeclaration "shared/generated.txt"] [] cantor.platform false 60)
+    ["shared/generated.txt"] None ()
+
+treeProducer =
+  cantor.Target.new (Label "//p:tree-producer") []
+    (ActionSpec
+      ["/bin/sh", "-c", "mkdir -p p/generated-tree/nested && printf 'tree-root\\n' > p/generated-tree/root.txt && printf 'inner-file\\n' > p/generated-tree/nested/inner.txt"]
+      [] [cantor.OutputDecl.OutputDecl "generated-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    ["generated-tree"] None ()
+
+fileAlias = cantor.Target.aliasAs (Label "//p:file-alias") "aliases/file.txt" (SourceRef "p/shared/source.txt") ()
+treeAlias = cantor.Target.aliasAs (Label "//p:tree-alias") "aliases/tree" (OutputRef (Label "//p:tree-producer") "generated-tree") ()
+filePart =
+  cantor.Target.aliasAs (Label "//p:file-part") "aliases/file-part.txt"
+    (cantor.Target.fileSubpath (OutputRef (Label "//p:tree-alias") "aliases/tree") "nested/inner.txt") ()
+treePart =
+  cantor.Target.aliasAs (Label "//p:tree-part") "aliases/tree-part"
+    (cantor.Target.treeSubpath (OutputRef (Label "//p:tree-alias") "aliases/tree") "nested") ()
+
+census =
+  cantor.Target.new (Label "//p:census") []
+    (ActionSpec
+      ["/bin/sh", "-c", ": > p/nested/out.txt; find . -print | sort > p/census.txt"]
+      [SourceRef "p/shared/source.txt", OutputRef (Label "//p:generated") "shared/generated.txt"]
+      [fileDeclaration "census.txt", fileDeclaration "nested/out.txt"] [] cantor.platform false 60)
+    ["census.txt", "nested/out.txt"] None ()
+
+verify =
+  cantor.Target.new (Label "//p:verify") []
+    (ActionSpec
+      ["/bin/sh", "-c", "{ cat p/aliases/file.txt p/aliases/tree/root.txt p/aliases/file-part.txt p/aliases/tree-part/inner.txt; } > p/report.txt && test ! -e p/generated-tree && test ! -e p/shared && if mkdir p/aliases/tree/forbidden 2>/dev/null; then exit 1; fi && if (printf denied > p/aliases/file.txt) 2>/dev/null; then exit 1; fi"]
+      [ OutputRef (Label "//p:file-alias") "aliases/file.txt"
+      , OutputRef (Label "//p:tree-alias") "aliases/tree"
+      , OutputRef (Label "//p:file-part") "aliases/file-part.txt"
+      , OutputRef (Label "//p:tree-part") "aliases/tree-part" ]
+      [fileDeclaration "report.txt"] [] cantor.platform false 60)
+    ["report.txt"] None ()
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = List.map cantor.Target.erase [generated, treeProducer, fileAlias, treeAlias, filePart, treePart, census, verify]

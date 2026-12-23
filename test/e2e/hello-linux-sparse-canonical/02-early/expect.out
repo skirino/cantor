@@ -1,0 +1,6 @@
+[frontend] cached   l/BUILD.u
+[ran]     //l:early-producer
+[ran]     //l:early-consumer
+[ran]     //l:early-proof
+built //l:early-proof
+  $WORK/cantor-out/l/early-proof/early-proof.txt

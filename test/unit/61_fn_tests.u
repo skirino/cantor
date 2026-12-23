@@ -50,8 +50,12 @@ cantor.tests.fnAction = do
       absent name = match catch do IO.getEnv name with
         Right _ -> "visible"
         Left _ -> "absent"
+      functionDir = match catch do IO.getEnv "TMPDIR" with
+        Right tmp -> Text.join "/" (dropLast (Text.split ?/ tmp)) ++ "/function"
+        Left _ -> "/missing-function-private"
       report =
-        [ writeDenied "in", writeDenied ".fn-store/denied", writeDenied ".fn-inputs"
+        [ writeDenied "in", writeDenied (functionDir ++ "/store/denied"), writeDenied (functionDir ++ "/inputs")
+        , writeDenied (functionDir ++ "/cantor-worker")
         , absent "CANTOR_REMOTE_STORE", absent "CANTOR_S3_ACCESS_KEY", absent "CANTOR_S3_SECRET_KEY", absent "CANTOR_S3_REGION" ]
       Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" report ++ "\n"))])
     inD = cantor.cas.put store (Text.toUtf8 "ab\ncd")
@@ -225,8 +229,8 @@ cantor.tests.fnAction = do
     , cantor.test.check "a function crash is an Action failure, not a worker crash" crashReported
     , cantor.test.check "exhausting the function heap is an Action failure, not a worker crash" heapReported
     , cantor.test.check "Action env cannot replace the heap limit or loader transport" (heapReported && auditText != "<failed>")
-    , cantor.test.check "function inputs, request, and staged store are read-only and remote credentials are hidden"
-        (auditText == "denied\ndenied\ndenied\nabsent\nabsent\nabsent\nabsent\n")
+    , cantor.test.check "function inputs, private request/store/executable are read-only and remote credentials are hidden"
+        (auditText == "denied\ndenied\ndenied\ndenied\nabsent\nabsent\nabsent\nabsent\n")
     , cantor.test.check "a returned function cannot leave a pipe-holding descendant running" leakedOk
     , cantor.test.check "a cancellation already signalled before launch wins over a short-lived function" (cantor.test.exitOf preCancelled == 143)
     , cantor.test.check "the same worker remains usable after function failures" (healthyText == "ab!\ncd!\n")

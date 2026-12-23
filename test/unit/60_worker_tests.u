@@ -114,7 +114,21 @@ cantor.tests.worker = do
       cantor.test.exec store ["/usr/bin/true"] [("p/in", cantor.ResolvedArtifact.ResolvedArtifact inD cantor.ArtifactForm.Tree)] [] [] 30
     wrongFileInput = catch do
       cantor.test.exec store ["/usr/bin/true"] [("p/in", cantor.ResolvedArtifact.ResolvedArtifact (cantor.Digest.withMarker 2 inD) cantor.ArtifactForm.RegularFile)] [] [] 30
-    sparse = cantor.test.exec store ["/bin/sh", "-c", "test ! -e undeclared.txt && cat p/in.txt"] [("p/in.txt", cantor.test.artifact inD)] [] [] 30
+    sparse = cantor.test.exec store ["/bin/sh", "-c", "test ! -e undeclared.txt && test ! -e private && cat p/in.txt"] [("p/in.txt", cantor.test.artifact inD)] [] [] 30
+    census = cantor.test.exec store ["/bin/sh", "-c", ": > p/nested/out.txt; find . -print | sort > census.txt"] [("p/source.txt", cantor.test.artifact inD), ("p/generated.txt", cantor.test.artifact inD)] ["p/nested/out.txt", "census.txt"] [] 30
+    censusOk = match census with
+      cantor.ActionResult.ActionResult 0 outputs _ _ ->
+        found = List.find (cases (path, _) -> path == "census.txt") outputs
+        expected = ".\n./census.txt\n./p\n./p/generated.txt\n./p/nested\n./p/nested/out.txt\n./p/source.txt\n"
+        match found with
+          Some (_, artifact) ->
+            actual = cantor.test.textOf store (cantor.ResolvedArtifact.digest artifact)
+            if actual == expected then true else cantor.fail ("unexpected sparse census:\n" ++ actual)
+          None -> cantor.fail "sparse census output is missing"
+      cantor.ActionResult.ActionResult code _ out err ->
+        cantor.fail ("sparse census Action failed: code=" ++ Nat.toText code ++ "\nstdout=" ++ cantor.test.textOf store out ++ "\nstderr=" ++ cantor.test.textOf store err)
+    dotEscape = catch do cantor.test.exec store ["/usr/bin/true"] [("p/./in.txt", cantor.test.artifact inD)] [] [] 30
+    folded = catch do cantor.test.exec store ["/usr/bin/true"] [("p/in.txt", cantor.test.artifact inD), ("p/IN.txt", cantor.test.artifact inD)] [] [] 30
     [ cantor.test.check "cp copies the input to the declared output" copiedOk
     , cantor.test.check "failing command: exit code, stdout, stderr; no outputs" failingOk
     , cantor.test.check "only the declared environment (plus TMPDIR and HOME) is visible" envOk
@@ -128,21 +142,26 @@ cantor.tests.worker = do
     , cantor.test.check "canonical output parent directories are synthesized" (cantor.test.exitOf nestedOutput == 0)
     , cantor.test.check "declared input forms are checked against digest forms before execution"
         (Either.isLeft wrongTreeInput && Either.isLeft wrongFileInput)
-    , cantor.test.check "only declared sparse inputs are visible in the Action sandbox" (cantor.test.exitOf sparse == 0)
+    , cantor.test.check "only declared sparse inputs and private-free repository paths are visible" (cantor.test.exitOf sparse == 0)
+    , cantor.test.check "shared input parents and nested outputs have an exact sparse directory census" censusOk
+    , cantor.test.check "dot-segment remaps and folded input paths are rejected before execution"
+        (Either.isLeft dotEscape && Either.isLeft folded)
     ]
 
 cantor.tests.earlyPublicationProtocol : '{IO, Exception} [Result]
 cantor.tests.earlyPublicationProtocol = do
   cantor.test.withStore cases store ->
-    sandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (cantor.Store.root store)))
-    control = sandbox ++ "/control"
+    attempt = FilePath.toText (FilePath.createTempDirectory (FilePath (cantor.Store.root store)))
+    repository = attempt ++ "/visible/repository"
+    control = attempt ++ "/private/early"
+    cantor.fs.mkdirp repository
     cantor.fs.mkdirp control
     bytes = Text.toUtf8 "immutable"
-    FilePath.writeFileUtf8 (FilePath (sandbox ++ "/a")) "immutable"
-    cantor.fs.mkdirp (sandbox ++ "/dir")
-    FilePath.writeFileUtf8 (FilePath (sandbox ++ "/other")) "undeclared"
-    _ = IO.Process.call "/usr/bin/mkfifo" [sandbox ++ "/fifo"]
-    _ = IO.Process.call "/bin/ln" ["-s", "a", sandbox ++ "/link"]
+    FilePath.writeFileUtf8 (FilePath (repository ++ "/a")) "immutable"
+    cantor.fs.mkdirp (repository ++ "/dir")
+    FilePath.writeFileUtf8 (FilePath (repository ++ "/other")) "undeclared"
+    _ = IO.Process.call "/usr/bin/mkfifo" [repository ++ "/fifo"]
+    _ = IO.Process.call "/bin/ln" ["-s", "a", repository ++ "/link"]
     state = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
     published = IO.ref ([] : [Text])
     publish event = match event with
@@ -150,11 +169,12 @@ cantor.tests.earlyPublicationProtocol = do
         visible = Optional.isSome (cantor.cas.get store digest)
         IO.ref.modify published (xs -> xs :+ (path ++ "=" ++ (if visible then "visible" else "missing")))
     server = cantor.worker.servePublication control store ["a", "dir", "fifo", "link", "missing", "other"] state publish
-    cantor.worker.publishEarlyChild control "a"
-    directory = catch do cantor.worker.publishEarlyChild control "dir"
-    missing = catch do cantor.worker.publishEarlyChild control "missing"
-    fifo = catch do cantor.worker.publishEarlyChild control "fifo"
-    symlink = catch do cantor.worker.publishEarlyChild control "link"
+    cantor.worker.publishEarlyChildAt repository control "a"
+    directory = catch do cantor.worker.publishEarlyChildAt repository control "dir"
+    missing = catch do cantor.worker.publishEarlyChildAt repository control "missing"
+    fifo = catch do cantor.worker.publishEarlyChildAt repository control "fifo"
+    symlink = catch do cantor.worker.publishEarlyChildAt repository control "link"
+    unsafeRepository = catch do cantor.worker.publishEarlyChildAt "../repository" control "a"
     undeclared = catch do
       cantor.worker.publishEarlySnapshot store ["a"] state publish "other" bytes false
     cantor.worker.stopPublication server
@@ -165,11 +185,11 @@ cantor.tests.earlyPublicationProtocol = do
     invalidSubset = catch do cantor.worker.execute store invalidAction
     digest = cantor.Digest.ofBytes bytes
     retained = cantor.cas.get store digest
-    cantor.worker.rmrf sandbox
+    cantor.worker.rmrf attempt
     [ cantor.test.check "the file callback acknowledges only after CAS visibility"
         (Text.join "," (Ref.read published) == "a=visible" && cantor.test.optBytesIs retained bytes)
-    , cantor.test.check "duplicate, non-regular, symbolic-link, undeclared and missing publications are rejected"
-        (Either.isLeft duplicate && Either.isLeft directory && Either.isLeft missing && Either.isLeft undeclared && Either.isLeft fifo && Either.isLeft symlink)
+    , cantor.test.check "an unsafe repository root and duplicate, non-regular, symbolic-link, undeclared and missing publications are rejected"
+        (Either.isLeft unsafeRepository && Either.isLeft duplicate && Either.isLeft directory && Either.isLeft missing && Either.isLeft undeclared && Either.isLeft fifo && Either.isLeft symlink)
     , cantor.test.check "a worker rejects early outputs outside the declared output set" (Either.isLeft invalidSubset)
     ]
 

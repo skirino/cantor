@@ -1,5 +1,6 @@
 #include <bsm/libbsm.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <libproc.h>
 #include <limits.h>
@@ -89,9 +90,10 @@ static void usage(FILE *stream) {
             "usage: %s check\n"
             "       %s coalition\n"
             "       %s identity PID\n"
+            "       %s publish-registration SOURCE DEST\n"
             "       %s count CID\n"
             "       %s reap CID [--grace-nanoseconds N]\n",
-            PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME);
+            PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME);
 }
 
 static void report_errno(const char *operation) {
@@ -771,6 +773,21 @@ static int command_identity(pid_t pid) {
     return 0;
 }
 
+/* Unlike mv, an exclusive rename cannot move SOURCE inside an existing DEST.
+ * RENAME_EXCL also makes a destination created after the caller's freshness
+ * check a hard publication failure instead of an overwrite. */
+static int command_publish_registration(const char *source, const char *destination) {
+    if (source[0] != '/' || destination[0] != '/') {
+        fprintf(stderr, "%s: registration rename paths must be absolute\n", PROGRAM_NAME);
+        return EX_USAGE;
+    }
+    if (renameatx_np(AT_FDCWD, source, AT_FDCWD, destination, RENAME_EXCL) != 0) {
+        report_errno("exclusive registration rename");
+        return EX_CANTCREAT;
+    }
+    return 0;
+}
+
 static int command_reap(uint64_t coalition_id, uint64_t grace_nanoseconds) {
     if (coalition_id <= 1) {
         fprintf(stderr, "%s: coalition ID must be greater than 1\n", PROGRAM_NAME);
@@ -976,6 +993,9 @@ int main(int argc, char **argv) {
             return EX_USAGE;
         }
         return command_identity((pid_t)parsed_pid);
+    }
+    if (argc == 4 && strcmp(argv[1], "publish-registration") == 0) {
+        return command_publish_registration(argv[2], argv[3]);
     }
     if (argc == 3 && strcmp(argv[1], "count") == 0) {
         uint64_t coalition_id;

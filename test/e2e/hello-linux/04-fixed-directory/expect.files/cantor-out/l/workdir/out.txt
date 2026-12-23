@@ -1,3 +1,0 @@
-/sandbox
-/sandbox/.tmp
-/sandbox/.home

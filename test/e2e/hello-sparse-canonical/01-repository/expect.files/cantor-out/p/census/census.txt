@@ -1,0 +1,8 @@
+.
+./p
+./p/census.txt
+./p/nested
+./p/nested/out.txt
+./p/shared
+./p/shared/generated.txt
+./p/shared/source.txt

@@ -60,7 +60,11 @@ The publication helper is synchronous. The Action invokes `cantor-worker --publi
 The helper rejects missing, non-regular, and symbolic-link outputs, snapshots the file and executable bit into
 a private request directory, and atomically exposes the request. The worker publishes that snapshot to CAS and
 atomically writes the acknowledgement only after shared-store visibility. Control files avoid stdout/stderr
-ownership questions and also work in a network-disabled Linux sandbox. The control/snapshot directory is in the attempt's private area,
+ownership questions and also work in a network-disabled Linux sandbox.
+The worker supplies `CANTOR_EARLY_OUTPUT_REPOSITORY` alongside the publisher and control paths. The helper
+validates it as a normalized absolute root and reads `<CANTOR_EARLY_OUTPUT_REPOSITORY>/<path>`; Linux
+uses `/sandbox`, while macOS uses the attempt-local repository. The control path is never used to
+rediscover the repository root. The control/snapshot directory is in the attempt's private area,
 while `<path>` is the canonical output resolved against the separate sparse repository root; it is
 never interpreted relative to the attempt root. The immutable-snapshot and
 no-subsequent-mutation requirements are unchanged.

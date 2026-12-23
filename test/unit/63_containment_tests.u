@@ -150,7 +150,7 @@ cantor.test.containmentDeathDriver = do
 cantor.test.containmentFunctionOutcome : Text -> Text -> Text -> Text -> cantor.Digest -> [(Text, Text)] -> Nat
   -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
 cantor.test.containmentFunctionOutcome storeRoot sandbox fixture worker digest env timeout cancel =
-  (code, out, err) = cantor.worker.executeFunctionUsing (cantor.Store.local storeRoot) (cantor.fn.runtimeId()) (cantor.Digest.toHex digest) sandbox [] [] "" env sandbox timeout cancel fixture worker
+  (code, out, err) = cantor.worker.executeFunctionUsing (cantor.Store.local storeRoot) (cantor.fn.runtimeId()) (cantor.Digest.toHex digest) [] [] "" env sandbox timeout cancel fixture worker
   cantor.ProcOutcome.ProcOutcome code out err
 
 cantor.tests.macosFunctionContainment : '{IO, Exception} [Result]
@@ -176,14 +176,14 @@ cantor.tests.macosFunctionContainment = do
         cantor.worker.rmrf (cantor.containment.quarantine sandbox)
       normalSandbox = newSandbox()
       normal = cantor.test.containmentFunctionOutcome storeRoot normalSandbox fixture worker digest [] 30 (Promise.new())
-      normalStage = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/stage-record") normal 0
-      normalRun = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/run-record") normal 0
+      normalStage = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/repository/stage-record") normal 0
+      normalRun = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/repository/run-record") normal 0
       if normalStage && normalRun then cleanup normalSandbox else ()
       terminal stage cancel =
         sandbox = newSandbox()
         variable = if stage then "CANTOR_TEST_CONTAINMENT_STAGE_WAIT" else "CANTOR_TEST_CONTAINMENT_RUN_WAIT"
         phase = if stage then "stage" else "run"
-        record = sandbox ++ "/" ++ phase ++ "-record"
+        record = sandbox ++ "/repository/" ++ phase ++ "-record"
         cancelPromise = Promise.new()
         -- The execution timeout includes staging; leave headroom for UCM startup in a parallel suite
         -- while still requiring the run fixture itself to launch and reach exit 124.

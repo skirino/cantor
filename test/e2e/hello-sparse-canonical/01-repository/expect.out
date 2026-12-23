@@ -1,0 +1,14 @@
+[frontend] compiled p/BUILD.u
+[ran]     //p:generated
+[ran]     //p:census
+[alias]   //p:file-alias
+[ran]     //p:tree-producer
+[alias]   //p:tree-alias
+[alias]   //p:file-part
+[alias]   //p:tree-part
+[ran]     //p:verify
+built //p:census
+  $WORK/cantor-out/p/census/census.txt
+  $WORK/cantor-out/p/census/nested/out.txt
+built //p:verify
+  $WORK/cantor-out/p/verify/report.txt

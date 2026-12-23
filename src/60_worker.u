@@ -137,13 +137,10 @@ cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadl
 -- Executing an Action object against the store.
 -- ---------------------------------------------------------------------------------------------
 
--- Sandbox paths must stay inside the sandbox: relative, no "..".
+-- Canonical repository paths are normalized relative paths, never consumer-selected mount names.
 cantor.worker.checkPath : Text ->{Exception} Text
 cantor.worker.checkPath p =
-  parts = Text.split ?/ p
-  if p == "" || Text.startsWith "/" p || List.contains ".." parts then
-    cantor.fail ("path escapes the sandbox: " ++ p)
-  else p
+  if cantor.validation.pathProblem p then cantor.fail ("path escapes the sandbox: " ++ p) else p
 
 cantor.worker.requirePath : Text ->{Exception} ()
 cantor.worker.requirePath p =
@@ -165,12 +162,17 @@ cantor.worker.outputDigest store path =
   else if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
 
 cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} ()
-cantor.worker.materialize store sandbox inputs =
-  cantor.path.requireDistinct "the canonical inputs of an Action" (List.map (cases (p, _) -> p) inputs)
+cantor.worker.materialize store repository inputs =
+  paths = List.map (cases (p, _) -> p) inputs
+  cantor.path.requireDistinct "the canonical inputs of an Action" paths
+  List.foreach cantor.worker.requirePath paths
+  match cantor.path.collision paths with
+    Some (a, b) -> cantor.fail ("folded canonical input paths collide: " ++ a ++ " and " ++ b)
+    None -> ()
   cantor.par.foreach (cases (path, artifact) ->
     d = cantor.ResolvedArtifact.digest artifact
     rel = cantor.worker.checkPath path
-    full = sandbox ++ "/" ++ rel
+    full = repository ++ "/" ++ rel
     cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
       if cantor.Digest.isTree d then cantor.tree.get store d full
@@ -210,6 +212,25 @@ cantor.bwrap.available = do FilePath.exists (FilePath cantor.bwrap.exe)
 -- container worker lives, and the Action must not see it.
 cantor.bwrap.guestDir : Text
 cantor.bwrap.guestDir = "/sandbox"
+
+cantor.bwrap.privateGuestDir : Text
+cantor.bwrap.privateGuestDir = "/cantor-action"
+
+-- One canonical Action layout for ordinary commands and both Function children. The repository and
+-- private directories have separate fixed mounts; only declared inputs receive read-only bindings.
+cantor.bwrap.actionArgsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
+cantor.bwrap.actionArgsAtWithAccess repository private inputs privateReadOnly readPaths executables network =
+  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
+  net = if network then [] else ["--unshare-net"]
+  system =
+    [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
+    , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
+  mounts = ["--bind", repository, cantor.bwrap.guestDir, "--bind", private, cantor.bwrap.privateGuestDir]
+  readOnly = List.flatMap (p -> ["--ro-bind", repository ++ "/" ++ p, cantor.bwrap.guestDir ++ "/" ++ p]) inputs
+  privateProtected = List.flatMap (p ->
+    ["--ro-bind", private ++ "/" ++ p, cantor.bwrap.privateGuestDir ++ "/" ++ p]) privateReadOnly
+  bind p = ["--ro-bind", p, p]
+  base ++ net ++ system ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.bwrap.guestDir, "--"]
 
 -- The sandbox directory `host` is bound at `guest`; `inputs` are paths relative to it that are bound read-only.
 cantor.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
@@ -287,23 +308,25 @@ cantor.worker.functionTransportEnv = do
     Left _ -> []
   List.flatMap value (List.drop 1 cantor.worker.functionReservedEnv)
 
-cantor.worker.functionWrapperWithExtra : Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
-cantor.worker.functionWrapperWithExtra sandbox executable extraExecutables readOnlyRelative readPaths network =
+cantor.worker.functionWrapperWithExtra : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.worker.functionWrapperWithExtra attempt repository private executable extraExecutables readOnlyRelative privateReadOnly readPaths network =
   if cantor.sandbox.available() then
-    real = cantor.fs.realpath sandbox
-    inputPaths = List.map (p -> real ++ "/" ++ p) readOnlyRelative
-    profileFile = sandbox ++ (if List.isEmpty readPaths then "/.fn-run.sb" else "/.fn-stage.sb")
+    real = cantor.fs.realpath attempt
+    realRepository = cantor.fs.realpath repository
+    realPrivate = cantor.fs.realpath private
+    inputPaths = List.map (p -> realRepository ++ "/" ++ p) readOnlyRelative ++ List.map (p -> realPrivate ++ "/" ++ p) privateReadOnly
+    profileFile = private ++ "/function/" ++ (if List.isEmpty readPaths then "run.sb" else "stage.sb")
     profile = cantor.sandbox.profileWithAccess real inputPaths readPaths (executable +: extraExecutables) network
     FilePath.writeFileUtf8 (FilePath profileFile) profile
     [cantor.sandbox.exe, "-f", profileFile]
   else if cantor.bwrap.available() then
-    real = cantor.fs.realpath sandbox
-    args = cantor.bwrap.argsAtWithAccess real cantor.bwrap.guestDir readOnlyRelative readPaths (executable +: extraExecutables) network
+    args = cantor.bwrap.actionArgsAtWithAccess repository private readOnlyRelative privateReadOnly readPaths extraExecutables network
     cantor.bwrap.exe +: args
   else []
 
-cantor.worker.functionWrapper : Text -> Text -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
-cantor.worker.functionWrapper sandbox executable = cantor.worker.functionWrapperWithExtra sandbox executable []
+cantor.worker.functionWrapper : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.worker.functionWrapper attempt repository private executable readOnlyRelative privateReadOnly readPaths =
+  cantor.worker.functionWrapperWithExtra attempt repository private executable [] readOnlyRelative privateReadOnly readPaths
 
 -- Prepare exact regular-file input bytes in the parent; the untrusted child never supplies a decoder
 -- or value to this process. Tree inputs need their own ABI and are rejected rather than flattened.
@@ -339,49 +362,76 @@ cantor.worker.functionOutputs sandbox declaringPackage outputs returned =
           FilePath.writeFile (FilePath full) bytes
   List.foreach write outputs
 
--- Loads a closure into an Action-local store, then applies it from that store without the original
--- store or network. Both children have a 1 GiB runtime heap and share one timeout/cancellation scope.
+cantor.worker.copyFunctionExecutable : Text -> Text -> Text ->{IO, Exception} Text
+cantor.worker.copyFunctionExecutable functionDir source name =
+  destination = functionDir ++ "/" ++ name
+  (code, _, err) = cantor.proc.runInherit "/bin/cp" [source, destination]
+  if code != 0 then cantor.fail ("cannot stage Function executable " ++ source ++ ": " ++ err)
+  else
+    cantor.fs.setExecutable destination
+    destination
+
+-- Loads a closure into an Action-local private store, then applies it without the original store or
+-- network. Protocol streams and the child executables never enter the sparse repository. Both
+-- children have a 1 GiB runtime heap and share one timeout/cancellation scope.
 cantor.worker.executeFunction :
-  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunction store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel =
+  cantor.Store -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFunction store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel =
   executable = cantor.fn.workerExecutable()
-  cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel executable executable
+  cantor.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel executable executable
 
 -- The test-only Function containment fixture separates its child entry point from the infrastructure
 -- bundle, while retaining this exact staging/execution and shared-deadline path.
 cantor.worker.executeFunctionUsing :
-  cantor.Store -> Text -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
+  cantor.Store -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
   ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs outputs declaringPackage env sandbox timeout cancel childExecutable infrastructureExecutable =
+cantor.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel childExecutable infrastructureExecutable =
   actualRuntime = cantor.fn.runtimeId()
   if actualRuntime != requestedRuntime then
     (1, Bytes.empty, Text.toUtf8 ("Function Action runtime mismatch: requested " ++ requestedRuntime ++ ", worker provides " ++ actualRuntime ++ "\n"))
   else
-    prepared = catch do cantor.worker.functionInputMap sandbox inputs
+    repository = attempt ++ "/repository"
+    private = attempt ++ "/private"
+    functionDir = private ++ "/function"
+    cantor.fs.mkdirp repository
+    cantor.fs.mkdirp functionDir
+    prepared = catch do cantor.worker.functionInputMap repository inputs
     match prepared with
       Left f -> (1, Bytes.empty, Text.toUtf8 (cantor.failureText f ++ "\n"))
       Right inputMap ->
+        linux = not (cantor.sandbox.available()) && cantor.bwrap.available()
+        visiblePrivate = if linux then cantor.bwrap.privateGuestDir else private
+        visibleFunction = visiblePrivate ++ "/function"
         sourceRoot = cantor.fs.realpath (cantor.Store.root store)
-        stagedRoot = visible ++ "/.fn-store"
-        inputPath = visible ++ "/.fn-inputs"
-        resultPath = visible ++ "/.fn-result"
-        hostResultPath = sandbox ++ "/.fn-result"
-        extraExecutables = if childExecutable == infrastructureExecutable then [] else [infrastructureExecutable]
-        FilePath.writeFile (FilePath (sandbox ++ "/.fn-inputs")) (cantor.fn.encodeInputs inputMap)
+        stagedRoot = visibleFunction ++ "/store"
+        inputPath = visibleFunction ++ "/inputs"
+        resultPath = visibleFunction ++ "/result"
+        hostResultPath = functionDir ++ "/result"
+        sameExecutable = childExecutable == infrastructureExecutable
+        _ = cantor.worker.copyFunctionExecutable functionDir infrastructureExecutable "cantor-worker"
+        childName = if sameExecutable then "cantor-worker" else Optional.getOrElse "cantor-function-child" (List.head (List.reverse (Text.split ?/ childExecutable)))
+        _ = if sameExecutable then () else
+          _ = cantor.worker.copyFunctionExecutable functionDir childExecutable childName
+          ()
+        stagedChild = visibleFunction ++ "/" ++ childName
+        executableReads = if sameExecutable then ["function/cantor-worker"] else ["function/cantor-worker", "function/" ++ childName]
+        FilePath.writeFile (FilePath (functionDir ++ "/inputs")) (cantor.fn.encodeInputs inputMap)
         -- GHCRTS, unlike +RTS ... -RTS arguments, does not leak into the worker's IO.getArgs CLI parser.
         -- Reserved Action variables cannot replace the runtime limit or the source store's loader settings.
         limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
         remote = Optional.isSome (cantor.Store.remote store)
         transport = if remote then cantor.worker.functionTransportEnv() else []
         deadline = cantor.proc.deadlineAfter timeout
-        stageWrapper = cantor.worker.functionWrapperWithExtra sandbox childExecutable extraExecutables [] [sourceRoot] remote
-        stageArgv = [childExecutable, "--stage-fn", sourceRoot, stagedRoot, hex]
-        staged = cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) sandbox sandbox deadline cancel (do ())
+        stageWrapper = cantor.worker.functionWrapperWithExtra attempt repository private stagedChild [] [] executableReads [sourceRoot] remote
+        stageArgv = [stagedChild, "--stage-fn", sourceRoot, stagedRoot, hex]
+        staged = cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
         outcome = match staged with
           cantor.ProcOutcome.ProcOutcome 0 out err ->
-            runWrapper = cantor.worker.functionWrapperWithExtra sandbox childExecutable extraExecutables (List.map (cases (p, _) -> p) inputs ++ [".fn-store", ".fn-inputs"]) [] false
-            runArgv = [childExecutable, "--run-fn", stagedRoot, hex, inputPath, resultPath]
-            cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv sandbox sandbox deadline cancel (do ())
+            protectedInputs = List.map (cases (p, _) -> p) inputs
+            privateReadOnly = ["function/store", "function/inputs"] ++ executableReads
+            runWrapper = cantor.worker.functionWrapperWithExtra attempt repository private stagedChild [] protectedInputs privateReadOnly [] false
+            runArgv = [stagedChild, "--run-fn", stagedRoot, hex, inputPath, resultPath]
+            cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv repository attempt deadline cancel (do ())
           other -> other
         match outcome with
           cantor.ProcOutcome.ProcOutcome code out err ->
@@ -392,17 +442,17 @@ cantor.worker.executeFunctionUsing store requestedRuntime hex visible inputs out
                 Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.failureText f ++ "\n"))
                 Right (Left message) -> (1, out, err Bytes.++ Text.toUtf8 (message ++ "\n"))
                 Right (Right returned) ->
-                  cantor.worker.functionOutputs sandbox declaringPackage outputs returned
+                  cantor.worker.functionOutputs repository declaringPackage outputs returned
                   (0, out, err)
 
 -- A built-in fetch is privileged worker code, but runs in its own process group so cancellation and
 -- the Action deadline also interrupt blocking DNS, socket/TLS I/O, teardown, and hashing. The child
 -- reports ordinary fetch failures in-band; only an uninterrupted zero exit uses that private status.
 cantor.worker.executeFetch :
-  Text -> Text -> Text -> Text -> Text -> Text -> Boolean -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFetch storeRoot executable sandbox url sha256 path exec deadline cancel =
+  Text -> Text -> Text -> Text -> Text -> Text -> Text -> Boolean -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.worker.executeFetch storeRoot executable repository attempt url sha256 path exec deadline cancel =
   mode = if exec then "executable" else "plain"
-  outcome = cantor.proc.runCancellableContainedUntilEnv storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] sandbox sandbox deadline cancel (do ())
+  outcome = cantor.proc.runCancellableContainedUntilEnv storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] repository attempt deadline cancel (do ())
   match outcome with
     cantor.ProcOutcome.ProcOutcome 0 out err ->
       match Nat.fromText (Text.fromUtf8 out) with
@@ -502,16 +552,25 @@ cantor.worker.stopPublication server = match server with
     STM.atomically do TVar.write terminal true
     Promise.read finished
 
--- The child side of the file protocol. It snapshots an existing non-symlink regular file before
--- sending a sandbox-relative path, then synchronously waits for CAS visibility acknowledgement.
+-- The child side of the file protocol. It snapshots an existing non-symlink regular file at its
+-- canonical repository path before sending that path to the private early-publication control area.
 -- Doing the file-type probe here also prevents a FIFO from blocking the worker's polling thread.
-cantor.worker.publishEarlyChild : Text -> Text ->{IO, Exception} ()
-cantor.worker.publishEarlyChild control path =
+cantor.worker.checkEarlyRepository : Text ->{Exception} Text
+cantor.worker.checkEarlyRepository repository =
+  parts = Text.split ?/ repository
+  invalidSegment segment = segment == "" || segment == "." || segment == ".."
+  if not (Text.startsWith "/" repository) || List.any invalidSegment (List.drop 1 parts) then
+    cantor.fail ("early output repository must be a normalized absolute path: " ++ repository)
+  else repository
+
+cantor.worker.publishEarlyChildAt : Text -> Text -> Text ->{IO, Exception} ()
+cantor.worker.publishEarlyChildAt repository control path =
+  _ = cantor.worker.checkEarlyRepository repository
   _ = cantor.worker.checkPath path
   requestDir = FilePath.createTempDirectory (FilePath (control ++ "/request"))
   dir = FilePath.toText requestDir
   snapshot = dir ++ "/.snapshot"
-  source = control ++ "/../" ++ path
+  source = repository ++ "/" ++ path
   copy = "if [ ! -f \"$1\" ] || [ -L \"$1\" ]; then exit 1; fi; /bin/cp -p \"$1\" \"$2\""
   copied = IO.Process.call "/bin/sh" ["-c", copy, "publish-early", source, snapshot]
   wait recurse =
@@ -534,6 +593,13 @@ cantor.worker.publishEarlyChild control path =
     match result with
       Right () -> ()
       Left failure -> Exception.raise failure
+
+cantor.worker.publishEarlyChild : Text -> Text ->{IO, Exception} ()
+cantor.worker.publishEarlyChild control path =
+  repository = match catch do IO.getEnv "CANTOR_EARLY_OUTPUT_REPOSITORY" with
+    Right value -> value
+    Left _ -> cantor.fail "CANTOR_EARLY_OUTPUT_REPOSITORY is required for early output publication"
+  cantor.worker.publishEarlyChildAt repository control path
 
 cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
 cantor.worker.execute store = cantor.worker.executeCancellable store (IO.concurrent.Promise.new())
@@ -585,49 +651,54 @@ cantor.worker.executeWithEarly store cancel action publish =
     Some _ -> ()
     None -> cantor.fail ("early output is not a declared regular-file output: " ++ path)) earlyOutputs
   cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
-  sandboxPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
-  sandbox = FilePath.toText sandboxPath
+  attemptPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
+  attempt = FilePath.toText attemptPath
+  repository = attempt ++ "/repository"
+  private = attempt ++ "/private"
   serverRef = TVar.newIO (None : Optional cantor.worker.PublicationServer)
   result = catch do
-    cantor.worker.materialize store sandbox inputs
+    cantor.fs.mkdirp repository
+    cantor.fs.mkdirp (private ++ "/tmp")
+    cantor.fs.mkdirp (private ++ "/home")
+    cantor.fs.mkdirp (private ++ "/early")
+    cantor.fs.mkdirp (private ++ "/function")
+    cantor.worker.materialize store repository inputs
     makeOutputParent path =
-      full = sandbox ++ "/" ++ path
+      full = repository ++ "/" ++ path
       cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     List.foreach makeOutputParent outputPaths
-    -- fixed variables: a temp dir and a home inside the sandbox (PATH stays unset)
-    cantor.fs.mkdirp (sandbox ++ "/.tmp")
-    cantor.fs.mkdirp (sandbox ++ "/.home")
-    -- on Linux the Action sees its directory at a fixed path (bubblewrap binds it there), on macOS at the real one
+    -- Linux exposes fixed repository and private paths; macOS uses their attempt-local real paths.
     linux = not (cantor.sandbox.available()) && cantor.bwrap.available()
-    visible = if linux then cantor.bwrap.guestDir else sandbox
+    visibleRepository = if linux then cantor.bwrap.guestDir else repository
+    visiblePrivate = if linux then cantor.bwrap.privateGuestDir else private
     publisher = cantor.fn.workerExecutable()
+    fixedEnv = [("TMPDIR", visiblePrivate ++ "/tmp"), ("HOME", visiblePrivate ++ "/home")]
     (fullEnv, readExecutables) =
-      if List.isEmpty earlyOutputs then ([("TMPDIR", visible ++ "/.tmp"), ("HOME", visible ++ "/.home")] ++ env, [])
+      if List.isEmpty earlyOutputs then (fixedEnv ++ env, [])
       else
-        control = sandbox ++ "/.early-control"
-        visibleControl = visible ++ "/.early-control"
-        cantor.fs.mkdirp control
+        control = private ++ "/early"
+        visibleControl = visiblePrivate ++ "/early"
         server = cantor.worker.servePublication control store earlyOutputs earlyState publishUnlessTerminal
         STM.atomically do TVar.write serverRef (Some server)
-        ([("TMPDIR", visible ++ "/.tmp"), ("HOME", visible ++ "/.home"), ("CANTOR_EARLY_OUTPUT_PUBLISHER", publisher), ("CANTOR_EARLY_OUTPUT_CONTROL", visibleControl)] ++ env, [publisher])
+        (fixedEnv ++ [("CANTOR_EARLY_OUTPUT_REPOSITORY", visibleRepository), ("CANTOR_EARLY_OUTPUT_PUBLISHER", publisher), ("CANTOR_EARLY_OUTPUT_CONTROL", visibleControl)] ++ env, [publisher])
     wrapper = if cantor.sandbox.available() then
-      real = cantor.fs.realpath sandbox
-      inputPaths = List.map (cases (p, _) -> real ++ "/" ++ p) inputs
-      profileFile = sandbox ++ ".sb"
+      real = cantor.fs.realpath attempt
+      realRepository = cantor.fs.realpath repository
+      inputPaths = List.map (cases (p, _) -> realRepository ++ "/" ++ p) inputs
+      profileFile = private ++ "/sandbox.sb"
       profile = cantor.sandbox.profileWithAccess real inputPaths [] readExecutables network
       FilePath.writeFileUtf8 (FilePath profileFile) profile
       [cantor.sandbox.exe, "-f", profileFile]
     else if cantor.bwrap.available() then
-      real = cantor.fs.realpath sandbox
       inputPaths = List.map (cases (p, _) -> p) inputs
-      cantor.bwrap.exe +: cantor.bwrap.argsAtWithAccess real cantor.bwrap.guestDir inputPaths [] readExecutables network
+      cantor.bwrap.exe +: cantor.bwrap.actionArgsAtWithAccess repository private inputPaths [] [] readExecutables network
     else []
     fetchTo = Optional.getOrElse "" (List.head outputPaths)
     fetched url sha256 executable =
       if network then
         fetchExecutable = cantor.fn.workerExecutable()
         deadline = cantor.proc.deadlineAfter timeout
-        cantor.worker.executeFetch (cantor.Store.root store) fetchExecutable sandbox url sha256 (sandbox ++ "/" ++ fetchTo) executable deadline cancel
+        cantor.worker.executeFetch (cantor.Store.root store) fetchExecutable repository attempt url sha256 (repository ++ "/" ++ fetchTo) executable deadline cancel
       else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
     earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.fn.marker)
     (code, out, err) =
@@ -636,10 +707,10 @@ cantor.worker.executeWithEarly store cancel action publish =
         [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
         [marker, runtime, hex] | marker == cantor.fn.marker ->
-          cantor.worker.executeFunction store runtime hex visible inputs outputs declaringPackage fullEnv sandbox timeout cancel
+          cantor.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt timeout cancel
         marker +: _ | marker == cantor.fn.marker ->
           (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
-        _ -> match cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) publisher false wrapper argv fullEnv sandbox sandbox deadline cancel observeTerminal with
+        _ -> match cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
           cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
     match TVar.readIO serverRef with
       Some server -> stopEarly server
@@ -653,7 +724,7 @@ cantor.worker.executeWithEarly store cancel action publish =
         errD2 = cantor.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
         cantor.ActionResult.ActionResult 1 [] outD errD2
       None ->
-        missing = List.filter (o -> not (FilePath.exists (FilePath (sandbox ++ "/" ++ o)))) outputPaths
+        missing = List.filter (o -> not (FilePath.exists (FilePath (repository ++ "/" ++ o)))) outputPaths
         match missing with
           m +: _ ->
             msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
@@ -662,7 +733,7 @@ cantor.worker.executeWithEarly store cancel action publish =
           [] ->
             outDigests = cantor.par.map (o -> match o with
               cantor.ResolvedOutput.ResolvedOutput path form ->
-                d = cantor.worker.outputDigest store (sandbox ++ "/" ++ path)
+                d = cantor.worker.outputDigest store (repository ++ "/" ++ path)
                 actual = if Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
                 if not (cantor.ArtifactForm.equal actual form) then cantor.fail ("declared output has the wrong Artifact form: " ++ path)
                 else (path, cantor.ResolvedArtifact.ResolvedArtifact d form)) outputs
@@ -679,10 +750,8 @@ cantor.worker.executeWithEarly store cancel action publish =
   match TVar.readIO serverRef with
     Some server -> stopEarly server
     None -> ()
-  if Either.isLeft result || FilePath.exists (FilePath (cantor.containment.quarantine sandbox)) then ()
-  else
-    cantor.worker.rmrf sandbox
-    cantor.worker.rmrf (sandbox ++ ".sb")
+  if Either.isLeft result || FilePath.exists (FilePath (cantor.containment.quarantine attempt)) then ()
+  else cantor.worker.rmrf attempt
   match result with
     Right r -> r
     Left f -> Exception.raise f
@@ -1025,63 +1094,130 @@ cantor.containment.discardRegistration directory =
   cantor.worker.rmrf directory
   cantor.worker.rmrf (cantor.containment.outputDirectory directory)
 
+-- Publish the complete registration in one exclusive rename. A recovery scan must never observe the
+-- directory without its owner and cleanup records, or it can mistake an in-progress submission for an
+-- abandoned worker and remove the job before launch. The hook is for deterministic tests; production
+-- supplies no-op callbacks and every real freshness, permission, record, and publication step still runs.
+cantor.containment.publishRegistrationWithHook : (Text ->{IO, Exception} ()) -> Text -> Text -> Text -> Text
+  -> cantor.containment.WorkerIdentity -> Boolean ->{IO, Exception} (Text, Text, Text)
+cantor.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment =
+  label = "local.cantor.action." ++ token
+  jobs = root ++ "/jobs"
+  staging = root ++ "/preparing/" ++ token
+  directory = jobs ++ "/" ++ token
+  outputDirectory = root ++ "/output/" ++ token
+  prepared = catch do
+    cantor.fs.mkdirp (root ++ "/preparing")
+    cantor.fs.mkdirp jobs
+    cantor.fs.mkdirp (root ++ "/output")
+    fresh = (not (FilePath.exists (FilePath staging))
+      && not (FilePath.exists (FilePath outputDirectory))
+      && not (FilePath.exists (FilePath directory)))
+    if not fresh then cantor.fail "cantor containment: Action registration paths are not fresh"
+    else
+      -- Successful exclusive creation is the ownership boundary: preexisting paths are never merged
+      -- or cleaned, including paths that appear after the freshness check above.
+      createdStaging = IO.Process.call "/bin/mkdir" [staging]
+      if createdStaging != 0 then cantor.fail "cantor containment: cannot create a fresh Action staging directory"
+      else
+        afterStaging = catch do
+          createdOutput = IO.Process.call "/bin/mkdir" [outputDirectory]
+          if createdOutput != 0 then cantor.fail "cantor containment: cannot create a fresh Action output directory"
+          else
+            afterOutput = catch do
+              beforePhase "chmod"
+              protected = IO.Process.call "/bin/chmod" ["700", root, staging, jobs, root ++ "/preparing", root ++ "/output", outputDirectory]
+              if protected != 0 then cantor.fail "cantor containment: cannot protect Action control and output directories"
+              else
+                beforePhase "record.label"
+                cantor.fs.writeAtomic (staging ++ "/label") (Text.toUtf8 (label ++ "\n"))
+                beforePhase "record.cleanup"
+                cantor.fs.writeAtomic (staging ++ "/cleanup") (Text.toUtf8 (cleanupPath ++ "\n"))
+                beforePhase "record.worker"
+                cantor.containment.recordIdentity (staging ++ "/worker") owner
+                if inheritEnvironment then
+                  beforePhase "environment"
+                  written = IO.Process.call "/bin/sh" ["-c", "exec /usr/bin/env -0 > \"$1\"", "environment", staging ++ "/environment"]
+                  if written != 0 then cantor.fail "cantor containment: cannot serialize the worker environment" else ()
+                else ()
+                beforePhase "publish"
+                published = IO.Process.call helper ["publish-registration", staging, directory]
+                if published != 0 then cantor.fail "cantor containment: cannot publish the complete Action registration without replacing an existing one" else ()
+            match afterOutput with
+              Right () -> ()
+              Left failure ->
+                _ = catch do cantor.worker.rmrf outputDirectory
+                Exception.raise failure
+        match afterStaging with
+          Right () -> ()
+          Left failure ->
+            _ = catch do cantor.worker.rmrf staging
+            Exception.raise failure
+  match prepared with
+    Right () -> (label, directory, outputDirectory)
+    Left failure -> Exception.raise failure
+
+cantor.containment.publishRegistration : Text -> Text -> Text -> Text -> cantor.containment.WorkerIdentity -> Boolean
+  ->{IO, Exception} (Text, Text, Text)
+cantor.containment.publishRegistration helper root token cleanupPath owner inheritEnvironment =
+  cantor.containment.publishRegistrationWithHook (_ -> ()) helper root token cleanupPath owner inheritEnvironment
+
 cantor.containment.submit : Text -> Text -> cantor.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text]
   -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Either cantor.containment.SubmissionError (Optional (Text, Text, Text)))
 cantor.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
+  token = Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
+  cantor.containment.submitWithRegistrationHook token (_ -> ()) storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
+
+cantor.containment.submitWithRegistrationHook : Text -> (Text ->{IO, Exception} ()) -> Text -> Text
+  -> cantor.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text] -> Int -> IO.concurrent.Promise ()
+  ->{IO, Exception} (Either cantor.containment.SubmissionError (Optional (Text, Text, Text)))
+cantor.containment.submitWithRegistrationHook token beforePhase storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
   root = cantor.containment.root storeRoot
   helper = (cantor.containment.executable worker)()
   supervisor = (cantor.containment.supervisor worker)()
-  token = Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
-  label = "local.cantor.action." ++ token
-  directory = root ++ "/jobs/" ++ token
-  outputDirectory = root ++ "/output/" ++ token
-  prepared = catch do
-    cantor.fs.mkdirp directory
-    cantor.fs.mkdirp outputDirectory
-    protected = IO.Process.call "/bin/chmod" ["700", directory, root ++ "/output", outputDirectory]
-    if protected != 0 then cantor.fail "cantor containment: cannot protect Action control and output directories"
-    else
-      cantor.fs.writeAtomic (directory ++ "/label") (Text.toUtf8 (label ++ "\n"))
-      cantor.fs.writeAtomic (directory ++ "/cleanup") (Text.toUtf8 (cleanupPath ++ "\n"))
-      cantor.containment.recordIdentity (directory ++ "/worker") owner
-      environmentArgs = if inheritEnvironment then
-        written = IO.Process.call "/bin/sh" ["-c", "exec /usr/bin/env -0 > \"$1\"", "environment", directory ++ "/environment"]
-        if written != 0 then cantor.fail "cantor containment: cannot serialize the worker environment" else ["--inherited-env"]
-      else []
-      -- Publish the complete nonterminal registration before checking the service. An idle service
-      -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
-      cantor.containment.ensureService storeRoot worker
-      match owner with
-        cantor.containment.WorkerIdentity.WorkerIdentity workerPid uniqueId ->
-          -- launchd may broaden the modes of log parents. Keep output separate from the registry,
-          -- whose records and control-directory permissions supervise reaping even after a failed launch.
-          ["submit", "-l", label, "-p", supervisor, "-o", outputDirectory ++ "/stdout", "-e", outputDirectory ++ "/stderr", "--", supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs ++ ["--"] ++ argv
-  match prepared with
-    Left failure ->
-      -- No launchd submission has begun, so this unpublished registration cannot own an Action.
-      cantor.containment.discardRegistration directory
-      Left (cantor.containment.SubmissionError.BeforeLaunch failure)
-    Right launchArgs -> match cantor.containment.prelaunchCode deadline cancel with
-      Some _ ->
-        cantor.containment.discardRegistration directory
-        Right None
-      None ->
-        launched = catch do cantor.proc.runInherit "/bin/launchctl" launchArgs
-        match launched with
-          Right (code, out, err) ->
-            if code == 0 then Right (Some (label, directory, helper))
-            else
-              -- A nonzero launchctl status is ambiguous: retain enough state to recover a job that
-              -- may already have been accepted rather than deleting its only coalition record.
-              cantor.containment.retainForRecovery directory cleanupPath label
-              message = "cantor containment: launchd submission failed for " ++ label ++ ": " ++ err ++ out
-              failure = match catch do cantor.fail message with
-                Left failure -> failure
-                Right failure -> failure
-              Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
-          Left failure ->
-            cantor.containment.retainForRecovery directory cleanupPath label
-            Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
+  attemptedPublication = catch do
+    cantor.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment
+  match attemptedPublication with
+    -- Publication did not establish ownership of this token. In particular, never discard a colliding
+    -- destination or its output directory; the publisher cleans only directories it created itself.
+    Left failure -> Left (cantor.containment.SubmissionError.BeforeLaunch failure)
+    Right (label, directory, outputDirectory) ->
+      prepared = catch do
+        environmentArgs = if inheritEnvironment then ["--inherited-env"] else []
+        -- Publish the complete nonterminal registration before checking the service. An idle service
+        -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
+        cantor.containment.ensureService storeRoot worker
+        match owner with
+          cantor.containment.WorkerIdentity.WorkerIdentity workerPid uniqueId ->
+            -- launchd may broaden the modes of log parents. Keep output separate from the registry,
+            -- whose records and control-directory permissions supervise reaping even after a failed launch.
+            ["submit", "-l", label, "-p", supervisor, "-o", outputDirectory ++ "/stdout", "-e", outputDirectory ++ "/stderr", "--", supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs ++ ["--"] ++ argv
+      match prepared with
+        Left failure ->
+          -- No launchd submission has begun, so this unpublished registration cannot own an Action.
+          cantor.containment.discardRegistration directory
+          Left (cantor.containment.SubmissionError.BeforeLaunch failure)
+        Right launchArgs -> match cantor.containment.prelaunchCode deadline cancel with
+          Some _ ->
+            cantor.containment.discardRegistration directory
+            Right None
+          None ->
+            launched = catch do cantor.proc.runInherit "/bin/launchctl" launchArgs
+            match launched with
+              Right (code, out, err) ->
+                if code == 0 then Right (Some (label, directory, helper))
+                else
+                  -- A nonzero launchctl status is ambiguous: retain enough state to recover a job that
+                  -- may already have been accepted rather than deleting its only coalition record.
+                  cantor.containment.retainForRecovery directory cleanupPath label
+                  message = "cantor containment: launchd submission failed for " ++ label ++ ": " ++ err ++ out
+                  failure = match catch do cantor.fail message with
+                    Left failure -> failure
+                    Right failure -> failure
+                  Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
+              Left failure ->
+                cantor.containment.retainForRecovery directory cleanupPath label
+                Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
 
 cantor.containment.readExit : Text ->{IO, Exception} (Optional Nat, Optional Text)
 cantor.containment.readExit directory =
