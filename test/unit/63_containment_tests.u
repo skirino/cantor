@@ -174,41 +174,52 @@ cantor.tests.macosFunctionContainment = do
         cantor.worker.rmrf (sandbox ++ "/.fn-stage.sb")
         cantor.worker.rmrf (sandbox ++ "/.fn-run.sb")
         cantor.worker.rmrf (cantor.containment.quarantine sandbox)
+      -- the deadline costs nothing when the Function succeeds; under load stage and run took over 30 s
       normalSandbox = newSandbox()
-      normal = cantor.test.containmentFunctionOutcome storeRoot normalSandbox fixture worker digest [] 30 (Promise.new())
+      normal = cantor.test.containmentFunctionOutcome storeRoot normalSandbox fixture worker digest [] 300 (Promise.new())
       normalStage = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/repository/stage-record") normal 0
       normalRun = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/repository/run-record") normal 0
-      if normalStage && normalRun then cleanup normalSandbox else ()
+      if normalStage && normalRun then cleanup normalSandbox
+      else
+        (cantor.ProcOutcome.ProcOutcome code _ err) = normal
+        recordOf name = Optional.getOrElse "<missing>" (cantor.containment.read (normalSandbox ++ "/repository/" ++ name))
+        cantor.fail ("normal Function containment: code=" ++ Nat.toText code ++ "\nstage-record=" ++ recordOf "stage-record" ++ "\nrun-record=" ++ recordOf "run-record" ++ "\nstderr=" ++ Text.fromUtf8 err)
       terminal stage cancel =
-        sandbox = newSandbox()
         variable = if stage then "CANTOR_TEST_CONTAINMENT_STAGE_WAIT" else "CANTOR_TEST_CONTAINMENT_RUN_WAIT"
         phase = if stage then "stage" else "run"
-        record = sandbox ++ "/repository/" ++ phase ++ "-record"
-        cancelPromise = Promise.new()
-        -- The execution timeout includes staging; leave headroom for UCM startup in a parallel suite
-        -- while still requiring the run fixture itself to launch and reach exit 124.
-        run _ = cantor.test.containmentFunctionOutcome storeRoot sandbox fixture worker digest [(variable, "1")] (if cancel then 300 else if stage then 2 else 60) cancelPromise
-        completed = Promise.new()
-        started =
-          if cancel then
-            _ = IO.concurrent.fork do
-              result = catch do run()
-              Promise.write_ completed result
-            observed = cantor.test.containmentStarted record 200
-            Promise.write_ cancelPromise ()
-            observed
-          else true
-        result =
-          if cancel then Promise.read completed
-          else catch do run()
-        assessed = match result with
-          Left failure -> cantor.fail ("Function " ++ phase ++ " containment raised: " ++ cantor.failureText failure ++ "\nsandbox=" ++ sandbox)
-          Right outcome@(cantor.ProcOutcome.ProcOutcome code out err) ->
-            passed = cantor.test.containmentAssessRecord helper record outcome (if cancel then 143 else 124)
-            if passed then true
-            else cantor.fail ("Function " ++ phase ++ " containment did not finish as expected: code=" ++ Nat.toText code ++ "\nrecord=" ++ Optional.getOrElse "<missing>" (cantor.containment.read record) ++ "\nstdout=" ++ Text.fromUtf8 out ++ "\nstderr=" ++ Text.fromUtf8 err ++ "\nsandbox=" ++ sandbox)
-        _ = cleanup sandbox
-        started && assessed
+        attempt seconds =
+          sandbox = newSandbox()
+          record = sandbox ++ "/repository/" ++ phase ++ "-record"
+          cancelPromise = Promise.new()
+          run _ = cantor.test.containmentFunctionOutcome storeRoot sandbox fixture worker digest [(variable, "1")] seconds cancelPromise
+          completed = Promise.new()
+          started =
+            if cancel then
+              _ = IO.concurrent.fork do
+                result = catch do run()
+                Promise.write_ completed result
+              observed = cantor.test.containmentStarted record 1200
+              Promise.write_ cancelPromise ()
+              observed
+            else true
+          result =
+            if cancel then Promise.read completed
+            else catch do run()
+          -- The deadline includes launching (and, for the run phase, staging), which takes seconds on a
+          -- loaded host: one that expired before the fixture started proves nothing, so try a longer one.
+          if not cancel && seconds < 60 && not (cantor.test.containmentStarted record 0) then
+            cleanup sandbox
+            attempt (seconds * 2)
+          else
+            assessed = match result with
+              Left failure -> cantor.fail ("Function " ++ phase ++ " containment raised: " ++ cantor.failureText failure ++ "\nsandbox=" ++ sandbox)
+              Right outcome@(cantor.ProcOutcome.ProcOutcome code out err) ->
+                passed = cantor.test.containmentAssessRecord helper record outcome (if cancel then 143 else 124)
+                if passed then true
+                else cantor.fail ("Function " ++ phase ++ " containment did not finish as expected: code=" ++ Nat.toText code ++ "\nrecord=" ++ Optional.getOrElse "<missing>" (cantor.containment.read record) ++ "\nstdout=" ++ Text.fromUtf8 out ++ "\nstderr=" ++ Text.fromUtf8 err ++ "\nsandbox=" ++ sandbox)
+            cleanup sandbox
+            started && assessed
+        attempt (if cancel then 300 else if stage then 2 else 8)
       stageTimeout = terminal true false
       stageCancel = terminal true true
       runTimeout = terminal false false
