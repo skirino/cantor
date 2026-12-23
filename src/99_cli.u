@@ -255,7 +255,8 @@ cantor.cli.withExternalBroker session endpoint f =
     Left e -> cantor.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.failureText e)
     Right client -> f (cantor.broker.Client.runWithEarly client (cantor.cli.Session.store session))
 
--- Starts the local pool (a broker and workers) for this build.
+-- The local pool (a broker and workers) of this build is started by the first Action that has to run:
+-- starting and stopping it costs seconds, and a fully cached build runs none.
 cantor.cli.withLocalPool : cantor.cli.Session -> ((cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withLocalPool session f =
   workerExe = cantor.cli.Session.workerExe session
@@ -291,10 +292,31 @@ cantor.cli.withLocalPool session f =
     else [(workerCmd, workerHost, platform, targetPlatformId, jobs)]
   -- -j is a build-wide concurrency limit, not a quota for each platform's worker group.
   ownLimit = Nat.min jobs (cantor.cli.Session.maxInFlight session)
-  pool = cantor.pool.startGroups brokerExe groups storeRoot 10 ownLimit cantor.cli.notice
-  run = cantor.broker.Client.runWithEarly (cantor.pool.client pool) (cantor.cli.Session.store session)
+  slot = TVar.newIO (None : Optional (IO.concurrent.Promise (Either Failure cantor.pool.Pool)))
+  -- Actions run concurrently: one of them starts the pool, the others wait for it (or for its failure)
+  acquire _ =
+    mine = Promise.new()
+    claim = do match TVar.read slot with
+      Some theirs -> (theirs, false)
+      None ->
+        TVar.write slot (Some mine)
+        (mine, true)
+    (started, claimed) = STM.atomically claim
+    if claimed then
+      Promise.write_ started (catch do cantor.pool.startGroups brokerExe groups storeRoot 10 ownLimit cantor.cli.notice)
+    else ()
+    match Promise.read started with
+      Right pool -> pool
+      Left failure -> Exception.raise failure
+  run action onEarly =
+    pool = acquire()
+    cantor.broker.Client.runWithEarly (cantor.pool.client pool) (cantor.cli.Session.store session) action onEarly
   result = catch do f run
-  cantor.pool.stop pool
+  match TVar.readIO slot with
+    None -> ()
+    Some started -> match Promise.read started with
+      Right pool -> cantor.pool.stop pool
+      Left _ -> ()
   match result with
     Left e -> Exception.raise e
     Right r -> r

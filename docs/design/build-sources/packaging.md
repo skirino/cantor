@@ -50,7 +50,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## Checks
 
-`scripts/test/package_test.sh` (part of `scripts/ci.sh`): packages, unpacks into an empty place, runs the e2e cases `hello-basic`, `hello-test` and `hello-config` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
+`scripts/test/package_test.sh` (part of `scripts/ci.sh`): packages, unpacks into an empty place, runs the e2e case `hello-basic` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
 
 ## Not done
 

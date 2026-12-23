@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The packaged cantor works from an empty place: package, unpack, run e2e cases with it, check the
-# version pin and the UCM version check.
+# version pin and the UCM version check. Only the cases that depend on the installed layout (launcher,
+# bundles, shipped codebase) are run here: e2e.sh runs the behaviour cases.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 tmp="$(mktemp -d)"
@@ -24,7 +25,7 @@ fi
 export XDG_CACHE_HOME="$tmp/cache"
 unset CANTOR_FRONTEND_CODEBASE CANTOR_LIB_DIR CANTOR_WORKER_BIN CANTOR_UCM_RELEASE
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
-CANTOR_E2E_BIN="$bin" "$ROOT/scripts/test/e2e.sh" hello-basic hello-test hello-config libs-pin
+CANTOR_E2E_BIN="$bin" "$ROOT/scripts/test/e2e.sh" hello-basic
 [ -d "$XDG_CACHE_HOME/cantor" ] || { echo "FAIL: the launcher did not prepare the frontend codebase" >&2; exit 1; }
 # the version pin
 repo="$tmp/repo"; mkdir -p "$repo"

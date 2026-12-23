@@ -272,8 +272,31 @@ cmd_sync() {
   echo "$want" > "$stamp"
 }
 
-# The bundles depend on src/*.u only (not on test/) and on the UCM release, and `ucm bundle` takes about
-# 40 s each, so a stamp lets the many scripts that call `dev.sh build` (ci.sh runs it seven times) skip it.
+# Bundles shared by every dev directory: package.sh builds in a fresh one and reset forgets the stamp,
+# and both would otherwise bundle unchanged sources again.
+BUNDLE_CACHE="${CANTOR_BUNDLE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/bundles}"
+BUNDLE_CACHE_KEEP="${CANTOR_BUNDLE_CACHE_KEEP:-10}"
+
+# bundle <file in $DEV/bin> <entry point> <cache key>
+bundle() {
+  local name="$1" entry="$2" cached="$BUNDLE_CACHE/$3/$1" out="$DEV/bin/$1"
+  if [ -f "$cached" ]; then
+    cp "$cached" "$out.tmp.$$"
+    chmod +x "$out.tmp.$$"
+    mv -f "$out.tmp.$$" "$out"
+    touch "$BUNDLE_CACHE/$3"
+    echo "built: $out (cached bundle)"
+    return 0
+  fi
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:$entry" "$out" >/dev/null)
+  mkdir -p "$BUNDLE_CACHE/$3"
+  cp "$out" "$cached.tmp.$$"
+  mv -f "$cached.tmp.$$" "$cached"
+  echo "built: $out"
+}
+
+# The bundles depend on src/*.u only (not on test/), on the UCM release and on the pinned libraries, and
+# `ucm bundle` takes about 40 s each, so a stamp lets the many scripts that call `dev.sh build` skip it.
 cmd_build() {
   cmd_sync
   CANTOR_UCM_RELEASE="$(ucm_release)"
@@ -307,16 +330,16 @@ cmd_build() {
     return 0
   fi
   rm -f "$stamp"
-  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.main" "$DEV/bin/cantor-bin" >/dev/null)
-  echo "built: $DEV/bin/cantor (launcher) and cantor-bin"
+  local key
+  key="$(basename "$(template_dir)")-$(printf '%s' "$want" | sha256sum | cut -d' ' -f1)"
+  bundle cantor-bin cantor.main "$key"
   if grep -q '^cantor\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
-    (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.broker.main" "$DEV/bin/cantor-broker" >/dev/null)
-    echo "built: $DEV/bin/cantor-broker"
+    bundle cantor-broker cantor.broker.main "$key"
   fi
   if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
-    (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:cantor.worker.main" "$DEV/bin/cantor-worker" >/dev/null)
-    echo "built: $DEV/bin/cantor-worker"
+    bundle cantor-worker cantor.worker.main "$key"
   fi
+  (cd "$BUNDLE_CACHE" && ls -t | tail -n +$((BUNDLE_CACHE_KEEP + 1)) | xargs -r rm -rf)
   write_ucm_release
   echo "$want" > "$stamp"
 }
