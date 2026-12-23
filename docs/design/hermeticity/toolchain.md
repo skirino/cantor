@@ -18,6 +18,13 @@ Requirements satisfied: version pinning, identity across multiple platforms, int
 
 ### Constraints
 
+Retaining an engine or worker does not create a second toolchain identity or an ambient installation
+shortcut. The [resident engine design](../planning/resident-engine.md#retained-value-forms-and-identities)
+keeps compiled/discovery values under their existing identities, and local workers consume the same pinned
+ArtifactTrees and base-environment identities as fresh workers. Engine authentication covers the complete
+offered/chosen protocol and expected/actual release identities in its transcript; it cannot negotiate a
+downgrade, select an ambient executable, or transfer retained state after a timeout.
+
 - Use only sources whose URL and checksum can be recorded in the lockfile. In the range investigated, the aqua, github, gitlab, forgejo, http, and s3 backends record per-platform URLs and checksums (provided by the source, or computed by mise). The cargo, go, gem, and asdf backends record only versions, so they are not used.
 - Record the entries for all supported platforms (macOS arm64, Linux x86_64) in the lockfile (`mise lock --platform`).
 - Run in strict mode (`--locked`), and do not allow obtaining tools that are not in the lockfile.

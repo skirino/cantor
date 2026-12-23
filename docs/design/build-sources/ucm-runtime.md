@@ -32,6 +32,16 @@ Provisional (not final).
 - **Mapping between label and package**: label `//a/b:x` is defined in `<root>/a/b/BUILD.u` of package `a/b`. `//:x` is `<root>/BUILD.u`. If the package of a target's label differs from the package of the `BUILD.u` that defined it, it is an error. Outputs are placed in `<root>/cantor-out/<package>/<name>/`. The grammar is in [query resolution](../../spec/planning/query-resolution.md).
 - For a dependency across packages (`BUILD.u`), the `BUILD.u` of the dependency's package is also loaded in turn.
 
+## Resident evaluation (not implemented)
+
+The [resident engine design](../planning/resident-engine.md#retained-value-forms-and-identities) retains
+compatible loaded bundles/definitions and evaluated values in the build engine, not a resident UCM frontend.
+A `RuntimeImageKey` adds runtime, codec, core type and JIT compatibility without replacing the bundle's
+compile identity or source/read-set validation. Every discarded image can be reconstructed through the same
+bundle/UCM path above. These identities do not authenticate an engine endpoint or permit its replacement:
+an unresponsive incarnation retains ownership, and a post-retirement/proven-dead replacement starts with a
+new instance and completes fresh mutual authentication rather than receiving the old runtime image.
+
 ## Type check (undecided)
 
 `Value.load` has the caller declare the type to load, and does not check it at run time (if the type is mistaken, a wrong value is returned). Decide how to include in the bundle a marker of the expected type (the type's hash or version) and compare it before loading.

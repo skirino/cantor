@@ -10,13 +10,28 @@ Requirement satisfied: a user can use cantor without the development scripts; a 
 
 ```text
 cantor-<version>/bin/cantor          the launcher (scripts/cantor-launcher.sh)
-cantor-<version>/libexec/            cantor-bin, cantor-broker, cantor-worker (Unison bundles)
+cantor-<version>/libexec/            cantor-bin, cantor-engine, cantor-broker, cantor-worker (Unison bundles)
 cantor-<version>/lib/*.u             the library sources (their content is part of the BUILD.u bundle cache key)
 cantor-<version>/share/codebase/     the UCM codebase with the cantor definitions (the frontend codebase)
 cantor-<version>/share/VERSION       "cantor <version>" and "ucm <version>"
 ```
 
 The version is `cantor.version` in `src/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
+
+### Resident engine entry point (not implemented)
+
+`cantor-engine` is the internal resident evaluator/service selected by
+[the resident engine design](../planning/resident-engine.md#routing-packaging-and-current-gaps). The CLI
+launcher resolves that sibling from the same verified installation, never from an unrelated executable on
+`PATH`, and it supplies the selected UCM/runtime and frontend identities explicitly. No system-wide daemon,
+root service or install-time repository registration is introduced. Development and packaged layouts use
+the same side-by-side executables. Startup/connection timeout does not authorize the launcher to unlink an
+incumbent socket or launch a second owner for the same key; it reports the
+[ownership/quarantine failure](../planning/resident-engine.md#runtime-records-startup-and-discovery), and
+explicit non-resident operation remains available. Package tests also exercise the credential-free
+first exchange and pre-request mutual authentication using the packaged CLI/engine pair. The current
+package scripts and archive tests still have to gain this entry point and its startup/non-resident
+coverage.
 
 ## Launcher in the installed layout
 

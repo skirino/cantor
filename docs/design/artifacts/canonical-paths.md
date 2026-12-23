@@ -281,6 +281,13 @@ so a change invalidates the validation result instead of leaving it frozen unnot
 whole-repository `query validate` explicitly evaluates the whole scope and therefore builds all
 package indices; normal lazy builds do not.
 
+The initial [resident engine design](../planning/resident-engine.md#immutable-per-session-views) rebuilds
+these graph and package indices per session. It does not infer reusable graph validation from target
+instantiation read sets: a separately specified identity would have to include the exact declaration scope
+and every source/output, listing, ancestry, nested-package and folded-path observation. `cantor-bi7e` is
+an independent optional follow-up for that possible extension, not a blocker for the fresh-per-session
+resident implementation.
+
 ## Sparse worker realization
 
 Every backend consumes the same `ResolvedAction.inputs` and canonical outputs. The worker creates an

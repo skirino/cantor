@@ -2,6 +2,11 @@
 
 Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `src/99_cli.u`, `scripts/cantor-launcher.sh`. This is provisional (not final).
 
+The resident/non-resident session boundary, lifecycle protocol and output ownership are specified in
+[Resident engine and retained local execution](../planning/resident-engine.md). That design is not yet
+implemented. In particular, both routes share session finalization and source-observation checks rather
+than giving the resident route different query, result or materialization semantics.
+
 ## Commands
 
 ```text
@@ -13,6 +18,31 @@ cantor version
 ```
 
 - Multiple targets can be specified. The closure of their dependencies is built together, in dependency order.
+
+### Resident selection and lifecycle (designed, not implemented)
+
+`build`, `test`, and `query` use a compatible resident engine by default. `--no-resident` selects a fresh
+in-process engine adapter for one invocation; `CANTOR_NO_RESIDENT=1` is its environment equivalent.
+Neither disables ordinary persistent caches. There is no automatic non-resident fallback before or after a
+resident session has been accepted, including on startup, authentication, or acquisition timeout, and an
+external broker is never silently replaced by a local pool. Explicit `--no-resident` is the recovery route
+when an ambiguous resident incumbent remains quarantined; that route does not disturb the incumbent.
+
+```text
+cantor engine status
+cantor engine stop
+cantor engine kill
+```
+
+These commands address the selected checkout's current engine key and one verified service incarnation.
+The [mutual transcript handshake](../planning/resident-engine.md#mutual-authentication-and-authorization-handshake)
+completes before any session or lifecycle request; the raw instance credential is never sent. `stop`
+rejects new work and drains or reports active sessions; `kill` explicitly cancels and discards only that
+instance's managed work. A timeout leaves an unresponsive instance and its runtime/socket/pool ownership
+untouched rather than taking over or creating a second engine. The CLI, not the resident process, writes
+result lines, `cantor-out` files and logs, and maps the final outcome to the existing exit status. See the
+[session protocol](../planning/resident-engine.md#session-protocol-results-and-cancellation).
+
 - By default, the build stops at the first failure. With `-k` (`--keep-going`), parts that do not depend on the failure continue, and targets that depend on a failed target become `[skipped]`.
 - Progress is printed to standard output per target as `[ran]`, `[cached]`, `[failed]`, `[skipped]`. The details of a failure (command, exit status, stdout, stderr) are printed to standard error as `error: ...`.
 
@@ -22,7 +52,7 @@ Frees space in the local store ([local store](../storage/local-store.md#retentio
 
 ## query
 
-This is a [read-only query](../../spec/planning/graph-validation.md). It does not run Actions and does not start workers. `BUILD.u` is compiled and loaded through the same path as in a normal build (the plan-side cache is used). The frontend status lines are printed to standard error.
+This is a [read-only query](../../spec/planning/graph-validation.md). It does not run Actions and does not start workers. `BUILD.u` is compiled and loaded through the same path as in a normal build (the plan-side cache is used). The frontend status lines are printed to standard error. Under the resident design it also uses the same per-session observation journal and final edit check as a build, while still running no Actions.
 
 | query | Content |
 | --- | --- |

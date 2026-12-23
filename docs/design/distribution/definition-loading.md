@@ -29,6 +29,16 @@ The v2 reader verifies the requested outer digest, magic and expected tag, canon
 
 `Code.cache_` installs whatever it is given under a link. The outer and inner digests detect modification of an existing object reference, but `definitionRef` does not prove that arbitrary serialized code implements a particular link. Write access to the store must therefore be authorised (cantor-06y, with the broker). Function Action code runs only in the two isolated children required by the Action semantics; publication or digest validation never makes repository code trusted for in-worker execution.
 
+## Resident worker caches
+
+The [retained local pool design](../planning/resident-engine.md#capacity-worker-caches-and-revalidation)
+may keep process-local definition/JIT entries keyed by object/definition and runtime compatibility. They
+are optional warm copies only. Every cold worker still obtains the same verified values through these
+ordinary stores and closure formats; dropping local state never deletes canonical objects or changes an
+Action key. Runtime-record quarantine likewise never deletes these stores. A replacement engine is admitted
+only under the resident single-owner retirement/death-proof rule and reconstructs fresh workers/caches; a
+stalled incumbent's workers are neither adopted nor duplicated.
+
 ## Not done
 
 - No garbage collection of the store ([retention and GC](../../spec/storage/retention-and-gc.md), cantor-g7u).

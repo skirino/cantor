@@ -82,6 +82,19 @@ Implements [authentication and roles](../../spec/distribution/broker-protocol.md
 - **Transport**: the tokens authenticate but are not encrypted: the Unison broker speaks plain TCP and `ws://`. Over a network that is not trusted use `wss://` (the client speaks it) or a tunnel (SSH, WireGuard) in front of a TCP or `ws://` broker; a deployed Worker is reached over TLS by the platform, and its Access (service tokens) can sit in front of the token check.
 - **Not done**: a scope narrower than the role (a worker token for some platforms only, a client token with a quota per person), issuing and rotating tokens by a command, an identity in the logs and the waiting reports (the token is not named).
 
+## Retained local pools (not implemented)
+
+The [resident engine design](../planning/resident-engine.md#retained-local-execution-pool-stage-2) retains
+this Unison broker and its separate workers as an optimization. It does not create another scheduler or an
+in-process Action path. Each build receives an independent client connection, finite grant, in-flight
+accounting, cancellation boundary and fair share; engine ownership never merges sessions into one client.
+The design adds owner/incarnation and compatibility checks, capacity budgets, idle worker replacement and
+optional cold-reconstructible definition caches. A paused or unreachable engine retains its pool budget
+until authenticated cleanup or authoritative native death proof; timeout cannot start a second retained
+pool owner or cancel the first owner's work. Explicit non-resident recovery uses the existing bounded
+per-build pool below without modifying the incumbent, and that route also remains the unmatched-credential
+route.
+
 ## Not implemented
 
 - Individual cancellation from the client (currently only when the connection is closed). Stopping running Actions on fail-fast. Reaping child processes.

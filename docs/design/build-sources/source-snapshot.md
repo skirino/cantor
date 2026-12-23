@@ -17,3 +17,12 @@ Requirements satisfied: the content of sources / config observed by one build is
 
 - Detection happens at the end of the build. The result of an Action built from content after an edit may enter the cache (the cache remains correct because the input digest represents the content at that time). A re-run after a failed build uses the cache.
 - Detecting an edit during the build of content that `BUILD.u` read with `readFile` is only a check of the content of `BUILD.u`, not a check of the read set.
+
+## Resident session boundary (not implemented)
+
+The [resident engine design](../planning/resident-engine.md#one-observation-journal-per-session) replaces
+these separate checks with one per-session observation journal for direct reads and every retained-cache
+admission. It includes graph/path and discovery dependencies and repeats all used observations during
+finalization. The initial resident path performs direct validation on every reuse and does not use a
+watcher as evidence that an observation is unchanged. The independent optional `cantor-n63k` watch
+experiment neither blocks that implementation nor relaxes its direct admission and final checks.
