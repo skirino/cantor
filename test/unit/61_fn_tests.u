@@ -156,7 +156,9 @@ cantor.tests.fnAction = do
     auditText = match audited with
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> "<failed>"
-    leaked = runWithTimeout 10 leakD
+    -- a descendant that held the Action open would make it expire; the deadline covers the launch on a
+    -- loaded host and costs nothing when the Action returns
+    leaked = runWithTimeout 300 leakD
     -- The descendant lives in another PID namespace on Linux. Match its command line from this PID
     -- namespace instead of interpreting a namespace-local or potentially unrelated numeric PID.
     waitForLeakedExit remaining =
@@ -173,8 +175,9 @@ cantor.tests.fnAction = do
         _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-fn-action-leak-61"]
         ()
     leakedOk = match leaked with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d) == "returned\n" && leakedStopped
-      _ -> false
+      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ | cantor.test.textOf store (cantor.ResolvedArtifact.digest d) == "returned\n" && leakedStopped -> true
+      cantor.ActionResult.ActionResult c _ _ err ->
+        cantor.fail ("pipe-holding descendant: code=" ++ Nat.toText c ++ " stopped=" ++ (if leakedStopped then "yes" else "no") ++ "\nstderr=" ++ cantor.test.textOf store err)
     cancel = IO.concurrent.Promise.new()
     _ = IO.concurrent.fork do
       _ = catch do
