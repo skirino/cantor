@@ -29,6 +29,7 @@ The result of the investigation is in the [spike](../../development/spikes/rule-
 - Immediately before compiling `BUILD.u` (only when there is no bundle cache), run `lib.install` and `history lib.<name>` in a UCM transcript and compare the hash (`cantor.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
 - The pinned entries go into the bundle cache key (the library fingerprint). Changing an entry causes the bundle to be rebuilt, and the comparison is done then. When a bundle cache exists, the library in the codebase is not compared again.
 - Assumption: the library goes into `cantor/main` of the frontend's codebase (reusing the current development codebase).
+- This UCM namespace is exclusively a code-loading mechanism. A library rule receives its caller's `Pkg`/label and constructs ordinary Action or alias targets in that package. It cannot emit a second source root or an input remap based on its Share/library namespace. The typed constructors and caller-owned path behavior are defined in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).
 
 ## Open questions and future work
 

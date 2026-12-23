@@ -36,10 +36,8 @@ confirm. A dependent therefore reads a CAS snapshot, never the producer's mutabl
 
 ## Declaration and immutable publication
 
-- `ActionSpec` and `ResolvedAction` gain validated `earlyOutputs : [Text]`, a subset of the declared
-  output paths. An empty list means the current behavior. Including this list in canonical Action key
-  material is conservative: declarations with incompatible early-event sharing do not accidentally
-  share same-key execution merely because their final-file semantics agree.
+- `ActionSpec` has validated package-relative `earlyOutputs : [Text]`, a subset of only the `RegularFile` `OutputDecl` paths; `ResolvedAction` package-qualifies these alongside all output paths/forms. An empty list means final-only behavior. Including this list in canonical Action key material is conservative: declarations with incompatible early-event sharing do not accidentally share same-key execution merely because their final-file semantics agree.
+- A pure alias has no early event of its own. Its output cell forwards the original Artifact's validated immutable digest at the alias's canonical path, while the alias target and every final-only graph operation continue to wait for original producer success. The consumer Action key uses that alias path and original digest, without an alias cache entry.
 - Early publication is optional at run time. Without an early event, final successful collection
   makes the output ready as usual.
 - The first version permits regular files only, including the executable bit in their digest.
@@ -62,7 +60,9 @@ The publication helper is synchronous. The Action invokes `cantor-worker --publi
 The helper rejects missing, non-regular, and symbolic-link outputs, snapshots the file and executable bit into
 a private request directory, and atomically exposes the request. The worker publishes that snapshot to CAS and
 atomically writes the acknowledgement only after shared-store visibility. Control files avoid stdout/stderr
-ownership questions and also work in a network-disabled Linux sandbox. The immutable-snapshot and
+ownership questions and also work in a network-disabled Linux sandbox. The control/snapshot directory is in the attempt's private area,
+while `<path>` is the canonical output resolved against the separate sparse repository root; it is
+never interpreted relative to the attempt root. The immutable-snapshot and
 no-subsequent-mutation requirements are unchanged.
 
 Early CAS writes are transport between executions, not evidence of producer success. They therefore
@@ -88,7 +88,8 @@ execution    : shared early-event stream and final ActionResult
 ```
 
 1. Every actual Artifact input waits for its referenced output cell. Different inputs from one
-   producer may become ready at different times.
+   producer may become ready at different times. An alias cell forwards its original cell and adds
+   no worker execution; the resolved input retains the alias path and exact original digest.
 2. An early cell resolves on a validated early event; every other output cell resolves on final
    successful collection. Final producer failure fails all unresolved cells so waiters cannot hang.
 3. A dependent resolves and is submitted only after all inputs are ready and no failure prevents new

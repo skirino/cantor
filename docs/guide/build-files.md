@@ -12,13 +12,13 @@ use cantor.dsl
 
 greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
 
-shout = target here "shout" (sh "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+shout = target here "shout" (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 
 targets = targetsOf [greeting, shout]
 ```
 
 - `here` is the package of this file (`hello`); the label of the first target is `//hello:greeting`.
-- A target runs a command in a sandbox. It sees only what you gave it: `src here "input.txt"` is a file of the package, `needs greeting "greeting.txt"` is an output of another target (and makes `shout` depend on `greeting`). It may write only the outputs you declared with `out`.
+- A target runs a command in a sparse sandbox. It sees only declared inputs at canonical repository-relative paths: `src here "input.txt"` appears as `hello/input.txt`, and `needs greeting "greeting.txt"` makes `hello/greeting.txt` available (and makes `shout` depend on `greeting`). Commands use those full paths. Output declarations are package-relative (`shout.txt`), so the command writes `hello/shout.txt`; declare a regular file with `outFile` or a directory tree with `outTree`. There is no option to place an input under another name—use an alias target (below) for exceptional rebinding.
 - The result of a target is cached by its command and the content of its inputs; `cantor build` prints `[ran]` or `[cached]` per target, and the declared outputs are copied to `cantor-out/hello/shout/`.
 
 ## The vocabulary
@@ -28,9 +28,11 @@ targets = targetsOf [greeting, shout]
 | `target here "name" cmd` | a target running `cmd` |
 | `sh "script"`, `cmd ["prog", "arg"]` | the command: a shell script or a program with arguments |
 | `copy ref "out"` | copy an input to an output |
-| `\|> out "path"` | declare an output (also what `cantor-out/` gets) |
-| `src here "file"` | a file of the package as an input; `\|> reads "name" ref` puts any input under a name |
-| `\|> needs other "path"` | an output of another target as an input of the same name |
+| `\|> outFile "path"`, `\|> outTree "path"` | declare a package-relative regular-file or tree output (also what `cantor-out/` gets); the actual kind must match |
+| `src here "file"` | a file of the package as an input; `\|> reads ref` adds any Artifact without renaming it |
+| `\|> needs other "path"` | a complete output of another target as an input at its canonical path |
+| `fileSubpath ref "file"`, `treeSubpath ref "dir"` | a declared file or directory inside a tree input, at the base root plus the tree-relative path |
+| `alias here "name" ref`, `aliasAs here "name" "path" ref` | rebind a file/tree/subpath at a package-owned path without a copy Action |
 | `\|> after other` | run after another target without using its outputs |
 | `\|> env "K" "V"`, `\|> timeout 120`, `\|> network` | environment variable, time limit in seconds (default 60), network access (default none) |
 | `\|> onHost` | run on the build-tool host instead of the configuration's target (for proc-macros, build scripts, and other build-time tools) |
@@ -46,28 +48,28 @@ targets = targetsOf [greeting, shout]
 ```unison
 pass =
   target here "pass"
-    (copy (src here "pass.sh") "prog.sh" |> testedBy (sh "/bin/sh prog.sh" |> reads "prog.sh" (outputOf here "pass" "prog.sh")))
+    (copy (src here "pass.sh") "prog.sh" |> testedBy (sh "/bin/sh t/prog.sh" |> reads (outputOf here "pass" "prog.sh")))
 ```
 
-`cantor test //t:pass` builds `prog.sh`, then runs the test command; the exit status is the result of the test, and a passing test is cached.
+In package `t`, `cantor test //t:pass` builds `prog.sh`, then runs the test command against its canonical input `t/prog.sh`; the exit status is the result of the test, and a passing test is cached.
 
 ## Fetched tools
 
-Pin a tool with `mise lock --platform macos-arm64,linux-x64` (a `mise.lock` at the root of the repository records a URL and a SHA-256 per platform), then:
+Pin a tool with `mise lock --platform macos-arm64,linux-x64` (a `mise.lock` at the root of the repository records a URL and a SHA-256 per platform), then, in package `tc`:
 
 ```unison
 jq : '{cantor.Build} cantor.TargetSpec
 jq = do locked here "jq" "aqua:jqlang/jq" "jq"
 
 version : '{cantor.Build} cantor.TargetSpec
-version = do target here "version" (sh "./jq -r .version data.json > version.txt" |> needs (jq()) "jq" |> reads "data.json" (src here "data.json") |> out "version.txt")
+version = do target here "version" (sh "./tc/jq -r .version tc/data.json > tc/version.txt" |> needs (jq()) "jq" |> reads (src here "data.json") |> outFile "version.txt")
 
 targets _ = [jq(), version()]
 ```
 
 Targets that read the lockfile are `'{cantor.Build}` computations (a `Build` operation reads a file of the repository, and the read is recorded, so editing `mise.lock` rebuilds what depends on it).
 
-Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree:
+Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree. In package `python`, both the archive and new tree have canonical package-qualified paths:
 
 ```unison
 uvArchive : Text -> '{cantor.Build} cantor.TargetSpec
@@ -76,8 +78,8 @@ uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/
 uvTool : cantor.TargetSpec -> cantor.TargetSpec
 uvTool archive =
   target here "uv-tool"
-    (sh "/bin/mkdir -p uv && /usr/bin/tar -xzf uv.tar.gz -C uv --strip-components 1"
-      |> needs archive "uv.tar.gz" |> out "uv")
+    (sh "/bin/mkdir -p python/uv && /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1"
+      |> needs archive "uv.tar.gz" |> outTree "uv")
 
 targets config =
   archive = uvArchive (Configuration.platform config)

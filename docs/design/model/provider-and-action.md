@@ -13,7 +13,7 @@ runAction
   -> Plan (Target p)
 ```
 
-`ActionSpec` has the command, input Artifacts, declared outputs, environment, cwd, platform, and cache policy. `ProviderSpec p` constructs `p` from declared inputs, outputs, and static values.
+`ActionSpec` has the command, input Artifacts, package-relative declared outputs, environment, cwd, platform, and cache policy. Canonical input paths are derived from Artifact ownership, never paired with a caller-selected sandbox name. `ProviderSpec p` constructs `p` from declared inputs, outputs, and static values. The concrete path and pure-alias API is in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).
 
 ```haskell
 pythonLibrary
@@ -40,17 +40,21 @@ The Haskell shapes above are realized as ordinary Unison values; there is no `Pl
 ```unison
 unique type cantor.Target p = Target cantor.TargetSpec p
 
-cantor.Target.new :
+cantor.Target.new :                                  -- ordinary Action target
   Label -> [Label] -> ActionSpec -> [Text] -> Optional TestInfo -> p -> Target p
-cantor.Target.info   : Target p -> p                      -- the public information (the Provider)
-cantor.Target.output : Target p -> Text -> ArtifactRef    -- a declared output, to use as an input
-cantor.Target.erase  : Target p -> TargetSpec             -- what `targets` returns
+cantor.Target.aliasAs :                              -- pure graph binding; no copy Action
+  Label -> Text -> ArtifactRef -> p -> Target p       -- label, package path, original, Provider
+cantor.Target.info   : Target p -> p                  -- the public information (the Provider)
+cantor.Target.output : Target p -> Text -> ArtifactRef -- a declared output or alias, to use as an input
+cantor.Target.fileSubpath : ArtifactRef -> Text -> ArtifactRef -- regular file in a static tree base
+cantor.Target.treeSubpath : ArtifactRef -> Text -> ArtifactRef -- directory tree in a static tree base
+cantor.Target.erase  : Target p -> TargetSpec          -- what `targets` returns
 ```
 
 - A **rule** is an ordinary function that returns a `Target P` (for example `greeter : Text -> Target GreeterInfo`); a rule that consumes one takes a `Target P` and reads `info`. `P` is any type, defined in `BUILD.u` or in a rule library. Passing a `Target Q` where a `Target P` is expected is a type error reported by UCM when `BUILD.u` is compiled (exit status 1, `UCM failed to compile BUILD.u`).
 - The engine core does not see `P`: `targets : Configuration -> [TargetSpec]` returns `erase`d targets. `P` can be used to build the ActionSpec of a consumer; what enters an Action key is only the resulting ActionSpec content.
-- **Dependencies follow inputs**: `Target.new` adds a dependency on every target whose output the Action (or its test) takes as an input (`ActionSpec.upstream`). Mentioning an Artifact in a Provider adds none ([spec](../../spec/model/provider-and-action.md#difference-between-referencing-metadata-and-an-execution-dependency)). `extraDeps` is for dependencies not implied by an input.
-- `Target.new` takes the standard public information (default outputs, test information) as arguments, as `TargetSpec` does.
+- **Dependencies follow inputs**: `Target.new` adds a dependency on every target whose output the Action (or its test) takes as an input (`ActionSpec.upstream`). `Target.aliasAs` likewise retains the original Artifact's producer edge; its output cell forwards readiness, including early publication, while final target success still waits for the original. Mentioning an Artifact in a Provider adds none ([spec](../../spec/model/provider-and-action.md#difference-between-referencing-metadata-and-an-execution-dependency)). `extraDeps` is for dependencies not implied by an input and remains a final-success barrier.
+- `Target.new` takes the standard public information (package-relative default outputs, test information) as arguments, as `TargetSpec` does. An alias has one default output (its alias path), no Action or test, and uses its explicitly supplied `p`; it does not implicitly recompute or forward a Provider. The erased production is `ActionProduction` or `AliasProduction`.
 - The e2e `hello-providers` shows a typed value (a word known at plan time) flowing into a consumer's command, the derived dependency, a rebuild when the value changes, and the compile error for a wrong type.
 
 ### Limits

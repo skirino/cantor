@@ -7,8 +7,8 @@ Requirement satisfied: for external execution and the Action Cache, have a commo
 ```text
 ActionSpec
   command argv
-  input root digest
-  declared output paths / ArtifactTree
+  input Artifact references
+  package-relative output declarations (path and RegularFile / Tree form)
   environment / cwd
   platform / worker requirements
   network access policy
@@ -16,18 +16,31 @@ ActionSpec
   executor / tool identity
   execution / cache policy
 
+ResolvedAction / Action object
+  input-root digest and canonical path / resolved-content entries
+  canonical package-qualified output paths
+
 ActionResult
   exit status
-  output digests
+  canonical output paths and digests
   stdout / stderr reference
   execution metadata
 ```
 
+## Type boundaries and canonical paths (decided)
+
+The plan-time `ActionSpec` and execution-time `ResolvedAction` are separate types. The former holds
+Artifact references and package-relative output declarations; the latter is the data-only Action
+object with canonical repository-relative paths, immutable input digests, and the input-root digest.
+The stable Action-key encoding commits to the resolved semantic fields, independently of Unison
+object transport. [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md)
+defines the field ownership, pure alias `TargetProduction`, key material, validation, worker flow,
+result paths, and migration.
+
 ## Unsorted issues
 
-- The spec distinguishes the `ActionSpec` at plan time (inputs are Artifact references) from the value in which inputs are resolved to digests at execution time (the source of the Action key and the Action object). Decide whether these are separate types or names, or different states of the same type.
-- Integration with the `ActionSpec` field list in [API shape of the generic Action and Provider](../model/provider-and-action.md).
-- Sorting out the relationship with "Action IR" and "Action object".
+- Integration of fields unrelated to paths with the `ActionSpec` field list in [API shape of the
+  generic Action and Provider](../model/provider-and-action.md).
 
 ## Output attributes and digest (decided)
 
@@ -45,18 +58,32 @@ The attributes included in the digest and their normalization are as follows.
 
 The spec only states, in [Output verification](../../spec/execution/action-semantics.md), that a missing declared output is a failure and that undeclared outputs are not collected.
 
-## Representation of partial paths of an ArtifactTree (implementation)
+## File, tree, and subpath identity (decided)
 
-No dedicated type is introduced. The `path` of `OutputRef label path` is extended into the declared output (tree) (for example, `lib/a.txt` inside the tree of output `out` is `OutputRef l "out/lib/a.txt"`).
+`OutputRef label path` names exactly one declared Action output or pure alias output. Each ordinary
+output is an `OutputDecl path form` with `RegularFile` or `Tree`; actual collection fails on a form
+mismatch. A reference to `lib/a.txt` inside tree output `out` is
+`SubpathRef (OutputRef l "out") "lib/a.txt" FileSubpath`, not an `OutputRef` with an extended
+string. `DirectorySubpath` declares a tree root statically. Sources, generated files, trees, aliases,
+and subpaths all resolve to a canonical repository path plus an exact file/tree digest; only the
+selected subpath digest enters a consumer's input root. The base and intended subpath form are
+validated at graph freezing from `OutputDecl` and alias forms; a missing/wrong actual object still
+fails before submission. See [path domains and resolution](../artifacts/canonical-paths.md).
 
-- **Resolution**: If it is not the declared output itself, look for the tree output that starts with `<output>/`, and extract it from the manifest as a path inside that tree (`cantor.tree.subpath`, `src/52_tree.u`). For a file, it is the digest of that file (including the executable bit). For a directory, it is the digest of a tree consisting only of the files under it (paths relative to that directory).
-- Only the digest of that part goes into the Action key. Even if an unrelated file in the tree changes, the key does not change (e2e `hello-subpaths`).
-- If it does not exist, that Action fails (not cached). A symlink alone cannot be an input. If a symlink under the part points outside that part, it is an error.
-- The execution-time dependency on the generating Action is the same as when the whole tree is the input (the dependency is declared in `deps`).
+- Extraction uses the selected base manifest (`cantor.tree.subpath`, `src/52_tree.u`). A file part
+  includes its executable bit; a directory part is a tree consisting only of descendants of that
+  directory. A tree alias retains the original root digest.
+- The execution-time dependency remains on the producer of the whole base tree. An alias additionally
+  retains its original producer dependency and forwards output-cell readiness without an Action.
+- A missing part fails before Action submission and is not cached. A root `SourceRef` symlink follows the source-file/directory rules above and must remain inside the repository; a symlink selected as a tree subpath is rejected rather than silently escaping the selected content.
+  A symlink under the part must remain within that part. Declared `DirectorySubpath` roots participate
+  in graph-time tree-input separation; actual wrong-kind content receives the corresponding resolution error.
 
-## Representation of paths inside the sandbox (undecided)
-
-The concrete form of [input and output paths inside the sandbox](../../spec/execution/action-semantics.md#input-and-output-paths-inside-the-sandbox) is undecided. Decide the prefix of the namespace of generated outputs, how paths are assembled from the target and output name, and the shape of the type that declares inputs as (path, Artifact) pairs. In Bazel, generated outputs are placed at `bazel-out/<configuration>/bin/<package>/<name>`. Whether a toolchain works at an arbitrary path inside the sandbox (relocatable) is checked in [Obtaining toolchains](../hermeticity/toolchain.md).
+Every Action command sees sources at their repository-relative paths and generated Artifacts at
+`<declaring package>/<declared path>` beneath the sandbox repository root. There is no `bazel-out`-like
+namespace and no caller-selected input mapping. [Worker realization](../artifacts/canonical-paths.md#sparse-worker-realization)
+creates only those entries and synthesizes parent directories without exposing undeclared siblings.
+Toolchain relocation to these paths is discussed in [Obtaining toolchains](../hermeticity/toolchain.md).
 
 ## Realizing input protection (undecided)
 
@@ -72,9 +99,9 @@ Implementation: `src/41_pathrules.u`. Realisation of the [rules for paths and la
 
 - **Fold**: a path is compared by its *folded* form: every code point is decomposed canonically (NFD), then the text is lower-cased. The decomposition table (862 entries: Latin, Greek, Cyrillic, Latin Extended Additional, Greek Extended, Hiragana, Katakana) is generated from the Unicode database with Python's `unicodedata` and embedded as one text; Hangul syllables are decomposed by the algorithm. Other scripts compare as they are, and the order of several combining marks is not normalised (documented limits; extend the table when a case needs it).
 - **Collision**: two different spellings with the same fold. Every directory prefix counts too (`Src/a.c` and `src/b.c` name the directory in two spellings). The same path twice is not a collision. The error is a user error that names both paths.
-- **Where it is checked**: the declared inputs (destination paths) and outputs of an Action when it is resolved (`cantor.engine.resolveRecording`), the inputs again in the worker (`cantor.worker.materialize`), the files of a directory that is stored as a tree (a directory output or a source directory: `cantor.tree.put`), and the listing that `cantor.Build.listDir` returns.
+- **Where it is checked**: package-local generated/alias output declarations against the source snapshot and the frozen declaration trie (`src/80_engine.u`); canonical inputs and known tree roots again when an Action is resolved (`cantor.engine.resolveRecording`); resolved entries in the worker (`cantor.worker.materialize`); files of a directory stored as a tree (`cantor.tree.put`); and listings returned by `cantor.Build.listDir`. Dynamic additions validate against both their batch and the frozen package index before commit.
 - **Round trip**: nothing normalises a name: the bytes that the file system returns are stored in the manifests and written back as they are. On APFS the names are preserved as created, so NFC and NFD names survive (`test/e2e/hello-paths`: composed `é`, decomposed `ï` and `が`, an emoji, through a tree output and an input tree). Older HFS+ volumes, which store names decomposed, are not handled specially.
-- **Not covered**: a name that the file system changes without our knowledge; collisions among files that two *different* inputs bring to the same directory through trees (only each tree is checked).
+- **Tree overlays**: the initial model rejects every equality/ancestry overlap between an input tree root and another input occurrence or own output, rather than merging separate trees and then trying to diagnose collisions. The static form comes from source-snapshot inspection, `OutputDecl`, alias forwarding, and `DirectorySubpath`; repeated occurrences of one tree are retained for this check rather than deduplicated away. Case/folding conflicts wholly inside each resolved tree are still checked before placement; a filesystem that changes names independently remains outside the model.
 
 
 ## Implementation in the first vertical slice (`src/10_types.u`, `src/30_actionkey.u`)
@@ -83,12 +110,12 @@ The first vertical slice adopted the following shapes. They are provisional (not
 
 - Types that cross process or storage boundaries (`Digest`, `ActionSpec`, `ResolvedAction`, `ActionResult`, etc.) are `structural type`s. The hash is determined by structure alone, and they can be decoded with the same declaration in a different codebase (investigation: [Unison capabilities](../../development/spikes/unison-capabilities.md)). Types used only inside one process (`Label`, `Store`, etc.) are `unique type`s.
 - **Caution**: a `structural type` with the same structure is **the same type even if the names differ** (the same hash). For example, all types that merely wrap one `Text` are the same type. If a type that should be distinguished is made `structural`, a mix-up of types cannot be detected, and UCM cannot tell the two apart either. In fact, `Label` and `Store` became the same type, and UCM rewrote and deleted the loaded `src/80_engine.u`.
-- `ActionSpec` has argv, inputs (paths inside the sandbox and references to Artifacts), declared output paths, environment variables, platform, network, and timeout. An input reference is a source path, or a label and an output name. The platform text is a selector: `host` selects the build-tool host and is used for build-time tools; every other value selects the configuration's target, which preserves the existing `cantor.platform` spelling in rules. Validation of a public attribute belongs to its rule or adapter (the command helpers and external JSON accept `host` and `target`).
+- After migration, `ActionSpec` has argv, `[ArtifactRef]` inputs, package-relative `OutputDecl` paths/forms, environment variables, platform, network, and timeout. An input reference is a source path, an exact declared output or alias of a label, or an explicit file/directory tree subpath; no input includes a sandbox destination. `TargetSpec.production` distinguishes an ordinary Action from a pure alias. The platform text remains a selector: `host` selects the build-tool host and is used for build-time tools; every other value selects the configuration's target, which preserves the existing `cantor.platform` spelling in rules. Validation of a public attribute belongs to its rule or adapter (the command helpers and external JSON accept `host` and `target`).
 - During resolution (`src/80_engine.u`), a host selector becomes the detected host platform plus its base-environment identifier; a target Action gets those of the configuration. The full identifier is carried in `ResolvedAction`. `cantor.broker.Client.run` dispatches from that field rather than from a build-wide argument, so Actions with different platforms can share one client and dependency graph. The full identifier also enters the Action key.
 - A local Linux-container build starts a host worker group in addition to its target container workers (`src/99_cli.u`). An external broker needs the corresponding host and target workers registered by its operator.
-- `ResolvedAction` (the Action object) is the one in which inputs have been resolved to content digests. It has the Action protocol version.
-- The Action key is the SHA-256 of the material of `ResolvedAction` excluding the timeout, arranged in canonical form. The canonical form is length-prefixed fields arranged in a fixed order. Inputs are sorted by path inside the sandbox, outputs by path, and environment variables by name. A nat is an 8-byte big-endian.
-- `TargetSpec` has a label, dependency labels, an Action, and the path of the default output (standard public information). One target has one Action.
+- `ResolvedAction` (the Action object) resolves inputs to `(canonical repository path, file/tree digest)` entries, qualifies declarations to canonical output paths, and has the Action protocol version. Subpaths and aliases preserve the exact selected/original content digest, with the alias or subpath canonical path retained separately.
+- The Action key is the SHA-256 of stable semantic `ResolvedAction` material excluding the timeout, arranged in canonical length-prefixed fields in a fixed order. Inputs are sorted by canonical repository path, output paths/forms and early eligibility are package-qualified and sorted, and environment variables are sorted by name. A nat is an 8-byte big-endian. Alias bindings themselves have no Action key or cache entry.
+- `TargetSpec` has a label, final dependency labels, a `TargetProduction`, and default output declaration paths. `ActionProduction` has one Action; `AliasProduction` has one original Artifact and one package-owned alias path, and no executable Action.
 
 ## Executable bit of files (implementation)
 
@@ -103,7 +130,7 @@ Of the file attributes, the **executable bit (owner's x)** is included in the di
 
 This is provisional (not final). Implementation: `src/52_tree.u`, `src/54_acache.u`.
 
-- **Output**: If a declared output path is a directory after execution, it is collected as a tree. If it is a file, it is as before.
+- **Output**: `OutputDecl.form` determines collection. A `RegularFile` declaration must have a regular file at the declared path and is collected as before; a `Tree` declaration must have a directory and is collected as a tree. A missing root, different actual kind, or symlink root is an unsuccessful Action rather than implicit reclassification.
 - **Tree digest**: The digest of the manifest (a list of (path, file digest) arranged in path order, including the executable bit) with the tree marker (`2`) added. The manifest is stored in the CAS as a blob. The same set of files gives the same digest. If a file's content or executable bit differs, the digest differs too.
 - **Input**: If the input digest is a tree, the worker restores the files from the manifest and places them at that path. A source directory (where the target of a `SourceRef` is a directory) is also treated as a tree. An input tree is read-only (the sandbox forbids writes to that path).
 - **Cache**: If even one file of a tree referenced by a result is missing from the CAS, the cache result is a miss.
@@ -117,12 +144,12 @@ Implementation: `src/57_fn.u`, the Function Action case in `src/60_worker.u`, an
 
 ### Byte-file ABI and runtime identity (decided)
 
-The entry point is `Map Text Bytes -> Either Text (Map Text Bytes)`, with declared input path/reference pairs and output paths supplied alongside it. The full Unison signatures are in [Function declarations](../language-rules/build-helpers.md#function-declarations). Execution maps input paths to their exact regular-file bytes. `Right` succeeds when all declared paths are present; undeclared entries are ignored. `Left` writes its diagnostic to stderr and fails without outputs. The isolated child protocol serializes the input map and returned either as a strict length-prefixed byte stream rather than decoding input text or joining output lines. The parent worker filters returned paths against the declaration before any filesystem operation; missing declared outputs and malformed child results are unsuccessful Actions.
+The entry point is `Map Text Bytes -> Either Text (Map Text Bytes)`, with Artifact references and package-relative output paths supplied alongside it. The full Unison signatures are in [Function declarations](../language-rules/build-helpers.md#function-declarations). Execution resolves the references, then maps their **canonical repository-relative paths** to exact regular-file bytes; there is no caller-selected input name. `Right` succeeds when every package-relative declared path is present; undeclared entries are ignored. `Left` writes its diagnostic to stderr and fails without outputs. The isolated child protocol serializes the canonical input map and returned either as a strict length-prefixed byte stream rather than decoding input text or joining output lines. The parent worker uses the resolved declaring-package prefix (empty at the repository root), rather than splitting canonical output strings, to package-qualify and filter returned paths against the declaration before any filesystem operation; missing declared outputs and malformed child results are unsuccessful Actions. Function protocol streams and the staged store live outside the sparse repository tree in the attempt's private area. The canonical-key interpretation is a new `byte-file-map-v2` ABI with `cantor-fn-runtime-v2`; v1 declarations and workers are rejected rather than silently reinterpreting map keys.
 
 The erased Function Action becomes `[`"`cantor:fn`"`, runtimeId, closureDigest]`. Its `runtimeId` is one canonical atom:
 
 ```text
-cantor-fn-runtime-v1,abi=byte-file-map-v1,ucm=<runtime-release>,value=v4,code=v4,cantor=<cantor-version>
+cantor-fn-runtime-v2,abi=byte-file-map-v2,ucm=<runtime-release>,value=v4,code=v4,cantor=<cantor-version>
 ```
 
 `<runtime-release>` is the non-empty release token reported by `ucm version`, normalized to the same form used by the packaged `share/VERSION`; a token containing a comma or whitespace is rejected rather than ambiguously encoded. The plan/publication boundary obtains this trusted runtime metadata from its execution environment, not from the function or a BUILD value. A worker constructs its own identity from its pinned metadata and rejects a mismatch before loading repository code. Routing still uses the full platform identifier, which does not gain a UCM component. Only Function Action argv changes, so process Action keys and transport-pack representation changes remain independent of runtime upgrades.

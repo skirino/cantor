@@ -29,10 +29,10 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 | `targets [//package]` | List the labels of the targets in the whole repository (or in that package) |
 | `deps <label>` | Labels of the transitive dependencies (excluding the target itself) |
 | `rdeps <label>` | Targets in the whole repository that (transitively) depend on the target |
-| `show <label>` | The content of the target (dependencies, command, inputs, outputs, default output, whether it has a test) |
+| `show <label>` | The target dependencies and standard information; an ordinary target shows inputs, `OutputDecl` paths/forms, and canonical-path previews, a tree subpath shows its base/kind/path, and an alias shows its original Artifact and own canonical path rather than a synthetic command |
 | `validate` | Static validation of the whole repository. Exit status 1 if there is a problem |
 
-Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, placing different Artifacts at the same input path, paths that leave the sandbox, duplicate declarations of the same output, dependency cycles. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). A whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded).
+Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, package-local output/alias paths that equal an existing real file or directory or conflict under folding/ancestry, confinement violations, Action-local tree overlays, and dependency or alias cycles. Canonical input names are derived rather than accepted as remaps. Incremental builds apply these checks only to the required frozen package-local indices and each dynamic addition; `query validate` explicitly evaluates the whole repository. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). The whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 
 Dynamic expansion does not exist yet, so the display for the case where a query result is partial is not implemented.
 
@@ -60,13 +60,19 @@ Dynamic expansion does not exist yet, so the display for the case where a query 
 - The settings are passed to the `targets` of `BUILD.u` as `cantor.Configuration`. `BUILD.u` defines `targets : cantor.Configuration -> [cantor.TargetSpec]` and reads them with `cantor.Configuration.platform` and `cantor.Configuration.setting`. The Configuration supplies the default target platform of every Action. A rule may instead pin an Action to the build-tool host with the `host` selector (`|> onHost` in the command helpers).
 - The `BUILD.u` bundle contains the function (`targets`) and the code it depends on. The build tool loads it with `Code.cache_` and applies the configuration. The configuration is not part of the bundle's cache key (the bundle is not rebuilt per configuration).
 
+A successfully resolved pure alias may be reported with the distinct final target status `[alias]`, never `[ran]` or `[cached]`; it acquires no worker slot. Other final statuses and dependency ordering are unchanged.
+
 ## Action logs and test logs
 
-- For each built target, the stdout and stderr of the Action are written to `cantor-out/<package>/<name>/action.log` (also for successful Actions and cache hits). The output of a failed Action is always included in `error:`.
+- For each built ordinary target, the stdout and stderr of the Action are written to `cantor-out/<package>/<name>/action.log` (also for successful Actions and cache hits). The output of a failed Action is always included in `error:`. A pure alias has no Action log and no worker progress line.
+
+## Default outputs and aliases
+
+Default outputs retain the target-owned destination `cantor-out/<package>/<name>/<declared output path>`. An ordinary output is selected from `ActionResult` by its canonical `<package>/<declared path>` identity. Requesting an alias target follows its original `ArtifactRef` and materializes the exact same file or tree at the alias target's destination without running a copy command, storing an alias `ActionResult`, or creating an Action Cache entry. Only requested default outputs are retrieved. Subpaths retain their complete base-root-plus-subpath identity until resolution, and are never confused with a complete output whose declaration merely shares a string prefix.
 
 ## test
 
-- The fifth field of `TargetSpec` (`Optional TestInfo`) is the test information. `TestInfo` holds the declaration (`ActionSpec`) of the Action that runs the test. Exit status 0 means success. The target's own output (`OutputRef`) can be used as an input.
+- `TargetSpec.test` (`Optional TestInfo`) is the test information. `TestInfo` holds the declaration (`ActionSpec`) of the Action that runs the test. Exit status 0 means success. The target's own output (`OutputRef`) can be used as an input and receives the normal canonical package-qualified path. An alias target has no test; a separate ordinary test target can consume it.
 - `cantor test <label>...` builds the specified targets and then runs the test Actions. Specifying a target without test information is a user error (exit status 2).
 - All specified tests are run even if one fails. The build stops at the first failure by default. With `-k`, the tests of targets whose build failed become `[not run]`.
 - A test Action follows the same rule as other Actions: only successful ones are cached. A cache hit is shown as `[passed]  <label> (cached)`.

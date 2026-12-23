@@ -11,13 +11,15 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
 | `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`src/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
-| `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in and it returns either a diagnostic or output bytes by declared path (`src/89_dsl_tools.u`) |
-| `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the declared outputs |
+| `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in under canonical paths and it returns either a diagnostic or output bytes by package-relative declared path (`src/89_dsl_tools.u`) |
+| `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the package-relative declared outputs |
+| `alias here "n" ref`, `aliasAs here "n" "dir/new" ref` | a pure graph alias at `hello/n` or `hello/dir/new`; exact file/tree/subpath content, no copy Action (`src/13_dsl.u`) |
+| `fileSubpath ref "dir/file"`, `treeSubpath ref "include"` | an explicit file or directory inside a tree, at the base tree's canonical path plus the tree-relative path; the intended form is frozen |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
-| `copy (src p "in.txt") "out.txt"` | `/bin/cp`, with the input and the output |
-| `\|> needs other "path"` | an input that is an output of another target (and the dependency) |
-| `\|> reads "name" ref`, `src p "file"` | an input under a name; a source file of the package |
-| `\|> out "path"` | a declared (and default) output |
+| `copy (src p "in.txt") "out.txt"` | `/bin/cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
+| `\|> needs other "path"` | an input that is a complete output or alias of another target (and the dependency), at its own canonical path |
+| `\|> reads ref`, `src p "file"` | an Artifact input with no renaming; a repository source selected relative to package `p` |
+| `\|> outFile "path"`, `\|> outTree "path"` | a package-relative declared (and default) regular-file or tree output; actual collection must match |
 | `\|> after other` | a dependency that no input implies |
 | `\|> env "K" "V"`, `timeout n`, `network` | environment, time limit, network policy (defaults: none, 60 s, off) |
 | `\|> onHost` | build-tool host platform and base environment instead of the configuration's target |
@@ -38,11 +40,36 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 greeting = target here "greeting" (copy (src here "input.txt") "greeting.txt")
 shout =
   target here "shout"
-    (sh "/usr/bin/tr a-z A-Z < greeting.txt > shout.txt" |> needs greeting "greeting.txt" |> out "shout.txt")
+    (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 targets = targetsOf [greeting, shout]
 ```
 
 The user-facing description is [Writing a BUILD.u](../../guide/build-files.md).
+
+## Canonical paths and aliases
+
+A `Cmd` stores `[ArtifactRef]` rather than `(sandbox name, ArtifactRef)` pairs. Literal argv helpers
+require the author to use canonical repository-relative paths. Convenience builders such as `copy`
+retain a small abstract argument form (`InputPath` or `OutputPath`); `target p` resolves those forms
+using the input ownership and `p` when it constructs the final `ActionSpec`. It never searches the
+host filesystem or invents a generated namespace. `outFile`/`outTree` create `OutputDecl` values,
+and `outputOf` continues to name their package-relative declarations, while `src p` creates a
+repository-qualified `SourceRef`. Finalization of abstract arguments must happen inside `target p`
+for both its ordinary Action and any attached test Action; calling an old `toAction` before the
+package is known cannot expand output placeholders safely.
+
+`needs` does not take an input name and `reads` takes only the reference. Dependency edges deduplicate,
+but Artifact occurrences remain until tree validation; identical regular files may coalesce only
+afterwards. Exceptional rebinding uses `alias`/`aliasAs`, which erases to an `AliasProduction` with
+the original producer dependency instead of inserting `/bin/cp`. `fileSubpath`/`treeSubpath`
+construct an explicitly kinded `SubpathRef`; they do not lengthen an `OutputRef`'s declaration until
+the engine happens to find a matching output prefix or infer the form from a runtime digest. The [common path and alias design](../artifacts/canonical-paths.md)
+defines scheduling, key, validation, and materialization behavior.
+
+A Share-installed rule library receives `Pkg`/label arguments from its caller and uses these same
+constructors. Its Share namespace supplies code only: sources and generated outputs remain in the
+caller's package. External tools and data are explicit local target outputs, optionally rebound by
+local alias targets.
 
 ## Function declarations
 
@@ -55,14 +82,14 @@ Function declaration helpers use the byte-file ABI below; the declaration remain
 ```unison
 cantor.fn.action :
   (Map Text Bytes -> Either Text (Map Text Bytes))
-  -> [(Text, cantor.ArtifactRef)]
+  -> [cantor.ArtifactRef]
   -> [Text]
   -> Text
   -> cantor.ActionSpec
 
 cantor.dsl.fnAction :
   (Map Text Bytes -> Either Text (Map Text Bytes))
-  -> [(Text, cantor.ArtifactRef)]
+  -> [cantor.ArtifactRef]
   -> [Text]
   -> cantor.ActionSpec
 
@@ -70,12 +97,12 @@ cantor.dsl.function :
   cantor.dsl.Pkg
   -> Text
   -> (Map Text Bytes -> Either Text (Map Text Bytes))
-  -> [(Text, cantor.ArtifactRef)]
+  -> [cantor.ArtifactRef]
   -> [Text]
   -> cantor.TargetSpec
 ```
 
-The list of input path/reference pairs fixes the paths visible to the function, and the output list declares them before execution. `Right outputs` succeeds only if every declared output has an entry; missing entries fail, and entries outside that set are ignored. `Left message` is value-level failure with `message` on diagnostic stderr and no successful outputs. These are regular-file bytes; typed values are decoded by ordinary wrapper functions rather than by making the core Action ABI generic. Directory inputs, executable outputs, symlinks, and streaming are not part of this ABI.
+The input list fixes the Artifacts visible to the function; their map keys are their canonical repository-relative paths, not independent caller-selected names. The output list declares package-relative paths before execution, which these helpers convert to `RegularFile` `OutputDecl`s. Inputs must likewise resolve to regular files at graph/resolution time. `Right outputs` uses those package-relative keys and succeeds only if every declared output has an entry; missing entries fail, and entries outside that set are ignored. The parent qualifies returned paths and applies the ordinary canonical-output validation. `Left message` is value-level failure with `message` on diagnostic stderr and no successful outputs. These are regular-file bytes; typed values are decoded by ordinary wrapper functions rather than by making the core Action ABI generic. Directory inputs, executable outputs, symlinks, and streaming are not part of this ABI. The parent uses the resolved declaring package (empty at the root) to qualify returned entries. Function staging and protocol maps live in a private area outside the sparse repository root, so this ABI change does not alter the base environment or sealed-store boundary. Because input-map keys change observably, the Function identity moves to `byte-file-map-v2` / `cantor-fn-runtime-v2` and v1 peers are incompatible.
 
 The function code does not choose the runtime identity: BUILD declarations are pure. Publication/resolution injects the identity of the detected UCM runtime, the code and value codecs, the ABI, and the Cantor executor into the erased argv. The mapping to the Action key and worker check is specified in [Function Actions](../execution/action-spec.md#function-actions-implementation).
 

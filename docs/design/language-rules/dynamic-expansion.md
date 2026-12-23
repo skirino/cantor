@@ -16,13 +16,13 @@ unique type cantor.Expansion = Expansion cantor.Label Text (Text -> [cantor.Targ
 
 - `anchor` is a target that exists before any expansion is evaluated; `path` is one of its declared outputs.
 - The function receives the content of that output (UTF-8 text, at most 100 MB) and returns the targets to add. It is a pure function: it cannot read other files or storage, which keeps the result a function of the input digest (invariant: determinism).
-- Added targets must be in the package of the anchor. They are `TargetSpec` values, so they cannot carry expansion points (invariant: no chaining).
+- Added targets must be in the package of the anchor. They are `TargetSpec` values, so they cannot carry expansion points (invariant: no chaining). Both `ActionProduction` and `AliasProduction` are permitted; an alias returns no replacement text and cannot rebind an existing output or alias.
 
 ## Evaluation
 
 1. The build tool loads `expansions` from the same bundle as `targets` (bundle v2 stores both).
 2. If every requested label is already defined, nothing is expanded. Otherwise the anchors of all loaded expansions are built (fail-fast), the functions are applied to the outputs, and the results are merged into the graph. A clash with an existing label is an error.
-3. The closure of the requested labels is then computed over the extended graph, which performs the usual validation (undefined dependencies, cycles). The main build runs; anchors are not reported twice.
+3. The closure of the requested labels is then computed over the extended graph, which performs the usual validation (undefined dependencies, cycles). The main build runs; anchors are not reported twice. Before any addition becomes visible, validate all ordinary `OutputDecl` paths/forms, static subpath kinds, and alias output paths/forms in the batch against one another and the frozen package-local trie, including real paths, folded directory spellings, output ancestry, alias original references, regular-file early eligibility, and Action-local tree separation over every occurrence (including repeated trees). Commit the batch atomically; failure does not partially alter the graph. Alias cells then forward ordinary output readiness, but the expansion itself still waits for final producer success rather than early publication. See [canonical graph and alias design](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 
 ## Current limits
 
