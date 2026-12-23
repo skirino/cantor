@@ -1,0 +1,16 @@
+{
+  "name": "cantor-miniflare-container-broker",
+  "private": true,
+  "type": "module",
+  "description": "Local functional spike: the Unison broker in a Durable-Object-managed container",
+  "scripts": {
+    "start": "node run.mjs",
+    "test": "node test.mjs",
+    "build:image": "./build-image.sh"
+  },
+  "dependencies": {
+    "miniflare": "5.20261217.1",
+    "workerd": "1.20261217.1",
+    "ws": "8.21.0"
+  }
+}

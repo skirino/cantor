@@ -59,6 +59,34 @@ Differences from the Unison broker, and what is open:
 - There is no authentication yet (cantor-06y); a deployed Worker must have it.
 - Cancellation, protocol version of clients and the base-environment question are as listed under "Not implemented" below.
 
+## Spike: the unchanged Unison broker in a local workerd container
+
+`scripts/test/miniflare-container-broker/` validates another execution form: the existing Unison broker packaged as `linux/amd64` and managed by a local Miniflare Durable Object. Unlike the TypeScript spike above, this layer is only a transport and container lifecycle adapter:
+
+```text
+Unison build tool/worker
+        │ binary WebSocket messages (broker frame bodies)
+        ▼
+Worker + Durable Object bridge (no scheduling or broker storage)
+        │ raw 64-bit-length-prefixed frames
+        ▼
+ctx.container TCP port 8080 ──▶ unchanged linux/amd64 cantor-broker
+```
+
+The Worker buffers split/coalesced TCP reads, converts binary WebSocket messages to TCP frames, and propagates closure; a spike guard rejects frames over 64 MiB. The Durable Object starts the container with Internet disabled, sets an inactivity timeout, and monitors exit. It stores no queue, worker registration, lease, job or scheduler state. Broker bearer-token verification remains in Unison. Readiness is a complete stateless unsupported-version greeting and rejection, because awaiting local socket opening alone can outrun the actual broker listener. EOF propagation also needs explicit ordering: close the TCP writer, await remote socket closure for up to one second, then force local socket closure; an immediate force-close can cancel the EOF and hide worker loss from the broker.
+
+This demonstrates that deploying a broker need not require porting its scheduler to TypeScript. Persistent CAS/Action Cache objects remain in the external build/worker store. A destroyed container disconnects its peers; a new incarnation starts with empty broker memory and no snapshot/recovery of stale jobs. As in the existing Unison broker, a job without visible early output can retry after worker loss, but worker loss after visible early publication is terminal.
+
+Local prerequisites, pinned versions, commands, troubleshooting and exact verification scope are in the [spike README](../../../scripts/test/miniflare-container-broker/README.md). `scripts/test/miniflare_container_broker_test.sh` checks raw protocol/authentication/retry/cancellation/early-output/lifecycle behavior and real authenticated Unison builds through the bridge. These results are local only: the successful host used macOS arm64 with Colima/Rosetta emulation and Miniflare 5.20261217.1/workerd 1.20261217.1, not native x86_64 or Cloudflare deployment.
+
+For cantor-zc0, the deployed follow-up must independently determine:
+
+- real Cloudflare `wss://` connectivity and the deployed container API's TCP read/write/EOF behavior, including whether the one-second close grace has the same semantics;
+- cold-start/image availability, container and Durable Object eviction/restart behavior, inactivity timeout interaction with live byte pumps, and how connected builds fail closed during every lifecycle transition;
+- deployed connection/frame limits, latency, native x86_64 performance, availability and cost;
+- production secret bindings and removal or protection of the spike's unauthenticated health/stop controls (a WebSocket byte pump is not a hibernation-friendly replacement for durable live-build recovery);
+- whether this small adapter is preferable to completing the TypeScript broker. That choice should follow deployed evidence rather than the earlier TypeScript assumption.
+
 ## Sharing: fairness, limits and reports of waiting
 
 Implements [sharing a broker and workers](../../spec/execution/scheduling.md#sharing-a-broker-and-workers). The unit is the **connection** (a client connection is one build run).

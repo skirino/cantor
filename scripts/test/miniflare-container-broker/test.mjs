@@ -1,0 +1,359 @@
+// Raw protocol and authentication checks against the real Unison broker inside the linux/amd64
+// container. The expectations are shared with test/unit/73_broker_tests.u; none are implemented here.
+import assert from "node:assert/strict";
+import WebSocket from "ws";
+import { startBroker } from "./run.mjs";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const concat = (parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+const nat = (n) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n)); return b; };
+const bytes = (b) => concat([nat(b.length), b]);
+const text = (s) => bytes(enc.encode(s));
+class Reader {
+  at = 0;
+  constructor(buf) { this.buf = buf; }
+  nat() { const n = Number(new DataView(this.buf.buffer, this.buf.byteOffset + this.at, 8).getBigUint64(0)); this.at += 8; return n; }
+  bytes() { const n = this.nat(); const o = this.buf.slice(this.at, this.at + n); this.at += n; return o; }
+  text() { return dec.decode(this.bytes()); }
+}
+
+const { port, stop } = await startBroker({ waitSeconds: 1 });
+let secured;
+
+function connect(p = port) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${p}/`);
+    ws.binaryType = "arraybuffer";
+    const inbox = [];
+    const waiting = [];
+    let closed = false;
+    ws.onmessage = (ev) => {
+      const m = new Uint8Array(ev.data);
+      const w = waiting.shift();
+      if (w) w(m); else inbox.push(m);
+    };
+    ws.onclose = () => { closed = true; for (const w of waiting.splice(0)) w(null); };
+    ws.onopen = () => resolve({
+      send: (m) => ws.send(m),
+      next: (ms = 30000) => new Promise((res, rej) => {
+        const caller = new Error("message waiter call site");
+        if (inbox.length) return res(inbox.shift());
+        if (closed) return res(null);
+        const waiter = (m) => { clearTimeout(t); res(m); };
+        // a timed out wait must not stay in the queue: it would swallow the next message
+        const t = setTimeout(() => { const i = waiting.indexOf(waiter); if (i >= 0) waiting.splice(i, 1); rej(new Error("timed out waiting for a message", { cause: caller })); }, ms);
+        waiting.push(waiter);
+      }),
+      // These checks simulate client/worker process loss, not a graceful application shutdown.
+      close: () => ws.terminate(),
+      get closed() { return closed; },
+    });
+    ws.onerror = () => reject(new Error("cannot connect"));
+  });
+}
+
+const client = async (p = port, token = "") => {
+  const c = await connect(p);
+  c.send(concat([text("hello-client"), text(token)]));
+  const welcome = new Reader(await c.next());
+  assert.equal(welcome.text(), "welcome");
+  c.limit = welcome.nat();
+  return c;
+};
+const worker = async (platform, version = 4, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
+const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
+// the next `result`, skipping the reports of why jobs wait
+const resultOf = async (c) => {
+  for (;;) {
+    const m = await c.next();
+    const tag = new Reader(m).text();
+    if (tag === "result") return parseResult(m);
+  }
+};
+const done = (w, id, response) => w.send(concat([text("done"), nat(id), bytes(response)]));
+const early = (w, id, event) => w.send(concat([text("early"), nat(id), bytes(event)]));
+const parseResult = (m) => { const r = new Reader(m); assert.equal(r.text(), "result"); return { id: r.nat(), response: r.bytes() }; };
+const errorText = (response) => { const r = new Reader(response); assert.equal(r.text(), "error"); return r.text(); };
+const ok = (name) => console.log(`ok: ${name}`);
+const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+
+try {
+secured = await startBroker({ waitSeconds: 1, clientTokens: "client-secret,ci-secret", workerTokens: "worker-secret" });
+
+// a worker with another protocol version is rejected
+{
+  const w = await worker("p", 99);
+  const msg = new Reader(await w.next());
+  assert.equal(msg.text(), "rejected");
+  assert.match(msg.text(), /protocol version 99 is not supported/);
+  ok("a worker with another protocol version is rejected");
+}
+
+// a job for a platform nobody serves fails instead of waiting for ever
+{
+  const c = await client();
+  submit(c, 0, "nobody", 60, enc.encode("x"));
+  const { response } = (await resultOf(c));
+  assert.match(errorText(response), /no worker is registered for platform nobody/);
+  c.close();
+  ok("a job for a platform with no worker fails");
+}
+
+// a job is run by a worker of its platform and the answer returns to the client
+{
+  const w = await worker("p1");
+  const c = await client();
+  submit(c, 7, "p1", 60, enc.encode("request-bytes"));
+  const run = parseRun(await w.next());
+  assert.equal(dec.decode(run.request), "request-bytes");
+  done(w, run.id, enc.encode("response-bytes"));
+  const result = (await resultOf(c));
+  assert.equal(result.id, 7);
+  assert.equal(dec.decode(result.response), "response-bytes");
+  w.close(); c.close();
+  ok("a job is served by a worker of its platform");
+}
+
+// two clients that use the same job id do not get each other's answers (the broker keys jobs itself)
+{
+  const w = await worker("p2");
+  const a = await client();
+  const b = await client();
+  submit(a, 0, "p2", 60, enc.encode("from-a"));
+  submit(b, 0, "p2", 60, enc.encode("from-b"));
+  for (let i = 0; i < 2; i++) {
+    const run = parseRun(await w.next());
+    done(w, run.id, enc.encode("answer:" + dec.decode(run.request)));
+  }
+  assert.equal(dec.decode((await resultOf(a)).response), "answer:from-a");
+  assert.equal(dec.decode((await resultOf(b)).response), "answer:from-b");
+  w.close(); a.close(); b.close();
+  ok("clients with the same job id are kept apart");
+}
+
+// a worker that goes away with a job: another worker runs it again
+{
+  const w1 = await worker("p3");
+  const c = await client();
+  submit(c, 1, "p3", 60, enc.encode("again"));
+  parseRun(await w1.next());
+  const w2 = await worker("p3");
+  w1.close();
+  const run = parseRun(await w2.next());
+  done(w2, run.id, enc.encode("second"));
+  assert.equal(dec.decode((await resultOf(c)).response), "second");
+  w2.close(); c.close();
+  ok("a job whose worker went away is run again by another worker");
+}
+
+// an early event is ordered before the result, and visibility makes worker loss terminal
+{
+  const w = await worker("early");
+  const c = await client();
+  submit(c, 9, "early", 60, enc.encode("request"));
+  const run = parseRun(await w.next());
+  early(w, run.id, enc.encode("immutable-publication"));
+  const event = new Reader(await c.next());
+  assert.equal(event.text(), "early");
+  assert.equal(event.nat(), 9);
+  assert.equal(dec.decode(event.bytes()), "immutable-publication");
+  w.close();
+  const { id, response } = await resultOf(c);
+  assert.equal(id, 9);
+  assert.match(errorText(response), /after an early output became visible; the Action is not retried/);
+  c.close();
+  ok("an early event is forwarded and its job is not retried after worker loss");
+}
+
+// after the last attempt the job fails and names the attempts
+{
+  const c = await client();
+  submit(c, 2, "p4", 60, enc.encode("doomed"));
+  // the job waits for a worker; each one takes it and disappears
+  for (let i = 0; i < 3; i++) {
+    const w = await worker("p4");
+    parseRun(await w.next());
+    w.close();
+    await settle(50);
+  }
+  const { response } = (await resultOf(c));
+  assert.match(errorText(response), /the worker was lost while running the job \(3 attempts\)/);
+  c.close();
+  ok("a job fails after the last attempt, naming the attempts");
+}
+
+// a worker that does not answer within the lease is lost
+{
+  const silent = await worker("p5");
+  const c = await client();
+  submit(c, 3, "p5", 1, enc.encode("slow"));
+  parseRun(await silent.next());
+  const healthy = await worker("p5");
+  const run = parseRun(await healthy.next(30000));
+  done(healthy, run.id, enc.encode("done late"));
+  assert.equal(dec.decode((await resultOf(c)).response), "done late");
+  healthy.close(); c.close();
+  ok("a job whose worker hangs is run again when the lease runs out");
+}
+
+// fairness: one worker; A has three jobs queued when B submits one: B is served right after A's running job
+{
+  const w = await worker("fair");
+  const a = await client();
+  const b = await client();
+  submit(a, 0, "fair", 60, enc.encode("a0"));
+  const first = parseRun(await w.next());
+  assert.equal(dec.decode(first.request), "a0");
+  submit(a, 1, "fair", 60, enc.encode("a1"));
+  submit(a, 2, "fair", 60, enc.encode("a2"));
+  await settle(100);
+  submit(b, 0, "fair", 60, enc.encode("b0"));
+  await settle(100);
+  const served = [];
+  done(w, first.id, enc.encode("r"));
+  for (let i = 0; i < 3; i++) {
+    const run = parseRun(await w.next());
+    served.push(dec.decode(run.request));
+    done(w, run.id, enc.encode("r"));
+  }
+  assert.deepEqual(served, ["b0", "a1", "a2"]);
+  w.close(); a.close(); b.close();
+  ok("a connection with many jobs does not make another connection's job wait behind all of them");
+}
+
+// a connection that goes away: its waiting jobs are dropped and its running job is told to stop
+{
+  const w = await worker("gone");
+  const a = await client();
+  submit(a, 0, "gone", 60, enc.encode("running"));
+  parseRun(await w.next());
+  submit(a, 1, "gone", 60, enc.encode("waiting"));
+  await settle(100);
+  a.close();
+  const cancel = new Reader(await w.next());
+  assert.equal(cancel.text(), "cancel");
+  // the worker answers the stopped job; the dropped one is not handed out, the next connection's job is
+  const c = await client();
+  submit(c, 0, "gone", 60, enc.encode("next"));
+  done(w, 0, enc.encode("stopped"));
+  const run = parseRun(await w.next());
+  assert.equal(dec.decode(run.request), "next");
+  done(w, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w.close(); c.close();
+  ok("a connection that went away has its waiting jobs dropped and its running job cancelled");
+}
+
+// the client of a running job goes away and then the worker is lost: the job is not run again by another worker
+{
+  const w = await worker("orphan");
+  const a = await client();
+  submit(a, 0, "orphan", 60, enc.encode("orphaned"));
+  parseRun(await w.next());
+  a.close();
+  assert.equal(new Reader(await w.next()).text(), "cancel");
+  w.close();
+  await settle(200);
+  const w2 = await worker("orphan");
+  await assert.rejects(() => w2.next(700), /timed out/);
+  const c = await client();
+  submit(c, 0, "orphan", 60, enc.encode("live"));
+  const run = parseRun(await w2.next());
+  assert.equal(dec.decode(run.request), "live");
+  done(w2, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w2.close(); c.close();
+  ok("a job whose client went away is not run again when its worker is lost");
+}
+
+// a job that waits is told why
+{
+  const w = await worker("why");
+  const holder = await client();
+  const waiter = await client();
+  submit(holder, 0, "why", 60, enc.encode("holds"));
+  const held = parseRun(await w.next());
+  submit(waiter, 0, "why", 60, enc.encode("waits"));
+  const report = new Reader(await waiter.next(5000));
+  assert.equal(report.text(), "waiting");
+  assert.equal(report.text(), "why");
+  assert.deepEqual([report.nat(), report.nat(), report.nat(), report.nat()], [1, 1, 1, 0]);
+  done(w, held.id, enc.encode("x"));
+  const run = parseRun(await w.next());
+  done(w, run.id, enc.encode("y"));
+  w.close(); holder.close(); waiter.close();
+  ok("a job that waits is told why");
+}
+
+// authentication: the token of the role is needed, a client token does not make a worker and the other way round
+{
+  const rejection = async (c) => {
+    const r = new Reader(await c.next());
+    assert.equal(r.text(), "rejected");
+    return r.text();
+  };
+  const noToken = await connect(secured.port);
+  noToken.send(concat([text("hello-client"), text("")]));
+  assert.match(await rejection(noToken), /unauthorized: the client token/);
+  const workerAsClient = await connect(secured.port);
+  workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
+  assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
+  assert.match(await rejection(await worker("p", 4, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 4, secured.port, "client-secret")), /unauthorized: the worker token/);
+  // the right tokens work together
+  const w = await worker("sec", 4, secured.port, "worker-secret");
+  const c = await client(secured.port, "ci-secret");
+  submit(c, 0, "sec", 60, enc.encode("secured"));
+  const run = parseRun(await w.next());
+  done(w, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w.close(); c.close();
+  ok("tokens are required, of the right role, and then the broker works");
+}
+
+// Destroying the container disconnects its clients. A fresh incarnation has no live worker or queued
+// job; in particular an old job whose client survived cannot silently reappear in the fresh broker.
+{
+  const workerBefore = await worker("lifecycle");
+  const clientBefore = await client();
+  submit(clientBefore, 77, "lifecycle", 60, enc.encode("must-not-be-restored"));
+  assert.equal(dec.decode(parseRun(await workerBefore.next()).request), "must-not-be-restored");
+  const beforeResponse = await fetch(`http://127.0.0.1:${port}/health`);
+  const before = await beforeResponse.json();
+  assert.equal(before.status, "ready");
+  const stop = await fetch(`http://127.0.0.1:${port}/__spike/stop`, { method: "POST" });
+  assert.equal(stop.status, 200, await stop.text());
+  assert.equal(await clientBefore.next(30000), null);
+  assert.equal(await workerBefore.next(30000), null);
+
+  let after;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) });
+      const body = await response.json();
+      if (response.ok) { after = body; break; }
+    } catch { /* the old container is still stopping or the new one is starting */ }
+  }
+  assert.ok(after, "the container did not restart");
+  assert.notEqual(after.incarnation, before.incarnation);
+  const replacement = await worker("lifecycle");
+  const fresh = await client();
+  submit(fresh, 78, "lifecycle", 60, enc.encode("fresh-job"));
+  const run = parseRun(await replacement.next());
+  assert.equal(dec.decode(run.request), "fresh-job");
+  done(replacement, run.id, enc.encode("new-result"));
+  assert.equal(dec.decode((await resultOf(fresh)).response), "new-result");
+  replacement.close(); fresh.close();
+  ok("container loss disconnects clients and a restart has a fresh incarnation with no restored jobs");
+}
+} finally {
+  await Promise.all([stop(), secured?.stop()]);
+}
+console.log("MINIFLARE CONTAINER BROKER PROTOCOL OK");
