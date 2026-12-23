@@ -115,7 +115,7 @@ cantor.tests.worker = do
     wrongFileInput = catch do
       cantor.test.exec store ["/usr/bin/true"] [("p/in", cantor.ResolvedArtifact.ResolvedArtifact (cantor.Digest.withMarker 2 inD) cantor.ArtifactForm.RegularFile)] [] [] 30
     sparse = cantor.test.exec store ["/bin/sh", "-c", "test ! -e undeclared.txt && test ! -e private && cat p/in.txt"] [("p/in.txt", cantor.test.artifact inD)] [] [] 30
-    census = cantor.test.exec store ["/bin/sh", "-c", ": > p/nested/out.txt; find . -print | sort > census.txt"] [("p/source.txt", cantor.test.artifact inD), ("p/generated.txt", cantor.test.artifact inD)] ["p/nested/out.txt", "census.txt"] [] 30
+    census = cantor.test.exec store ["/bin/sh", "-c", ": > p/nested/out.txt; : > census.txt; find . -print | sort > census.txt"] [("p/source.txt", cantor.test.artifact inD), ("p/generated.txt", cantor.test.artifact inD)] ["p/nested/out.txt", "census.txt"] [] 30
     censusOk = match census with
       cantor.ActionResult.ActionResult 0 outputs _ _ ->
         found = List.find (cases (path, _) -> path == "census.txt") outputs

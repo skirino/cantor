@@ -27,7 +27,7 @@ treePart =
 census =
   cantor.Target.new (Label "//p:census") []
     (ActionSpec
-      ["/bin/sh", "-c", ": > p/nested/out.txt; find . -print | sort > p/census.txt"]
+      ["/bin/sh", "-c", ": > p/nested/out.txt; : > p/census.txt; find . -print | sort > p/census.txt"]
       [SourceRef "p/shared/source.txt", OutputRef (Label "//p:generated") "shared/generated.txt"]
       [fileDeclaration "census.txt", fileDeclaration "nested/out.txt"] [] cantor.platform false 60)
     ["census.txt", "nested/out.txt"] None ()
