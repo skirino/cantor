@@ -1291,10 +1291,12 @@ cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath de
                 Right (identity, _) -> Some identity
                 Left _ -> None
               _ -> None
-            (exitCode, failure) = cantor.containment.readExit directory
+            -- Liveness first, then the exit record: the recovery service reaps a supervisor as soon as it
+            -- sees the record, so reading them the other way round can report a finished Action as lost.
             disappeared = match supervisorNow with
               Some identity -> not (cantor.containment.matches helper identity)
               None -> false
+            (exitCode, failure) = cantor.containment.readExit directory
             malformedReady = Optional.isSome readyNow && Optional.isNone supervisorNow
             readyExpired = Optional.isNone readyNow && loops >= 400
             terminal code grace =
@@ -1304,11 +1306,17 @@ cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath de
             match cantor.containment.prelaunchCode deadline cancel with
               Some code -> terminal code 0
               None ->
-                if malformedReady || readyExpired || Optional.isSome failure then terminal 1 0
+                -- without a reason these look like the command itself exiting with 1 and no output
+                lost reason =
+                  cantor.fs.writeAtomic (directory ++ "/launch-problem") (Text.toUtf8 (reason ++ "\n"))
+                  terminal 1 0
+                if malformedReady then lost "cantor containment: the supervisor wrote a malformed ready record"
+                else if readyExpired then lost "cantor containment: the Action's supervisor did not become ready"
+                else if Optional.isSome failure then lost (Optional.getOrElse "" failure)
                 else match exitCode with
                   Some code -> terminal code 1000000
                   None ->
-                    if disappeared then terminal 1 0
+                    if disappeared then lost "cantor containment: the supervisor disappeared without an exit record"
                     else
                       IO.concurrent.sleepMicroseconds 50000
                       wait readyNow supervisorNow (loops + 1)
@@ -1321,7 +1329,7 @@ cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath de
               readOutput path = if FilePath.exists (FilePath path) then FilePath.readFile (FilePath path) else Bytes.empty
               outputDirectory = cantor.containment.outputDirectory directory
               out = readOutput (outputDirectory ++ "/stdout")
-              err = readOutput (outputDirectory ++ "/stderr")
+              err = readOutput (outputDirectory ++ "/stderr") Bytes.++ readOutput (directory ++ "/launch-problem")
               finalCode = selected code
               cantor.containment.discardRegistration directory
               cantor.ProcOutcome.ProcOutcome finalCode (if finalCode == code then out else Bytes.empty) (if finalCode == code then err else Bytes.empty)
