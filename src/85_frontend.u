@@ -133,9 +133,9 @@ cantor.frontend.parseHash out =
       if Text.size rest >= 4 then Some ("#" ++ rest) else None
   List.head (List.flatMap (l -> List.filterMap hashOf (Text.words l)) after)
 
--- Pins may be written in full or abbreviated: they agree if one is a prefix of the other.
+-- Namespace hashes are exact identities: an abbreviated pin is not an alternative spelling.
 cantor.frontend.hashesAgree : Text -> Text -> Boolean
-cantor.frontend.hashesAgree a b = Text.startsWith a b || Text.startsWith b a
+cantor.frontend.hashesAgree a b = a == b
 
 -- Concurrent UCM processes can contend for the process-local credentials lock before doing any work.
 -- Retry only that startup failure, with backoff; compilation errors and other IO failures keep their meaning.

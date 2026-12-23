@@ -19,7 +19,7 @@ The result of the investigation is in the [spike](../../development/spikes/rule-
 ## Behavior (in the frontend, before compiling `BUILD.u`)
 
 1. For each entry of `[libs]`, check whether `lib.<user>_<project>_<version>` exists in the codebase. If not, run `lib.install <release>` (obtaining is plan-side processing, not an Action). `lib.install` does nothing if the library is already installed, so it may be run every time.
-2. Read the namespace hash of the installed library with `history` and compare it with the record. If they differ, it is a usage error (`library <release> in the codebase has hash X, cantor.toml pins Y`).
+2. Read the complete namespace hash of the installed library with `history` and compare it for exact equality with the complete recorded hash. Prefix matching in either direction is forbidden: an abbreviated or otherwise different value is a usage error (`library <release> in the codebase has hash X, cantor.toml pins Y`).
 3. Do not compile unless the comparison passes. UCM does not detect a mismatch (spike), so this is the only check.
 4. To update a version, the user rewrites the entry in `cantor.toml` (the new hash is shown by the error message after the first `lib.install`).
 

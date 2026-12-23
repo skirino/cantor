@@ -168,7 +168,10 @@ cantor.tests.libpins = do
   , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
   , check "the hash is read from the history output (with colors)" (optIs "#ugkffbq8v0" (cantor.frontend.parseHash transcript))
   , check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
-  , check "full and abbreviated hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff" && not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#other"))
+  , check "identical complete namespace hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkffbq8v0")
+  , check "an abbreviated expected namespace hash is rejected" (not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff"))
+  , check "an expected namespace hash longer than the installed hash is rejected" (not (cantor.frontend.hashesAgree "#ugkff" "#ugkffbq8v0"))
+  , check "a different complete namespace hash is rejected" (not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#zzzzzzzzzz"))
   ]
 
 -- Sharing definitions between packages (EXPORTS.u and `-- cantor-import:`).
