@@ -1,6 +1,6 @@
 # Spike: discovery and the engine with thousands of targets
 
-Issue: cantor-3oin (a gap found by the Rust spike, [rust-per-invocation-actions.md](rust-per-invocation-actions.md)). Script: `scripts/bench/many_targets.sh [N ...]` (`BENCH_JOBS`, default 8).
+Issue: cantor-3oin (a gap found by the Rust spike, [rust-per-invocation-actions.md](rust-per-invocation-actions.md)). Script: `tools/bench/many_targets.sh [N ...]` (`BENCH_JOBS`, default 8).
 
 Setup: one discovery process returns N trivial `cantor.command` targets as N/10 chains of 10 (each reads the previous output), plus one target that depends on the chain ends (564 KB of JSON for N=2000; the tool itself takes 2 s in Python). Measured on a development laptop (macOS arm64), local pool, an empty store; peak memory is the resident set of the `cantor` process.
 
@@ -22,7 +22,7 @@ A real workspace (the 200-600 units of a Rust workspace with registry crates) is
 
 ## One target out of many packages
 
-`scripts/bench/one_of_many.sh`: N independent packages (one `BUILD.u` and one target each), an empty store, `-j 4`.
+`tools/bench/one_of_many.sh`: N independent packages (one `BUILD.u` and one target each), an empty store, `-j 4`.
 
 | N | build one target | build all N targets |
 | --- | --- | --- |

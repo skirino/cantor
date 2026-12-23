@@ -1,6 +1,6 @@
 # Client-side I/O against a remote store (cantor-4kz)
 
-Question: where does the build tool wait for the remote object store one request at a time, and what does bounded concurrency gain? Measured with `scripts/bench/remote_io.sh <latency ms>`: a test S3 server that delays every request, one target whose output is a tree of 200 files and 40 independent small targets; a first build (runs everything, uploads), a second build with an empty local store (everything comes from the bucket), a third build (the local store has everything: the fixed cost of the tool). macOS arm64, one machine.
+Question: where does the build tool wait for the remote object store one request at a time, and what does bounded concurrency gain? Measured with `tools/bench/remote_io.sh <latency ms>`: a test S3 server that delays every request, one target whose output is a tree of 200 files and 40 independent small targets; a first build (runs everything, uploads), a second build with an empty local store (everything comes from the bucket), a third build (the local store has everything: the fixed cost of the tool). macOS arm64, one machine.
 
 ## Where the requests were serial
 
@@ -65,7 +65,7 @@ The restoration phase combines the Action Cache completeness `HEAD`s and the dow
 
 ```sh
 BENCH_TREE_FILES=2000 BENCH_MANY_TARGETS=0 BENCH_JOBS=1 CANTOR_IO_JOBS=8 \
-  CANTOR_TREE_PACKS=0 caffeinate -i scripts/bench/remote_io.sh 60
+  CANTOR_TREE_PACKS=0 caffeinate -i tools/bench/remote_io.sh 60
 # Repeat with CANTOR_TREE_PACKS=1.
 ```
 
@@ -80,16 +80,16 @@ The `//rust:toolchain` target from `test/e2e/rust-hello` was also built against 
 
 The first phase includes downloading two upstream Rust archives and extracting/installing them, so its wall time is not a controlled store-only comparison. `/usr/bin/time -l` reported maximum RSS for the build invocation of 1.61 GB versus 1.94 GB in that phase (packs off/on), and 1.49 GB versus 1.03 GB for empty-local restoration. This RSS is a coarse invocation-level figure, not an isolated per-worker measurement. Both warm-local builds made two requests, unrelated to pack materialization. The real gain here is the large reduction in billable/rate-limited object operations; it does not justify a throughput claim from the one-run wall times.
 
-Whole trees, large/small directory subpaths, file promotion, old-format fallback and workers with empty independent local stores are checked by `scripts/test/remote_tree_pack_test.sh`. The v1 whole-pack representation still holds a pack and decoded members in memory and rewrites the full pack after a change; streaming or bounded chunks are follow-up cantor-qbpj.
+Whole trees, large/small directory subpaths, file promotion, old-format fallback and workers with empty independent local stores are checked by `tools/test/remote_tree_pack_test.sh`. The v1 whole-pack representation still holds a pack and decoded members in memory and rewrites the full pack after a change; streaming or bounded chunks are follow-up cantor-qbpj.
 
 ### Store-only Rust tree measurements (cantor-qbpj)
 
-`scripts/bench/tree_pack.sh` uses a prepared installed Rust toolchain, so archive fetching and installation do not contaminate either wall time or memory. It directly calls `tree.put` and `tree.get` against fresh local stores and one logging S3 test server. It checks that v1 and v2 produce the same ArtifactTree digest, bytewise-compares both restored trees, and then performs a one-byte same-length edit to count reused versus replaced v2 chunks. `/usr/bin/time` supplies peak RSS for each invocation; request deltas and chunk PUTs come from the server log.
+`tools/bench/tree_pack.sh` uses a prepared installed Rust toolchain, so archive fetching and installation do not contaminate either wall time or memory. It directly calls `tree.put` and `tree.get` against fresh local stores and one logging S3 test server. It checks that v1 and v2 produce the same ArtifactTree digest, bytewise-compares both restored trees, and then performs a one-byte same-length edit to count reused versus replaced v2 chunks. `/usr/bin/time` supplies peak RSS for each invocation; request deltas and chunk PUTs come from the server log.
 
 ```sh
 BENCH_TREE_DIR=/path/to/rust-1.100.1/toolchain \
   CANTOR_TREE_PACK_CHUNK_BYTES=16777216 CANTOR_IO_JOBS=1 \
-  scripts/bench/tree_pack.sh | tee /private/var/folders/zp/fb8y_ggd4d7971fpk1bv7_600000gp/T/opencode/rust-tree-pack-bench.txt
+  tools/bench/tree_pack.sh | tee /private/var/folders/zp/fb8y_ggd4d7971fpk1bv7_600000gp/T/opencode/rust-tree-pack-bench.txt
 ```
 
 The driver also accepts `BENCH_LATENCY_MS` and prints its full reproduction command and the fixture's entry count/content bytes on exit. This is a Linux/macOS developer benchmark, not part of the CI suite.

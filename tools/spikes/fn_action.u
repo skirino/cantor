@@ -1,0 +1,57 @@
+use lib.base
+
+-- Functions that the cantor-worker bundle does not contain (they exist only in the scratch codebase that
+-- publishes them): tools/spikes/fn_action.sh publishes them and runs them in the worker process.
+spike.upper : Map Text Bytes -> Either Text (Map Text Bytes)
+spike.upper inputs = match Map.get "in" inputs with
+  None -> Left "missing input: in"
+  Some bytes -> match catch do Text.fromUtf8 bytes with
+    Left _ -> Left "input is not UTF-8"
+    Right text ->
+      lines = List.map Text.toUppercase (Text.split ?\n text)
+      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+
+-- uses Map
+spike.words : Map Text Bytes -> Either Text (Map Text Bytes)
+spike.words inputs = match Map.get "in" inputs with
+  None -> Left "missing input: in"
+  Some bytes -> match catch do Text.fromUtf8 bytes with
+    Left _ -> Left "input is not UTF-8"
+    Right t ->
+      ws = List.filter (w -> w != "") (Text.split ?\s (replaceAll "\n" " " t))
+      counts = List.foldLeft (m w -> Map.insert w (Optional.getOrElse 0 (Map.get w m) + 1) m) Map.empty ws
+      lines = List.map (cases (w, n) -> w ++ " " ++ Nat.toText n) (Map.toList counts)
+      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+
+-- uses @unison/json
+spike.keys : Map Text Bytes -> Either Text (Map Text Bytes)
+spike.keys inputs = match Map.get "in" inputs with
+  None -> Left "missing input: in"
+  Some bytes -> match catch do Text.fromUtf8 bytes with
+    Left _ -> Left "input is not UTF-8"
+    Right text ->
+      lines = match lib.unison_json_1_4_2.core.Json.tryFromText text with
+        Right (lib.unison_json_1_4_2.core.Json.Object fields) -> List.map (cases (k, _) -> k) fields
+        _ -> ["<not an object>"]
+      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+
+-- Publishes one function into the store of $SPIKE_STORE; prints the digest.
+spike.publish : Text -> '{IO, Exception} Text
+spike.publish name = do
+  root = match IO.getEnv.impl "SPIKE_STORE" with
+    Right r -> r
+    Left _ -> cantor.fail "SPIKE_STORE is not set"
+  store = cantor.Store.open root
+  d = if name == "upper" then cantor.fn.publish store spike.upper
+      else if name == "words" then cantor.fn.publish store spike.words
+      else cantor.fn.publish store spike.keys
+  cantor.Digest.toHex d
+
+spike.publishUpper : '{IO, Exception} Text
+spike.publishUpper = spike.publish "upper"
+
+spike.publishWords : '{IO, Exception} Text
+spike.publishWords = spike.publish "words"
+
+spike.publishKeys : '{IO, Exception} Text
+spike.publishKeys = spike.publish "keys"

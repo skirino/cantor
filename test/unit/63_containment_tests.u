@@ -134,7 +134,7 @@ cantor.test.containmentCancelCase helper storeRoot fixture mode =
     Left _ -> false
     Right value -> cantor.test.containmentAssess helper (if started then 143 else 999) value
 
--- Invoked only by scripts/test/containment_death_test.py. The external coordinator needs to outlive
+-- Invoked only by tools/test/containment_death_test.py. The external coordinator needs to outlive
 -- this worker so it can observe recovery after killing the process that owns the registration.
 cantor.test.containmentDeathDriver : '{IO, Exception} [Result]
 cantor.test.containmentDeathDriver = do

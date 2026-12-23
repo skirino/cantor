@@ -44,7 +44,7 @@ The [glossary](docs/spec/glossary.md) has the main terms with links to their aut
 
 - [design](docs/design/README.md): how to realise the spec (API shapes, types, backend candidates). It is examined after the spec is settled
 - [Implementation status](docs/development/status.md): what works, what is not implemented, and what is simplified
-- [Development workflow](docs/development/dev-workflow.md): test and build with `scripts/dev.sh`
+- [Development workflow](docs/development/dev-workflow.md): test and build with `tools/dev.sh`
 - [Development plan](docs/development/plan.md)
 - [Verification plan](docs/development/verification.md)
 - [Pain points felt with Bazel / Pants](docs/background/bazel-and-pants.md)

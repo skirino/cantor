@@ -2,7 +2,7 @@ use lib.base
 use lib.unison_json_1_4_2.core Json
 
 -- JSON of the output of external rule processes (docs/spec/language-rules/external-rule-process.md). The
--- document is parsed by @unison/json (the pinned release is in scripts/dev.sh) into its own `Json` type,
+-- document is parsed by @unison/json (the pinned release is in tools/dev.sh) into its own `Json` type,
 -- and the strictness that the protocol wants is checked on top of it: numbers are non-negative integers
 -- only (versions, timeouts), duplicate object keys are errors, and so are leading zeros and characters after
 -- the value. (@unison/json itself accepts those, and a trailing comma in an array, which stays accepted.)

@@ -4,12 +4,12 @@ Corresponding spec: [Pinning the cantor-build version](../../spec/build-sources/
 
 Requirement satisfied: a user can use cantor without the development scripts; a repository can require the cantor-build version it needs; the UCM version follows the cantor-build version.
 
-## Archive (`scripts/package.sh`)
+## Archive (`tools/package.sh`)
 
 `dist/cantor-<version>-<os>-<arch>.tar.gz`:
 
 ```text
-cantor-<version>/bin/cantor          the launcher (scripts/cantor-launcher.sh)
+cantor-<version>/bin/cantor          the launcher (tools/cantor-launcher.sh)
 cantor-<version>/libexec/            cantor-bin, cantor-engine, cantor-broker, cantor-worker (Unison bundles)
 cantor-<version>/lib/*.u             the library sources (their content is part of the BUILD.u bundle cache key)
 cantor-<version>/share/codebase/     the UCM codebase with the cantor definitions (the frontend codebase)
@@ -42,7 +42,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 3. on first use copies `share/codebase` to `${XDG_CACHE_HOME:-~/.cache}/cantor/<version>/codebase`, a writable codebase for the frontend (library installs go there; see [rule-libraries](rule-libraries.md));
 4. sets `CANTOR_WORKER_BIN`, `CANTOR_LIB_DIR` and `CANTOR_FRONTEND_CODEBASE` unless the caller set them.
 
-`scripts/package.sh` takes the release from `scripts/dev.sh`'s `.ucm-release` sidecar for the exact bundles being packaged. `scripts/dev.sh` validates and captures the token during `build`, includes it in the build stamp so a UCM change rebuilds the bundles, exports it to unit tests, and writes it to `<dev>/bin/.ucm-release`. The development launcher and integration scripts read this file; no execution-time UCM discovery supplies runtime identity. A missing sidecar or variable does not prevent non-Function builds and tests.
+`tools/package.sh` takes the release from `tools/dev.sh`'s `.ucm-release` sidecar for the exact bundles being packaged. `tools/dev.sh` validates and captures the token during `build`, includes it in the build stamp so a UCM change rebuilds the bundles, exports it to unit tests, and writes it to `<dev>/bin/.ucm-release`. The development launcher and integration scripts read this file; no execution-time UCM discovery supplies runtime identity. A missing sidecar or variable does not prevent non-Function builds and tests.
 
 ## The pin
 
@@ -50,7 +50,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## Checks
 
-`scripts/test/package_test.sh` (part of `scripts/ci.sh`): packages, unpacks into an empty place, runs the e2e case `hello-basic` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
+`tools/test/package_test.sh` (part of `tools/ci.sh`): packages, unpacks into an empty place, runs the e2e case `hello-basic` with the packaged `cantor` (`CANTOR_E2E_BIN`), checks that the frontend codebase was prepared in an empty cache, a wrong version pin, and a wrong UCM version.
 
 ## Not done
 
@@ -68,6 +68,6 @@ When a repository pins another version (`version = "x"` in the `cantor.toml` of 
 
 `CANTOR_NO_FETCH=1` also turns the lookup off for a build tool that must run as it is. The development layout (binaries side by side) never fetches.
 
-**Publishing.** `scripts/package.sh` writes `dist/cantor-<version>-<os>-<arch>.tar.gz` and the `.sha256` file next to it (checked by `scripts/test/package_test.sh`). Publishing is putting those two files, for every platform, under one URL prefix that users set as `CANTOR_DIST_URL`: a GitHub release (`gh release upload v<version> dist/*`), a public R2 or S3 bucket (`aws s3 cp dist/ s3://bucket/cantor/ --recursive`, and the bucket of `scripts/deploy/cloudflare/` can serve it), or any static host. There is no official place yet: the repository has no remote, so the choice is left to whoever distributes cantor. Tested without a network by `scripts/test/launcher_test.sh` (a `file://` source, a cache hit, a wrong checksum, no source).
+**Publishing.** `tools/package.sh` writes `dist/cantor-<version>-<os>-<arch>.tar.gz` and the `.sha256` file next to it (checked by `tools/test/package_test.sh`). Publishing is putting those two files, for every platform, under one URL prefix that users set as `CANTOR_DIST_URL`: a GitHub release (`gh release upload v<version> dist/*`), a public R2 or S3 bucket (`aws s3 cp dist/ s3://bucket/cantor/ --recursive`, and the bucket of `tools/deploy/cloudflare/` can serve it), or any static host. There is no official place yet: the repository has no remote, so the choice is left to whoever distributes cantor. Tested without a network by `tools/test/launcher_test.sh` (a `file://` source, a cache hit, a wrong checksum, no source).
 
 Not done: signatures (the checksum travels with the archive, so it guards against a corrupt download, not against a compromised host: pin the checksum in the repository or sign the files when that matters), a download progress display, an automatic `latest`.

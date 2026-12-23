@@ -1,12 +1,12 @@
 # e2e: tests that actually run builds
 
-The real executables (`cantor`, `cantor-worker`) are run against a tree of files placed as ordinary files, and the results are checked. Run with `scripts/test/e2e.sh`.
+The real executables (`cantor`, `cantor-worker`) are run against a tree of files placed as ordinary files, and the results are checked. Run with `tools/test/e2e.sh`.
 
 ```text
-scripts/test/e2e.sh              run all cases
-scripts/test/e2e.sh hello-basic  run only the specified case
-E2E_JOBS=N scripts/test/e2e.sh   run N cases at the same time (default 4; 1 = one after the other, in order)
-UPDATE=1 scripts/test/e2e.sh     rewrite expect.out with the actual output (always review the diff)
+tools/test/e2e.sh              run all cases
+tools/test/e2e.sh hello-basic  run only the specified case
+E2E_JOBS=N tools/test/e2e.sh   run N cases at the same time (default 4; 1 = one after the other, in order)
+UPDATE=1 tools/test/e2e.sh     rewrite expect.out with the actual output (always review the diff)
 ```
 
 ## Layout
@@ -36,7 +36,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 ## Adding a case
 
 1. Create `test/e2e/<new case>/01-<name>/` and place `tree/` and `command` in it.
-2. Create `expect.out` with `UPDATE=1 scripts/test/e2e.sh <new case>`.
+2. Create `expect.out` with `UPDATE=1 tools/test/e2e.sh <new case>`.
 3. Check by eye that the created `expect.out` is the intended result, then commit.
 
 ## List of cases
@@ -53,7 +53,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `hello-subpaths` | Part of a tree (a file) as an input. A change to an unrelated part of the tree leaves the consumer cached. A missing subpath is an error |
 | `hello-snapshot` | A symlink inside the repository is followed. A symlink pointing outside the repository is an error |
 | `libs-pin` | `[libs]` in `cantor.toml` (a Share release and the namespace hash). A hash mismatch, an abbreviated hash, and a specification that is not a release are errors before compile. Its additional JSON release is installed only in a case-private codebase (needs network access to Share) |
-| `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it; the Action works in the fixed directory `/sandbox`. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `scripts/linux-worker/build.sh`) |
+| `hello-linux` | With `--platform linux-arm64`, a container worker on macOS runs it; the Action works in the fixed directory `/sandbox`. The OS is read-only, the worker's own files are not visible, the network is loopback only (needs `CANTOR_E2E_LINUX` and the image built by `tools/linux-worker/build.sh`) |
 | `hello-providers` | rule = ordinary function that returns `Target P`; a rule reads the typed information of another at plan time (into its command); an input that is an output of another target gives the dependency; a wrong type is a compile error |
 | `hello-discovery` | BUILD.u reads a directory with `cantor.Build` and generates targets. Adding, editing, and deleting (`remove`) an input invalidates instantiation |
 | `hello-expansion` | An expansion point adds targets from the content of a generated file. A request for an undefined label is decided after expansion |

@@ -24,7 +24,7 @@ The discovery result carries a read set: `ws/cargo-metadata.json` and the `src/`
 
 Why `$(cat flags.txt)` and not dynamic expansion: cargo's build-script protocol lets the script decide arguments of the *later* rustc call. With a shell substitution at Action time the target graph stays static and the flags stay a cached output of the run Action. This covers `cargo:rustc-cfg`; `cargo:rustc-link-lib`, `rustc-link-search`, `rustc-env` and `rerun-if-*` work the same way (more lines into files). A rule that needs the build script to decide *which inputs exist* (for example it generates source files that the next unit lists) would need dynamic expansion (gap 2).
 
-The case's steps (`CANTOR_E2E_SLOW=1 scripts/test/e2e.sh rust-workspace`, needs the network):
+The case's steps (`CANTOR_E2E_SLOW=1 tools/test/e2e.sh rust-workspace`, needs the network):
 
 1. `01-build-all`: everything runs (toolchain archives, units, run). The output of the binary is checked (it uses the proc-macro, `OUT_DIR`, the build-script cfg and the util library).
 2. `02-same-again`: all cached, discovery cached.

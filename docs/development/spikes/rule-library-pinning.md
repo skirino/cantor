@@ -13,7 +13,7 @@ Issue: cantor-dr5. UCM release/2.0.2 (2026-11-22), experiments on 2026-12-17 in 
 | Is there a content hash per library? | Yes. `history lib.<name>` prints the namespace hash (`#ugkffbq8v0` for base 3.0.0, `#5tjrabn4e5` for base 8.2.1). It is content-addressed: the same release gives the same hash, and a new branch of the project keeps it. |
 | Where does UCM keep the pin? | Only in the codebase (`<codebase>/.unison/`, a SQLite database), inside the project branch. UCM writes nothing into the repository: there is no lock file. |
 | What happens on a mismatch? | UCM never checks. If the library in the branch differs from what a team member expects, UCM compiles against whatever is there. Detecting a mismatch is up to the build tool. |
-| `lib.install @unison/base` without a release | Installs the library under the short name `lib.base` (this is what `scripts/dev.sh` does for its template codebase). Version unknown: not a pin. |
+| `lib.install @unison/base` without a release | Installs the library under the short name `lib.base` (this is what `tools/dev.sh` does for its template codebase). Version unknown: not a pin. |
 
 ## Consequences for cantor-build
 

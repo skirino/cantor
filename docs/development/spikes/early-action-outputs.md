@@ -5,7 +5,7 @@ exits, using Rust metadata compilation as the example?
 
 ## Result
 
-Yes at the scheduling boundary. `scripts/spikes/early_output.sh` is a standalone scheduler/protocol
+Yes at the scheduling boundary. `tools/spikes/early_output.sh` is a standalone scheduler/protocol
 spike, not a cantor engine integration or a production Rust rule. It starts one logical producer
 with one `rustc --crate-type rlib --emit=metadata=liba.rmeta,link=liba.rlib` invocation. A publisher
 observes stable metadata, hashes it, copies it to a digest-addressed object, and publishes a ready
@@ -26,7 +26,7 @@ source sandbox pathname, selects the object consumed by the dependent.
 Run:
 
 ```sh
-scripts/spikes/early_output.sh
+tools/spikes/early_output.sh
 ```
 
 It requires `rustc`, `python3`, and `sha256sum`, and exits 77 without running when a required tool is

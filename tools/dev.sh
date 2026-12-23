@@ -1,0 +1,361 @@
+#!/usr/bin/env bash
+# Dev workflow for the cantor-build Unison project.
+#   tools/dev.sh setup   create the dev codebase (once)
+#   tools/dev.sh reset   delete and recreate the dev codebase (src/*.u is the source of truth)
+#   tools/dev.sh sync    load src/*.u, then test/unit/*.u, into the codebase (CANTOR_NO_TESTS=1: src/ only)
+#   tools/dev.sh test    sync, then run all tests (cantor.tests.*)
+#   tools/dev.sh build   sync, then bundle cantor and cantor-worker into .cantor-dev/bin
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
+CB="$DEV/codebase"
+PROJECT="cantor"
+BRANCH="main"
+
+# ucm comes from mise (mise.toml pins the Unison version).
+if command -v ucm >/dev/null 2>&1; then
+  UCM=(ucm)
+else
+  UCM=(mise exec -- ucm)
+fi
+
+# Capture the runtime identity at build time; workers must not rediscover UCM from PATH when they execute.
+ucm_release() {
+  local release
+  release="$("${UCM[@]}" version 2>/dev/null | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+  case "$release" in
+    ""|*[[:space:],]*) echo "dev.sh: cannot determine a valid UCM release from '${UCM[*]} version'" >&2; return 1 ;;
+  esac
+  printf '%s\n' "$release"
+}
+
+write_ucm_release() {
+  printf '%s\n' "$CANTOR_UCM_RELEASE" > "$DEV/bin/.ucm-release.tmp.$$"
+  mv -f "$DEV/bin/.ucm-release.tmp.$$" "$DEV/bin/.ucm-release"
+}
+
+# Guard against hung transcripts (e.g. a test that blocks on a pipe) with the shared process-tree runner.
+source "$ROOT/tools/lib/proc.sh"
+
+strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+
+# Runs a transcript against the dev codebase; fails if UCM reports a failed stanza.
+run_transcript() {
+  local md="$1" cb="${2:-$CB}" rc=0 attempt=1
+  local out="${md%.md}.output.md"
+  local errfile="${md%.md}.stderr"
+  while true; do
+    # a stale output must never be taken for the result of this run (a killed or timed-out ucm writes nothing)
+    rm -f "$out"
+    rc=0
+    (cd "$ROOT" && run_limited "${CANTOR_TIMEOUT:-600}" "${UCM[@]}" -C "$cb" transcript.in-place "$md" >/dev/null 2>"$errfile") || rc=$?
+    if [ "$rc" -ne 0 ] && [ ! -s "$out" ] && [ "$attempt" -lt 20 ] && grep -q "Unable to acquire lock file:.*credentials.json.lock" "$errfile"; then
+      # Concurrent UCM processes can contend for this startup-only lock; do not retry a transcript failure.
+      sleep "$(awk -v n="$attempt" 'BEGIN { printf "%.2f", n * 0.25 }')"
+      attempt=$((attempt + 1))
+    else
+      break
+    fi
+  done
+  if [ ! -s "$out" ]; then
+    echo "ucm did not run the transcript $md (exit $rc$( [ "$rc" -eq 124 ] && echo ", timed out"))" >&2
+    strip_ansi < "$errfile" | tail -n 15 >&2
+    return 1
+  fi
+  if grep -q "The transcript failed" "$out"; then
+    strip_ansi < "$out" | sed -n '/The transcript failed/,$p' >&2
+    return 1
+  fi
+}
+
+# A codebase with the project created and @unison/base installed. Creating it needs the network and
+# takes a while, so it is kept (shared by all worktrees) and copied by setup/reset. It is keyed by the
+# UCM version; delete it to pick up a newer @unison/base.
+# The Share libraries of the codebase, pinned (the names in src/ refer to lib.unison_json_<version> with the
+# dots as underscores: change them together with JSON_RELEASE). The template is keyed by them too.
+BASE_RELEASE="8.2.2"
+JSON_RELEASE="1.4.2"
+
+template_dir() {
+  local v
+  v="$("${UCM[@]}" version 2>/dev/null | tr -c 'A-Za-z0-9.\n' '_' | head -1)"
+  echo "${CANTOR_DEV_TEMPLATE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-build/template-${v:-unknown}-base${BASE_RELEASE}-json${JSON_RELEASE}}"
+}
+
+make_template() {
+  local tpl="$1" tmp
+  tmp="$tpl.tmp.$$"
+  rm -rf "$tmp"; mkdir -p "$(dirname "$tpl")" "$tmp"
+  local CB="$tmp/codebase"
+  local md="$tmp/setup.md"
+  cat > "$md" <<EOT
+\`\`\`ucm
+scratch/main> project.create $PROJECT
+$PROJECT/$BRANCH> lib.install @unison/base/releases/$BASE_RELEASE
+$PROJECT/$BRANCH> lib.install @unison/json/releases/$JSON_RELEASE
+\`\`\`
+EOT
+  if run_transcript "$md"; then
+    rm -rf "$tpl"; mv "$tmp" "$tpl"
+  else
+    rm -rf "$tmp"; return 1
+  fi
+}
+
+cmd_setup() {
+  mkdir -p "$DEV"
+  if [ -d "$CB" ]; then echo "codebase exists: $CB"; return; fi
+  local tpl
+  tpl="$(template_dir)"
+  if [ ! -d "$tpl/codebase" ]; then make_template "$tpl"; fi
+  cp -R "$tpl/codebase" "$CB"
+  echo "created codebase: $CB"
+}
+
+# Snapshots of the codebase, keyed by the hash of the template and of the files loaded so far: a sync
+# restores the longest prefix that is cached and loads only the rest. The files are loaded in order, so a
+# snapshot after file k is exactly what a full load up to k would leave (a clean slate in content).
+# Checkpoints: every 8 files, after the last src file (that is what a package without tests needs) and at the end.
+SYNC_CACHE="${CANTOR_SYNC_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/sync}"
+SYNC_CACHE_KEEP="${CANTOR_SYNC_CACHE_KEEP:-40}"
+
+cmd_sync_load() {
+  [ -d "$CB" ] || cmd_setup
+  local tpl key
+  tpl="$(template_dir)"; key="$(basename "$tpl")"
+  # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
+  # definitions depend on. Load copies, so src/ is never touched.
+  rm -rf "$DEV/load"; mkdir -p "$DEV/load"
+  local files=("$ROOT"/src/*.u) nsrc=${#files[@]}
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
+  local n=${#files[@]} i
+  cp "${files[@]}" "$DEV/load/"
+  # hashes[k] = the key of the codebase after the first k files
+  local -a hashes=()
+  # (the "v2" salt retired the snapshots that an earlier dev.sh could have saved after a killed ucm)
+  hashes[0]="$(echo "$key v2" | sha256sum | cut -d' ' -f1)"
+  for ((i = 1; i <= n; i++)); do
+    hashes[i]="$( { echo "${hashes[i-1]}"; basename "${files[i-1]}"; cat "${files[i-1]}"; } | sha256sum | cut -d' ' -f1)"
+  done
+  mkdir -p "$SYNC_CACHE"
+  local start=0
+  for ((i = n; i >= 1; i--)); do
+    if [ -d "$SYNC_CACHE/${hashes[i]}" ]; then start=$i; break; fi
+  done
+  rm -rf "$CB"
+  if [ "$start" -gt 0 ]; then
+    cp -R "$SYNC_CACHE/${hashes[start]}" "$CB"
+    touch "$SYNC_CACHE/${hashes[start]}"
+    echo "sync: restored the snapshot after $start of $n files" >&2
+  else
+    cmd_setup >/dev/null
+  fi
+  local end md="$DEV/sync.md"
+  while [ "$start" -lt "$n" ]; do
+    end=$((start + 8)); end=$((end - end % 8))
+    if [ "$start" -lt "$nsrc" ] && [ "$end" -gt "$nsrc" ]; then end=$nsrc; fi
+    if [ "$end" -gt "$n" ]; then end=$n; fi
+    {
+      echo '```ucm'
+      for ((i = start; i < end; i++)); do
+        echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "${files[i]}")"
+        echo "$PROJECT/$BRANCH> update"
+      done
+      echo '```'
+    } > "$md"
+    if ! run_transcript "$md"; then
+      echo "sync failed in the files $((start + 1))..$end of $n (nothing is cached for them)" >&2
+      return 1
+    fi
+    # every `update` of the segment must have been applied: a snapshot is only saved for a complete segment
+    applied="$(strip_ansi < "${md%.md}.output.md" | grep -c '^ *Done\.$' || true)"
+    if [ "$applied" -ne $((end - start)) ]; then
+      echo "sync: $applied of $((end - start)) updates were applied in the files $((start + 1))..$end (nothing is cached for them)" >&2
+      return 1
+    fi
+    if [ ! -d "$SYNC_CACHE/${hashes[end]}" ]; then
+      rm -rf "$SYNC_CACHE/.tmp-$$"
+      cp -R "$CB" "$SYNC_CACHE/.tmp-$$"
+      rm -f "$SYNC_CACHE/.tmp-$$/.unison/v2/unison.lockfile"
+      mv "$SYNC_CACHE/.tmp-$$" "$SYNC_CACHE/${hashes[end]}"
+    fi
+    start=$end
+  done
+  # keep the newest snapshots only
+  (cd "$SYNC_CACHE" && ls -t | tail -n +$((SYNC_CACHE_KEEP + 1)) | xargs -r rm -rf)
+}
+
+# Rough seconds of the suites that are slow (measured); the others count 1. Only used to balance the jobs.
+suite_weight() {
+  case "$1" in
+    cantor.tests.brokerSharing) echo 17 ;;
+    cantor.tests.brokerFailures|cantor.tests.engineParallel) echo 9 ;;
+    cantor.tests.broker) echo 6 ;;
+    cantor.tests.sandbox|cantor.tests.worker|cantor.tests.brokerAuth) echo 3 ;;
+    *) echo 2 ;;
+  esac
+}
+
+# The suites run in CANTOR_TEST_JOBS (default 4) UCM processes at the same time, each on its own copy of
+# the codebase (UCM locks a codebase), and the suites are spread over the jobs by weight.
+cmd_test() {
+  cmd_build >/dev/null
+  export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+  export CANTOR_TEST_CONTAINMENT_FIXTURE="$DEV/test-bin/containment-fixture"
+  export CANTOR_TEST_FUNCTION_FIXTURE="$DEV/bin/cantor-function-fixture"
+  local jobs="${CANTOR_TEST_JOBS:-4}" t i best
+  local tests
+  tests=$(grep -ho '^cantor\.tests\.[A-Za-z0-9_.]*' "$ROOT"/test/unit/*.u | sort -u)
+  local -a load=() lists=()
+  for ((i = 0; i < jobs; i++)); do load[i]=0; lists[i]=""; done
+  # heaviest first, each to the job with the least load so far
+  for t in $(for t in $tests; do echo "$(suite_weight "$t") $t"; done | sort -rn | cut -d' ' -f2); do
+    best=0
+    for ((i = 1; i < jobs; i++)); do if [ "${load[i]}" -lt "${load[best]}" ]; then best=$i; fi; done
+    load[best]=$((load[best] + $(suite_weight "$t")))
+    lists[best]="${lists[best]} $t"
+  done
+  local pids=() failed=0
+  for ((i = 0; i < jobs; i++)); do
+    [ -n "${lists[i]}" ] || continue
+    local md="$DEV/test-$i.md" cb="$DEV/test-codebase-$i"
+    rm -rf "$cb"; cp -R "$CB" "$cb"; rm -f "$cb/.unison/v2/unison.lockfile"
+    {
+      echo '```ucm'
+      for t in ${lists[i]}; do echo "$PROJECT/$BRANCH> io.test $t"; done
+      echo '```'
+    } > "$md"
+    ( run_transcript "$md" "$cb" ) &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p" || failed=1; done
+  local out
+  for ((i = 0; i < jobs; i++)); do
+    out="$DEV/test-$i.output.md"
+    [ -f "$out" ] || continue
+    strip_ansi < "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
+    if strip_ansi < "$out" | grep -qE "✗|🚫"; then failed=1; fi
+    rm -rf "$DEV/test-codebase-$i"
+  done
+  if [ "$failed" -ne 0 ]; then
+    echo "TESTS FAILED" >&2
+    return 1
+  fi
+}
+
+# Loading every file into UCM takes a long time, so a stamp of the loaded files (and of whether the tests
+# are included) lets a sync of an unchanged tree be skipped; reset and a failed sync remove it.
+cmd_sync() {
+  local files=("$ROOT"/src/*.u) want stamp="$DEV/synced"
+  if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
+  want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-${CANTOR_NO_TESTS:-tests}"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ ! -e "$DEV/sync-failed" ] && [ -d "$CB" ]; then
+    return 0
+  fi
+  rm -f "$stamp"
+  # two syncs in one dev directory would overwrite each other's copies of the files and transcripts: take a lock
+  local lock="$DEV/sync.lock" waited=0
+  mkdir -p "$DEV"
+  until mkdir "$lock" 2>/dev/null; do
+    if [ -f "$lock/pid" ] && ! kill -0 "$(cat "$lock/pid")" 2>/dev/null; then rm -rf "$lock"; continue; fi
+    sleep 1; waited=$((waited + 1))
+    if [ "$waited" -ge 1800 ]; then echo "dev.sh: another sync holds $lock" >&2; return 1; fi
+  done
+  echo $$ > "$lock/pid"
+  # (another sync may have finished the same work while we waited)
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -d "$CB" ]; then rm -rf "$lock"; return 0; fi
+  local rc=0
+  cmd_sync_load || rc=$?
+  rm -rf "$lock"
+  [ "$rc" -eq 0 ] || return "$rc"
+  echo "$want" > "$stamp"
+}
+
+# Bundles shared by every dev directory: package.sh builds in a fresh one and reset forgets the stamp,
+# and both would otherwise bundle unchanged sources again.
+BUNDLE_CACHE="${CANTOR_BUNDLE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/bundles}"
+BUNDLE_CACHE_KEEP="${CANTOR_BUNDLE_CACHE_KEEP:-10}"
+
+# bundle <file in $DEV/bin> <entry point> <cache key>
+bundle() {
+  local name="$1" entry="$2" cached="$BUNDLE_CACHE/$3/$1" out="$DEV/bin/$1"
+  if [ -f "$cached" ]; then
+    cp "$cached" "$out.tmp.$$"
+    chmod +x "$out.tmp.$$"
+    mv -f "$out.tmp.$$" "$out"
+    touch "$BUNDLE_CACHE/$3"
+    echo "built: $out (cached bundle)"
+    return 0
+  fi
+  (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:$entry" "$out" >/dev/null)
+  mkdir -p "$BUNDLE_CACHE/$3"
+  cp "$out" "$cached.tmp.$$"
+  mv -f "$cached.tmp.$$" "$cached"
+  echo "built: $out"
+}
+
+# The bundles depend on src/*.u only (not on test/), on the UCM release and on the pinned libraries, and
+# `ucm bundle` takes about 40 s each, so a stamp lets the many scripts that call `dev.sh build` skip it.
+cmd_build() {
+  cmd_sync
+  CANTOR_UCM_RELEASE="$(ucm_release)"
+  export CANTOR_UCM_RELEASE
+  mkdir -p "$DEV/bin"
+  if [ "$(uname -s)" = Darwin ]; then
+    for helper in cantor-containment cantor-supervisor; do
+      source="$ROOT/tools/macos/proc_manage/${helper//-/_}.c"
+      output="$DEV/bin/$helper.tmp.$$"
+      libraries=()
+      [ "$helper" != cantor-containment ] || libraries=(-lbsm)
+      clang -Wall -Wextra -Werror -O2 "$source" "${libraries[@]}" -o "$output"
+      mv -f "$output" "$DEV/bin/$helper"
+    done
+    mkdir -p "$DEV/test-bin"
+    clang -Wall -Wextra -Werror -O2 "$ROOT/test/native/containment_fixture.c" -o "$DEV/test-bin/containment-fixture.tmp.$$"
+    mv -f "$DEV/test-bin/containment-fixture.tmp.$$" "$DEV/test-bin/containment-fixture"
+    clang -Wall -Wextra -Werror -O2 "$ROOT/test/native/containment_function_fixture.c" -o "$DEV/bin/cantor-function-fixture.tmp.$$"
+    mv -f "$DEV/bin/cantor-function-fixture.tmp.$$" "$DEV/bin/cantor-function-fixture"
+  fi
+  # not rewritten when it is the same: scripts that run in parallel execute this file while they call build
+  if ! cmp -s "$ROOT/tools/cantor-launcher.sh" "$DEV/bin/cantor"; then
+    cp "$ROOT/tools/cantor-launcher.sh" "$DEV/bin/cantor"
+    chmod +x "$DEV/bin/cantor"
+  fi
+  local stamp="$DEV/bin/.built" want
+  want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)-ucm=$CANTOR_UCM_RELEASE"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
+    write_ucm_release
+    echo "built: $DEV/bin (up to date)"
+    return 0
+  fi
+  rm -f "$stamp"
+  local key
+  key="$(basename "$(template_dir)")-$(printf '%s' "$want" | sha256sum | cut -d' ' -f1)"
+  bundle cantor-bin cantor.main "$key"
+  if grep -q '^cantor\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    bundle cantor-broker cantor.broker.main "$key"
+  fi
+  if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    bundle cantor-worker cantor.worker.main "$key"
+  fi
+  (cd "$BUNDLE_CACHE" && ls -t | tail -n +$((BUNDLE_CACHE_KEEP + 1)) | xargs -r rm -rf)
+  write_ucm_release
+  echo "$want" > "$stamp"
+}
+
+cmd_reset() {
+  # The dev codebase is derived state (src/*.u is the source of truth); recreate it from scratch.
+  rm -f "$DEV/sync-failed" "$DEV/bin/.built" "$DEV/synced"
+  [ -n "$CB" ] && rm -rf "$CB"
+  cmd_setup
+}
+
+case "${1:-}" in
+  reset) cmd_reset ;;
+  setup) cmd_setup ;;
+  sync)  cmd_sync ;;
+  test)  cmd_test ;;
+  build) cmd_build ;;
+  *) echo "usage: $0 {setup|reset|sync|test|build}" >&2; exit 2 ;;
+esac

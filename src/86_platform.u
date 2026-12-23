@@ -52,7 +52,7 @@ cantor.platform.requireRunnable requested host =
     match missing with
       [] -> ()
       img +: _ ->
-        cantor.failUser ("no worker can run actions for platform " ++ requested ++ ": the image " ++ img ++ " is missing (build the Linux worker with scripts/linux-worker/build.sh)")
+        cantor.failUser ("no worker can run actions for platform " ++ requested ++ ": the image " ++ img ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")
   else cantor.platform.require requested host
 
 -- The base environment of the workers for `platform` as seen from this host.
@@ -61,7 +61,7 @@ cantor.platform.baseEnvironmentFor platform host =
   if cantor.container.route platform host then
     match cantor.container.imageId (cantor.container.baseImage()) with
       Some id -> id
-      None -> cantor.failUser "the Linux base image is missing (build the Linux worker with scripts/linux-worker/build.sh)"
+      None -> cantor.failUser "the Linux base image is missing (build the Linux worker with tools/linux-worker/build.sh)"
   else cantor.platform.baseEnvironment()
 
 -- The requested platform must be supported and runnable by a worker. Only a local worker of the

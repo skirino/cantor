@@ -635,7 +635,7 @@ single-owner retirement/death-proof procedure above, not as an ordinary retry af
 The installed archive extends its current layout with `libexec/cantor-engine`; `bin/cantor`,
 `libexec/cantor-bin`, `libexec/cantor-broker`, and `libexec/cantor-worker` retain their roles. The launcher
 selects the engine sibling from the same verified installation rather than `PATH`, and supplies the already
-validated UCM/runtime and frontend identities explicitly. Development `scripts/dev.sh build` and packaged
+validated UCM/runtime and frontend identities explicitly. Development `tools/dev.sh build` and packaged
 archives need the same side-by-side behavior. No system-wide service installation, root daemon, install-time
 repository registration, or resident UCM process is required.
 

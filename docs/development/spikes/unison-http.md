@@ -29,7 +29,7 @@ Its dependencies (under `lib.unison_http_16_1_0.lib`): `base` 7.13.1, `codec`, `
 ## WebSocket client
 
 - It works. The client request is made with an `http://` / `https://` URI (`ws://` and `wss://` are rejected as "Unsupported scheme"):
-  - `http://127.0.0.1:<port>/` against the broker on workerd (`scripts/test/miniflare-broker/`): the hello frame is answered with `welcome`.
+  - `http://127.0.0.1:<port>/` against the broker on workerd (`tools/test/miniflare-broker/`): the hello frame is answered with `welcome`.
   - `https://echo.websocket.org/` (that is `wss`): the handshake over TLS succeeded and the server's greeting came back. **wss, which `61_link.u` lacks, works.**
 - The API is ability based: `HttpWebSocket.webSocket request` gives a handle that is valid inside `WebSockets.runLocal`, which itself runs inside `HttpWebSocket.ioHandler` and `Threads.run`. cantor's `Link` keeps a socket across calls and threads (`connectLoop` of the worker, `Client` of the build tool), so the connection loops would have to run inside the handler scope. That is a refactor of `61_link.u` and the places that use `Out`/`Link` in `62_broker.u`, not a swap.
 - Our client's gaps that the library should cover (not tested one by one): `Sec-WebSocket-Accept` check, ping/pong, fragmented messages, close handshake.

@@ -1,6 +1,6 @@
 # Spike: Unison functions as Actions (cantor-olk)
 
-Question: can a pure typed Unison function, published by content address, run on a worker as an Action and be cached like any Action? Prototype: `src/57_fn.u` (publish, the Action form, the runner), the branch of `cantor.worker.executeCancellable` that runs the marker `cantor:fn`, `cantor-worker --run-fn` (one function on one file, in a process that lacks the function's code), `test/unit/61_fn_tests.u`, `scripts/spikes/fn_action.{u,sh}`.
+Question: can a pure typed Unison function, published by content address, run on a worker as an Action and be cached like any Action? Prototype: `src/57_fn.u` (publish, the Action form, the runner), the branch of `cantor.worker.executeCancellable` that runs the marker `cantor:fn`, `cantor-worker --run-fn` (one function on one file, in a process that lacks the function's code), `test/unit/61_fn_tests.u`, `tools/spikes/fn_action.{u,sh}`.
 
 ## What the prototype does
 

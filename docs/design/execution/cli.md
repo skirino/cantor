@@ -1,6 +1,6 @@
 # Commands and exit status (implementation)
 
-Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `src/99_cli.u`, `scripts/cantor-launcher.sh`. This is provisional (not final).
+Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `src/99_cli.u`, `tools/cantor-launcher.sh`. This is provisional (not final).
 
 The resident/non-resident session boundary, lifecycle protocol and output ownership are specified in
 [Resident engine and retained local execution](../planning/resident-engine.md). That design is not yet
@@ -133,11 +133,11 @@ entry-point metadata remains typed rule/adapter information; `query show` expose
 
 ## launcher
 
-The Unison runtime cannot specify the exit status of a process (an uncaught exception always ends with 1). Therefore `cantor` wraps the main program (`cantor-bin`) in a thin shell launcher (`scripts/cantor-launcher.sh`).
+The Unison runtime cannot specify the exit status of a process (an uncaught exception always ends with 1). Therefore `cantor` wraps the main program (`cantor-bin`) in a thin shell launcher (`tools/cantor-launcher.sh`).
 
 - The main program writes the exit status to the file pointed to by the environment variable `CANTOR_EXIT_FILE`. The launcher reads that file and exits with the same value.
 - If the file was not written (termination by a signal, or abnormal termination), the launcher returns 4 for termination by a signal (a status greater than 128), and otherwise returns the main program's exit status as it is.
-- In development, `scripts/dev.sh build` creates `.cantor-dev/bin/cantor` (the launcher) and `cantor-bin`.
+- In development, `tools/dev.sh build` creates `.cantor-dev/bin/cantor` (the launcher) and `cantor-bin`.
 
 ## Not implemented
 

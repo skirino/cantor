@@ -51,7 +51,7 @@ A cached second build reuses the fetch, environment, and validation results with
 
 - The version and checksums are pinned in `BUILD.u` (values obtained from `channel-rust-stable.toml`).
 - `cc` and similar tools used for linking `rustc` are the OS's (the base environment), and `PATH=/usr/bin:/bin` is declared and passed as an environment variable of the Action.
-- The archives to fetch are about 80 MB. This check is slow and needs the network, so the default e2e skips it (run it with `CANTOR_E2E_SLOW=1 scripts/test/e2e.sh rust-hello`).
+- The archives to fetch are about 80 MB. This check is slow and needs the network, so the default e2e skips it (run it with `CANTOR_E2E_SLOW=1 tools/test/e2e.sh rust-hello`).
 
 ## Not implemented
 
