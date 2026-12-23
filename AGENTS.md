@@ -25,17 +25,17 @@
 ## Worktrees and topic branches
 
 - Make code changes in a temporary git worktree, not in the main repo checkout. Create it
-  from `main` (or a branch that contains necessary changes for the work) at
+  from `main` branch (or a branch that contains necessary changes for the work) at
   `../cantor-build-worktrees/<topic>` (sibling of the repo root; never inside the repo, e.g.
   under `.worktrees/` which confuses pants), with a topic branch named after the task. When
   addressing review feedback from a human, also create a fresh temporary worktree instead of
   reusing the old one.
 - Commit freely and often on topic branches; do not leave the worktree dirty, because
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
-  instead of amending old ones — topic branches are squash-merged into `main` anyway.
-- When the work is done, propagate the changes to other branches if needed, then remove the
-  worktree while keeping the change as a branch. Do this proactively on your own, without
-  waiting for a human instruction.
+  instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
+- When the work is done, propagate the changes to other branches (typically `main` branch)
+  if needed, then remove the worktree while keeping the change as a branch. Do this proactively
+  on your own, without waiting for a human instruction.
 
 ## Git repository
 
