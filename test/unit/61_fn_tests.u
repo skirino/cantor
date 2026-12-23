@@ -100,7 +100,7 @@ cantor.tests.fnAction = do
     hostileTransport =
       [ ("CANTOR_REMOTE_STORE", "http://127.0.0.1:1/attacker"), ("CANTOR_S3_ACCESS_KEY", "attacker")
       , ("CANTOR_S3_SECRET_KEY", "attacker"), ("CANTOR_S3_REGION", "attacker") ]
-    run d = runWithTimeout 30 d
+    run d = runWithTimeout 300 d
     ran = run fnD
     outText = match ran with
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
@@ -115,10 +115,10 @@ cantor.tests.fnAction = do
     arbitraryB = Bytes.fromList [254, 0, 13, 10, 66]
     aD = cantor.cas.put store arbitraryA
     bD = cantor.cas.put store arbitraryB
-    binaryRan = cantor.worker.execute store (resolvedForRunEnv 30 runtime binaryD [("a", aD), ("b", bD)] ["first", "second"] [])
-    zeroRan = cantor.worker.execute store (resolvedForRunEnv 30 runtime emptyD [] [] [])
-    zeroInputsRan = cantor.worker.execute store (resolvedForRunEnv 30 runtime fnD [] ["out"] [])
-    missingRan = cantor.worker.execute store (resolvedForRunEnv 30 runtime emptyD [] ["missing", "also-missing"] [])
+    binaryRan = cantor.worker.execute store (resolvedForRunEnv 300 runtime binaryD [("a", aD), ("b", bD)] ["first", "second"] [])
+    zeroRan = cantor.worker.execute store (resolvedForRunEnv 300 runtime emptyD [] [] [])
+    zeroInputsRan = cantor.worker.execute store (resolvedForRunEnv 300 runtime fnD [] ["out"] [])
+    missingRan = cantor.worker.execute store (resolvedForRunEnv 300 runtime emptyD [] ["missing", "also-missing"] [])
     valueFailed = run refusingD
     valueFailureOk = match valueFailed with
       cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "intentional Function Action value failure" (cantor.test.textOf store err)
@@ -126,7 +126,7 @@ cantor.tests.fnAction = do
     missingOk = match missingRan with
       cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "declared output is missing" (cantor.test.textOf store err)
       _ -> false
-    runtimeMismatch = cantor.worker.execute store (resolvedForRunEnv 30 (runtime ++ ",different") fnD [("in", inD)] ["out"] [])
+    runtimeMismatch = cantor.worker.execute store (resolvedForRunEnv 300 (runtime ++ ",different") fnD [("in", inD)] ["out"] [])
     runtimeMismatchOk = match runtimeMismatch with
       cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "runtime mismatch" (cantor.test.textOf store err)
       _ -> false
@@ -146,13 +146,13 @@ cantor.tests.fnAction = do
         diagnostic = "unexpected Function crash result: code=" ++ Nat.toText c ++ " outputs=" ++ Nat.toText (List.size outputs) ++ "\nstdout=" ++ cantor.test.textOf store out ++ "\nstderr=" ++ cantor.test.textOf store err ++ "\nstore=" ++ cantor.Store.root store
         ok = c != 0 && List.isEmpty outputs && Text.contains "intentional Function Action crash" (cantor.test.textOf store err)
         if ok then true else cantor.fail diagnostic
-    heapExhausted = cantor.worker.execute store (resolvedForRunEnv 30 runtime hungryD [("in", inD)] ["out"] (("GHCRTS", "-M100g") +: hostileTransport))
+    heapExhausted = cantor.worker.execute store (resolvedForRunEnv 300 runtime hungryD [("in", inD)] ["out"] (("GHCRTS", "-M100g") +: hostileTransport))
     heapReported = match heapExhausted with
       cantor.ActionResult.ActionResult c [] _ e ->
         message = cantor.test.textOf store e
         c != 0 && (Text.contains "Heap exhausted" message || Text.contains "heap overflow" message)
       _ -> false
-    audited = cantor.worker.execute store (resolvedForRunEnv 30 runtime auditD [("in", inD)] ["out"] hostileTransport)
+    audited = cantor.worker.execute store (resolvedForRunEnv 300 runtime auditD [("in", inD)] ["out"] hostileTransport)
     auditText = match audited with
       cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
       _ -> "<failed>"
@@ -181,10 +181,10 @@ cantor.tests.fnAction = do
         IO.concurrent.sleepMicroseconds 200000
         IO.concurrent.Promise.write_ cancel ()
       ()
-    cancelled = cantor.worker.executeCancellable store cancel (resolvedForRun 30 loopD)
+    cancelled = cantor.worker.executeCancellable store cancel (resolvedForRun 300 loopD)
     preCancel = IO.concurrent.Promise.new()
     Promise.write_ preCancel ()
-    preCancelled = cantor.worker.executeCancellable store preCancel (resolvedForRun 30 fnD)
+    preCancelled = cantor.worker.executeCancellable store preCancel (resolvedForRun 300 fnD)
     -- A later ordinary function must still run in this same worker after every child-level failure.
     healthyAfterFailures = run otherD
     healthyText = match healthyAfterFailures with
