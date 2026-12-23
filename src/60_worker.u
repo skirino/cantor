@@ -943,6 +943,9 @@ cantor.containment.servicePlist label worker storeRoot log =
     ++ "  <key>ProgramArguments</key><array>\n" ++ argument worker ++ argument "--contain" ++ argument storeRoot ++ "  </array>\n"
     ++ "  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n"
     ++ "  <key>RunAtLoad</key><true/><key>ThrottleInterval</key><integer>1</integer>\n"
+    -- launchd throttles a job without a type: on a loaded machine the service then misses its
+    -- readiness bound (measured 11 s median to start, against 1.4 s as Interactive)
+    ++ "  <key>ProcessType</key><string>Interactive</string>\n"
     ++ "  <key>StandardOutPath</key><string>" ++ cantor.containment.xml (log ++ ".out") ++ "</string>\n"
     ++ "  <key>StandardErrorPath</key><string>" ++ cantor.containment.xml (log ++ ".err") ++ "</string>\n"
     ++ "</dict></plist>\n"
@@ -978,14 +981,23 @@ cantor.containment.removeJob uid label =
     if cantor.containment.launchdAbsent inspected then ()
     else cantor.fail ("cantor containment: could not remove launchd job " ++ label ++ ": " ++ removalMessage ++ inspectedMessage)
 
-cantor.containment.waitService : Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.waitService root helper remaining =
+-- Every second the job is kicked without -k, which starts an exited service (one that drained just
+-- before this registration) and leaves a starting one alone: concurrent waiters must not kill each
+-- other's startup. Only a service that used up the whole bound is replaced, for the next attempt.
+cantor.containment.waitService : Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.containment.waitService root helper target remaining =
   live = cantor.containment.serviceReady root helper
   if live then ()
-  else if remaining == 0 then cantor.fail "cantor containment: recovery service is not ready; refusing to start an Action"
+  else if remaining == 0 then
+    _ = cantor.containment.launchd ["kickstart", "-k", target]
+    cantor.fail "cantor containment: recovery service is not ready; refusing to start an Action"
   else
+    if Nat.mod remaining 20 == 0 then
+      _ = cantor.containment.launchd ["kickstart", target]
+      ()
+    else ()
     IO.concurrent.sleepMicroseconds 50000
-    cantor.containment.waitService root helper (remaining - 1)
+    cantor.containment.waitService root helper target (remaining - 1)
 
 -- Starts or repairs one store-scoped recovery owner. Readiness is withdrawn before idle shutdown;
 -- abnormal exit is restarted by launchd and replays all registrations.
@@ -1013,16 +1025,13 @@ cantor.containment.ensureService storeRoot worker =
         healthy = loaded && cantor.containment.serviceReady root helper
         -- Concurrent workers can race kickstart or bootstrap. Losing that launchd race is harmless
         -- when the winner publishes readiness, so the bounded readiness wait is the authority.
-        if healthy then ()
-        else if loaded then
-          _ = cantor.containment.launchd ["kickstart", "-k", target]
-          ()
+        if healthy || loaded then ()
         else
           plist = root ++ "/recovery.plist"
           cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (root ++ "/recovery")))
           _ = cantor.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
           ()
-        cantor.containment.waitService root helper 400
+        if healthy then () else cantor.containment.waitService root helper target 400
 
 cantor.containment.parseReady : Text ->{Exception} (cantor.containment.WorkerIdentity, Text)
 cantor.containment.parseReady text =
