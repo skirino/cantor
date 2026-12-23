@@ -37,7 +37,7 @@ cantor.fs.mkdirp path =
           Right _ -> ()
       else ()
       go cur more
-  go "" parts
+  go (if Text.startsWith "/" path then "" else ".") parts
 
 cantor.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
 cantor.fs.writeAtomic path bytes =

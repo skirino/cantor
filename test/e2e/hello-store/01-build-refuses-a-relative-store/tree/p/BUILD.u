@@ -1,0 +1,2 @@
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = []

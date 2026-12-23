@@ -12,6 +12,10 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 <root>/plan-cache/tmp/                                         # working directory for compile
 ```
 
+## Location
+
+The store root is `CANTOR_STORE`, or `<repository>/.cantor/store` when that is unset or empty. A relative `CANTOR_STORE` is a usage error (build, test, query and gc alike): it would depend on the directory the tool is run in, and the path is handed to workers and sandboxes. The store argument of a manually started `cantor-worker` is resolved against its working directory.
+
 ## Rules
 
 - **Writing**: Write to a temporary directory and place it with `rename`. Readers never see partial content.

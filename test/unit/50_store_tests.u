@@ -34,7 +34,12 @@ cantor.tests.store = do
     FilePath.writeFile (FilePath dest) (Text.toUtf8 "changed")
     objectKept = FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store d2)) == b2
     copiedAbsent = cantor.cas.copyTo store (Digest.ofBytes (Text.toUtf8 "absent2")) (dest ++ "2")
+    relative = "cantor-mkdirp-test-" ++ Text.take 16 (Digest.toHex d1) ++ "-" ++ Text.take 12 (Text.reverse (cantor.Store.root store |> Text.replaceAll "/" "-"))
+    cantor.fs.mkdirp (relative ++ "/a")
+    relativeKept = FilePath.exists (FilePath (FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ relative ++ "/a"))
+    cantor.worker.rmrf relative
     [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
+    , cantor.test.check "mkdirp keeps a relative path relative" relativeKept
     , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)
     , cantor.test.check "cas get returns content" gotOk
     , cantor.test.check "cas get of absent digest is None" (Optional.isNone missing)

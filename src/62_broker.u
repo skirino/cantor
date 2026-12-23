@@ -776,7 +776,8 @@ cantor.worker.main = do
     [root, endpoint, platform] ->
       (host, port) = cantor.net.splitEndpoint endpoint
       token = if fromStdin then Text.trim (cantor.pool.readLine Handle.stdIn) else cantor.broker.envToken "CANTOR_WORKER_TOKEN"
-      cantor.worker.connectLoopWith (cantor.Store.open root) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
+      absolute = if Text.startsWith "/" root then root else FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ root
+      cantor.worker.connectLoopWith (cantor.Store.open absolute) host port (cantor.platform.fullId platform (cantor.platform.baseEnvironment())) cantor.broker.protocolVersion token
     _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin]"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]

@@ -22,6 +22,16 @@ cantor.cli.env name = match catch do IO.getEnv name with
   Right v -> Some v
   Left _ -> None
 
+-- A relative CANTOR_STORE is refused: it would name another store in every directory the tool is run in,
+-- and the store's path is handed to workers and sandboxes that do not share that directory.
+cantor.cli.storeRootOf : Text ->{IO, Exception} Text
+cantor.cli.storeRootOf repo = match cantor.cli.env "CANTOR_STORE" with
+  Some "" -> repo ++ "/.cantor/store"
+  Some root ->
+    if Text.startsWith "/" root then root
+    else cantor.failUser ("CANTOR_STORE must be an absolute path: " ++ root)
+  None -> repo ++ "/.cantor/store"
+
 cantor.cli.required : Text ->{IO, Exception} Text
 cantor.cli.required name = match cantor.cli.env name with
   Some v -> v
@@ -152,7 +162,7 @@ cantor.cli.context opts =
     None -> match cantor.Settings.cache settings with
       Some t -> cantor.cli.parseCacheMode t
       None -> engine.CacheMode.ReadWrite
-  mainRoot = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+  mainRoot = cantor.cli.storeRootOf repo
   cantor.fs.mkdirp mainRoot
   frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList (cantor.Settings.libs settings)) (IO.ref [])
   broker = match cantor.cli.Options.broker opts with
@@ -541,7 +551,7 @@ cantor.cli.gc args =
   repo = match cantor.root.find cwd with
     Some r -> r
     None -> cantor.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
-  root = Optional.getOrElse (repo ++ "/.cantor/store") (cantor.cli.env "CANTOR_STORE")
+  root = cantor.cli.storeRootOf repo
   (lines, bytes) = cantor.gc.run root (keep * 86400) (grace * 86400) dryRun
   List.foreach (l -> printLine l) lines
   Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText bytes ++ " bytes\n")
