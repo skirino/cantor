@@ -384,6 +384,15 @@ cantor.tests.macosContainment = do
       idleDraining = (match Optional.flatMap (text -> cantor.containment.field "state" text) idleRecord with
         Some "draining" -> not (cantor.containment.serviceReady (cantor.containment.root storeRoot) helper)
         _ -> false)
+      uid = cantor.containment.uid()
+      serviceTarget = "gui/" ++ uid ++ "/" ++ cantor.containment.serviceLabel (cantor.containment.root storeRoot) helper
+      awaitRemoval remaining =
+        absent = cantor.containment.launchdAbsent (cantor.containment.launchd ["print", serviceTarget])
+        if absent || remaining == 0 then absent
+        else
+          IO.concurrent.sleepMicroseconds 50000
+          awaitRemoval (remaining - 1)
+      idleRemoved = awaitRemoval 200
       cantor.containment.ensureService storeRoot worker
       idleReadmitted = cantor.containment.serviceReady (cantor.containment.root storeRoot) helper
       [ cantor.test.check "normal direct fork and setsid descendants are reaped" normalDirect
@@ -403,6 +412,7 @@ cantor.tests.macosContainment = do
       , cantor.test.check "identity probe errors cannot masquerade as process death" identityErrorsDistinct
       , cantor.test.check "prelaunch cancellation and expiry retain 143 and 124" prelaunchTerminal
       , cantor.test.check "failed teardown is recovered even while recorded worker and supervisor remain live" recoveryRetried
+      , cantor.test.check "an idle recovery service removes its launchd job" idleRemoved
       , cantor.test.check "idle draining stays readable and can be restarted for admission" (idleDraining && idleReadmitted)
       , scaleResult
       ]

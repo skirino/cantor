@@ -981,23 +981,37 @@ cantor.containment.removeJob uid label =
     if cantor.containment.launchdAbsent inspected then ()
     else cantor.fail ("cantor containment: could not remove launchd job " ++ label ++ ": " ++ removalMessage ++ inspectedMessage)
 
--- Every second the job is kicked without -k, which starts an exited service (one that drained just
--- before this registration) and leaves a starting one alone: concurrent waiters must not kill each
--- other's startup. Only a service that used up the whole bound is replaced, for the next attempt.
+-- Kicking without -k leaves a starting service alone (concurrent waiters must not kill each other's
+-- startup). The job is bootstrapped when it is absent: an idle service removes it, possibly while a
+-- worker is already waiting for it.
+cantor.containment.startService : Text -> Text -> Text ->{IO, Exception} ()
+cantor.containment.startService storeRoot worker target =
+  root = cantor.containment.root storeRoot
+  helper = (cantor.containment.executable worker)()
+  kicked = cantor.containment.launchd ["kickstart", target]
+  if cantor.containment.launchdAbsent kicked then
+    label = cantor.containment.serviceLabel root helper
+    plist = root ++ "/recovery.plist"
+    cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (root ++ "/recovery")))
+    uid = cantor.containment.uid()
+    _ = cantor.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
+    ()
+  else ()
+
+-- Only a service that used up the whole bound is replaced (-k), for the next attempt.
 cantor.containment.waitService : Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.waitService root helper target remaining =
+cantor.containment.waitService storeRoot worker target remaining =
+  root = cantor.containment.root storeRoot
+  helper = (cantor.containment.executable worker)()
   live = cantor.containment.serviceReady root helper
   if live then ()
   else if remaining == 0 then
     _ = cantor.containment.launchd ["kickstart", "-k", target]
     cantor.fail "cantor containment: recovery service is not ready; refusing to start an Action"
   else
-    if Nat.mod remaining 20 == 0 then
-      _ = cantor.containment.launchd ["kickstart", target]
-      ()
-    else ()
+    if Nat.mod remaining 20 == 0 then cantor.containment.startService storeRoot worker target else ()
     IO.concurrent.sleepMicroseconds 50000
-    cantor.containment.waitService root helper target (remaining - 1)
+    cantor.containment.waitService storeRoot worker target (remaining - 1)
 
 -- Starts or repairs one store-scoped recovery owner. Readiness is withdrawn before idle shutdown;
 -- abnormal exit is restarted by launchd and replays all registrations.
@@ -1021,17 +1035,8 @@ cantor.containment.ensureService storeRoot worker =
       if inspectedCode != 0 && not (cantor.containment.launchdAbsent inspected) then
         cantor.fail ("cantor containment: could not inspect recovery service " ++ target ++ ": " ++ inspectedMessage)
       else
-        loaded = inspectedCode == 0
-        healthy = loaded && cantor.containment.serviceReady root helper
-        -- Concurrent workers can race kickstart or bootstrap. Losing that launchd race is harmless
-        -- when the winner publishes readiness, so the bounded readiness wait is the authority.
-        if healthy || loaded then ()
-        else
-          plist = root ++ "/recovery.plist"
-          cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (root ++ "/recovery")))
-          _ = cantor.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
-          ()
-        if healthy then () else cantor.containment.waitService root helper target 400
+        healthy = inspectedCode == 0 && cantor.containment.serviceReady root helper
+        if healthy then () else cantor.containment.waitService storeRoot worker target 400
 
 cantor.containment.parseReady : Text ->{Exception} (cantor.containment.WorkerIdentity, Text)
 cantor.containment.parseReady text =
@@ -1422,6 +1427,9 @@ cantor.containment.serveLoop storeRoot worker =
       IO.concurrent.sleepMicroseconds 50000
       loop (if empty then idleRounds + 1 else 0)
   loop 0
+  -- a loaded job outlives its process: without this every store leaves one behind
+  uid = cantor.containment.uid()
+  cantor.containment.removeJob uid (cantor.containment.serviceLabel root helper)
 
 -- Every site that can run Action-controlled code uses this boundary. Linux retains the established
 -- runner; on macOS there is deliberately no process-group fallback if native containment fails.
