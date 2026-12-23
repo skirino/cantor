@@ -121,10 +121,15 @@ class Scenario:
         assert self.members() > 1, self.members()
         wait_for(
             "a ready recovery service",
-            lambda: (self.root / "containment-v1/service.ready").exists(),
+            lambda: self.service_file("ready").exists(),
             30,
         )
         return self
+
+    def service_file(self, kind):
+        # one service per installation: its files carry its launchd label
+        found = sorted((self.root / "containment-v1").glob(f"local.cantor.recovery.*.{kind}"))
+        return found[0] if found else self.root / f"containment-v1/missing.{kind}"
 
     def members(self):
         result = run(HELPER, "count", str(self.coalition))
@@ -133,7 +138,7 @@ class Scenario:
         return int(result.stdout.strip())
 
     def service(self):
-        ready = self.root / "containment-v1/service.ready"
+        ready = self.service_file("ready")
         if not ready.exists():
             return None
         pid_text = field(ready, "pid")
@@ -210,7 +215,7 @@ class Scenario:
             run(HELPER, "reap", str(self.coalition), "--grace-nanoseconds", "0")
         if self.label:
             run("launchctl", "remove", self.label)
-        plist = self.root / "containment-v1/recovery.plist"
+        plist = self.service_file("plist")
         if plist.exists():
             match = re.search(r"<key>Label</key><string>([^<]+)</string>", plist.read_text())
             if match:

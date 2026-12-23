@@ -51,7 +51,7 @@ export CANTOR_LIB_DIR=src                              # sources of cantor's lib
 - A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. No rule API such as genrule is provided. For an example, see `test/e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
 - `BUILD.u` is compiled by UCM, and the build tool loads it as a bundle. The bundle is cached in `<store>/frontend/` under a key determined by the contents of `BUILD.u` and the fingerprint of the library (the source and version of `CANTOR_LIB_DIR`).
 - The directory where it is run becomes the repository root. Sources are read by paths relative to that root, such as `hello/input.txt`.
-- Outputs are placed in `cantor-out/<package>/<name>/` and the store in `.cantor/store/` (changeable with the environment variable `CANTOR_STORE`, which must be an absolute path; empty means unset).
+- Outputs are placed in `cantor-out/<package>/<name>/` and the store in `~/.cache/cantor/store/<repository id>/` ([location](../design/storage/local-store.md#location); changeable with the environment variable `CANTOR_STORE`, which must be an absolute path; empty means unset).
 - UCM is specified with `CANTOR_UCM` (default `ucm`).
 
 ## Linux worker (container on macOS)

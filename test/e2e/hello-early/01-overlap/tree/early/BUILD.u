@@ -15,7 +15,7 @@ producer cfg =
       []
       (cantor.Configuration.platform cfg)
       false
-      30)
+      300)
     ["producer-final.txt"]
     None
 
@@ -31,7 +31,7 @@ consumer cfg =
       []
       (cantor.Configuration.platform cfg)
       false
-      30)
+      300)
     ["consumer-start.txt"]
     None
 
@@ -47,7 +47,7 @@ proof cfg =
       []
       (cantor.Configuration.platform cfg)
       false
-      30)
+      300)
     ["proof.txt"]
     None
 

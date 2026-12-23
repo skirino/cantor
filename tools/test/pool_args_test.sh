@@ -14,6 +14,7 @@ CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
 export CANTOR_UCM_RELEASE
 
 work="$(mktemp -d)"
+export XDG_CACHE_HOME="$work/.xdg-cache"
 marker="27.5183"
 build_pid=""
 stop_build() {

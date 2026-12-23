@@ -26,6 +26,10 @@ Logical separation does not mean always using separate buckets / separate accoun
 
 The opaque bytes of `unison-objects/` are used for Unison's higher-level value transport. The long-term Action key has [Action Cache identity](../caching/action-cache-identity.md) as its authoritative source, and is not confused with the serialize format or definition transport. The owner / root / retention of each store is defined in [retention and GC](retention-and-gc.md).
 
+## Default local store
+
+Unless the user chooses a location, the local store is kept in the per-user cache, not in the source tree, and is scoped to a repository: linked worktrees of one repository share it, while independent clones, unrelated repositories and distinct nested repositories do not implicitly share one. Sharing a store does not share sources, settings or outputs between worktrees.
+
 ## Storage paths
 
 ```text

@@ -908,7 +908,8 @@ cantor.containment.recordService path identity state = match identity with
 
 cantor.containment.serviceReady : Text -> Text ->{IO, Exception} Boolean
 cantor.containment.serviceReady root helper =
-  state = cantor.containment.readChecked (root ++ "/service.ready")
+  record = cantor.containment.servicePath root helper "ready"
+  state = cantor.containment.readChecked record
   match state with
     None -> false
     Some text -> match (cantor.containment.field "pid" text, cantor.containment.field "unique_id" text, cantor.containment.field "state" text) with
@@ -916,7 +917,7 @@ cantor.containment.serviceReady root helper =
         | Optional.isSome (Nat.fromText pid) && Optional.isSome (Nat.fromText uniqueId) ->
           cantor.containment.matches helper (cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId)
       (Some _, Some _, Some "draining") -> false
-      _ -> cantor.fail ("cantor containment: malformed recovery service record: " ++ root ++ "/service.ready")
+      _ -> cantor.fail ("cantor containment: malformed recovery service record: " ++ record)
 
 cantor.containment.root : Text -> Text
 cantor.containment.root storeRoot = storeRoot ++ "/containment-v1"
@@ -925,6 +926,12 @@ cantor.containment.serviceLabel : Text -> Text -> Text
 cantor.containment.serviceLabel root helper =
   hash = cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 (root ++ "\n" ++ helper)))
   "local.cantor.recovery." ++ Text.take 24 hash
+
+-- Workers of different installations can share a store, each with a service of its own: their
+-- readiness records and job files must not be the same files.
+cantor.containment.servicePath : Text -> Text -> Text -> Text
+cantor.containment.servicePath root helper kind =
+  root ++ "/" ++ cantor.containment.serviceLabel root helper ++ "." ++ kind
 
 cantor.containment.xml : Text -> Text
 cantor.containment.xml text =
@@ -991,8 +998,8 @@ cantor.containment.startService storeRoot worker target =
   kicked = cantor.containment.launchd ["kickstart", target]
   if cantor.containment.launchdAbsent kicked then
     label = cantor.containment.serviceLabel root helper
-    plist = root ++ "/recovery.plist"
-    cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (root ++ "/recovery")))
+    plist = cantor.containment.servicePath root helper "plist"
+    cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (cantor.containment.servicePath root helper "log")))
     uid = cantor.containment.uid()
     _ = cantor.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
     ()
@@ -1419,7 +1426,7 @@ cantor.containment.serveLoop storeRoot worker =
     recovered = List.map recoverEntry entries
     if strict && not (List.all id recovered) then cantor.fail "cantor containment: startup recovery is incomplete" else entries
   _ = recover true
-  cantor.containment.recordService (root ++ "/service.ready") self "admitting"
+  cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "admitting"
   loop idleRounds =
     if not (FilePath.exists (FilePath root)) then ()
     else if idleRounds >= 40 then ()
@@ -1429,8 +1436,8 @@ cantor.containment.serveLoop storeRoot worker =
       -- Once readiness is withdrawn, new workers must kickstart instead of taking the healthy fast
       -- path. Twenty further empty scans cannot strand a worker that observed the old readiness:
       -- its registration was published first and is necessarily seen by one of those scans.
-      if empty && idleRounds == 20 then cantor.containment.recordService (root ++ "/service.ready") self "draining"
-      else if not empty && idleRounds >= 20 then cantor.containment.recordService (root ++ "/service.ready") self "admitting"
+      if empty && idleRounds == 20 then cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "draining"
+      else if not empty && idleRounds >= 20 then cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "admitting"
       else ()
       IO.concurrent.sleepMicroseconds 50000
       loop (if empty then idleRounds + 1 else 0)

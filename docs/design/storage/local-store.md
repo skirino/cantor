@@ -14,7 +14,11 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 
 ## Location
 
-The store root is `CANTOR_STORE`, or `<repository>/.cantor/store` when that is unset or empty. A relative `CANTOR_STORE` is a usage error (build, test, query and gc alike): it would depend on the directory the tool is run in, and the path is handed to workers and sandboxes. The store argument of a manually started `cantor-worker` is resolved against its working directory.
+The store root is `CANTOR_STORE`, or, when that is unset or empty, `<cache>/cantor/store/<repository id>`, where `<cache>` is `XDG_CACHE_HOME` (if absolute) or `$HOME/.cache`, on macOS too.
+
+The repository id is the SHA-256 of `cantor-store-v1`, a kind and canonical paths: in a git repository the main worktree (the first entry of `git worktree list`) and the Cantor root's path relative to its worktree; otherwise the Cantor root itself. `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE` are ignored. Linked worktrees therefore share a store; clones, other repositories and nested Cantor repositories do not. Sources, settings, queries and outputs stay those of the worktree the tool runs in, and cache entries are reused only as far as their keys and read sets match it.
+
+Moving or renaming the repository selects a new, empty store. Neither the old one nor a `<repository>/.cantor/store` made by an earlier version is migrated or deleted: remove them by hand. `cantor gc` collects the store of the current repository only. A relative `CANTOR_STORE` is a usage error (build, test, query and gc alike): it would depend on the directory the tool is run in, and the path is handed to workers and sandboxes. The store argument of a manually started `cantor-worker` is resolved against its working directory.
 
 ## Rules
 

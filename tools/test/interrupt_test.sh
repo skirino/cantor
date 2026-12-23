@@ -13,6 +13,7 @@ CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
 export CANTOR_UCM_RELEASE
 
 work="$(mktemp -d)"
+export XDG_CACHE_HOME="$work/.xdg-cache"
 marker="28.4271"
 cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; rm -rf "$work"; }
 trap cleanup EXIT

@@ -18,6 +18,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cp -R "$ROOT/test/e2e/hello-parallel/01-diamond-in-parallel/tree/." "$work/"
 cd "$work"
+export XDG_CACHE_HOME="$work/.xdg-cache"
 
 run_all() { # name target... : starts one build per argument group in the background
   local pids=() i=0
@@ -40,7 +41,7 @@ run_all //p:c //p:c //p:c //p:c
 expected="$(cat cantor-out/p/c/*)"
 
 echo "overlapping targets at once, after removing the outputs and the store"
-rm -rf cantor-out .cantor
+rm -rf cantor-out "$XDG_CACHE_HOME"
 run_all //p:c //p:b //p:c //p:a
 [ "$(cat cantor-out/p/c/*)" = "$expected" ] || { echo "FAIL: output differs after concurrent builds" >&2; exit 1; }
 

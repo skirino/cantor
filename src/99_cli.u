@@ -8,7 +8,7 @@ use cantor engine
 --   --show-output (print the stdout/stderr of the actions of built targets)
 --   cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 --   cantor version
--- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default <repo>/.cantor/store),
+-- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default: per repository in the user's cache),
 --   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
 --   CANTOR_LIB_DIR (required: directory with the cantor library sources, for the bundle cache key),
 --   CANTOR_EXIT_FILE (set by the launcher: the exit status is written there).
@@ -26,11 +26,29 @@ cantor.cli.env name = match catch do IO.getEnv name with
 -- and the store's path is handed to workers and sandboxes that do not share that directory.
 cantor.cli.storeRootOf : Text ->{IO, Exception} Text
 cantor.cli.storeRootOf repo = match cantor.cli.env "CANTOR_STORE" with
-  Some "" -> repo ++ "/.cantor/store"
+  Some "" -> cantor.cli.defaultStoreRoot repo
   Some root ->
     if Text.startsWith "/" root then root
     else cantor.failUser ("CANTOR_STORE must be an absolute path: " ++ root)
-  None -> repo ++ "/.cantor/store"
+  None -> cantor.cli.defaultStoreRoot repo
+
+-- The store in the user's cache that belongs to this repository (docs/design/storage/local-store.md).
+cantor.cli.defaultStoreRoot : Text ->{IO, Exception} Text
+cantor.cli.defaultStoreRoot repo =
+  absolute name = match cantor.cli.env name with
+    Some value | Text.startsWith "/" value -> Some value
+    _ -> None
+  cache = match absolute "XDG_CACHE_HOME" with
+    Some dir -> dir
+    None -> match absolute "HOME" with
+      Some home -> home ++ "/.cache"
+      None -> cantor.failUser "cannot place the store: set HOME, XDG_CACHE_HOME or CANTOR_STORE to an absolute path"
+  -- linked worktrees are told apart from clones by their main worktree; git's own variables would name
+  -- another repository (inside a hook)
+  script = "cd \"$1\" || exit 1; unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; if prefix=$(git rev-parse --show-prefix 2>/dev/null) && main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') && [ -n \"$main\" ]; then printf 'git\\n%s\\n%s' \"$main\" \"$prefix\"; else printf 'dir\\n%s' \"$(pwd -P)\"; fi"
+  (code, identity, err) = cantor.proc.runInherit "/bin/sh" ["-c", script, "sh", repo]
+  if code != 0 then cantor.fail ("cannot identify the repository " ++ repo ++ ": " ++ err)
+  else cache ++ "/cantor/store/" ++ cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 ("cantor-store-v1\n" ++ identity)))
 
 cantor.cli.required : Text ->{IO, Exception} Text
 cantor.cli.required name = match cantor.cli.env name with

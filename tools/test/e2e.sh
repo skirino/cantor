@@ -19,7 +19,7 @@
 #   test/e2e/<case>/<NN-step>/expect.out      exact stdout ($WORK stands for the work directory)
 #   test/e2e/<case>/<NN-step>/expect.err      optional: lines that must appear in stderr
 #   test/e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
-#   test/e2e/<case>/<NN-step>/expect.absent   optional: paths (one per line, relative to the work directory) that must not exist
+#   test/e2e/<case>/<NN-step>/expect.absent   optional: paths or globs (one per line, relative to the work directory) that must not exist
 #   test/e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
 #   test/e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
@@ -72,6 +72,8 @@ run_step() {
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
   # optional case-level environment (the case's `env` file): NAME=VALUE lines, $HOME and $RUN_ID expand
   local envs=() codebase_env=()
+  # the default store is in the user's cache: keep it with the case (a packaged run sets its own cache)
+  if [ -z "${CANTOR_E2E_BIN:-}" ]; then envs+=("XDG_CACHE_HOME=$work/.xdg-cache"); fi
   if [ -n "${4:-}" ]; then codebase_env=("CANTOR_FRONTEND_CODEBASE=$4"); fi
   if [ -f "$case_dir/env" ]; then
     while IFS= read -r line; do
@@ -118,7 +120,7 @@ run_step() {
 
   if [ -f "$sdir/expect.absent" ]; then
     while IFS= read -r line; do
-      if [ -n "$line" ] && [ -e "$work/$line" ]; then fail "$step: $line must not exist"; fi
+      if [ -n "$line" ] && compgen -G "$work/$line" >/dev/null; then fail "$step: $line must not exist"; fi
     done < "$sdir/expect.absent"
   fi
 

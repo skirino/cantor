@@ -391,7 +391,7 @@ cantor.tests.macosContainment = do
         else Ok "skipped >512-member census (set CANTOR_TEST_CONTAINMENT_SCALE=1 to run in isolation)"
       -- Idle withdrawal must leave an atomically readable draining record, then permit readmission.
       IO.concurrent.sleepMicroseconds 3000000
-      idleRecord = cantor.containment.readChecked (storeRoot ++ "/containment-v1/service.ready")
+      idleRecord = cantor.containment.readChecked (cantor.containment.servicePath (cantor.containment.root storeRoot) helper "ready")
       idleDraining = (match Optional.flatMap (text -> cantor.containment.field "state" text) idleRecord with
         Some "draining" -> not (cantor.containment.serviceReady (cantor.containment.root storeRoot) helper)
         _ -> false)
