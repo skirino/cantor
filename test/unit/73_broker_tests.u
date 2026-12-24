@@ -634,11 +634,12 @@ cantor.tests.brokerSharing = do
     Socket.close rawSocket
 
     -- 3. a connection that goes away: its waiting jobs are dropped and its running job is stopped, so the
-    --    worker is free for the next connection at once (without this it would sleep for 30 seconds)
+    --    worker is free for the next connection (without this it would sleep for 50 seconds). Stopping and
+    --    running the next job takes a few seconds, on a loaded host up to about 20, so the bound is 30
     port3 = startBroker 100 3 30
     startWorker port3 "drop+e"
     pause 300
-    refSleep = cantor.cas.put store (cantor.codec.encodeResolved (action "drop+e" ["/bin/sleep", "30"]))
+    refSleep = cantor.cas.put store (cantor.codec.encodeResolved (action "drop+e" ["/bin/sleep", "50"]))
     quitter = Socket.client (HostName "127.0.0.1") (Port port3)
     cantor.net.writeFrame quitter cantor.broker.helloClient
     _ = cantor.net.readFrame quitter
@@ -650,7 +651,7 @@ cantor.tests.brokerSharing = do
     pause 300
     next = cantor.broker.Client.connect "127.0.0.1" port3
     nextRun = runIn next "drop+e" ["/usr/bin/true"]
-    droppedOk = waitFor 80 do (Optional.isSome (Promise.tryRead nextRun))
+    droppedOk = waitFor 300 do (Optional.isSome (Promise.tryRead nextRun))
 
     -- 4. why a job waits: a second connection that has to wait is told how busy the workers are
     port4 = startBroker 100 1 30
