@@ -18,6 +18,6 @@ Both the importing of source and target instantiation are limited to the necessa
 - [Settings file](settings.md): the two kinds of file (repo settings and user and machine settings), precedence, and loading.
 - [Obtaining rule libraries](rule-libraries.md): the policy of obtaining additional user libraries from Unison Share and leaving version pinning and fetching to Unison's mechanisms.
 - [Managed Unison dependencies and release closure](managed-dependencies.md): the repository-selected managed closure, launcher acquisition and verification, managed versus internal dependencies, and project-local name resolution.
-- [Source layout and discovery resolution](source-layout.md): per-package `BUILD.u`, the centralized approach, and resolution from a label to source / a discovery recipe.
+- [Source layout and discovery resolution](source-layout.md): per-package `BUILD.u` and resolution from a label to source / a discovery recipe.
 
 This entrypoint does not choose the source layout or the frontend adapter. For each approach and its open questions, the child specs are the authoritative source.

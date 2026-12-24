@@ -18,8 +18,6 @@ Components of the core `TargetSpec`:
 ```text
 TargetSpec
   label
-  kind / kind version
-  attributes
   explicit final dependencies
   production
     ActionProduction: package-relative OutputDecl path/forms and one ActionSpec (zero or more outputs)

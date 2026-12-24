@@ -2,17 +2,13 @@
 
 ## Purpose and scope
 
-This spec defines the requirements for identifying, from a query label, the necessary Unison source or external discovery recipe and associating it with package metadata. It does not decide between per-package `BUILD.u` and a centralized approach, and it makes clear the constraints on lazy loading, including the cold case.
+This spec defines the requirements for identifying, from a query label, the necessary Unison source or external discovery recipe and associating it with package metadata. Build definitions are placed **per package**, and it makes clear the constraints on lazy loading, including the cold case.
 
 ## Model
 
-There are two candidates under consideration.
+Each package keeps its build definitions in its own directory (a `BUILD.u`), and the corresponding source is loaded from the package label. For a package that uses discovery by an external process, the discovery recipe is identified from the same location. The names of the files are a matter of [design](../../design/build-sources/ucm-runtime.md).
 
-In the per-package approach, a `BUILD.u` equivalent is placed in each directory, and the corresponding source is loaded from the package label. For a package that uses discovery by an external process, the discovery recipe is identified from the same resolution location.
-
-In the centralized approach, an arbitrary set of `.u` files is imported into a UCM project in advance, and the target definitions are selectively evaluated based on the correspondence between queries and definitions. This approach is easy to handle in a small PoC, but selection by definition name alone does not narrow the scope of source loading.
-
-In either approach, the loader must manage the correspondence among the source tree, the package metadata and the labels. The Unison definition / hash model is not regarded as an ordinary file import model, and it is not assumed that package dependencies are determined automatically until the source is imported.
+The loader must manage the correspondence among the source tree, the package metadata and the labels. The Unison definition / hash model is not regarded as an ordinary file import model, and it is not assumed that package dependencies are determined automatically until the source is imported.
 
 ## Requirements and constraints
 
@@ -26,6 +22,4 @@ The input and execution rules and the iteration scope of external discovery base
 
 ## Open questions
 
-Whether to adopt the `BUILD.u` approach or the centralized approach, or to use both with the query and the definition mapping aligned, is undecided. The concrete correspondence table among package labels, source files, package metadata and discovery recipes has not been determined either.
-
-It must be checked whether the cache keys and update scopes of rule libraries, repo-wide settings, and package / discovery definitions satisfy both the chosen layout and lazy loading.
+It must be checked whether the cache keys and update scopes of rule libraries, repo-wide settings, and package / discovery definitions satisfy both this layout and lazy loading.

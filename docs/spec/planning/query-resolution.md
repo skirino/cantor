@@ -57,7 +57,6 @@ In a small PoC, the central Unison sources can be loaded into one UCM project in
 
 ## Open questions
 
-- The mapping from external labels to Unison definitions (the `BUILD.u` approach defined by the design is in [ucm-runtime](../../design/build-sources/ucm-runtime.md)). Target patterns in `query`
 - The search order when multiple sources / discovery recipes per package are allowed
 - An API that defers enumerating all targets in a query that includes explicit discovery
 - Where to express `select`, cross compilation, and the configuration in the query and target instantiation. Initially this is limited to a single configuration that the user specified explicitly or that is determined by default ([choosing the configuration](../execution/platform.md)). A `select` that branches target definitions per platform is not provided initially. The configuration includes the target platform, and cross compilation is not handled ([supported platforms](../execution/platform.md)).

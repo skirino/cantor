@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This spec defines the relationship between `Target<P>`, handled by typed rules, and `TargetSpec`, handled by the engine core. It also clarifies what label, attributes, dependencies, and target identity each represent. The meaning of attributes of individual languages and the execution method of Actions are not defined here.
+This spec defines the relationship between `Target<P>`, handled by typed rules, and `TargetSpec`, handled by the engine core. It also clarifies what label, dependencies, and target identity each represent. The meaning of attributes of individual languages and the execution method of Actions are not defined here.
 
 ## `Target<P>` of typed rules
 
@@ -14,16 +14,14 @@ The consumer uses the `Target<P>` value returned by the rule function, instead o
 
 ## `TargetSpec` of the core
 
-The common representation the engine core uses for dependency resolution and building the execution plan has label, kind / kind version, attributes, dependencies, declared artifacts, and actions. The responsibility of each element is as follows.
+The common representation the engine core uses for dependency resolution and building the execution plan has a label, dependencies, the declaration of what the target produces, and the standard public information. The responsibility of each element is as follows.
 
 - `label` is the name for specifying a target and resolving dependencies.
-- `kind` and `kind version` indicate the kind and version used when the language-dependent adapter interprets and validates attributes.
-- `attributes` hold the declared content of the target. The required attributes and types of an individual kind are validated by the language-dependent adapter, not by the core.
 - `dependencies` represent explicit dependencies on other targets and are the input for resolving the necessary dependency closure.
+- The production is either an Action with its declared artifacts, or a pure graph alias of another Artifact.
 - The standard public information (the default output and test information) is public information interpreted by the core ([standard public information](#standard-public-information)).
-- `declared artifacts` and `actions` hold the declaration of products and the description of processing associated with the target.
 
-The core does not interpret `P` of `Target<P>` or language-specific attributes such as `python.library`. The typed rule and the external rule adapter normalize into this `TargetSpec` / `ActionSpec`.
+`TargetSpec` has no kind and no language-specific attributes. Those belong to what a rule or an adapter takes as input: a typed rule takes arguments, and the [external rule process](../language-rules/external-rule-process.md) sends a `kind` with its `attributes`, which the adapter validates. Both normalize into this `TargetSpec` / `ActionSpec`, and the core does not interpret `P` of `Target<P>`.
 
 ## Standard public information
 
