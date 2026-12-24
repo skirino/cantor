@@ -23,6 +23,7 @@ Each term has a one-sentence description and only a link to the authoritative sp
 | --- | --- | --- |
 | Managed public dependency | A dependency deliberately provided to `BUILD.u` by the selected cantor release, such as Base or JSON. | [managed-dependencies](build-sources/managed-dependencies.md) |
 | Internal dependency | A dependency of cantor or its managed implementation that is not thereby exposed to build authors. | [managed-dependencies](build-sources/managed-dependencies.md) |
+| Shared vocabulary / interface definitions | The types and abilities through which the engine, rule libraries, and build sources pass values. Their identity is kept stable. | [public-api-compatibility](distribution/public-api-compatibility.md#shared-vocabulary-and-coexisting-versions) |
 | Exact-closure reproducibility | Reconstruction of the same managed and user source-resolution, runtime, native, and protocol identities for fixed pins and platforms. | [managed-dependencies](build-sources/managed-dependencies.md#repository-selected-release-and-locked-closure) |
 
 ## planning

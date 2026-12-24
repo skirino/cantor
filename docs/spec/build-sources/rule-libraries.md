@@ -14,6 +14,13 @@ Additional user-declared rule libraries are obtained from **Unison Share** as th
 - A user-declared release can coexist with the managed version of the same project. Unison definition hashes distinguish them, and the `BUILD.u` author resolves ambiguous source names explicitly. A user declaration does not automatically replace or re-export the managed Base or JSON API.
 - Operations by which a user obtains or updates a rule library go through UCM mechanisms. As with [UCM](ucm.md), it is preferable that users need not be aware of the existence of UCM, but using UCM directly is not prevented.
 
+## Packages of language rules
+
+Rules of each language or ecosystem are published as their own package, separately from cantor-build and from one another, so that a repository takes only those it uses. cantor-build itself contains no language-specific rule.
+
+- Types that pass between packages, or between a package and build sources, come only from the [shared vocabulary and interface definitions](../distribution/public-api-compatibility.md#shared-vocabulary-and-coexisting-versions).
+- A rule lets its caller supply the toolchain it uses. It may offer a default, but not one the caller cannot replace. Coexisting versions of a rule agree on types, but Artifacts built with different toolchains need not be usable together, so the choice belongs to the repository.
+
 ## Position of fetching
 
 Fetching a rule library is processing on the plan side and is not an Action. A fetched library must be verifiable by the hash of the pinned version. Content that differs from the pinned version is not used. If an already-fetched library is available locally and its identity is verified, the build can proceed even if the source is lost (the same policy as [network fetch](../hermeticity/network-fetch.md)). Physical codebase sharing and cross-project name-resolution isolation follow [managed dependencies](managed-dependencies.md#isolation-of-source-resolution).

@@ -4,6 +4,26 @@
 
 This defines how managed Unison API changes are identified and evaluated when a repository selects another cantor-build release. It concerns the typed public declaration surface used by build sources and independent rule libraries. It is separate from exact source-dependency locking in [managed dependencies](../build-sources/managed-dependencies.md), runtime and wire compatibility in [runtime compatibility](runtime-compatibility.md), implementation identity, and long-term Action cache identity.
 
+## Shared vocabulary and coexisting versions
+
+The aim is that a repository can combine a cantor-build release with rule libraries built against other releases, and several versions of those libraries with one another, without first aligning their versions. Functions of different versions can coexist, so what has to agree is the types and abilities through which values pass between the engine, rule libraries, and build sources.
+
+- **Shared vocabulary**: the types and abilities of cantor's rule API that rules and build sources use to declare targets and Actions and to read the source.
+- **Interface definitions**: the types, such as Providers, through which rule libraries of one language or ecosystem pass values to one another and to build sources.
+
+Requirements on the shared vocabulary:
+
+- **Stable identity.** Each of its types and abilities has the same identity in every build of cantor-build and in every release. Building a release again does not create a new type.
+- **Extension without a new identity.** Items of a declaration and operations of plan construction can be added later without changing the identity of an existing type or ability. The basic items are typed; only later additions use the means of extension.
+- **Addition only.** The meaning of an existing item or operation does not change. A rule written against an older release keeps working with a newer one.
+- **No silent ignoring.** A release that does not understand an item or operation that a rule or build source uses fails and says so. It does not drop it.
+- **No types of other libraries** whose identity their releases can change. Otherwise a new release of such a library would split the vocabulary.
+- **Checked before release.** A change of the identity of an existing type or ability fails the release check.
+
+Interface definitions are separated from the rules that implement them, and are not changed once published. More information is added as a new type together with a conversion, not by editing an existing one.
+
+These requirements keep types in agreement. They do not make Artifacts compatible: see [obtaining rule libraries](../build-sources/rule-libraries.md#packages-of-language-rules). A change that cannot meet them is an [incompatible transition](#fixed-releases-versus-upgrades).
+
 ## Generated public API identity
 
 For each managed dependency, its full public Unison namespace or a mechanically generated public-namespace projection is inspected automatically from the release's definitions. Every declaration added to that public namespace enters the comparison without editing an API inventory or report generator. A curated list can record a smaller stability commitment, but cannot exclude declarations from the generated full-surface comparison. Correctness therefore cannot depend on a hand-maintained inventory that omits, for example, newly added Base declarations.
@@ -51,4 +71,4 @@ Those compatibility requirements are checked and versioned separately under [run
 ## Open questions
 
 - The concrete declaration enumerator, construction of a mechanically enumerable public namespace, hash report format, and release tooling are design subjects.
-- Which managed rule APIs and shared Provider/data types carry an explicit stability commitment, and which old consumers establish it for each release, must be recorded with the release's compatibility policy. Public Base and JSON availability alone does not settle that question.
+- The [shared vocabulary](#shared-vocabulary-and-coexisting-versions) and published interface definitions carry the commitment above. Which managed rule functions carry an explicit stability commitment, and which old consumers establish it for each release, must be recorded with the release's compatibility policy. Public Base and JSON availability alone does not settle that question.

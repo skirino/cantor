@@ -6,6 +6,61 @@ Requirements satisfied: every name of the managed public surface is compared bet
 
 Not implemented (cantor-e3yu).
 
+## Shared vocabulary
+
+Realizes [shared vocabulary and coexisting versions](../../spec/distribution/public-api-compatibility.md#shared-vocabulary-and-coexisting-versions) (cantor-ffuz depends on it). Basic items stay typed; each place that may grow has one extension slot.
+
+### Packages
+
+```text
+cantor-api        shared vocabulary: types, abilities, pure constructors
+  ^        ^
+engine    <lang>-api    interface definitions (Provider types)
+             ^
+          <lang>-rules  functions only; updated freely, versions coexist
+```
+
+`cantor-api` is published once per change and depended on by hash, by the engine as well as by rule packages. Its types are not re-created from source in another codebase.
+
+### Stable identity
+
+- Every `type` and `ability` of `cantor-api` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
+- A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
+- `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
+
+### Extension slot
+
+```unison
+unique[<guid>] type cantor.Value
+  = Text Text | Nat Nat | Boolean Boolean | Bytes Bytes
+  | List [cantor.Value]
+  | Record [(Text, cantor.Value)]
+```
+
+- `TargetSpec`, `ActionSpec`, `TestInfo` and `Configuration` each end with `[(Text, cantor.Value)]`. An association list, not `Map`, so that nothing depends on `lib.base`'s definition.
+- Rules and `BUILD.u` use functions (`cantor.dsl.*`) that set and read an item, not the slot itself.
+- The engine rejects a key it does not know, and a key given twice, naming the key and saying that a newer cantor-build is needed.
+- An item that can change a result enters the Action key, encoded in key order. An absent item adds nothing, so existing keys do not change.
+
+### Plan-construction operations
+
+`cantor.Build` keeps its typed operations and gains one general operation, added before the vocabulary is first published:
+
+```unison
+request : Text -> cantor.Value -> cantor.Value
+```
+
+A later operation is a function that calls `request` with a new name; the handler fails on a name it does not know. A request that reads the source is recorded in the read set like the other reads.
+
+### To settle before the first publication
+
+Changing any of these later is an incompatible transition.
+
+- Replace `Map` in `Configuration`, in the function of a `FunctionAction`, and elsewhere in the vocabulary.
+- Review the basic items and the constructor variants of `TargetSpec` and `ActionSpec` (for example, whether early outputs and final dependencies are basic items).
+- Move `DirectExecutionInfo`, which is independent of languages, out of the Python rules into `cantor-api`.
+- Decide how `cantor-api` is published and how rule packages are loaded from a working tree before publication.
+
 ## Surface
 
 For each managed dependency (`lib.base`, `lib.json`, cantor's rule API) the enumerator walks its namespace recursively, **excluding nested `lib` namespaces**. Names are relative to the dependency's root, so a new release under another path compares name by name.
