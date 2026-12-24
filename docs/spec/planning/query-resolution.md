@@ -24,7 +24,7 @@ name    = starts with an alphanumeric or `_`, continues with alphanumerics, `_`,
 - The repository root is the only source-repository boundary in a build. `//` never selects a different repository, a Unison Share library, or an external checkout. There is no external-repository label or source-Artifact namespace: source paths and canonical generated paths resolve in this same repository tree. External tools and data enter through [explicit local Artifacts](../language-rules/spec.md#caller-owned-targets-and-external-artifacts), not by adding another source repository to the query.
 - A **target pattern** can be written in the arguments of build / test.
   - `//...` is the targets of all packages. `//a/b/...` is the targets of package `a/b` and all packages below it. `//a/b:all` is all targets of package `a/b` (`:all` is the `:all` of the current package).
-  - `build` builds all targets matching the pattern. `test` runs only those that have a test. If no target matches the pattern, it is a usage error.
+  - `build` builds all targets matching the pattern. `test` runs only those that have a test. If no target matches the pattern, it is a usage error; where `build` or `test` matches packages that have expansion points, this is judged on the targets after evaluating their expansions.
   - For `build` and `test`, a pattern includes the targets that [dynamic graph expansion](dynamic-graph.md) adds to the matched packages, so their expansions are evaluated. `query` does not evaluate expansions ([read-only queries](graph-validation.md#read-only-queries)).
   - A target added by an expansion can be selected only through a pattern. Giving its label as an argument is a usage error.
   - `all` is a name reserved for patterns and cannot be a target name.
