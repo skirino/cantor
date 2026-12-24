@@ -11,7 +11,7 @@ Discovery that adds new targets and [dynamic graph expansion](dynamic-graph.md) 
 The frozen part needed for the Actions about to start, and the parts added by discovery / dynamic expansion, are validated. In an implementation that freezes the whole dependency closure before running, the whole closure is validated. As needed, the following are checked.
 
 - There is no undefined dependency target.
-- Each label is occupied by multiple targets without conflict.
+- No label is held by more than one target.
 - There is no cycle in the dependencies.
 - Every declared output satisfies [output identity and path validation](#output-identity-and-path-validation).
 - Each Action satisfies the [ArtifactTree input-separation rule](../execution/action-semantics.md#artifacttree-input-separation).
