@@ -31,7 +31,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ## Rules
 
-- Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Put them in `test/` (a file named after the source file it tests, `test/<NN>_<name>_tests.u`). Definitions whose names start with `cantor.tests.` are run automatically.
+- Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Put them in `test/unit/` (a file named after the source file it tests, `test/unit/<NN>_<name>_tests.u`). Definitions whose names start with `cantor.tests.` are run automatically.
 - The entry points are `cantor.main` (the build tool) and `cantor.worker.main` (the worker).
 - Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in `src/` or an ambiguous name (`ambiguous`), run `reset` and retry.
 - `tools/dev.sh sync` makes UCM load a **copy** of `src/*.u`. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so `src/` is not loaded directly.
@@ -48,9 +48,9 @@ export CANTOR_LIB_DIR=src                              # sources of cantor's lib
 .cantor-dev/bin/cantor build //hello:shout   # launcher. The main binary is cantor-bin. Exit status: design/execution/cli.md
 ```
 
-- A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. No rule API such as genrule is provided. For an example, see `test/e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
-- `BUILD.u` is compiled by UCM, and the build tool loads it as a bundle. The bundle is cached in `<store>/frontend/` under a key determined by the contents of `BUILD.u` and the fingerprint of the library (the source and version of `CANTOR_LIB_DIR`).
-- The directory where it is run becomes the repository root. Sources are read by paths relative to that root, such as `hello/input.txt`.
+- A target is written in each package's `BUILD.u` by **directly constructing** a `TargetSpec` value. Define `targets : cantor.Configuration -> [cantor.TargetSpec]` (it can read the configuration's settings and change the contents of the Action). `cantor.toml` is required at the repository root. [Helpers](../design/language-rules/build-helpers.md) shorten this. For an example, see `test/e2e/hello-basic/01-first-build/tree/hello/BUILD.u`.
+- `BUILD.u` is compiled by UCM, and the build tool loads it as a bundle. The bundle is cached in `<store>/plan-cache/compile/` under a key determined by the contents of `BUILD.u` and the fingerprint of the library (the source and version of `CANTOR_LIB_DIR`).
+- The repository root is the nearest ancestor directory with `cantor.toml`. Sources are read by paths relative to that root, such as `hello/input.txt`.
 - Outputs are placed in `cantor-out/<package>/<name>/` and the store in `~/.cache/cantor/store/<repository id>/` ([location](../design/storage/local-store.md#location); changeable with the environment variable `CANTOR_STORE`, which must be an absolute path; empty means unset).
 - UCM is specified with `CANTOR_UCM` (default `ucm`).
 

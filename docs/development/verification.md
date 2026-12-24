@@ -30,26 +30,21 @@ Define the same target with both approaches, and compare the core-side graph / A
 
 Also try the case where separate rule libraries use Provider types that look like the same name and shape, and record the hash differences, the need for conversion, and the error display. Do not judge compatibility by type name alone.
 
-### 3. Definition completion for a fresh worker
+### 3. Definition loading for a fresh worker
 
 Targets:
 
-- [definition load / cache](../spec/distribution/definition-loading.md)
+- [definition loading](../spec/distribution/definition-loading.md)
 - [runtime compatibility](../spec/distribution/runtime-compatibility.md)
 
-**Result (cantor-5yi):** the premise turned out to be wrong for data: a data value needs no type definitions to be deserialized, only code that a value refers to needs filling in. See [the spike](spikes/definition-completion.md) and the [design](../design/distribution/definition-loading.md). What follows is the original plan, kept for the parts that still apply (the cached/fresh comparison for code).
+A data value needs no type definitions to be deserialized; only code that a value refers to has to be supplied ([spike](spikes/definition-completion.md), cantor-5yi; [design](../design/distribution/definition-loading.md)).
 
-Use a worker that has only the common bootstrap and no UCM / codebase. Send an Action object containing data types newly defined on the build tool side, and confirm everything through detection of unknown type hashes, recursive fetching of dependencies, storage, deserialization, and execution by the worker's own code.
+Use a worker that has only the common bootstrap and no UCM / codebase, and send it a Function Action whose code it does not have. Record at least the following separately.
 
-Record at least the following separately.
-
-- The publish procedure for the root value and the dependency closure
-- How to enumerate missing hashes
+- The publish procedure for the function and its code closure
 - Behavior on differences in runtime / codec version
-- The decrease in definition transfer on the second run
-- The error content of fetch failure, missing dependencies, and deserialization failure
-
-Do not assume that storage integration is complete with existing APIs such as `Value.load` alone. Whether it can be realized with the existing `Remote` and the like, or a thin custom implementation is needed, is also decided here.
+- The decrease in transfer on the second run
+- The error content of fetch failure, a missing definition, and deserialization failure
 
 ### 4. Execution path shared by local and remote
 
@@ -61,7 +56,7 @@ Targets:
 
 Run the build tool / broker / worker as separate processes locally, and confirm that the worker does not refer to the build tool's memory or UCM. Then change the endpoint and storage adapter, run the same Action remotely, and compare that the Action semantics do not change.
 
-Cause worker crash, missing object, cancel, timeout, and duplicate requests, and record the observed behavior. While the detailed retry / lease semantics are undecided, do not promote verification results to requirements on one's own.
+Cause worker crash, missing object, cancel, timeout, and duplicate requests, and record the observed behavior. Compare the behavior with [abnormal cases](../spec/execution/scheduling.md#abnormal-cases).
 
 ### 5. Cache identity and storage
 
@@ -101,11 +96,11 @@ Confirm the following items together with the relevant demonstrations.
 
 - Whether tools installed with mise (a design candidate) run at an arbitrary path inside the sandbox (whether they are relocatable). Verification of lockfile completeness, and the effect of using the GitHub API ([toolchain acquisition](../design/hermeticity/toolchain.md)).
 - On macOS, whether collisions of paths differing only in case and differences in Unicode normalization form are detected or absorbed ([path and label rules](../spec/artifacts/paths.md)).
-- When building for Linux x86_64 from a macOS arm64 build tool, whether discovery runs in a local container ([target discovery](../spec/planning/target-discovery.md)).
+- When building for Linux x86_64 from a macOS arm64 build tool, whether discovery runs on the build tool's platform and receives the target platform ([target discovery](../spec/planning/target-discovery.md)).
 - Whether, among workers with different base environments (libc versions), the Action keys differ and the broker dispatches only to compatible workers ([supported platforms](../spec/execution/platform.md)).
 - Whether no writes to the Action Cache happen with the cache usage modes (read-only, off) ([cache usage](../spec/caching/cache-usage.md)).
 - The decision of reuse of the discovery cache and instantiation cache by the read set (it is not invalidated by changes to unrelated files and is invalidated by changes to files that were read).
-- Whether Actions with the same Action key share an attempt within the same build as long as it satisfies their execution requirements ([scheduling](../spec/execution/scheduling.md)).
+- Whether Actions with the same Action key share an attempt within the same build when it satisfies their execution requirements and their timeouts are the same ([scheduling](../spec/execution/scheduling.md)).
 
 ## Recording scale and performance
 

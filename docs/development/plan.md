@@ -2,7 +2,7 @@
 
 This document records the order for understanding and demonstrating the spec. The authoritative source of the specification is the [model spec](../spec/model/spec.md) and the area specs reachable from it; this plan must not be used as grounds for requirements that cannot be realized.
 
-The PoC may keep the scale of the repository and language features small. On the other hand, adopting a central API that assumes eager registration of all targets would make later design changes large, so query-driven evaluation is kept in mind from the start. Action objects are data only, and the worker executes with its own code. Attempt the completion of the data type definitions needed for deserialization early.
+The PoC may keep the scale of the repository and language features small. On the other hand, adopting a central API that assumes eager registration of all targets would make later design changes large, so query-driven evaluation is kept in mind from the start. Action objects are data only, and the worker executes with its own code. Attempt early the supply of the code that a distributed value refers to.
 
 ## Stage 1: core IR and query-driven evaluation
 
@@ -23,13 +23,13 @@ The PoC may keep the scale of the repository and language features small. On the
 - Confirm that `pythonLibrary` / `pythonTest` and the like treat hand-written and generator targets the same way
 - Confirm invalidation with the discovery cache separated from the ordinary Action Cache
 
-## Stage 3: local broker / worker and type definition completion
+## Stage 3: local broker / worker and definition loading
 
 - Execute Actions with the build tool, a separate-process broker / worker, and a local disk object store
 - Relay opaque object references through the broker
 - Start a fresh worker without UCM / codebase
-- Send the worker an Action object containing data types newly defined on the build tool side
-- Confirm that the worker can complete the dependency closure of unknown types from storage, deserialize, and execute with its own code
+- Send the worker a Function Action whose code it does not have
+- Confirm that the worker fetches the code closure from storage and runs it in a child process
 - Measure that definition transfer decreases through the cache on the second run
 - Confirm that the Action Cache key, which does not include the definition cache, is stable across runtimes
 
@@ -55,7 +55,7 @@ Measure up to 10,000 to 100,000 targets, including I/O, not only functionality.
 
 - Independent compile cache per package / module
 - Time from source update to parse / typecheck
-- Type definition completion and dependency completion time
+- Time to load code closures
 - Time for target instantiation, dynamic graph expansion, and IR generation
 - Comparison of new process / daemon and interpreter / JIT
 - Time on hits of the discovery cache, instantiation cache, and Action Cache

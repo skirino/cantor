@@ -16,7 +16,9 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Frontend speed | BUILD.u files that are not cached compiled in parallel (`CANTOR_COMPILE_JOBS`, default 4); measured cold start, `tools/bench/cold_start.sh` | `src/85_frontend.u` |
 | Scale | 2000 discovered targets build and rebuild without problems (20 ms per target cold with `-j 8`, 5 ms when cached, 350 MB); `tools/bench/many_targets.sh`, [spike](spikes/many-targets.md) | `src/83_discovery.u`, `src/80_engine.u` |
 | Retention | `cantor gc`: age-based removal of plan-cache and Action Cache entries, reachability from the remaining entries for the CAS, grace for young blobs, dry run | `src/56_gc.u` |
-| Object store | `cas/`, `action-cache/` (local directory, optional S3 remote), `unison-objects/` (published values and their code, fetched on demand by the loader; not used by the worker yet) | `src/50_store.u`, `src/51_uo.u`, `src/49_s3.u` |
+| Object store | `cas/`, `action-cache/` (local directory, optional S3 remote), `unison-objects/` (published values and their code; the worker loads the code of Function Actions from it) | `src/50_store.u`, `src/51_uo.u`, `src/49_s3.u` |
+| Function Actions | A Unison function as an Action: its code closure is published as one object and run in isolated child processes | `src/57_fn.u`, `src/60_worker.u` |
+| target patterns | `//...`, `//a/b/...`, `:all` for `build` and `test` | `src/84_pattern.u` |
 | test | Test information, cache, log, exit status 3 | `src/82_testrun.u` |
 | file mode | The executable bit is preserved in inputs, outputs, and the Action key | `src/20_digest.u`, `src/60_worker.u` |
 | Network fetch and toolchain | A built-in fetch Action (the worker downloads over HTTP(S) with redirects and verifies the SHA-256 itself; optionally executable). Toolchains pinned by `mise.lock` (URL and checksum read with `cantor.Build`): jq (`test/e2e/hello-toolchain/`); the Rust toolchain from fetched archives and a Cargo workspace as one Action per rustc invocation (slow e2e, [spike](spikes/rust-per-invocation-actions.md)) | `src/58_http.u`, `src/88_fetch.u`, `test/e2e/rust-hello/`, `test/e2e/rust-workspace/` |
@@ -36,29 +38,28 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 
 **The central idea of the spec**
 - Typed `Target<P>` across rule libraries: across packages it works through `EXPORTS.u`; a rule library pinned by `[libs]` is loaded the same way, but there is no declaration of the Provider types a library exports.
-- External discovery: pinned/fetched tools, a container for another target platform, and kinds besides `cantor.command` (cantor-5h5).
-- The loader of `unison-objects/` is not used by the worker yet (no value with code reaches one); large closures are unmeasured.
+- External discovery: pinned/fetched tools, and kinds besides `cantor.command`.
+- Large code closures of Function Actions are unmeasured.
 
 **Using cantor for real**
-- A launcher that obtains the pinned cantor version by itself, and a place to publish archives (cantor-gja).
+- An official place to publish release archives.
 - Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job).
 - Client-side I/O to the remote store is concurrent with a bound (`CANTOR_IO_JOBS`, default 8: tree files, output digests, hit checks, fetching outputs; [spike](spikes/client-io.md)); loading packages and digesting sources are still one at a time.
-- Remote execution: a deployed broker on Cloudflare (workerd spike done: `tools/test/miniflare-broker/`; needs hibernation and deployment; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta), bulk upload of small files (cantor-xfw).
+- Remote execution: a deployed broker on Cloudflare (workerd spike done: `tools/test/miniflare-broker/`; needs hibernation and deployment; cantor-zc0), the R2/TLS path of the remote store is unverified (cantor-inp), a Terraform setup for that environment (cantor-8ta).
 - Cold-start performance: a definition-hash cache key and module-level reuse are not done (measurements and parallel precompile are: `docs/development/spikes/cold-start.md`).
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 
 **Later**
 - Toolchains: proxies and credentials for fetching.
-- Isolation gaps: macOS `TMPDIR` per worker, network namespace, a Linux x86_64 host (cantor-woa).
+- Isolation limits of macOS (`TMPDIR` per worker, no network namespace); Linux x86_64 is unverified.
 - Pipelining: not worthwhile on the measured cold 30-package build (optimistic saving 13%; [measurement and decision](spikes/graph-load-pipelining.md)). Revisit only with a profile where uncached Actions dominate package loading.
 - Hermit and ExecutionPolicy (cantor-des).
-- An optional Linux job in `tools/ci.sh` (cantor-xod).
 - Limits of dynamic graph expansion: a statically declared target cannot depend on an added one; no separate cache for expansion results.
 
 ## Simplifications
 
 - The `BUILD.u` bundle builds its cache key from the contents of `BUILD.u` and the library sources, not from the hash of the definition closure.
-- The frontend codebase reuses the development codebase (how it is prepared in a user's environment is undecided).
+- The packaged frontend codebase is the full development codebase.
 - The sandbox is macOS `sandbox-exec` and Linux bubblewrap (verified only inside a container on macOS). On Linux an Action works in the fixed directory `/sandbox`; on macOS the `TMPDIR` path differs per worker.
 - Broker authentication is by bearer tokens per role (no scope narrower than a role, encryption only with `wss://`; the Unison broker itself speaks TCP and `ws://`). A worker declares only its platform id (platform + base environment) and protocol version as its capability.
 
