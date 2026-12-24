@@ -5,6 +5,8 @@ Corresponding spec: [Obtaining rule libraries](../../spec/build-sources/rule-lib
 Requirement satisfied: rule libraries are obtained from Unison Share, and only pinned versions are used. Anything that differs from the pinned content is not used.
 The result of the investigation is in the [spike](../../development/spikes/rule-library-pinning.md).
 
+The pin is today UCM's abbreviated hash and every repository shares `cantor/main`; [managed dependencies](managed-dependencies.md) replaces both.
+
 ## Decisions
 
 - The **unit of pinning** is a Share release (`@unison/base/releases/3.0.0`). Pinning is not done by `latest` or a branch name.

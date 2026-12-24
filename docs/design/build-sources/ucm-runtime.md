@@ -4,6 +4,8 @@ Corresponding spec: [UCM and the execution runtime](../../spec/build-sources/ucm
 
 Investigation records: [Approach to integrating the UCM frontend](../../development/spikes/ucm-integration.md), [Investigation of Unison capabilities](../../development/spikes/unison-capabilities.md).
 
+Which codebase and branch the frontend compiles in, and what `BUILD.u` can name there, are designed in [managed dependencies](managed-dependencies.md#codebase-layout-and-source-environments).
+
 ## Approach
 
 ```text

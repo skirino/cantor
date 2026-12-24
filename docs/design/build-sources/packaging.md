@@ -4,6 +4,8 @@ Corresponding spec: [Pinning the cantor-build version](../../spec/build-sources/
 
 Requirement satisfied: a user can use cantor without the development scripts; a repository can require the cantor-build version it needs; the UCM version follows the cantor-build version.
 
+The planned replacement of the host UCM, the same-origin checksum and the shared frontend codebase is in [managed dependencies](managed-dependencies.md). This document describes what is implemented.
+
 ## Archive (`tools/package.sh`)
 
 `dist/cantor-<version>-<os>-<arch>.tar.gz`:

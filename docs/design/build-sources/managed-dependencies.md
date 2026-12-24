@@ -1,0 +1,124 @@
+# Managed dependencies and release closure: design
+
+Corresponding spec: [managed dependencies and release closure](../../spec/build-sources/managed-dependencies.md). The API report across releases is in [public API compatibility](../distribution/public-api-compatibility.md).
+
+Requirements satisfied: the repository's version selects one complete closure; that closure is verified against something the repository vouches for; each repository resolves source names only from its managed surface and its own pins.
+
+Nothing here is implemented yet. The [spike results](#verified-with-ucm-202) are the only parts that were run.
+
+## Decisions at a glance
+
+| Question | Decision | Alternative not taken |
+|---|---|---|
+| What vouches for a closure | the digest of the closure record, committed in the repository | publisher signatures, which need keys and a publishing place that do not exist yet (stage 3) |
+| Where managed libraries come from | inside the release archive, in its codebase | fetched from Share on first use |
+| UCM | a member of the closure, downloaded and cached like the archive | the `ucm` on `PATH` with a version check |
+| Isolation of source resolution | one UCM project branch per dependency environment, in a codebase per closure | one codebase copy per repository |
+| Internal and transitive libraries | removed from the environment branch | a check on the names used in source, which `use` clauses would evade |
+
+## Closure record
+
+A canonical text file, one per version and platform, published beside the archive:
+
+```text
+format 1
+cantor <version>
+platform <os>-<arch>
+archive sha256:<digest>
+ucm <release> sha256:<digest of the UCM archive for this platform>
+managed base <full namespace hash>
+managed json <full namespace hash>
+source <full namespace hash of cantor's own definitions>
+native <name> sha256:<digest>          # one line per native executable
+runtime <Unison runtime identity>
+format-version <name> <number>         # codec, action protocol, broker protocol, containment helper
+```
+
+Its SHA-256 is the **closure digest**. Every identity is listed separately: none is inferred from the version label.
+
+## Selection and verification
+
+```toml
+version = "0.2.0"
+
+[closure]
+"macos-arm64" = "sha256:..."
+"linux-x86_64" = "sha256:..."
+```
+
+- The repository's committed digest is the authenticated binding: a mirror or cache can supply bytes but cannot change which bytes are accepted. Republishing a version label with other content fails the check.
+- A command (`cantor pin <version>`) fetches the records and writes the table. The first write trusts the publisher and the transport; review of the committed change is the control. Signatures can later verify that step without changing the repository format.
+- No entry for the running platform is an error. There is no fallback to another version, platform or host tool.
+- The launcher verifies the record against the digest, then each member against the record. It installs into `~/.cache/cantor/closures/<closure digest>/` through a temporary directory and one rename, and records each member's digest.
+- **Retained content** is verified before use: the launcher and native executables by digest on each start; the codebase by comparing the managed namespace hashes with the record when an environment is created from it. A mismatch is reported with the version and the member, the entry is moved aside, and it is fetched again from the same identities. A failed verification is never an ordinary cache miss that accepts other bytes.
+- The engine checks the pin itself as it does today, so starting it directly cannot bypass the requirement.
+
+Versions and platforms coexist because the directory is named by the closure digest. With all members cached, no network is needed.
+
+## Codebase layout and source environments
+
+```text
+closures/<closure digest>/release/     pristine codebase from the archive, never written by UCM
+closures/<closure digest>/work/        writable copy
+  cantor/release                        managed surface: cantor's rule API, lib.base, lib.json
+  cantor/store-<hash of release+hash>   one user library as installed, complete
+  cantor/env-<environment digest>       what one repository sees
+```
+
+**Environment digest**: SHA-256 of the closure digest and the sorted user pins (release, full namespace hash). Repositories with the same pins share a branch, which is safe because the branch is a function of exactly those inputs.
+
+Creating an environment:
+
+1. For each user pin that has no store branch: create it from `cantor/release`, `lib.install` the release, and compare the **complete** namespace hash with the pin. This is the only step that uses the network.
+2. Branch `env-…` from `cantor/release`; `fork` each pinned library from its store branch to `lib.<user>_<project>_<version>` (the hash is unchanged); delete that library's nested `lib`; delete internal namespaces.
+3. Write a completion marker outside the codebase. A branch without a marker is deleted and built again.
+
+Steps run under a lock per codebase. A running build holds a branch whose content no later build changes, so changing pins cannot affect it.
+
+**Names.** Managed libraries are `lib.base` and `lib.json`. A user library is `lib.<user>_<project>_<version>`, which depends only on the pin; two pins that map to one name are a usage error when the settings are read. A user's own `@unison/base` pin is a second library under its own name beside the managed one.
+
+**Ambiguity** is left to UCM: an ambiguous short name fails to compile, and the error is shown with a hint to qualify it with one of the two `lib.` names. Nothing chooses by order.
+
+**What is not exposed.** A library's nested `lib` is removed, so its dependencies keep their definitions but lose their names. A type of a nested library that appears in a public signature cannot then be written by name; that is correct for internal types, and a managed API that intends to expose one must alias it in `cantor/release`.
+
+## Pins of user libraries
+
+Today the pin is the abbreviated hash that `history` prints (`#ismsd94j65`), which the spec does not allow. The complete hash is available from the UCM codebase API (`namespaceHash`). Migration: accept only the complete form; on an abbreviated one, fail with the line to write instead.
+
+## Settings precedence
+
+`version`, `[closure]` and `[libs]` are read from `cantor.toml` only. A different value in `cantor.user.toml` is an error. A local experiment names its overrides on the command line (`--experimental-lib release=hash`); the build prints the effective environment digest, uses it in cache keys, and says that exact reproduction is not claimed. (Today user entries override pins key by key.)
+
+## Cache identity and invalidation
+
+- A code bundle must depend on the closure, the `BUILD.u` sources and the libraries it actually resolved. Its cache entry is found under (closure digest, sources) and records the pins it consulted; it is used only if those are unchanged in the current environment. An added or changed library that was not consulted does not invalidate it.
+- The environment is established and checked before the cache is consulted, in every mode. A hit cannot make an unpinned definition visible.
+- Stage 1 puts the whole environment digest in the key instead. It is safe but invalidates more than the spec allows; consulted-pin records are stage 2.
+- Resident evaluation uses the same identities: the closure digest and environment digest are part of a retained image's key ([resident engine](../planning/resident-engine.md)).
+
+[Package exports](../language-rules/package-exports.md) are names within one repository and do not change with this design.
+
+## Verified with UCM 2.0.2
+
+Run with the network denied, on a copy of the development codebase (macOS arm64):
+
+- `branch` creates an isolated branch at once; a definition added in one branch does not resolve in a sibling.
+- `fork /other-branch:lib.x lib.y` copies a library under a chosen name with the same namespace hash.
+- A transitive dependency **is** reachable by its full name (`lib.unison_json_1_4_2.lib.unison_base_4_0_0...`) until it is removed; after `delete.namespace.force lib.unison_json_1_4_2.lib` it does not resolve, and the library still runs.
+
+Not verified: ambiguity errors between two user libraries, concurrent creation of environments, growth of a codebase with many branches, and obtaining a UCM archive by digest.
+
+## Stages
+
+| Stage | Content | Issue |
+|---|---|---|
+| 1 | environment branches, complete hashes, precedence | cantor-s3lw |
+| 2 | consulted-pin cache records | cantor-s3lw |
+| 3 | closure record, `[closure]`, managed UCM, launcher verification | cantor-m5ds |
+| later | publisher signatures; garbage collection of closures and branches | to be filed with stage 3 |
+
+## Open questions
+
+- Which of cantor's own `cantor.*` namespaces form the public rule API. Today `BUILD.u` can name all of them, including the broker and worker internals. Step 2 above needs that boundary.
+- Where archives and records are published.
+- Credentials for private Share projects.
