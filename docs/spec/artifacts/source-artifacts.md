@@ -8,7 +8,7 @@ This spec defines how source files of the repository (hand-written sources, sett
 
 - A source file becomes an Artifact only if it is **declared as used in the build definition (`BUILD.u` and so on)**. Only when the build definition declares a file does the content of that file become an Artifact (an input with a content digest).
 - A file that is not declared is not included in the input Artifacts of an Action. The whole host working tree is not made an implicit input ([input isolation](../hermeticity/input-isolation.md)); its [sparse virtual repository tree](../execution/action-semantics.md#canonical-repository-relative-paths) shows a declared source at its repository-relative path, without undeclared siblings or per-Action remapping.
-- Files read by plan construction (target instantiation, discovery), such as build definitions, config, and lockfiles, are also read from the same source snapshot. These are treated as inputs to plan construction, separately from the Artifacts that become Action inputs through declaration.
+- Files read by plan construction (target instantiation, discovery, dynamic graph expansion), such as build definitions, config, and lockfiles, are also read from the same source snapshot. These are treated as inputs to plan construction, separately from the Artifacts that become Action inputs through declaration.
 
 ## Paths that can be declared
 
@@ -32,7 +32,7 @@ Glob is allowed in the form of **enumerating a directory and declaring the files
 
 - This consistency also applies to the source / config snapshot that is the input of the discovery cache and the instantiation cache. The files read by discovery are recorded as the [read set](../planning/target-discovery.md) and used for the reuse decision of the cache.
 - Obtaining the snapshot must not require a scan of the whole repository. It must be compatible with reading lazily only the files needed for the dependency closure of the requested targets ([lazy evaluation](../planning/lazy-evaluation.md)).
-- Consistency is maintained by **detecting edits**. The build records the content of the sources it read (files and directories made inputs of Actions), the build definitions, and the settings files, from start to end. If anything differs from the recorded content at the end, that build fails and indicates that the user should "build again". A result in which content from before and after an edit is mixed is not returned as a success. A copy of the content at the start is not made (because a scan and copy of the whole repository is not required).
+- Consistency is maintained by **detecting edits**. The build records, from start to end, what it observed of the source tree: the files and directories made inputs of Actions, the build definitions, the settings files, and the [read set](../planning/target-discovery.md#files-discovery-reads-and-the-read-set) of plan construction (files read, directories enumerated, and paths found not to exist), including what was checked to reuse a cached result. If anything differs from the recorded content at the end, that build fails and indicates that the user should "build again". A result in which content from before and after an edit is mixed is not returned as a success. A copy of the content at the start is not made (because a scan and copy of the whole repository is not required).
 
 ## Open questions
 

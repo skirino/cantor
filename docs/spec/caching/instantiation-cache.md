@@ -28,7 +28,7 @@ The cache must not require eager registration of all targets or generation of a 
 
 The key reflects not only the target definition but also the configuration and discovery dependencies that instantiation refers to. It is necessary not to use an old result as is when a depended-on discovery result changes, but how to track this is not settled.
 
-The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts and the definition and configuration of the expansion. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
+The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts and the definition and configuration of the expansion. It is kept paired with the read set of the source / config that the expansion read, and is reused under the [same judgment](#reuse-judgment-by-read-set) as instantiation. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
 
 ## Open questions
 

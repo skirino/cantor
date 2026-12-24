@@ -31,11 +31,11 @@ There are two paths for adding targets and edges to the graph. Both are kept, an
 
 | | Discovery | Dynamic graph expansion |
 | --- | --- | --- |
-| Input | source / config (Action outputs are not used) | The content of frozen Artifacts (basically JSON) |
+| Input | source / config (Action outputs are not used) | The content of frozen Artifacts (basically JSON), and source / config |
 | When evaluated | Before the Action runs | After the Action that produces the input Artifact completes |
 | Form of execution | Plan-side processing. A Unison rule or an external process | Plan-side processing (within the scope of the Build ability). Not an Action |
 | Reflected in read-only queries | Yes | No (treated as the pre-expansion graph) |
-| Files that can be read | The scope of the source snapshot. What was read is recorded as the read set | Only declared Artifacts |
+| Files that can be read | The scope of the source snapshot. What was read is recorded as the read set | Declared Artifacts, and the source snapshot. What was read from the snapshot is recorded as the read set |
 | Chaining | The scope of iteration and termination detection are undecided | No (attached only to existing targets) |
 | Cache | [discovery cache](../caching/discovery-cache.md) | [instantiation cache](../caching/instantiation-cache.md) |
 
