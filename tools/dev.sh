@@ -186,14 +186,23 @@ cmd_sync_load() {
   (cd "$SYNC_CACHE" && ls -t | tail -n +$((SYNC_CACHE_KEEP + 1)) | xargs -r rm -rf)
 }
 
-# Rough seconds of the suites that are slow (measured); the others count 1. Only used to balance the jobs.
+# Seconds of the suites that take 2 or more (measured serially, 2026-12-24); the others count 1. Only used to
+# balance the jobs.
 suite_weight() {
   case "$1" in
-    cantor.tests.brokerSharing) echo 17 ;;
-    cantor.tests.brokerFailures|cantor.tests.engineParallel) echo 9 ;;
-    cantor.tests.broker) echo 6 ;;
-    cantor.tests.sandbox|cantor.tests.worker|cantor.tests.brokerAuth) echo 3 ;;
-    *) echo 2 ;;
+    cantor.tests.fnAction) echo 31 ;;
+    cantor.tests.macosContainment) echo 16 ;;
+    cantor.tests.brokerFailures|cantor.tests.macosFunctionContainment) echo 15 ;;
+    cantor.tests.fetchCancellation) echo 12 ;;
+    cantor.tests.brokerSharing) echo 11 ;;
+    cantor.tests.worker) echo 9 ;;
+    cantor.tests.workerEarlyExecution|cantor.tests.engineParallel|cantor.tests.expansion|cantor.tests.testrun) echo 6 ;;
+    cantor.tests.broker|cantor.tests.acache|cantor.tests.engine) echo 5 ;;
+    cantor.tests.sandbox) echo 4 ;;
+    cantor.tests.engineAliases) echo 3 ;;
+    cantor.tests.mode|cantor.tests.engineErrors|cantor.tests.engineEarlyLocalWorkers|cantor.tests.treeAction) echo 2 ;;
+    cantor.tests.snapshot|cantor.tests.engineKeepGoing|cantor.tests.brokerAuth) echo 2 ;;
+    *) echo 1 ;;
   esac
 }
 
@@ -226,7 +235,8 @@ cmd_test() {
     best=0
     for ((i = 1; i < jobs; i++)); do if [ "${load[i]}" -lt "${load[best]}" ]; then best=$i; fi; done
     load[best]=$((load[best] + $(suite_weight "$t")))
-    lists[best]="${lists[best]} $t"
+    # every other job runs lightest first, so that the heaviest suites do not all start at once
+    if ((best % 2)); then lists[best]="$t ${lists[best]}"; else lists[best]="${lists[best]} $t"; fi
   done
   local pids=() failed=0
   for ((i = 0; i < jobs; i++)); do
