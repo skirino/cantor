@@ -4,14 +4,14 @@ use lib.base
 -- `structural` so that their hash depends only on their shape (spike: structural values decode in a
 -- codebase that has the same declaration). Types that stay inside one process are `unique`.
 
-structural type cantor.Digest = Digest Bytes
+unique[c7f8b99d050db4df0b07f0993fc30eede] type cantor.Digest = Digest Bytes
 
 -- `unique`, not `structural`: a structural type with the same shape as another (e.g. any single-Text
 -- wrapper) is the *same type* with the same hash, so Label and Store would be indistinguishable.
-unique type cantor.Label = Label Text
+unique[cd57b4d37ed4e4d6c9b0797276692bb3c] type cantor.Label = Label Text
 
 -- The intended shape of an Artifact, independent of a particular digest or filesystem object.
-structural type cantor.ArtifactForm = RegularFile | Tree
+unique[ca6a898894d93493d907a4442579192fd] type cantor.ArtifactForm = RegularFile | Tree
 
 cantor.ArtifactForm.equal : cantor.ArtifactForm -> cantor.ArtifactForm -> Boolean
 cantor.ArtifactForm.equal a b = match (a, b) with
@@ -30,20 +30,20 @@ cantor.ArtifactForm.isTree = cases
   _ -> false
 
 -- A package-relative output declaration. Package qualification happens only during resolution.
-structural type cantor.OutputDecl = OutputDecl Text cantor.ArtifactForm
+unique[c5fe18ddc942049ec8e0cfef774ba39ac] type cantor.OutputDecl = OutputDecl Text cantor.ArtifactForm
 
-structural type cantor.SubpathKind = FileSubpath | DirectorySubpath
+unique[cd9314cb26f2d42d4a2850056129c7d86] type cantor.SubpathKind = FileSubpath | DirectorySubpath
 
 -- Reference to an Artifact in a plan. A SubpathRef never extends an OutputRef's path text: its base,
 -- selected path and intended kind remain explicit in the frozen graph and Action identity.
-structural type cantor.ArtifactRef
+unique[cdec6f06b8ccb402da3088a19a5569341] type cantor.ArtifactRef
   = SourceRef Text
   | OutputRef cantor.Label Text
   | SubpathRef cantor.ArtifactRef Text cantor.SubpathKind
 
 -- Plan-time declaration of an Action: argv, canonical Artifact inputs, package-relative typed
 -- outputs, env, platform id, network policy and timeout. EarlyActionSpec adds the eligible subset.
-structural type cantor.ActionSpec
+unique[c8484c787665b490e85159bf556e4264b] type cantor.ActionSpec
   = ActionSpec [Text] [cantor.ArtifactRef] [cantor.OutputDecl] [(Text, Text)] Text Boolean Nat
   | EarlyActionSpec [Text] [cantor.ArtifactRef] [cantor.OutputDecl] [Text] [(Text, Text)] Text Boolean Nat
   | FunctionAction cantor.Digest (Map Text Bytes -> Either Text (Map Text Bytes)) [cantor.ArtifactRef] [cantor.OutputDecl] Text
@@ -68,19 +68,19 @@ structural type cantor.internal.ActionResult
 -- Common representation of a target. AliasTargetSpec is deliberately not an ActionSpec: aliases
 -- have no argv, key, cache entry, worker request or result of their own. Its dependency list is
 -- recursively derived from the original ArtifactRef and is also a final-success barrier.
-unique type cantor.TestInfo = TestInfo cantor.ActionSpec
+unique[ca089ec24a2844bbebc7f95f328bf1dcf] type cantor.TestInfo = TestInfo cantor.ActionSpec
 
 cantor.TestInfo.action : cantor.TestInfo -> cantor.ActionSpec
 cantor.TestInfo.action = cases cantor.TestInfo.TestInfo action -> action
 
-structural type cantor.TargetSpec
+unique[c10565b19009c4a94a452f5cccdd660db] type cantor.TargetSpec
   = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
   | TargetSpecWithFinalDeps cantor.Label [cantor.Label] [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
   | AliasTargetSpec cantor.Label [cantor.Label] Text cantor.ArtifactRef
 
 -- The configuration a BUILD.u is evaluated against: the target platform and settings values
 -- (e.g. environment variables). BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
-unique type cantor.Configuration = Configuration Text (Map Text Text)
+unique[cce24a202cc8b41a28a03c09f728611ee] type cantor.Configuration = Configuration Text (Map Text Text)
 
 cantor.Configuration.platform : cantor.Configuration -> Text
 cantor.Configuration.platform = cases cantor.Configuration.Configuration p _ -> p

@@ -4,15 +4,15 @@ use lib.base
 -- (docs/design/execution/direct-execution.md). The engine core knows none of these types.
 
 -- entryPoint: a regular-file output of the target; runtimeRoots: its other default outputs.
-unique type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
+unique[ca9eddef6ac674807bb2a951f3051f2dd] type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
 
-unique type cantor.python.Compatibility = { targetPlatform : Text, baseEnvironment : Text, userFacilities : [Text] }
+unique[cf955781e6b7f4181b7763937bb19bc94] type cantor.python.Compatibility = { targetPlatform : Text, baseEnvironment : Text, userFacilities : [Text] }
 
 -- A relocatable interpreter installation: a tree, and the interpreter's path inside it.
-unique type cantor.python.EnvironmentInfo =
+unique[c633a41f291a441bd9c6fa90b8e2b465e] type cantor.python.EnvironmentInfo =
   { tree : cantor.ArtifactRef, interpreter : Text, compatibility : cantor.python.Compatibility }
 
-unique type cantor.python.ApplicationInfo =
+unique[cfe9850b6680e4a78961fd1fa55ffc80f] type cantor.python.ApplicationInfo =
   { execution : cantor.DirectExecutionInfo, runtimeTree : cantor.ArtifactRef, compatibility : cantor.python.Compatibility }
 
 -- A relative path that stays inside the directory it is relative to.

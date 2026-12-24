@@ -24,7 +24,7 @@ cantor.internal.frontend.targetTypeTag =
   reflection.Value.serialize_v4 (Value.value (typeLink cantor.Configuration, typeLink cantor.TargetSpec, typeLink cantor.Build, typeLink cantor.Expansion, typeLink cantor.frontend.Package))
 
 -- What a BUILD.u provides: `targets` and, optionally, `expansions` (dynamic graph expansion points).
-unique type cantor.frontend.Package
+unique[cb83f1ad82e0d473989a4c67ceca09981] type cantor.frontend.Package
   = Package (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) (cantor.Configuration -> [cantor.Expansion])
 
 cantor.frontend.Package.targets : cantor.frontend.Package -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])

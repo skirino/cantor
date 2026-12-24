@@ -30,6 +30,7 @@ stage() {
 stage python3 -I "$ROOT/tools/test/public_names_test.py" "$ROOT"
 stage "$ROOT/tools/dev.sh" reset
 stage "$ROOT/tools/dev.sh" build
+stage python3 -I "$ROOT/tools/test/public_types_test.py"
 stage "$ROOT/tools/test/package_test.sh"
 stage "$ROOT/tools/test/e2e.sh"
 stage "$ROOT/tools/dev.sh" test

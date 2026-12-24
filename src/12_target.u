@@ -5,7 +5,7 @@ use lib.base
 -- `Target P`; a rule that uses it takes a `Target P` and reads the information with `info`, so the
 -- Unison type checker (UCM, when BUILD.u is compiled) checks that what is passed is what is expected.
 -- The engine core never sees P: BUILD.u returns the TargetSpecs (`spec` / `erase`).
-unique type cantor.Target p = Target cantor.TargetSpec p
+unique[cc7ed2280304d47e49cbb5e8ba2bba583] type cantor.Target p = Target cantor.TargetSpec p
 
 -- Every original-producing target named by an Artifact reference, recursively through subpaths.
 cantor.internal.ArtifactRef.upstream : cantor.ArtifactRef -> [cantor.Label]

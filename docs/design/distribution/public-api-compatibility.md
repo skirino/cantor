@@ -31,6 +31,7 @@ engine               -> cantor-types
 - Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
 - A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
 - `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
+- Until the packages are split, the public types and abilities of `src/` carry GUIDs already, and `tools/test/public_types_test.py` (part of CI) compares their hashes with `api/cantor-type-hashes.txt`.
 
 ### Extension slot
 

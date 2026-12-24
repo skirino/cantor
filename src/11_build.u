@@ -13,7 +13,7 @@ use lib.base
 --                  there is no such target or it declares none. A Provider of another type or version is
 --                  an error that names both (docs/spec/language-rules/external-rule-process.md).
 --   fail msg       stops the evaluation with a user error.
-ability cantor.Build where
+unique[cf607ecc2301842828e9c83a2d4a1fc52] ability cantor.Build where
   readFile : Text -> Optional Text
   listDir : Text -> Optional [Text]
   provider : Text -> Text -> Nat -> Optional Text
@@ -32,7 +32,7 @@ unique type cantor.internal.build.Read
 -- repository through the Build ability (which files can depend on the content). Added targets may depend on any
 -- target of the graph; the graph never changes in any other way, and added targets cannot have
 -- expansion points themselves.
-unique type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build} [cantor.TargetSpec])
+unique[c22cecf65de6d40d98cafe150bfc5d31e] type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build} [cantor.TargetSpec])
 
 cantor.Expansion.anchor : cantor.Expansion -> cantor.Label
 cantor.Expansion.anchor = cases cantor.Expansion.Expansion a _ _ -> a
