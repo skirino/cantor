@@ -70,9 +70,8 @@ Permissions are likewise not assumed to be resolved automatically from ownership
 
 ## Unverified assumptions and open questions
 
-- Assignment of job IDs and handling of attempts.
-- Result consistency on worker crash, missing object, and deserialize failure.
-- The concrete message / error schema and wire encoding that express the above.
+- Assignment of job IDs. Handling of attempts and failures follows [scheduling](../execution/scheduling.md#abnormal-cases).
+- The concrete message / error schema and wire encoding that express jobs, attempts and failures.
 - Concrete operational methods for exchanging protocol versions; finer permissions than a role (per platform, per team) and how credentials are issued and rotated.
 
 Other, otherwise unspecified failure cases are not classified here as always re-runnable or always a failure. This leaves their design open without weakening the early-publication retry rules above.

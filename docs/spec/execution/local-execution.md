@@ -27,7 +27,7 @@ Even when the local broker / worker are on the same host, the following must be 
 - worker crash
 - retry, cancellation, cache decisions
 
-These are an enumeration of the phenomena to verify, and the detailed handling conventions for abnormal cases are open questions in [scheduling](scheduling.md).
+These are an enumeration of the phenomena to verify. How abnormal cases are handled is defined in [scheduling](scheduling.md#abnormal-cases).
 
 ## Requirements and constraints
 
@@ -73,6 +73,5 @@ In a configuration that chooses a server-type store such as RustFS, that server 
 - Measure whether sufficient startup time, throughput, and cache locality are obtained with the separate-process local path.
 - Confirm in a PoC that code loading and deserialize work in the same way as remote.
 - The concrete data path of the shared disk optimization is decided by implementation and measurement.
-- Result consistency of crash / retry / cancellation, and details such as leases, are not defined here.
 
 Related: [execution overall](spec.md), [definition loading](../distribution/definition-loading.md), [CAS](../storage/cas.md).

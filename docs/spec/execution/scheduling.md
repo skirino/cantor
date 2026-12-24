@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Defines the order of query-driven evaluation / discovery, graph freezing, Action execution, and dynamic graph expansion. For abnormal cases such as worker crash, it clarifies the current subjects of verification and open questions.
+Defines the order of query-driven evaluation / discovery, graph freezing, Action execution, and dynamic graph expansion. It also defines the handling of abnormal cases such as a worker crash.
 
 ## Basic progression
 
