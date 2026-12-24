@@ -25,6 +25,8 @@ name    = starts with an alphanumeric or `_`, continues with alphanumerics, `_`,
 - A **target pattern** can be written in the arguments of build / test.
   - `//...` is the targets of all packages. `//a/b/...` is the targets of package `a/b` and all packages below it. `//a/b:all` is all targets of package `a/b` (`:all` is the `:all` of the current package).
   - `build` builds all targets matching the pattern. `test` runs only those that have a test. If no target matches the pattern, it is a usage error.
+  - For `build` and `test`, a pattern includes the targets that [dynamic graph expansion](dynamic-graph.md) adds to the matched packages, so their expansions are evaluated. `query` does not evaluate expansions ([read-only queries](graph-validation.md#read-only-queries)).
+  - A target added by an expansion can be selected only through a pattern. Giving its label as an argument is a usage error.
   - `all` is a name reserved for patterns and cannot be a target name.
   - A pattern is a query that explicitly targets the whole scope (or a subtree), and may load all the target packages.
 - A label that violates the grammar is a usage error, before build / test / query starts.

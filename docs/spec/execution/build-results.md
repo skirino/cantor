@@ -82,7 +82,7 @@ That a target is a test is declared by having **test information**, one of the [
 - `test <target>` selects targets that have test information and creates the test Action from that information. The Action follows the same rules as ordinary Actions (input isolation, Action key, cache).
 - When a set of targets is specified, such as `test //...`, only the targets that have test information within that range are run as tests. The other targets are only built.
 - If a target without test information is explicitly specified with `test`, it is an error.
-- Since the presence of standard published information is determined statically, which targets are tests can be determined even before the evaluation of [dynamic expansion](../planning/dynamic-graph.md). The test information of targets added by dynamic expansion is determined after the expansion.
+- Since the presence of standard published information is determined statically, which of the targets declared before [dynamic expansion](../planning/dynamic-graph.md) are tests can be determined without evaluating it. The targets that an expansion adds, and their test information, are determined only after the expansion, so `test` of a [target pattern](../planning/query-resolution.md#repository-root-and-labels) evaluates the expansions of the matched packages before it selects the tests.
 
 The shape of the test information type, the names of environment variables, and the handling of result files are decided in the [design](../../design/model/provider-and-action.md).
 
