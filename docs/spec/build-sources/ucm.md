@@ -43,10 +43,3 @@ The concrete format and the method of type checking are decided in the [design](
 ## UCM version
 
 The UCM version used by the build tool is pinned together with the cantor-build version. This is to avoid the evaluation result of the same `BUILD.u` changing because of a version difference. The repository selects the [cantor-build version](settings.md#pinning-the-cantor-build-version), whose locked release closure records the associated UCM and runtime identities; users do not manage those versions independently or select a substitute from their environment.
-
-## Open questions
-
-- The starting point of a code bundle (per target or per package). To be decided together with the requirements for source layout and lazy loading.
-- The size, loading time and memory of a code bundle containing thousands of definitions.
-- Compatibility of code bundles across major versions (within the same UCM version the cache keys are separate, so this is not a problem).
-- How far loading of unknown code and deserialization without UCM can be built from ordinary Unison libraries is an unverified assumption on the definition transport side, and is not to be substituted by the conclusions about the source frontend.

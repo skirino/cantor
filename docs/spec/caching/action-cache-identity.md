@@ -75,7 +75,3 @@ The canonical representation that expresses the meaning of an Action is distingu
 Conversely, differences that affect the meaning of an Action, such as the command, inputs, toolchain, platform, and execution policy, must not be overlooked because of identity at the transport level. A Unison definition hash is useful, but it does not fully replace operational version management such as the broker protocol and runtime / codec compatibility.
 
 Judging runtime / codec conformance and the stability of the Action key are treated as separate responsibilities. The long-term Action key must not be changed unnecessarily for schema evolution of object references or the broker envelope.
-
-## Open questions
-
-The concrete canonical representation of the Action key, the versioning of `ActionSpec`, and compatibility on runtime changes are undecided. Which field changes alter the Action key, and which compatibility information is used only to judge whether execution is possible, must be confirmed by experiments involving actual runtime / codec updates.

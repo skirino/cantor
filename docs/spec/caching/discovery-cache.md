@@ -31,4 +31,4 @@ The storage location of cache objects is [`plan-cache/`](../storage/logical-stor
 
 ## Open questions
 
-The iteration range of dynamic target discovery and how far import analysis is allowed are undecided. However, it is maintained that discovery itself terminates in finite time and does not depend on build Action outputs. The concrete representation of the read set and how to implement the check must be decided together with the source layout.
+The iteration range of dynamic target discovery and how far import analysis is allowed are undecided. However, it is maintained that discovery itself terminates in finite time and does not depend on build Action outputs.

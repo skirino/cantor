@@ -82,8 +82,6 @@ A developer's machine can contribute idle capacity. It is volunteer capacity: it
 
 ## Open questions
 
-- How a build tool tells that a new broker has replaced the one it knew, as opposed to the same one after a short disconnection, and whether the latter may resume without resubmitting.
-- The default time limits (provisioning wait, drain deadline, reconnection, validity of held-back demand).
 - Whether results from volunteer capacity are verified, for example by running a sample again.
 - Fairness between pools of different classes when an Action is compatible with both.
 

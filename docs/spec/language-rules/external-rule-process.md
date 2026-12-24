@@ -47,4 +47,3 @@ A target returned by external discovery or external JSON can also have a [Provid
 ## Open questions
 
 - Which functions to give to Unison-based typed rules and to the external JSON adapter, respectively, is undecided. The logical boundary between core and rule is maintained, but making it a separate process is not required.
-- Provider type compatibility between independent rule libraries or external adapters, the required conversions, and the error display are undecided and will be confirmed by experiment.

@@ -86,7 +86,7 @@ Targets:
 
 - [Hermit](../spec/determinism/hermit.md)
 
-Compare stdout, stderr, exit status, and artifact digest on the same worker and on different workers. Record whether unsupported syscalls and execution forms can be detected as failures, the overhead, and reproduction with chaos seeds.
+Compare stdout, stderr, exit status, and artifact digest on the same worker and across different workers / kernels / CPUs. Record whether unsupported syscalls and execution forms can be detected as failures, the overhead, and reproduction with chaos seeds.
 
 Distinguish the results of native, deterministic, and chaos, and do not take success under a fixed schedule as evidence of the absence of races.
 
@@ -94,6 +94,7 @@ Distinguish the results of native, deterministic, and chaos, and do not take suc
 
 Confirm the following items together with the relevant demonstrations.
 
+- Whether the toolchain pins, input tree, environment, cwd and container digest can be constructed without violation, whether network / filesystem / host state can be blocked, and whether worker paths / cache state leak into output digests or stdout / stderr ([input isolation](../spec/hermeticity/input-isolation.md)).
 - Whether tools installed with mise (a design candidate) run at an arbitrary path inside the sandbox (whether they are relocatable). Verification of lockfile completeness, and the effect of using the GitHub API ([toolchain acquisition](../design/hermeticity/toolchain.md)).
 - On macOS, whether collisions of paths differing only in case and differences in Unicode normalization form are detected or absorbed ([path and label rules](../spec/artifacts/paths.md)).
 - When building for Linux x86_64 from a macOS arm64 build tool, whether discovery runs on the build tool's platform and receives the target platform ([target discovery](../spec/planning/target-discovery.md)).

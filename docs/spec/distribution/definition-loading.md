@@ -56,11 +56,8 @@ The following are checked.
 - The worker-local definition cache and the identity of the long-term Action Cache are not confused.
 - Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code. A worker only reads it: its access to the shared store is read-only.
 
-## Unverified assumptions and open questions
+## Open questions
 
 - How write access to `unison-objects/` is authorised. The runtime installs whatever code it is given.
-- Time and size of loading for large closures.
-- Codec compatibility between a cached worker and an updated tool / runtime.
-- The owner / root of objects and GC are open questions of [retention and GC](../storage/retention-and-gc.md).
 
 Related: [distribution overall](spec.md), [object references](object-references.md), [local execution](../execution/local-execution.md).

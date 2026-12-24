@@ -42,7 +42,3 @@ The worker must construct, as declared, what the [ActionSpec](../execution/actio
 - The [Action identity / cache](../caching/action-cache-identity.md) reflects the necessary differences such as execution policy and toolchain.
 
 - Discovery does not take Action output as input, while its tools and environment are declared under the same conventions as Actions and reflected in the key of the discovery cache. The source / config it reads is recorded as the [read set](../planning/target-discovery.md) and used to decide cache reuse. Discovery runs locally on the same machine as the build tool ([obtaining the discovery tool and its execution environment](../planning/target-discovery.md#obtaining-and-execution-environment-of-discovery-tools)) and satisfies these conventions.
-
-## Subjects of verification
-
-Check whether the toolchain pins, input tree, environment, cwd and container digest can be constructed without violation, whether network / filesystem / host state can be blocked, and whether worker paths / cache state leak into output digests or stdout / stderr.

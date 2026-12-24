@@ -66,7 +66,7 @@ The worker-local definition cache, the disk cache on a container / host, and the
 
 ## Open questions
 
-- The owner of each store, the concrete representation of roots, and how to manage reference ownership.
+- The owner of each store, and who is responsible for its roots and reference relationships.
 - Reachability and GC of the CAS, opaque definitions / values, and the Action Cache.
 - The deletion order of cache entries and referenced objects, protection of references during execution, and consistency after abnormal termination.
 - Retention of remote / local caches, the cache unit, and update / eviction policy.

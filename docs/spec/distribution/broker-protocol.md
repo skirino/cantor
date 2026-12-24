@@ -60,20 +60,16 @@ Workers can make a declared regular-file [early output](../execution/action-sema
 
 A protocol carrying early events requires explicit version negotiation; peers that do not support them must not silently interpret the stream as final-only. The behavioral requirements are independent of the concrete message format. See [design: early outputs](../../design/execution/early-outputs.md).
 
-## Current status of schema and version
+## Schema and version
 
-The field list in this spec shows the necessary concepts and is not a finalized JSON schema. At present, the wire format, which fields are required / optional, and the representation of exceptional states have not been designed, so **a JSON schema alone is not made the authoritative source of the protocol**.
+The field list in this spec shows the necessary concepts and is not a JSON schema. The wire format is decided by the design.
 
-At implementation time, given that this is an external process boundary, explicit protocol versioning and runtime validation are provided. On the other hand, the schema version of Unison objects, the protocol version of the broker envelope, and the runtime / codec version are not conflated into a single number.
+Because this is an external process boundary, the protocol is versioned explicitly and messages are validated at run time. The schema version of Unison objects, the protocol version of the broker envelope, and the runtime / codec version are not conflated into a single number.
 
-Permissions are likewise not assumed to be resolved automatically from ownership of references or the meaning of Actions, and are managed separately as operational design of the broker / storage.
+Permissions are not assumed to follow automatically from ownership of references or the meaning of Actions, and are managed separately.
 
-## Unverified assumptions and open questions
+## Open questions
 
-- Assignment of job IDs. Handling of attempts and failures follows [scheduling](../execution/scheduling.md#abnormal-cases).
-- The concrete message / error schema and wire encoding that express jobs, attempts and failures.
-- Concrete operational methods for exchanging protocol versions; finer permissions than a role (per platform, per team) and how credentials are issued and rotated.
-
-Other, otherwise unspecified failure cases are not classified here as always re-runnable or always a failure. This leaves their design open without weakening the early-publication retry rules above.
+- Permissions finer than a role (per platform, per team), and how credentials are issued and rotated.
 
 Related: [execution scheduling](../execution/scheduling.md), [definition loading](definition-loading.md), [runtime compatibility](runtime-compatibility.md).

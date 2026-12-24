@@ -62,6 +62,4 @@ The concrete namespace layout, isolated project representation, codebase sharing
 
 ## Open questions
 
-- The distribution locations, release-authentication policy, and credential handling are design and operational questions; the content-verification and no-substitution requirements above still apply.
-- The concrete generated manifest that records a release's complete dependency, native, and runtime/protocol identities is a design subject.
-- The scope of managed APIs that receive a compatibility commitment beyond detecting public changes is explicit in [public API compatibility](../distribution/public-api-compatibility.md); it is not inferred from making Base or JSON available.
+- The release-authentication policy and the handling of credentials. The content-verification and no-substitution requirements above apply whatever is decided.

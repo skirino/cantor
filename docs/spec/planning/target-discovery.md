@@ -91,5 +91,3 @@ When discovery cannot interpret its input, returns an undefined target, or dupli
 
 - How far import analysis is made the standard path of discovery
 - The limit on iteration and termination detection when new targets in turn produce discovery
-- The order and duplicate handling of multiple discovery recipes per package
-- How to build the local execution environment and how to provide the snapshot (decided by the design; it satisfies the input isolation convention)

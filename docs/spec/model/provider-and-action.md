@@ -26,5 +26,4 @@ Therefore, including a reference to an Artifact in public information is not con
 
 ## Open questions
 
-- Unison type compatibility, conversion, and error display when passing `Target<P>` / Providers between separate rule libraries are checked by experiment. Even types that look like the same name and shape are not necessarily compatible automatically because of differences in definition hash.
 - How far to narrow the exposure scope of a Provider according to the needs of the consumer is undecided.

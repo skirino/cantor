@@ -129,7 +129,3 @@ On the other hand, the following Action semantics are needed even without REAPI.
 - Result consistency and handling of abnormal cases
 
 Retry conditions, leases, cancellation, and the handling of abnormal cases are defined in [scheduling](scheduling.md#abnormal-cases).
-
-## Unverified assumptions and open questions
-
-- Whether the Action Cache, input trees, and output collection can be operated consistently with this protocol will be confirmed in a PoC.

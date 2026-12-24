@@ -26,10 +26,6 @@ Target instantiation can read source / config through the `Build` ability ([type
 
 The cache must not require eager registration of all targets or generation of a list of all targets. Query-driven target instantiation is maintained, and only the targets necessary for the dependency closure of the requested target are instantiated.
 
-The key reflects not only the target definition but also the configuration and discovery dependencies that instantiation refers to. It is necessary not to use an old result as is when a depended-on discovery result changes, but how to track this is not settled.
+The key reflects not only the target definition but also the configuration and discovery dependencies that instantiation refers to. An old result must not be used when a depended-on discovery result changes.
 
 The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts the definition and configuration of the expansion, and the [cantor-build version](spec.md#plan-side-caches-and-the-cantor-build-version). It is kept paired with the read set of the source / config that the expansion read, and is reused under the [same judgment](#reuse-judgment-by-read-set) as instantiation. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
-
-## Open questions
-
-- How to implement dependency tracking and invalidation of the instantiation cache. It must be decided at what granularity changes to definitions, rule libraries, repo-wide settings, configuration, and package / discovery definitions are propagated to results. Since one build uses a single configuration, the configuration is an input of the key, and there is no need to keep partial graphs or dependency expressions per configuration.

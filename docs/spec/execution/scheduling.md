@@ -104,11 +104,9 @@ Actions are hermetic, outputs remain only inside the worker's sandbox, and publi
 - **fail-fast**: After a failure, new Actions are not started. Actions that are already running are waited for until completion.
 - Duplicates of the same Action across multiple clients or builds (dedup) are not handled. Within the same build, requests for the same Action [share an attempt as long as it satisfies their execution requirements and their timeouts are the same](#duplicate-actions-within-the-same-build).
 
-## Unverified assumptions and open questions
+## Open questions
 
 - Whether fairness should later account for the expected duration of jobs (the timeout is known), for groups or for weights. None of these is part of the requirements above.
-- The default values of the two limits.
-- Confirm the termination conditions, the inspection range of the necessary closure, and cache efficiency when evaluation, dynamic expansion, and execution overlap.
-- Handling of storage abnormalities (cannot connect, write fails). The case where the connection to object storage is lost midway through a build.
+- Handling of storage abnormalities (cannot connect, write fails), including a connection to object storage lost midway through a build.
 
 Related: [execution overall](spec.md), [worker demand and pool lifecycle](worker-scaling.md), [broker protocol](../distribution/broker-protocol.md), [Action Cache identity](../caching/action-cache-identity.md).

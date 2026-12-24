@@ -31,7 +31,7 @@ load the code it refers to (if any), deserialize / run
 ## Requirements and constraints
 
 - The digest is used to identify and verify the content, and the size is kept to handle the size of the content.
-- The codec holds the identification information needed to decode the serialized bytes. The concrete schema, which is not yet designed, is not fixed.
+- The codec holds the identification information needed to decode the serialized bytes. The concrete schema is decided by the design.
 - For Unison values, compatibility information of the runtime / serialize format is associated with the reference as needed.
 - Huge payloads are not embedded in JSON / broker messages by base64 or the like. Direct download from object storage, streaming, and bulk processing are used.
 - Passing a reference is not proof that the referent or its dependency closure already exists. Publishing and loading are implemented as separate responsibilities.
@@ -52,12 +52,5 @@ Action Cache
 ```
 
 The definition of the Action Cache key has [Action Cache identity](../caching/action-cache-identity.md) as its authoritative source, and no new key structure is defined here.
-
-## Unverified assumptions and open questions
-
-- The concrete reference schema expressing digest, size, codec, and runtime compatibility.
-- How to map serialized bytes, definition hashes, and dependency closures on the storage.
-- The codecs usable across runtimes and the implementation that judges compatibility.
-- The number of object operations for many small files is measured, and the targets and effects of bulking are decided.
 
 Related: [broker protocol](broker-protocol.md), [runtime compatibility](runtime-compatibility.md), [definition loading](definition-loading.md).

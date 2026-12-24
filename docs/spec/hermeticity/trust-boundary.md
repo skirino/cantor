@@ -22,12 +22,6 @@ Typed transport and digest verification of references alone do not guarantee the
 
 A developer's machine that runs Actions can read their inputs and can return any result, which other builds then reuse if it is written to a remote cache. The sandbox protects the machine from the Action, not the Action from the machine's owner. The service accepts this exposure; the conditions follow [developer machines as workers](../execution/worker-scaling.md#developer-machines-as-workers).
 
-## Unverified items
+## Open questions
 
-- What the worker verifies at fetch and deserialization time to detect corruption or mix-ups (unintended inconsistencies).
-- At the level of preventing unintended side effects, which isolation mechanism is applied to the execution of the worker process and of external processes, respectively.
-- How to connect the authentication / permissions of the broker / storage with the resource limits that an Action requests.
-- How to handle syscalls / execution forms not supported by the sandbox, and whether performance and coverage are sufficient for real workloads.
-- The supported range and performance of deterministic / chaos execution.
-
-The choice of concrete isolation mechanisms, the verification procedure at deserialization time, and the behavior on failure are undecided.
+- How the authentication and permissions of the broker / storage are connected with the resource limits that an Action requests.

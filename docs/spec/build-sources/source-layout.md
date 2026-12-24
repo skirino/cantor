@@ -19,7 +19,3 @@ A configuration that loads / parses / typechecks all build sources in the reposi
 The canonical direction of dependency is the reference from each target definition to the rule libraries and dependencies it needs. Even if the necessary definitions are evaluated selectively, the lazy-load requirement is not met if prior centralized loading covers the whole scope. On the other hand, a query that explicitly targets the whole scope, such as `build //...` or a repository-wide check, requires evaluation of the whole scope.
 
 The input and execution rules and the iteration scope of external discovery based on source / config are defined by [target discovery](../planning/target-discovery.md), which is the authoritative source. When Action output is used for label resolution or for building package metadata, the rules of [dynamic graph expansion](../planning/dynamic-graph.md) apply.
-
-## Open questions
-
-It must be checked whether the cache keys and update scopes of rule libraries, repo-wide settings, and package / discovery definitions satisfy both this layout and lazy loading.

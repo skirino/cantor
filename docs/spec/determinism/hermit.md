@@ -21,15 +21,3 @@ In `Chaos` exploration, making `test + seed` an independent Action lets each sch
 The supported range and performance are unverified and are checked on real workloads. The initial applications are limited to codegen, flaky tests, reproducibility checks, debugging of failing runs, etc. Rather than making a large parallel build inside an Action into one deterministic Action, a configuration that runs independent Actions in parallel with an outer engine is preferred.
 
 The reproducibility of deterministic execution is distinguished from a proof that no race exists. Also, suitability as a general-purpose sandbox that can wrap ordinary Linux builds / tests arbitrarily is not presumed.
-
-## Measurement and verification points of the PoC
-
-The Hermit experiments check at least the following.
-
-- Compare stdout, stderr, exit status and artifact digests on the same worker.
-- Compare across different workers / kernels / CPUs.
-- Check whether unsupported syscalls and execution forms fail closed.
-- Measure execution overhead.
-- Check that problems found with a chaos seed can be reproduced.
-
-These are not guarantees of implemented features, but experimental items for judging the supported range and adoption conditions.

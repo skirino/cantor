@@ -77,8 +77,3 @@ Only **addition** under the rules of [dynamic graph expansion](dynamic-graph.md)
 A Provider is constructed from declared targets, inputs and outputs, static values, and information obtained by dynamic expansion. Without going through an expansion, Providers and target dependencies must not be recomputed by reading file contents after an Action.
 
 The staged distinction of metadata is defined in [metadata](../model/metadata.md).
-
-## Open questions
-
-- The concrete granularity for freezing and validating a partial graph, and how to start execution early safely for a huge graph
-- The boundary for reusing a partially frozen graph as a persistent instantiation cache

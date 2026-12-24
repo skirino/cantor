@@ -53,6 +53,5 @@ Of what an Action produces, only the **content** of Artifacts can be the input o
 
 ## Open questions
 
-- The declaration of the origin of an expansion, and the concrete type signature of the operation that reads the content of an Artifact. However, expansion points are held only by targets that existed before the expansion. The type signature is decided by the design.
 - How to handle the case where chaining of expansions (a target added by an expansion itself having an expansion point) becomes necessary in the future. If it is allowed, an upper bound and termination detection are needed.
 - How to handle ArtifactTrees of a scale beyond JSON of 100MB or less.

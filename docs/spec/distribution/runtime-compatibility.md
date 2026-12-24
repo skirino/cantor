@@ -27,23 +27,16 @@ The repository-selected [managed release closure](../build-sources/managed-depen
 
 Public Unison declaration and function-signature compatibility across managed releases follows [public API compatibility](public-api-compatibility.md). Implementation term hashes are not API signature hashes, and compatible public types do not relax any runtime, codec, wire, native, cache-identity, or authorization boundary.
 
+The [resident engine](../planning/resident-engine.md) uses these compatibility requirements to decide whether it can accept a CLI or reuse retained code. Compatible definitions alone do not establish that runtime state, a protocol, or a local worker can be reused. Any retained runtime or JIT state can be discarded without changing evaluation or Action results.
+
 ## Provider type compatibility
 
 Unison bases identity on definition hashes rather than names, so even if different libraries have `Target<P>` or Provider types that look identical in name and shape, they are not necessarily type-compatible by that alone. The language-independent core does not interpret `P`, and it is not assumed that `Target<P>` with an arbitrary `P` can be automatically restored by passing only a type name to the runtime.
 
-Verification of `Target<P>` / Provider compatibility between independent rule modules, the necessary conversions, and error display follows the [compile cache](../caching/compile-cache.md) and [generic Actions and Providers](../model/provider-and-action.md).
+Types that must agree between independent rule libraries come from the [shared vocabulary and interface definitions](public-api-compatibility.md#shared-vocabulary-and-coexisting-versions).
 
-## Performance measurement items
+## Open questions
 
-In choosing and operating the runtime for the build tool and workers, the time and cache effect of definition load / dependency filling / deserialize, and the execution overhead of workers are measured. Comparisons of resident / non-resident evaluation, interpreter / JIT, and graph evaluation performance follow the [compile cache](../caching/compile-cache.md); no particular runtime speedup is a semantic requirement.
-
-The [resident engine](../planning/resident-engine.md) uses these compatibility requirements to decide whether it can accept a CLI or reuse retained code. Compatible definitions alone do not establish that runtime state, a protocol, or a local worker can be reused. Any retained runtime or JIT state can be discarded without changing evaluation or Action results.
-
-## Unverified assumptions and open questions
-
-- With which combinations of `.uc` / `unisonrt` / bundle do loading unknown code and deserialization work.
-- How to display the runtime / codec version, and how far compatible operation is possible on update.
-- Provider type compatibility between independent libraries and error display.
-- Runtime and JIT costs on real workloads, and resource tradeoffs between resident and non-resident operation. These affect optimization, not compatibility or build semantics.
+- How far components of different versions may interoperate after an update, and how the runtime / codec version is shown to the user.
 
 Related: [definition loading](definition-loading.md), [object references](object-references.md), [build sources / UCM](../build-sources/ucm.md).

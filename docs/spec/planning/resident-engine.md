@@ -102,12 +102,8 @@ A worker or broker failure follows the existing retry, cancellation, and early-o
 
 The non-resident path remains a tested first-class route. Correctness checks must be able to run without reuse of a resident engine, with a fresh process and with retained evaluation caches discarded. Benchmarks distinguish service startup, source loading and evaluation, cache validation, scheduling, and actual Action execution where these can be reported; a speedup in a warm daemon is not a substitute for checking the cold path or cache correctness.
 
-## Operational choices and open questions
+## Open questions
 
-- The concrete lifecycle commands and option names, communication protocol, supervision, and readiness records are determined in design.
-- Default limits, idle retention, eviction policy, background-preparation budget, and timeout values require measurement and operational experience.
-- The granularity of retained evaluation entries and dependency propagation follows the open cache-key questions in [instantiation cache](../caching/instantiation-cache.md).
-- Reusable boundaries and dependency identities of partially frozen graphs and graph-validation results remain open with [graph freezing](graph-freezing.md#open-questions) and [graph validation](graph-validation.md). This includes the representation of source/output collision and related validation observations; absent complete identities and dependency observations, reuse cannot replace evaluation or validation.
-- Whether one or several equivalent engine services may serve a checkout, and how independent retirement and resource ownership identify their targets, is open. Every service remains within the compatibility and permission boundaries above.
-- Whether local capacity is shared across multiple engine services that have identical compatibility and permission boundaries is an operational choice. Sharing must not merge their source snapshots, client identities, credentials, or authorization boundaries.
-- Volatile state ownership is defined above. Persistent-store ownership, concurrent use, and reclamation follow the open questions in [retention and GC](../storage/retention-and-gc.md#open-questions); resident engine state does not resolve them.
+- Reusing partially frozen graphs and graph-validation results across sessions is open. It includes the observations behind source / output collision checks; without complete identities and dependency observations, reuse cannot replace evaluation or validation.
+- Whether several equivalent engine services may serve a checkout or share local capacity is open. Sharing must not merge their source snapshots, client identities, credentials, or authorization boundaries, and every service remains within the compatibility and permission boundaries above.
+- Persistent-store ownership, concurrent use, and reclamation follow the open questions in [retention and GC](../storage/retention-and-gc.md#open-questions).

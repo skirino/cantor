@@ -19,7 +19,3 @@ Identity by Unison definition hash and compatibility of the language rules' Prov
 A short-lived CLI and a [resident engine](../planning/resident-engine.md) are separated for ordinary interactive use. Loaded code and compatible JIT-compiled code may survive in the engine across invocations, while the compiled definitions retain the definition-closure identity defined above. Reusing an in-memory code image does not bypass validation of the settings, definitions, or snapshot used by the current build, and it is not a requirement to retain a UCM frontend process.
 
 The measurable benefits of resident evaluation or JIT are not substitutes for a correct non-resident path. A resident code image can be discarded and reconstructed from compatible compiled definitions and original source inputs without changing evaluation results.
-
-## Open questions
-
-The type compatibility of `Target<P>` and Providers between independent rule modules, the necessary conversions, and error display are confirmed by experiments. Together with this, the time from a source update to parse / typecheck, the amount of reprocessing when an unrelated definition changes, resident versus non-resident processing, and differences in interpreter / JIT are measured on real workloads. These measurements guide resource limits and optimization choices; no particular speedup is guaranteed as a semantic requirement.

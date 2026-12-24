@@ -70,5 +70,4 @@ Those compatibility requirements are checked and versioned separately under [run
 
 ## Open questions
 
-- The concrete declaration enumerator, construction of a mechanically enumerable public namespace, hash report format, and release tooling are design subjects.
 - The [shared vocabulary](#shared-vocabulary-and-coexisting-versions) and published interface definitions carry the commitment above. Which managed rule functions carry an explicit stability commitment, and which old consumers establish it for each release, must be recorded with the release's compatibility policy. Public Base and JSON availability alone does not settle that question.

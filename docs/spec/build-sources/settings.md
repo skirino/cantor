@@ -51,5 +51,4 @@ Settings are not distinguished in advance by whether they affect results. The re
 
 ## Open questions
 
-- The file names, format and location. The concrete form is decided in the [design](../../design/build-sources/settings.md).
 - Whether credentials (such as for a private registry) may be placed in the settings files. If they are, how they are protected (an open question in [network fetch](../hermeticity/network-fetch.md)).

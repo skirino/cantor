@@ -75,9 +75,3 @@ As long as a worker meets the requirements of the same platform, the execution f
 - Therefore, on Apple silicon macOS, Actions for Linux are run as Linux arm64. Actions for Linux x86_64 require a worker on an x86_64 host.
 - The platform is reflected in the Action key. Outputs of different platforms are not treated as identical.
 - [Deterministic / chaos execution with Hermit](../determinism/hermit.md) can be used only on Linux x86_64 workers because of Hermit's constraints. On macOS arm64, only `Normal` is allowed. If `Deterministic` / `Chaos` is specified while the Action's platform is other than Linux x86_64, it is an error ([ExecutionPolicy and platform](../determinism/execution-policy.md#executionpolicy-and-platform)).
-
-## Open questions
-
-- Confirming the extent to which the Unison runtime (`unisonrt`, bundle) is available on the platforms above.
-- Differences per platform in the means of [input isolation](../hermeticity/input-isolation.md) (container, OS sandbox). In particular, which means to use for isolation on workers on macOS arm64. The required level is the prevention of unintended side effects, as given in the [threat model](../hermeticity/spec.md).
-- How to handle the Linux container image (pinned by digest) when local execution is done on macOS arm64.

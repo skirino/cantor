@@ -53,6 +53,4 @@ A query that explicitly targets the whole scope, such as `build //...` or an ins
 
 ## Open questions
 
-- The search order when multiple sources / discovery recipes per package are allowed
-- An API that defers enumerating all targets in a query that includes explicit discovery
 - Where to express `select`, cross compilation, and the configuration in the query and target instantiation. Initially this is limited to a single configuration that the user specified explicitly or that is determined by default ([choosing the configuration](../execution/platform.md)). A `select` that branches target definitions per platform is not provided initially. The configuration includes the target platform, and cross compilation is not handled ([supported platforms](../execution/platform.md)).

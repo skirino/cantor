@@ -64,7 +64,7 @@ cantor.Target.erase  : Target p -> TargetSpec          -- what `targets` returns
 ### Limits
 
 - **Across packages** through an `EXPORTS.u` and `-- cantor-import:` ([package exports](../language-rules/package-exports.md)): a rule in package B can take a `Target P` that package A exports and read its typed information. A package that does not import another cannot name its values; dependencies by label (`deps`, `OutputRef`) work without it.
-- Provider types shared through a rule library (types defined in a library installed with `[libs]`) are one definition for every package (one codebase); types of the repository are shared through EXPORTS.u. Look-alike types of independent libraries (the hash-identity question in the [spec](../../spec/model/provider-and-action.md#open-questions)) have not been tried.
+- Provider types shared through a rule library (types defined in a library installed with `[libs]`) are one definition for every package (one codebase); types of the repository are shared through EXPORTS.u. Look-alike types of independent libraries have not been tried; types that must agree come from the [shared vocabulary and interface definitions](../distribution/public-api-compatibility.md#shared-vocabulary).
 - A list of targets with different `P` is not typed; `targets` erases first.
 
 ## Test information

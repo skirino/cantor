@@ -57,11 +57,4 @@ For a large ArtifactTree, its transfer representation must not require memory pr
 
 Compatibility covers both trees written before bulk transfer and a rollout in which clients and workers are upgraded at different times. Verification must include these representation transitions and measure a real large-toolchain tree, including an incremental change, with entry count, bytes, time, request count, and peak memory recorded.
 
-## Unverified assumptions and open questions
-
-- The concrete implementation boundary responsible for digest computation and verification, and the handling of missing / mismatched objects.
-- The detailed capabilities of create-only / conditional write provided by the backends used.
-- The unit of applying manifest / archive / bulk processing, and the actual I/O improvement.
-- The owner / root of CAS objects and GC are open questions of [retention and GC](retention-and-gc.md).
-
 Related: [local execution](../execution/local-execution.md).

@@ -58,8 +58,3 @@ A selectable non-resident path remains available for CI, diagnosis, recovery, an
 - No macro is provided that can read the results of other targets in the middle of evaluation without limit.
 - The design does not rely on a structure in which every change to repo-wide settings causes unconditional recompilation of all packages.
 - Compiling / linking a single huge build executable each time is not a precondition of execution.
-
-## Open questions
-
-- The granularity of the starting point of a code bundle (per target or per package) ([UCM](../build-sources/ucm.md))
-- The cache keys and update scope of repo-wide settings, rule libraries, and package definitions

@@ -68,10 +68,4 @@ A local disk object store is sufficient at first. The configuration keeps open t
 
 In a configuration that chooses a server-type store such as RustFS, that server process is added. In either case, the S3 APIs actually used and backend capabilities such as conditional writes are confirmed with contract tests. This is a compatibility verification item and not an adopted conclusion.
 
-## Unverified assumptions and open questions
-
-- Measure whether sufficient startup time, throughput, and cache locality are obtained with the separate-process local path.
-- Confirm in a PoC that code loading and deserialize work in the same way as remote.
-- The concrete data path of the shared disk optimization is decided by implementation and measurement.
-
 Related: [execution overall](spec.md), [definition loading](../distribution/definition-loading.md), [CAS](../storage/cas.md).
