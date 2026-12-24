@@ -214,6 +214,8 @@ cantor.tests.libpins = do
   , check "a locked or vanishing codebase file is worth another attempt" (cantor.internal.frontend.busyCodebase "Failed to obtain a file lock on the codebase." && cantor.internal.frontend.busyCodebase "cb/.unison/v2/unison.sqlite3-shm: copyFile:openFdAt: does not exist" && not (cantor.internal.frontend.busyCodebase "I couldn't figure out what x refers to"))
   , check "output without an error section is reported whole" (cantor.internal.frontend.compileError "crashed" === "crashed")
   , check "the libraries are read from a listing" (cantor.internal.frontend.parseNames listing === ["base", "unison_json_1_4_2"])
+  , check "a use of a library that is not there is found, also when indented"
+      (cantor.internal.frontend.unknownLibs ["base"] "use lib.base\nuse lib.gone_1.core Json\nx =\n  use lib.other_2\n  1\n" === ["gone_1", "other_2"])
   , check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
   , check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
   , check "a branch is not a release" (isUser (name "@unison/base/topic"))

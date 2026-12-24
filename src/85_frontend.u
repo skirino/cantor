@@ -464,10 +464,27 @@ cantor.internal.frontend.compile config workRoot source =
   branch = cantor.internal.frontend.ensureEnvironment config workRoot
   cantor.internal.frontend.compileChecked config workRoot branch source
 
+-- The libraries that `use lib.<name>` lines name and the environment does not have. UCM ignores a `use`
+-- of a namespace that does not exist, so the names after it would silently mean another version.
+cantor.internal.frontend.unknownLibs : [Text] -> Text -> [Text]
+cantor.internal.frontend.unknownLibs known source =
+  used line = match Text.words line with
+    "use" +: rest -> match List.head rest with
+      Some path | Text.startsWith "lib." path -> Some (Text.takeWhile (c -> c != ?.) (Text.drop 4 path))
+      _ -> None
+    _ -> None
+  List.distinct (List.filter (n -> not (List.contains n known)) (List.filterMap used (Text.split ?\n source)))
+
 -- Like compile, in an environment branch that exists already.
 cantor.internal.frontend.compileChecked : cantor.internal.frontend.Config -> Text -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
 cantor.internal.frontend.compileChecked config workRoot branch source =
   (buildSource, ownSource, note) = source
+  pinned = List.map (cases (release, _) -> cantor.internal.frontend.libName release) (cantor.internal.frontend.Config.libs config)
+  match cantor.internal.frontend.unknownLibs (cantor.internal.frontend.managedLibs ++ pinned) (Text.fromUtf8 buildSource) with
+    [] -> ()
+    unknown ->
+      cantor.internal.failUser ("BUILD.u or an EXPORTS.u it imports uses " ++ Text.join ", " (List.map (n -> "lib." ++ n) unknown)
+        ++ ", which this build does not have: pin that release under [libs] in cantor.toml" ++ (if note == "" then "" else "\n" ++ note))
   cantor.internal.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
