@@ -35,7 +35,8 @@ Unless the user chooses a location, the local store is kept in the per-user cach
 ```text
 build tool / worker
   ├─ Artifact / output bytes ───────────→ cas/
-  ├─ root values, code closures, cache values ───→ unison-objects/ (written by the build tool only)
+  ├─ root values, code closures ─────→ unison-objects/ (written by the build tool only)
+  ├─ Plan-side cache entries ────────→ plan-cache/
   └─ Action key / Result mapping ─────────→ action-cache/
          │
          └─ pass references via the protocol ─→ broker / other processes
