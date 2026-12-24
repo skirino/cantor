@@ -45,7 +45,7 @@ Settings are not distinguished in advance by whether they affect results. The re
 
 ## Loading
 
-- The build tool reads the settings files once at the start of the build. Edits to the files during the build are not reflected in that build.
+- The build tool reads the settings files once at the start of the build. An edit to one of them during the build, whether to the repo settings or to the user and machine settings, is not reflected in that build: the build fails, as for an edit of the source tree ([source snapshot](../artifacts/source-artifacts.md#source-snapshot)).
 - Rules cannot read the settings files themselves. Settings are passed to rules as configuration setting values.
 - Which instantiation results are invalidated by a change to a setting value is an issue for dependency tracking in the [instantiation cache](../caching/instantiation-cache.md). The structure must not cause a change to part of the settings to trigger re-evaluation of all packages ([lazy evaluation](../planning/lazy-evaluation.md)).
 
