@@ -20,7 +20,7 @@ worker ──registers child──> persistent containment service
   │                              ├── registry (outside every Action sandbox)
   │                              └── stop / freeze-kill / recover
   │
-  └──launchctl submit──> per-child launchd job (unique coalition)
+  └──launchctl bootstrap──> per-child launchd job (unique coalition)
                              └── trusted native supervisor
                                    └── existing sandbox wrapper and Action child
 ```
@@ -39,7 +39,7 @@ A same-UID process outside the containment boundary can interfere with signallin
 ## Submission and launch
 
 1. Generate a registration and reserve its control directory. Submission must report failure if the compatibility probe or service handshake has not succeeded this boot.
-2. Submit the unique job through `launchctl submit`, with dedicated stdout and stderr files in a per-Action output directory separate from the registration. Standard descriptors are not assigned to an Action-visible registry file. The worker pre-creates both control and output directories as `0700`; the supervisor requires the control directory to stay `0700`. Both directory descriptors must be non-symlinks owned by the worker UID. launchd can widen log-parent permissions to `0744`; these remain separate from the recovery records and do not invalidate the supervisor's control-directory check.
+2. Write the Action's argv (NUL-terminated strings, which the supervisor reads; a property list cannot carry every byte) and the job's property list into the registration, and start the unique job with `launchctl bootstrap`. The job declares `ProcessType` `Interactive`: `launchd` limits the CPU and I/O of a job without a type, including every job made by `launchctl submit`, and on a loaded host such an Action runs several times slower than a directly started process. The job has no `KeepAlive`, so `launchd` never runs an Action a second time. Its stdout and stderr are dedicated files in a per-Action output directory separate from the registration. Standard descriptors are not assigned to an Action-visible registry file. The worker pre-creates both control and output directories as `0700`; the supervisor requires the control directory to stay `0700`. Both directory descriptors must be non-symlinks owned by the worker UID. launchd can widen log-parent permissions to `0744`; these remain separate from the recovery records and do not invalidate the supervisor's control-directory check.
 3. The supervisor obtains its coalition ID before starting the Action and performs an atomic ready-state write. It establishes the worker-liveness connection, then runs the existing sandbox wrapper with its input and network policy. The worker does not treat launchctl's successful return as proof that the Action started or became contained.
 4. Drain both output files concurrently from their initial offsets. Normal completion collects both streams after child termination and successful containment teardown. Timeout and cancellation never wait for a trailing output drain. They preserve the existing result mapping and at best return output from streams whose capture completed; containment teardown must not broaden this into a new guaranteed partial-output contract.
 5. Keep early-publication terminal admission ahead of teardown exactly as in the existing runner. An accepted in-flight callback is allowed to finish, but cancellation/timeout admits no later event.

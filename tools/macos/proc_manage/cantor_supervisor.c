@@ -58,7 +58,7 @@ _Static_assert(sizeof(struct proc_uniqidentifierinfo) == 56,
 _Static_assert(sizeof(struct proc_pidcoalitioninfo) == 40,
                "private coalition ABI changed");
 
-struct inherited_environment {
+struct string_list {
     char *storage;
     char **entries;
 };
@@ -70,7 +70,6 @@ struct options {
     uint64_t worker_unique_id;
     const char *working_directory;
     bool inherited_env;
-    char **child_argv;
 };
 
 static unsigned int temporary_counter;
@@ -242,18 +241,19 @@ __attribute__((noreturn)) static void remain_paused(int directory_fd)
     }
 }
 
-static void free_environment(struct inherited_environment *environment)
+static void free_strings(struct string_list *list)
 {
-    free(environment->entries);
-    free(environment->storage);
-    environment->entries = NULL;
-    environment->storage = NULL;
+    free(list->entries);
+    free(list->storage);
+    list->entries = NULL;
+    list->storage = NULL;
 }
 
-static int load_environment(int directory_fd,
-                            struct inherited_environment *environment)
+/* A file of NUL-terminated strings written by the worker. */
+static int load_strings(int directory_fd, const char *name,
+                        struct string_list *list)
 {
-    int fd = openat(directory_fd, "environment",
+    int fd = openat(directory_fd, name,
                     O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd == -1) {
         return errno;
@@ -280,16 +280,16 @@ static int load_environment(int directory_fd,
                 error = EOVERFLOW;
                 break;
             }
-            char *new_storage = realloc(environment->storage, new_capacity);
+            char *new_storage = realloc(list->storage, new_capacity);
             if (new_storage == NULL) {
                 error = ENOMEM;
                 break;
             }
-            environment->storage = new_storage;
+            list->storage = new_storage;
             capacity = new_capacity;
         }
 
-        ssize_t count = read(fd, environment->storage + length, capacity - length);
+        ssize_t count = read(fd, list->storage + length, capacity - length);
         if (count > 0) {
             length += (size_t)count;
         } else if (count == 0) {
@@ -305,45 +305,61 @@ static int load_environment(int directory_fd,
     if (error != 0) {
         return error;
     }
-    if (length != 0 && environment->storage[length - 1] != '\0') {
+    if (length != 0 && list->storage[length - 1] != '\0') {
         return EINVAL;
     }
 
     size_t entry_count = 0;
-    size_t offset = 0;
-    while (offset < length) {
-        size_t start = offset;
-        while (offset < length && environment->storage[offset] != '\0') {
-            ++offset;
+    for (size_t offset = 0; offset < length; ++offset) {
+        if (list->storage[offset] == '\0') {
+            ++entry_count;
         }
-        if (offset == length || offset == start) {
-            return EINVAL;
-        }
-        const char *equals = memchr(environment->storage + start, '=',
-                                    offset - start);
-        if (equals == NULL || equals == environment->storage + start) {
-            return EINVAL;
-        }
-        ++entry_count;
-        ++offset;
     }
 
     if (entry_count == SIZE_MAX) {
         return EOVERFLOW;
     }
-    environment->entries = calloc(entry_count + 1, sizeof(*environment->entries));
-    if (environment->entries == NULL) {
+    list->entries = calloc(entry_count + 1, sizeof(*list->entries));
+    if (list->entries == NULL) {
         return ENOMEM;
     }
 
     size_t entry = 0;
-    offset = 0;
+    size_t offset = 0;
     while (offset < length) {
-        environment->entries[entry++] = environment->storage + offset;
-        while (environment->storage[offset] != '\0') {
+        list->entries[entry++] = list->storage + offset;
+        while (list->storage[offset] != '\0') {
             ++offset;
         }
         ++offset;
+    }
+    return 0;
+}
+
+static int load_environment(int directory_fd,
+                            struct string_list *environment)
+{
+    int error = load_strings(directory_fd, "environment", environment);
+    if (error != 0) {
+        return error;
+    }
+    for (char **entry = environment->entries; *entry != NULL; ++entry) {
+        const char *equals = strchr(*entry, '=');
+        if (equals == NULL || equals == *entry) {
+            return EINVAL;
+        }
+    }
+    return 0;
+}
+
+static int load_argv(int directory_fd, struct string_list *arguments)
+{
+    int error = load_strings(directory_fd, "argv", arguments);
+    if (error != 0) {
+        return error;
+    }
+    if (arguments->entries[0] == NULL || arguments->entries[0][0] == '\0') {
+        return EINVAL;
     }
     return 0;
 }
@@ -394,7 +410,7 @@ static bool parse_unique_id(const char *text, uint64_t *unique_id)
 static bool parse_options(int argc, char **argv, struct options *options)
 {
     memset(options, 0, sizeof(*options));
-    if (argc < 8) {
+    if (argc != 6 && argc != 7) {
         return false;
     }
     options->control_path = argv[1];
@@ -408,19 +424,12 @@ static bool parse_options(int argc, char **argv, struct options *options)
         return false;
     }
 
-    int index = 6;
-    if (strcmp(argv[index], "--inherited-env") == 0) {
+    if (argc == 7) {
+        if (strcmp(argv[6], "--inherited-env") != 0) {
+            return false;
+        }
         options->inherited_env = true;
-        ++index;
     }
-    if (index >= argc || strcmp(argv[index], "--") != 0) {
-        return false;
-    }
-    ++index;
-    if (index >= argc || argv[index][0] == '\0') {
-        return false;
-    }
-    options->child_argv = argv + index;
     return true;
 }
 
@@ -486,15 +495,15 @@ static int prepare_exec_pipe(int pipe_fds[2])
 }
 
 static void child_exec(const struct options *options,
-                       const struct inherited_environment *environment,
+                       char **child_argv,
+                       const struct string_list *environment,
                        int error_fd)
 {
     (void)signal(SIGTERM, SIG_DFL);
     if (options->inherited_env) {
-        (void)execve(options->child_argv[0], options->child_argv,
-                     environment->entries);
+        (void)execve(child_argv[0], child_argv, environment->entries);
     } else {
-        (void)execv(options->child_argv[0], options->child_argv);
+        (void)execv(child_argv[0], child_argv);
     }
 
     int exec_error = errno;
@@ -623,8 +632,7 @@ int main(int argc, char **argv)
     if (!parse_options(argc, argv, &options)) {
         (void)fprintf(stderr,
                       "usage: cantor-supervisor CONTROL_DIR OUTPUT_DIR WORKER_PID "
-                      "WORKER_UNIQUE_ID WORKING_DIRECTORY [--inherited-env] -- "
-                      "ARGV...\n");
+                      "WORKER_UNIQUE_ID WORKING_DIRECTORY [--inherited-env]\n");
         return EXIT_FAILURE;
     }
     if (signal(SIGTERM, SIG_IGN) == SIG_ERR) {
@@ -650,11 +658,17 @@ int main(int argc, char **argv)
     }
     (void)close(output_directory_fd);
 
-    struct inherited_environment environment = {0};
+    struct string_list arguments = {0};
+    int argv_error = load_argv(directory_fd, &arguments);
+    if (argv_error != 0) {
+        fail(directory_fd, "could not load Action argv (errno=%d)", argv_error);
+    }
+
+    struct string_list environment = {0};
     if (options.inherited_env) {
         int error = load_environment(directory_fd, &environment);
         if (error != 0) {
-            free_environment(&environment);
+            free_strings(&environment);
             fail(directory_fd, "could not load inherited environment (errno=%d)",
                  error);
         }
@@ -663,11 +677,11 @@ int main(int argc, char **argv)
     struct proc_uniqidentifierinfo worker_identity;
     int error = process_identity(options.worker_pid, &worker_identity);
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "worker identity unavailable (errno=%d)", error);
     }
     if (worker_identity.p_uniqueid != options.worker_unique_id) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd,
              "worker unique_id mismatch (expected=%" PRIu64 ", actual=%" PRIu64
              ")",
@@ -677,18 +691,18 @@ int main(int argc, char **argv)
     struct proc_uniqidentifierinfo own_identity;
     error = process_identity(getpid(), &own_identity);
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "own unique identity unavailable (errno=%d)", error);
     }
     uint64_t coalition_id = 0;
     error = own_coalition(&coalition_id);
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "own resource coalition unavailable (errno=%d)", error);
     }
     if (chdir(options.working_directory) == -1) {
         error = errno;
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "working directory unavailable (errno=%d)", error);
     }
 
@@ -700,19 +714,19 @@ int main(int argc, char **argv)
         (long)getpid(), own_identity.p_uniqueid, own_identity.p_idversion,
         coalition_id);
     if (ready_length < 0 || (size_t)ready_length >= sizeof(ready)) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "could not encode ready record");
     }
     error = atomic_record(directory_fd, "ready", ready, (size_t)ready_length);
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "could not write ready record (errno=%d)", error);
     }
 
     int exec_pipe[2];
     error = prepare_exec_pipe(exec_pipe);
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "could not create exec-status pipe (errno=%d)", error);
     }
 
@@ -721,32 +735,32 @@ int main(int argc, char **argv)
         error = errno;
         (void)close(exec_pipe[0]);
         (void)close(exec_pipe[1]);
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "could not fork Action child (errno=%d)", error);
     }
     if (child_pid == 0) {
         (void)close(exec_pipe[0]);
-        child_exec(&options, &environment, exec_pipe[1]);
+        child_exec(&options, arguments.entries, &environment, exec_pipe[1]);
     }
 
     (void)close(exec_pipe[1]);
     int exec_error = 0;
     error = await_exec(child_pid, exec_pipe[0], &options, &exec_error);
     if (error == EOWNERDEAD) {
-        free_environment(&environment);
+        free_strings(&environment);
         worker_was_lost(directory_fd, child_pid, exec_pipe[0]);
     }
     (void)close(exec_pipe[0]);
     if (error == EPROTO) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd, "could not exec Action child (errno=%d)", exec_error);
     }
     if (error != 0) {
-        free_environment(&environment);
+        free_strings(&environment);
         fail(directory_fd,
              "could not confirm Action child exec (errno=%d)", error);
     }
-    free_environment(&environment);
+    free_strings(&environment);
 
     for (;;) {
         if (!worker_matches(&options)) {

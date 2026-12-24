@@ -940,6 +940,21 @@ cantor.containment.xml text =
   escapedGt = Text.replaceAll ">" "&gt;" escapedLt
   Text.replaceAll "'" "&apos;" (Text.replaceAll "\"" "&quot;" escapedGt)
 
+-- ProcessType: launchd limits the CPU and I/O of a job without a type, which slows every Action on a
+-- loaded machine. No KeepAlive: an Action must never be run a second time.
+cantor.containment.actionPlist : Text -> [Text] -> Text -> Text -> Text
+cantor.containment.actionPlist label arguments out err =
+  string text = "<string>" ++ cantor.containment.xml text ++ "</string>"
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    ++ "<plist version=\"1.0\"><dict>\n"
+    ++ "  <key>Label</key>" ++ string label ++ "\n"
+    ++ "  <key>ProgramArguments</key><array>" ++ Text.join "" (List.map string arguments) ++ "</array>\n"
+    ++ "  <key>StandardOutPath</key>" ++ string out ++ "\n"
+    ++ "  <key>StandardErrorPath</key>" ++ string err ++ "\n"
+    ++ "  <key>RunAtLoad</key><true/>\n"
+    ++ "  <key>ProcessType</key><string>Interactive</string>\n"
+    ++ "</dict></plist>\n"
+
 cantor.containment.servicePlist : Text -> Text -> Text -> Text -> Text
 cantor.containment.servicePlist label worker storeRoot log =
   argument text = "    <string>" ++ cantor.containment.xml text ++ "</string>\n"
@@ -1208,11 +1223,17 @@ cantor.containment.submitWithRegistrationHook token beforePhase storeRoot worker
         -- Publish the complete nonterminal registration before checking the service. An idle service
         -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
         cantor.containment.ensureService storeRoot worker
+        -- The argv goes through a file: XML cannot carry every byte an argument may contain.
+        if List.any (Text.contains "\0") argv then cantor.fail "cantor containment: an Action argument contains NUL" else ()
+        cantor.fs.writeAtomic (directory ++ "/argv") (Text.toUtf8 (Text.join "" (List.map (argument -> argument ++ "\0") argv)))
         match owner with
           cantor.containment.WorkerIdentity.WorkerIdentity workerPid uniqueId ->
             -- launchd may broaden the modes of log parents. Keep output separate from the registry,
             -- whose records and control-directory permissions supervise reaping even after a failed launch.
-            ["submit", "-l", label, "-p", supervisor, "-o", outputDirectory ++ "/stdout", "-e", outputDirectory ++ "/stderr", "--", supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs ++ ["--"] ++ argv
+            plist = directory ++ "/job.plist"
+            arguments = [supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs
+            cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.actionPlist label arguments (outputDirectory ++ "/stdout") (outputDirectory ++ "/stderr")))
+            ["bootstrap", "gui/" ++ cantor.containment.uid(), plist]
       match prepared with
         Left failure ->
           -- No launchd submission has begun, so this unpublished registration cannot own an Action.
