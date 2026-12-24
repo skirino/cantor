@@ -16,6 +16,10 @@ The worker deserializes opaque data fetched from the object storage and executes
 
 Typed transport and digest verification of references alone do not guarantee the safety of the data being deserialized or of the type definitions being filled in, nor all side effects. Conversely, control of time, randomness, thread schedules, etc. by an execution policy such as Hermit does not by itself provide a security boundary or isolation of host files / network.
 
+## Workers that the service does not control
+
+A developer's machine that runs Actions can read their inputs and can return any result. The sandbox protects the machine from the Action, not the Action from the machine's owner. Which Actions such a worker may receive and where its results may be written follow [developer machines as workers](../execution/worker-scaling.md#developer-machines-as-workers).
+
 ## Unverified items
 
 - What the worker verifies at fetch and deserialization time to detect corruption or mix-ups (unintended inconsistencies).

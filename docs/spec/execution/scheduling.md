@@ -58,12 +58,12 @@ Within one build, requests for the same Action key share a successfully complete
 
 - If the specified remote (broker, object storage) cannot be reached at the start of the build, it is an **error**. It does not silently switch to local execution, because the meaning of the result would change depending on platform differences (Linux Actions cannot be run on macOS) and on whether the cache is shared.
 - If the user wants to run locally, the user explicitly states in the [settings](../build-sources/settings.md) that remote is not used.
-- If the connection is lost midway through the build, it follows the abnormal-case issue below.
+- If the connection to the broker is lost midway through the build, it follows [broker replacement and reconnection](worker-scaling.md#broker-replacement-and-reconnection).
 
 ## Waiting for workers
 
 - If all workers compatible with an Action's resolved execution requirements are in use, the Action waits (is put in a queue). Compatibility includes platform, base environment, and any additional capability requirements ([worker capabilities](worker-capabilities.md)).
-- If no compatible worker is registered and none appears after a certain time, it is an error. A registered worker with a different platform, base environment, or insufficient capabilities does not prevent this error. The waiting time can be set in the [settings](../build-sources/settings.md).
+- If no compatible worker is registered and none appears after a certain time, it is an error (a pool that can still provide one is covered by [provisioning](worker-scaling.md#provisioning-drain-and-scale-to-zero)). A registered worker with a different platform, base environment, or insufficient capabilities does not prevent this error. The waiting time can be set in the [settings](../build-sources/settings.md).
 - While the local worker is in the middle of starting up, it waits until registered ([local execution](local-execution.md)).
 
 ## Sharing a broker and workers
@@ -111,4 +111,4 @@ Actions are hermetic, outputs remain only inside the worker's sandbox, and publi
 - Confirm the termination conditions, the inspection range of the necessary closure, and cache efficiency when evaluation, dynamic expansion, and execution overlap.
 - Handling of storage abnormalities (cannot connect, write fails). The case where the connection to object storage is lost midway through a build.
 
-Related: [execution overall](spec.md), [broker protocol](../distribution/broker-protocol.md), [Action Cache identity](../caching/action-cache-identity.md).
+Related: [execution overall](spec.md), [worker demand and pool lifecycle](worker-scaling.md), [broker protocol](../distribution/broker-protocol.md), [Action Cache identity](../caching/action-cache-identity.md).

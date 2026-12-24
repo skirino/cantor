@@ -65,6 +65,7 @@ Conversely, the `P` of `Target<P>`, language-specific attributes, and the meanin
 - [Build outputs and result reporting for build / test](build-results.md): default outputs, retrieval to local, results and exit status of build / test.
 - [local execution](local-execution.md): the separate processes also used locally, and the scope of local disk store optimization.
 - [scheduling](scheduling.md): starting Actions before and after graph freezing, future pipelining, and undecided abnormal cases.
+- [worker demand, pool lifecycle and interruptible capacity](worker-scaling.md): what a remote service makes known for scaling, drain, broker replacement, and developer machines as workers.
 - [distribution](../distribution/spec.md): opaque payload, broker protocol, definition completion, runtime compatibility.
 - [storage](../storage/spec.md): storage responsibilities for the CAS, Unison objects, and the Action Cache.
 - [hermeticity](../hermeticity/spec.md): conventions for making the execution environment reproducible, and unverified trust boundaries.
