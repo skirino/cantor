@@ -586,6 +586,16 @@ cantor.internal.cli.queryUsage = "usage: cantor query targets [//package] | deps
 cantor.internal.cli.frontendNote : (Text, cantor.internal.frontend.Status) ->{IO, Exception} ()
 cantor.internal.cli.frontendNote s = Handle.putText Handle.stdErr (cantor.internal.cli.frontendLine s ++ "\n")
 
+-- query does not run Actions, so it shows targets that have expansion points as they are before the
+-- expansion, and says which they are (docs/spec/planning/graph-validation.md#dynamic-expansion-and-queries).
+cantor.internal.cli.partialNote : [cantor.Expansion] -> (cantor.Label -> Boolean) ->{IO} ()
+cantor.internal.cli.partialNote expansions shown =
+  anchors = List.filter shown (List.map cantor.Expansion.anchor expansions)
+  if List.isEmpty anchors then ()
+  else
+    names = List.distinct (List.sortBy id (List.map cantor.internal.label.text anchors))
+    cantor.internal.cli.notice ("note: the result may be partial: query does not evaluate expansions; unexpanded: " ++ Text.join ", " names)
+
 cantor.internal.cli.query : [Text] ->{IO, Exception} Nat
 cantor.internal.cli.query args =
   opts = cantor.internal.cli.parseOptions args
@@ -598,59 +608,66 @@ cantor.internal.cli.query args =
       configuration = cantor.internal.cli.Context.configuration ctx
       labelOf t = cantor.internal.label.parse (cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t)
       printAll lines = List.foreach (l -> printLine l) lines
-      withClosure : (Map Text cantor.TargetSpec -> cantor.Label ->{IO, Exception} Nat) ->{IO, Exception} Nat
+      withClosure : (Map Text cantor.TargetSpec -> [cantor.Expansion] -> cantor.Label ->{IO, Exception} Nat) ->{IO, Exception} Nat
       withClosure f = match rest with
         [t] ->
           label = labelOf t
-          (targets, statuses) = cantor.internal.frontend.loadClosure (cantor.internal.cli.Context.frontend ctx) store repo configuration [label]
+          (targets, expansions, statuses) = cantor.internal.frontend.loadClosure (cantor.internal.cli.Context.frontend ctx) store repo configuration [label]
           List.foreach cantor.internal.cli.frontendNote statuses
-          if Map.contains (cantor.internal.label.text label) targets then f targets label
+          if Map.contains (cantor.internal.label.text label) targets then f targets expansions label
           else cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label)
         _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
-      loadAll : '{IO, Exception} (Map Text cantor.TargetSpec, [Text])
+      loadAll : '{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [Text])
       loadAll = do
         packages = cantor.internal.repo.packages repo
-        (targets, statuses, errors) = cantor.internal.frontend.loadAll (cantor.internal.cli.Context.frontend ctx) store repo configuration packages
+        (targets, expansions, statuses, errors) = cantor.internal.frontend.loadAll (cantor.internal.cli.Context.frontend ctx) store repo configuration packages
         List.foreach cantor.internal.cli.frontendNote statuses
-        (targets, errors)
+        (targets, expansions, errors)
       reportErrors errors = List.foreach (e -> Handle.putText Handle.stdErr ("error: " ++ e ++ "\n")) errors
-      depsQuery targets label =
-        printAll (cantor.internal.query.sortedLabels (cantor.internal.query.deps targets label))
+      depsQuery targets expansions label =
+        found = cantor.internal.query.sortedLabels (cantor.internal.query.deps targets label)
+        printAll found
+        concerned = cantor.internal.label.text label +: found
+        cantor.internal.cli.partialNote expansions (l -> List.contains (cantor.internal.label.text l) concerned)
         0
-      showQuery targets label =
+      showQuery targets expansions label =
         match Map.get (cantor.internal.label.text label) targets with
           Some t -> printLine (cantor.internal.query.show t)
           None -> ()
+        cantor.internal.cli.partialNote expansions (l -> cantor.internal.label.text l == cantor.internal.label.text label)
         0
       if sub == "deps" then withClosure depsQuery
       else if sub == "show" then withClosure showQuery
       else if sub == "targets" then
-        (targets, errors) = loadAll()
+        (targets, expansions, errors) = loadAll()
         prefix = match rest with
           [p] -> p ++ ":"
           _ -> ""
         all = List.filter (t -> Text.startsWith prefix (cantor.internal.label.text (cantor.internal.target.label t))) (Map.values targets)
         printAll (cantor.internal.query.sortedLabels all)
+        cantor.internal.cli.partialNote expansions (l -> Text.startsWith prefix (cantor.internal.label.text l))
         reportErrors errors
         if List.isEmpty errors then 0 else 1
       else if sub == "rdeps" then
-        (targets, errors) = loadAll()
+        (targets, expansions, errors) = loadAll()
         match rest with
           [t] ->
             label = labelOf t
             if Map.contains (cantor.internal.label.text label) targets then
               printAll (cantor.internal.query.sortedLabels (cantor.internal.query.rdeps targets label))
+              cantor.internal.cli.partialNote expansions (_ -> true)
               reportErrors errors
               if List.isEmpty errors then 0 else 1
             else cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label)
           _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
       else if sub == "validate" then
-        (targets, errors) = loadAll()
+        (targets, expansions, errors) = loadAll()
         problems = cantor.internal.query.validate targets
         repositoryProblems = cantor.internal.query.repositoryProblems repo targets
         allProblems = List.distinct (problems ++ repositoryProblems)
         reportErrors errors
         reportErrors allProblems
+        cantor.internal.cli.partialNote expansions (_ -> true)
         printLine ("validated " ++ Nat.toText (Map.size targets) ++ " targets: " ++ Nat.toText (List.size errors + List.size allProblems) ++ " problems")
         if List.isEmpty errors && List.isEmpty allProblems then 0 else 1
       else cantor.internal.failUser (cantor.internal.cli.queryUsage ++ "\n(unknown query: " ++ sub ++ ")")

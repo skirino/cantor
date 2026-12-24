@@ -757,7 +757,6 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
 
 cantor.internal.frontend.loadClosure :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [cantor.Label]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.internal.frontend.Status)])
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
 cantor.internal.frontend.loadClosure config store repo configuration roots =
-  (targets, _, statuses) = cantor.internal.frontend.loadClosureX config store repo configuration roots
-  (targets, statuses)
+  cantor.internal.frontend.loadClosureX config store repo configuration roots

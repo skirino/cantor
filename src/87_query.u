@@ -74,14 +74,14 @@ cantor.internal.repo.packages root =
 
 cantor.internal.frontend.loadAll :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.internal.frontend.Status)], [Text])
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)], [Text])
 cantor.internal.frontend.loadAll config store repo configuration packages =
   compiledHere = cantor.internal.frontend.precompile config store repo packages
   step acc package =
-    (targets, statuses, errors) = acc
-    match catch do cantor.internal.frontend.loadPackage config store repo package configuration with
-      Left f -> (targets, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.internal.failureText f))
-      Right (ts, loaded) ->
+    (targets, expansions, statuses, errors) = acc
+    match catch do cantor.internal.frontend.loadPackageX config store repo package configuration with
+      Left f -> (targets, expansions, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.internal.failureText f))
+      Right (ts, exps, loaded) ->
         status = if List.contains package compiledHere then cantor.internal.frontend.Status.Compiled else loaded
         addTarget st t =
           (m, errs) = st
@@ -91,5 +91,5 @@ cantor.internal.frontend.loadAll config store repo configuration packages =
           else if Map.contains (cantor.internal.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.internal.label.text label))
           else (Map.insert (cantor.internal.label.text label) t m, errs)
         (targets2, errors2) = List.foldLeft addTarget (targets, errors) ts
-        (targets2, statuses :+ (package, status), errors2)
-  List.foldLeft step (Map.empty, [], []) packages
+        (targets2, expansions ++ exps, statuses :+ (package, status), errors2)
+  List.foldLeft step (Map.empty, [], [], []) packages

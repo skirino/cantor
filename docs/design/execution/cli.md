@@ -64,7 +64,7 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 
 Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, package-local output/alias paths that equal an existing real file or directory or conflict under folding/ancestry, confinement violations, Action-local tree overlays, and dependency or alias cycles. Canonical input names are derived rather than accepted as remaps. Incremental builds apply these checks only to the required frozen package-local indices and each dynamic addition; `query validate` explicitly evaluates the whole repository. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). The whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 
-The spec's notice that a query result is partial because of unevaluated expansions is not implemented.
+A query does not evaluate expansions: it names on standard error the targets in its result that have an expansion point (`targets`, `deps`, `show`), or all of them where an added target could change the answer (`rdeps`, `validate`).
 
 ## Concurrent execution
 
