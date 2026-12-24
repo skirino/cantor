@@ -328,8 +328,9 @@ cantor.worker.functionWrapper : Text -> Text -> Text -> Text -> [Text] -> [Text]
 cantor.worker.functionWrapper attempt repository private executable readOnlyRelative privateReadOnly readPaths =
   cantor.worker.functionWrapperWithExtra attempt repository private executable [] readOnlyRelative privateReadOnly readPaths
 
--- Prepare exact regular-file input bytes in the parent; the untrusted child never supplies a decoder
--- or value to this process. Tree inputs need their own ABI and are rejected rather than flattened.
+-- Prepare exact regular-file input bytes in the parent; the child never supplies a decoder or value to
+-- this process, so a failing function cannot take it down. Tree inputs need their own ABI and are
+-- rejected rather than flattened.
 cantor.worker.functionInputMap : Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
 cantor.worker.functionInputMap sandbox inputs =
   go remaining acc = match remaining with

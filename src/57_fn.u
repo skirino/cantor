@@ -145,9 +145,9 @@ cantor.fn.workerExecutable = do
   else cantor.fail ("cantor-worker is not a file: " ++ found)
 
 -- Copies exactly one function closure into a fresh local store, without applying the function. This
--- runs in a loader child, not in the worker: deserialization and code installation of an untrusted
--- object must be just as contained as applying the function. The caller gives the source store only
--- read-only access and the destination lives inside that child's sandbox.
+-- runs in a loader child, not in the worker, so that a crash or memory exhaustion while deserializing
+-- or installing the code fails only the Action. The function's code is trusted: the caller's read-only
+-- source store and sandboxed destination keep undeclared inputs away from it, not malicious code.
 cantor.fn.stage : cantor.Store -> cantor.Store -> cantor.Digest ->{IO, Exception} ()
 cantor.fn.stage source destination expected =
   match cantor.uo.getWithCaching false source expected with
