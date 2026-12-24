@@ -32,11 +32,13 @@ cantor.tests.gc = do
     -- plan-cache
     cantor.internal.fs.mkdirp (root ++ "/plan-cache/compile")
     cantor.internal.fs.mkdirp (root ++ "/plan-cache/instantiation")
+    cantor.internal.fs.mkdirp (root ++ "/plan-cache/discovery")
+    FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/discovery/old")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/old")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/new")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/instantiation/old")) "x"
     -- ages
-    List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, blobPath earlyOnly, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old"]
+    List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, blobPath earlyOnly, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old", root ++ "/plan-cache/discovery/old"]
     exists p = FilePath.exists (FilePath p)
     hit key = Optional.isSome (cantor.internal.acache.lookup store key)
 
@@ -47,7 +49,7 @@ cantor.tests.gc = do
 
     -- the real run
     (_, freed) = cantor.internal.gc.run root (30 * 86400) 86400 false
-    planOk = not (exists (root ++ "/plan-cache/compile/old")) && exists (root ++ "/plan-cache/compile/new") && not (exists (root ++ "/plan-cache/instantiation/old"))
+    planOk = not (exists (root ++ "/plan-cache/compile/old")) && exists (root ++ "/plan-cache/compile/new") && not (exists (root ++ "/plan-cache/instantiation/old")) && not (exists (root ++ "/plan-cache/discovery/old"))
     entriesOk = not (exists (entryPath keyOld)) && exists (entryPath keyNew)
     referencedKept = exists (blobPath kept1) && exists (blobPath kept2) && exists (blobPath empty)
     unreferencedGone = not (exists (blobPath goneRef)) && not (exists (blobPath orphanOld))

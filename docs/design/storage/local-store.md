@@ -9,6 +9,7 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 <root>/action-cache/<first 2 chars of key>/<key (hex)>         # encoding of ActionResult
 <root>/plan-cache/compile/<key (hex)>                          # BUILD.u bundle
 <root>/plan-cache/instantiation/<key (hex)>                    # evaluation result of targets and the read set
+<root>/plan-cache/discovery/<key (hex)>                      # targets of an external discovery and its read set
 <root>/plan-cache/tmp/                                         # working directory for compile
 ```
 
@@ -32,7 +33,7 @@ Moving or renaming the repository selects a new, empty store. Neither the old on
 
 Implementation: `src/56_gc.u`, command `cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]` (defaults 30 and 1). Corresponding spec: [retention and GC](../../spec/storage/retention-and-gc.md). It works on the local store only (`CANTOR_STORE`); the remote store has its own lifecycle (for R2, bucket lifecycle rules) and is not touched.
 
-- **plan-cache/**: `compile/` and `instantiation/` entries older than the limit are removed one by one (they reference nothing). Leftovers of interrupted runs (`plan-cache/tmp`, `sandbox`, `scratch`, older than a day) are removed too.
+- **plan-cache/**: `compile/`, `instantiation/` and `discovery/` entries older than the limit are removed one by one (they reference nothing). Leftovers of interrupted runs (`plan-cache/tmp`, `sandbox`, `scratch`, older than a day) are removed too.
 - **action-cache/**: entries older than the limit are removed. Age is the modification time; a hit rewrites the entry if it is more than a day old, so the age says when it was last used (LRU).
 - **cas/**: the roots are the Action Cache entries that remain: everything such an entry refers to (outputs, the files of output trees, stdout, stderr) is kept. Any other blob is removed unless it is younger than the grace period (a build that is running now has put inputs and outputs that no entry refers to yet).
 - **unison-objects/**: kept (no roots are defined for it yet).

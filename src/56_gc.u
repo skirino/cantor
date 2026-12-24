@@ -138,7 +138,8 @@ cantor.internal.gc.run : Text -> Nat -> Nat -> Boolean ->{IO, Exception} ([Text]
 cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   store = cantor.internal.Store.local root
   -- plan-cache: entries are independent of each other and of every other store
-  planFiles = cantor.internal.gc.oneLevel (root ++ "/plan-cache/compile") ++ cantor.internal.gc.oneLevel (root ++ "/plan-cache/instantiation")
+  planDir name = cantor.internal.gc.oneLevel (root ++ "/plan-cache/" ++ name)
+  planFiles = List.flatMap planDir ["compile", "instantiation", "discovery"]
   (planN, planBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds planFiles
   -- leftovers of interrupted runs: working directories and scratch stores
   leftovers = cantor.internal.gc.oneLevel (root ++ "/plan-cache/tmp") ++ cantor.internal.gc.oneLevel (root ++ "/sandbox") ++ cantor.internal.gc.oneLevel (root ++ "/scratch")
