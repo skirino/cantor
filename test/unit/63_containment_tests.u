@@ -150,7 +150,7 @@ cantor.test.containmentDeathDriver = do
 cantor.test.containmentFunctionOutcome : Text -> Text -> Text -> Text -> cantor.Digest -> [(Text, Text)] -> Nat
   -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
 cantor.test.containmentFunctionOutcome storeRoot sandbox fixture worker digest env timeout cancel =
-  (code, out, err) = cantor.internal.worker.executeFunctionUsing (cantor.internal.Store.local storeRoot) (cantor.internal.fn.runtimeId()) (cantor.internal.Digest.toHex digest) [] [] "" env sandbox timeout cancel fixture worker
+  (code, out, err) = cantor.internal.worker.executeFunctionUsing (cantor.internal.Store.local storeRoot) (cantor.internal.fn.runtimeId()) (cantor.internal.Digest.toHex digest) [] [] "" env sandbox (cantor.internal.proc.deadlineAfter timeout) cancel fixture worker
   cantor.internal.ProcOutcome.ProcOutcome code out err
 
 cantor.tests.macosFunctionContainment : '{IO, Exception} [Result]

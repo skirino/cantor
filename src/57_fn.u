@@ -82,7 +82,7 @@ cantor.internal.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf
 -- runtime can never silently interpret the same packed value with its own codec.
 cantor.internal.fn.spec : Text -> cantor.Digest -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
 cantor.internal.fn.spec runtime fnDigest inputs outputs platform =
-  cantor.ActionSpec.ActionSpec [cantor.internal.fn.marker, runtime, cantor.internal.Digest.toHex fnDigest] inputs outputs [] platform false 60
+  cantor.ActionSpec.ActionSpec [cantor.internal.fn.marker, runtime, cantor.internal.Digest.toHex fnDigest] inputs outputs [] platform false 600
 
 -- Internal worker-child protocol. It is a strict canonical byte stream rather than a Unison value:
 -- loading a serialized Map in the parent would put repository-controlled decoding in the worker.

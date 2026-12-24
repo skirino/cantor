@@ -291,3 +291,62 @@ cantor.tests.wire = do
   , cantor.test.check "large frame round trip" (cantor.test.optBytesIs b big)
   , cantor.test.check "EOF after the last frame" (Optional.isNone c)
   ]
+
+-- An object store that accepts connections and never answers: transfers from and to it hang.
+cantor.test.stalledStore : cantor.internal.Store -> '{IO, Exception} (cantor.internal.Store, TVar [Socket])
+cantor.test.stalledStore local = do
+  (server, port) = cantor.internal.broker.listen "127.0.0.1" "0"
+  held = TVar.newIO []
+  accept _ =
+    socket = Socket.accept server
+    cantor.internal.tvar.modify held (l -> socket +: l)
+    accept()
+  _ = IO.concurrent.fork do
+    _ = catch do accept()
+    ()
+  remote = cantor.internal.Remote.Remote "127.0.0.1" port false "bucket" "auto" "access" "secret"
+  (cantor.internal.Store.Store (cantor.internal.Store.root local) (Some remote), held)
+
+cantor.tests.timeoutTransfers : '{IO, Exception} [Result]
+cantor.tests.timeoutTransfers = do
+  cantor.test.withStore cases local ->
+    (stalled, _) = cantor.test.stalledStore local ()
+    absent = cantor.internal.Digest.ofBytes (Text.toUtf8 "only in the remote store")
+    fileOut name = cantor.internal.ResolvedOutput.ResolvedOutput name cantor.ArtifactForm.RegularFile
+    resolved argv inputs outputs =
+      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 2 cantor.internal.finalActionProtocolVersion "" (cantor.internal.Digest.ofBytes Bytes.empty)
+    now _ = Duration.countMicrosecondsInt (Clock.monotonic())
+    -- (exit code, ended in time)
+    timed action =
+      start = now()
+      result = cantor.internal.worker.execute stalled action
+      seconds = Int.truncate0 (now() Int.- start) / 1000000
+      match result with
+        cantor.internal.ActionResult.ActionResult code _ _ _ -> (code, seconds < 30)
+    input = timed (resolved ["/usr/bin/true"] [("in", cantor.internal.ResolvedArtifact.ResolvedArtifact absent cantor.ArtifactForm.RegularFile)] [])
+    upload = timed (resolved ["/bin/sh", "-c", "/bin/echo made > out"] [] [fileOut "out"])
+    failed = timed (resolved ["/bin/sh", "-c", "exit 7"] [] [])
+    request = cantor.internal.wire.encodeRequest absent
+    fetchStart = now()
+    response = cantor.internal.wire.decodeResponse (cantor.internal.worker.serveWithin 2 stalled (Promise.new()) request (_ -> ()))
+    fetchSeconds = Int.truncate0 (now() Int.- fetchStart) / 1000000
+    cancel = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        IO.concurrent.sleepMicroseconds 500000
+        Promise.write_ cancel ()
+      ()
+    abandoned = cantor.internal.proc.within (cantor.internal.proc.deadlineAfter 60) cancel do cantor.internal.cas.get stalled absent
+    finished = cantor.internal.proc.within (cantor.internal.proc.deadlineAfter 60) (Promise.new()) do 1
+    raised = catch do cantor.internal.proc.within (cantor.internal.proc.deadlineAfter 60) (Promise.new()) do cantor.fail "inner"
+    [ cantor.test.check "a stalled input download ends with the timeout result" (input === (124, true))
+    , cantor.test.check "a stalled output upload ends with the timeout result" (upload === (124, true))
+    , cantor.test.check "a failed Action keeps its status when reporting stalls" (failed === (7, true))
+    , cantor.test.check "a stalled fetch of the Action object ends with the timeout result"
+        (fetchSeconds < 30 && (match response with
+          Right (cantor.internal.ActionResult.ActionResult code _ _ _) -> code == 124
+          _ -> false))
+    , cantor.test.check "a cancelled transfer is given up on" (Optional.isNone abandoned)
+    , cantor.test.check "a stage that finishes returns its value, and its failure is raised"
+        (finished === Some 1 && Either.isLeft raised)
+    ]

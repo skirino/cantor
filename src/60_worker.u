@@ -52,6 +52,36 @@ cantor.internal.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
   deadline = cantor.internal.proc.deadlineAfter timeoutSeconds
   cantor.internal.proc.runCancellableUntil wrapper argv env cwd deadline cancel
 
+-- Runs `work` unless the deadline passes or `cancel` is written first. For the stages of an attempt that run
+-- in the worker itself (transfers to and from the store): a hanging one is given up on, and its thread is
+-- killed. None means given up. (Child processes are run with the deadline instead, and clean up.)
+cantor.internal.proc.within : Int -> IO.concurrent.Promise () -> '{IO, Exception} a ->{IO, Exception} Optional a
+cantor.internal.proc.within deadline cancel work =
+  over _ = Optional.isSome (IO.concurrent.Promise.tryRead cancel) || Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline
+  if over() then None
+  else
+    result = IO.concurrent.Promise.new()
+    worker = IO.concurrent.fork do
+      r = catch do work()
+      IO.concurrent.Promise.write_ result (Some r)
+    _ = IO.concurrent.fork do
+      watch _ =
+        if Optional.isSome (IO.concurrent.Promise.tryRead result) then ()
+        else if over() then IO.concurrent.Promise.write_ result None
+        else
+          IO.concurrent.sleepMicroseconds 10000
+          watch()
+      _ = catch do watch()
+      ()
+    match IO.concurrent.Promise.read result with
+      Some (Right a) -> Some a
+      Some (Left f) -> Exception.raise f
+      None ->
+        _ = IO.concurrent.fork do
+          _ = catch do IO.concurrent.kill worker
+          ()
+        None
+
 -- `deadline` is a monotonic-clock microsecond reading. Function Actions use this form for both their
 -- children, so loader setup and execution cannot each receive a fresh timeout or exceed it by rounding.
 cantor.internal.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
@@ -376,17 +406,17 @@ cantor.internal.worker.copyFunctionExecutable functionDir source name =
 -- network. Protocol streams and the child executables never enter the sparse repository. Both
 -- children have a 1 GiB runtime heap and share one timeout/cancellation scope.
 cantor.internal.worker.executeFunction :
-  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.internal.worker.executeFunction store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel =
+  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.internal.worker.executeFunction store requestedRuntime hex inputs outputs declaringPackage env attempt deadline cancel =
   executable = cantor.internal.fn.workerExecutable()
-  cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel executable executable
+  cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt deadline cancel executable executable
 
 -- The test-only Function containment fixture separates its child entry point from the infrastructure
 -- bundle, while retaining this exact staging/execution and shared-deadline path.
 cantor.internal.worker.executeFunctionUsing :
-  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
+  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> Text -> Text
   ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel childExecutable infrastructureExecutable =
+cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt deadline cancel childExecutable infrastructureExecutable =
   actualRuntime = cantor.internal.fn.runtimeId()
   if actualRuntime != requestedRuntime then
     (1, Bytes.empty, Text.toUtf8 ("Function Action runtime mismatch: requested " ++ requestedRuntime ++ ", worker provides " ++ actualRuntime ++ "\n"))
@@ -422,7 +452,6 @@ cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs ou
         limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.internal.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
         remote = Optional.isSome (cantor.internal.Store.remote store)
         transport = if remote then cantor.internal.worker.functionTransportEnv() else []
-        deadline = cantor.internal.proc.deadlineAfter timeout
         stageWrapper = cantor.internal.worker.functionWrapperWithExtra attempt repository private stagedChild [] [] executableReads [sourceRoot] remote
         stageArgv = [stagedChild, "--stage-fn", sourceRoot, stagedRoot, hex]
         staged = cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
@@ -602,6 +631,13 @@ cantor.internal.worker.publishEarlyChild control path =
     Left _ -> cantor.fail "CANTOR_EARLY_OUTPUT_REPOSITORY is required for early output publication"
   cantor.internal.worker.publishEarlyChildAt repository control path
 
+-- Seconds a failed attempt may take beyond its timeout to report (the broker's lease grace is longer).
+cantor.internal.worker.reportingGrace : Nat
+cantor.internal.worker.reportingGrace = 10
+
+cantor.internal.worker.actionFetchLimit : Nat
+cantor.internal.worker.actionFetchLimit = 60
+
 cantor.internal.worker.execute : cantor.internal.Store -> cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.worker.execute store = cantor.internal.worker.executeCancellable store (IO.concurrent.Promise.new())
 
@@ -612,11 +648,20 @@ cantor.internal.worker.executeCancellable store cancel action = cantor.internal.
 cantor.internal.worker.executeWithEarly : cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.worker.executeWithEarly store cancel action publish =
+  received = Duration.countMicrosecondsInt (Clock.monotonic())
+  cantor.internal.worker.executeSince received store cancel action publish
+
+-- `received`: when the worker got the job (a monotonic-clock microsecond reading). The Action's timeout
+-- runs from there and covers everything the attempt does.
+cantor.internal.worker.executeSince : Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
+cantor.internal.worker.executeSince received store cancel action publish =
   cantor.internal.validation.requireResolved action
   earlyOutputs = cantor.internal.ResolvedAction.earlyOutputs action
-  deadline = cantor.internal.proc.deadlineAfter (match action with
-    cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ _ _ -> timeout
-    cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ timeout _ _ _ -> timeout)
+  deadline = received Int.+ Nat.toInt (cantor.internal.ResolvedAction.timeout action * 1000000)
+  -- reporting how an attempt ended (and stopping its publication server) may take a little past it
+  reportingDeadline _ = Int.max deadline (cantor.internal.proc.deadlineAfter cantor.internal.worker.reportingGrace)
+  stoppedCode _ = if Optional.isSome (Promise.tryRead cancel) then 143 else 124
   earlyState = cantor.internal.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
   terminal = match earlyState with cantor.internal.worker.EarlyState.EarlyState done _ _ -> done
   earlyGate = MVar.new ()
@@ -633,7 +678,8 @@ cantor.internal.worker.executeWithEarly store cancel action publish =
   publishUnlessTerminal event = MVar.modify earlyGate (publishHeld event)
   stopEarly server =
     observeTerminal ()
-    cantor.internal.worker.stopPublication server
+    _ = cantor.internal.proc.within (reportingDeadline()) (Promise.new()) do cantor.internal.worker.stopPublication server
+    ()
   (argv, inputs, outputs, env, network, timeout) = match action with
     cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
@@ -663,7 +709,7 @@ cantor.internal.worker.executeWithEarly store cancel action publish =
     cantor.internal.fs.mkdirp (private ++ "/home")
     cantor.internal.fs.mkdirp (private ++ "/early")
     cantor.internal.fs.mkdirp (private ++ "/function")
-    cantor.internal.worker.materialize store repository inputs
+    materialized = cantor.internal.proc.within deadline cancel do cantor.internal.worker.materialize store repository inputs
     makeOutputParent path =
       full = repository ++ "/" ++ path
       cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
@@ -698,17 +744,17 @@ cantor.internal.worker.executeWithEarly store cancel action publish =
     fetched url sha256 executable =
       if network then
         fetchExecutable = cantor.internal.fn.workerExecutable()
-        deadline = cantor.internal.proc.deadlineAfter timeout
         cantor.internal.worker.executeFetch (cantor.internal.Store.root store) fetchExecutable repository attempt url sha256 (repository ++ "/" ++ fetchTo) executable deadline cancel
       else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
     earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.internal.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.internal.fn.marker)
     (code, out, err) =
-      if earlyUnsupported then (1, Bytes.empty, Text.toUtf8 "early outputs are supported only for ordinary command Actions\n")
+      if Optional.isNone materialized then (stoppedCode(), Bytes.empty, Text.toUtf8 "cantor: the inputs were not obtained within the timeout\n")
+      else if earlyUnsupported then (1, Bytes.empty, Text.toUtf8 "early outputs are supported only for ordinary command Actions\n")
       else match argv with
         [marker, url, sha256] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 true
         [marker, runtime, hex] | marker == cantor.internal.fn.marker ->
-          cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt timeout cancel
+          cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt deadline cancel
         marker +: _ | marker == cantor.internal.fn.marker ->
           (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
         _ -> match cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
@@ -716,38 +762,47 @@ cantor.internal.worker.executeWithEarly store cancel action publish =
     match TVar.readIO serverRef with
       Some server -> stopEarly server
       None -> ()
-    outD = cantor.internal.cas.put store out
-    errD = cantor.internal.cas.put store err
-    protocolError = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ _ errors -> TVar.readIO errors
-    if code != 0 then cantor.internal.ActionResult.ActionResult code [] outD errD
-    else match protocolError with
-      Some message ->
-        errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
-        cantor.internal.ActionResult.ActionResult 1 [] outD errD2
-      None ->
-        missing = List.filter (o -> not (FilePath.exists (FilePath (repository ++ "/" ++ o)))) outputPaths
-        match missing with
-          m +: _ ->
-            msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
-            errD2 = cantor.internal.cas.put store (err Bytes.++ msg)
-            cantor.internal.ActionResult.ActionResult 1 [] outD errD2
-          [] ->
-            outDigests = cantor.internal.par.map (o -> match o with
-              cantor.internal.ResolvedOutput.ResolvedOutput path form ->
-                d = cantor.internal.worker.outputDigest store (repository ++ "/" ++ path)
-                actual = if Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
-                if not (cantor.ArtifactForm.equal actual form) then cantor.fail ("declared output has the wrong Artifact form: " ++ path)
-                else (path, cantor.internal.ResolvedArtifact.ResolvedArtifact d form)) outputs
-            finalOutputs = Map.fromList (List.map (cases (path, artifact) -> (path, cantor.internal.ResolvedArtifact.digest artifact)) outDigests)
-            published = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ bindings _ -> TVar.readIO bindings
-            changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
-              Some finalDigest | cantor.internal.Digest.toHex finalDigest == cantor.internal.Digest.toHex digest -> None
-              _ -> Some path) (Map.toList published)
-            if List.isEmpty changed then cantor.internal.ActionResult.ActionResult 0 outDigests outD errD
-            else
-              msg = "cantor: early output changed or disappeared before final collection: " ++ Text.join ", " changed ++ "\n"
-              errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 msg)
+    -- a successful attempt stores its results before the deadline; a failed one may report past it
+    collect _ =
+      outD = cantor.internal.cas.put store out
+      errD = cantor.internal.cas.put store err
+      protocolError = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ _ errors -> TVar.readIO errors
+      if code != 0 then cantor.internal.ActionResult.ActionResult code [] outD errD
+      else match protocolError with
+        Some message ->
+          errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
+          cantor.internal.ActionResult.ActionResult 1 [] outD errD2
+        None ->
+          missing = List.filter (o -> not (FilePath.exists (FilePath (repository ++ "/" ++ o)))) outputPaths
+          match missing with
+            m +: _ ->
+              msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
+              errD2 = cantor.internal.cas.put store (err Bytes.++ msg)
               cantor.internal.ActionResult.ActionResult 1 [] outD errD2
+            [] ->
+              outDigests = cantor.internal.par.map (o -> match o with
+                cantor.internal.ResolvedOutput.ResolvedOutput path form ->
+                  d = cantor.internal.worker.outputDigest store (repository ++ "/" ++ path)
+                  actual = if Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+                  if not (cantor.ArtifactForm.equal actual form) then cantor.fail ("declared output has the wrong Artifact form: " ++ path)
+                  else (path, cantor.internal.ResolvedArtifact.ResolvedArtifact d form)) outputs
+              finalOutputs = Map.fromList (List.map (cases (path, artifact) -> (path, cantor.internal.ResolvedArtifact.digest artifact)) outDigests)
+              published = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ bindings _ -> TVar.readIO bindings
+              changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
+                Some finalDigest | cantor.internal.Digest.toHex finalDigest == cantor.internal.Digest.toHex digest -> None
+                _ -> Some path) (Map.toList published)
+              if List.isEmpty changed then cantor.internal.ActionResult.ActionResult 0 outDigests outD errD
+              else
+                msg = "cantor: early output changed or disappeared before final collection: " ++ Text.join ", " changed ++ "\n"
+                errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 msg)
+                cantor.internal.ActionResult.ActionResult 1 [] outD errD2
+    storedBy = if code == 0 then deadline else reportingDeadline()
+    match cantor.internal.proc.within storedBy cancel collect with
+      Some stored -> stored
+      None ->
+        note = Text.toUtf8 "cantor: the results were not stored within the timeout\n"
+        cantor.internal.ActionResult.ActionResult (if code == 0 then stoppedCode() else code) []
+          (cantor.internal.cas.putLocal store out) (cantor.internal.cas.putLocal store (err Bytes.++ note))
   match TVar.readIO serverRef with
     Some server -> stopEarly server
     None -> ()
@@ -798,12 +853,25 @@ cantor.internal.worker.serveCancellable store cancel request = cantor.internal.w
 cantor.internal.worker.serveWithEarly : cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
 cantor.internal.worker.serveWithEarly store cancel request publish =
+  cantor.internal.worker.serveWithin cantor.internal.worker.actionFetchLimit store cancel request publish
+
+-- `fetchLimit`: seconds to obtain the Action object, whose timeout (which covers this too) is not known
+-- before it is here.
+cantor.internal.worker.serveWithin : Nat -> cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
+cantor.internal.worker.serveWithin fetchLimit store cancel request publish =
   r = catch do
+    received = Duration.countMicrosecondsInt (Clock.monotonic())
     ref = cantor.internal.wire.decodeRequest request
-    actionBytes = match cantor.internal.cas.get store ref with
-      Some b -> b
-      None -> cantor.fail "action object not in the store"
-    cantor.internal.worker.executeWithEarly store cancel (cantor.internal.codec.decodeResolved actionBytes) publish
+    fetched = cantor.internal.proc.within (cantor.internal.proc.deadlineAfter fetchLimit) cancel do cantor.internal.cas.get store ref
+    match fetched with
+      Some (Some actionBytes) ->
+        cantor.internal.worker.executeSince received store cancel (cantor.internal.codec.decodeResolved actionBytes) publish
+      Some None -> cantor.fail "action object not in the store"
+      None ->
+        code = if Optional.isSome (Promise.tryRead cancel) then 143 else 124
+        note = cantor.internal.cas.putLocal store (Text.toUtf8 "cantor: the Action object was not obtained in time\n")
+        cantor.internal.ActionResult.ActionResult code [] (cantor.internal.cas.putLocal store Bytes.empty) note
   cantor.internal.wire.encodeResponse (Either.mapLeft cantor.internal.failureText r)
 
 -- macOS containment is deliberately a separate runner. The coalition/identity ABI is a private XNU

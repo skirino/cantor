@@ -40,7 +40,7 @@ unique[c53759281b9ca486598d8f2ca153f0006] type cantor.dsl.Cmd =
   }
 
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
-cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 60 None None []
+cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 600 None None []
 
 -- A shell script (sh -c).
 cantor.dsl.sh : Text -> cantor.dsl.Cmd
