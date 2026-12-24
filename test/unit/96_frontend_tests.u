@@ -183,7 +183,7 @@ cantor.test.libInstallRuns = do
     FilePath.writeFileUtf8 (FilePath ucm) script
     _ = IO.Process.call "/bin/chmod" ["700", ucm]
     config = cantor.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO [])
-    ensure pinned = catch do cantor.frontend.ensureLib config (dir ++ "/tmp") "@u/p/releases/1.0.0" pinned
+    ensure pinned = catch do cantor.frontend.ensureLib config (dir ++ "/tmp") "main" "@u/p/releases/1.0.0" pinned
     runs _ = Text.split ?\n (FilePath.readFileUtf8 (FilePath log))
     absent = ensure "#abcdefgh"
     afterAbsent = runs()
@@ -213,8 +213,14 @@ cantor.tests.libpins = do
     None -> false
   esc = Text.fromCharList [Optional.getOrElse ?a (Char.fromNat 27)]
   transcript = "``` ucm\ncantor/main> lib.install @unison/base/releases/3.0.0\n\n  @unison/base/releases/3.0.0 is already installed as\n  lib.unison_base_3_0_0. I didn't install it again.\n\ncantor/main> history lib.unison_base_3_0_0\n\n  Note: The most recent namespace hash is immediately below this\n        message.\n\n  " ++ esc ++ "[1m□ 1. #ugkffbq8v0" ++ esc ++ "[0m (start of history)\n```\n"
+  printed = "banner\n  The transcript failed due to an error in the stanza above. The error is:\n\n  ```\n  I couldn't figure out what x refers to\n  ```\n\n  Run `ucm --codebase cb` to do more work with it.\n"
+  listing = "``` ucm\ncantor/env> ls lib\n\n  1. base.              (9338 terms, 216 types)\n  2. unison_json_1_4_2. (8189 terms, 189 types)\n```\n"
   installs ++
-  [ check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
+  [ check "only the error of a failed transcript is reported" (cantor.frontend.compileError printed === "I couldn't figure out what x refers to")
+  , check "a locked or vanishing codebase file is worth another attempt" (cantor.frontend.busyCodebase "Failed to obtain a file lock on the codebase." && cantor.frontend.busyCodebase "cb/.unison/v2/unison.sqlite3-shm: copyFile:openFdAt: does not exist" && not (cantor.frontend.busyCodebase "I couldn't figure out what x refers to"))
+  , check "output without an error section is reported whole" (cantor.frontend.compileError "crashed" === "crashed")
+  , check "the libraries are read from a listing" (cantor.frontend.parseNames listing === ["base", "unison_json_1_4_2"])
+  , check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
   , check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
   , check "a branch is not a release" (isUser (name "@unison/base/topic"))
   , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))

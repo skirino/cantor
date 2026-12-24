@@ -137,6 +137,13 @@ cantor.frontend.parseHash out =
 cantor.frontend.hashesAgree : Text -> Text -> Boolean
 cantor.frontend.hashesAgree a b = a == b
 
+-- UCM takes an exclusive lock on the codebase for a transcript in place, and `transcript.fork` copies the
+-- SQLite files while other processes may remove the shared-memory file: both pass on a later attempt.
+cantor.frontend.busyCodebase : Text -> Boolean
+cantor.frontend.busyCodebase printed =
+  Text.contains "Failed to obtain a file lock on the codebase" printed
+    || Text.contains "copyFile:" printed && Text.contains "unison.sqlite3" printed
+
 -- Concurrent UCM processes can contend for the process-local credentials lock before doing any work.
 -- Retry only that startup failure, with backoff; compilation errors and other IO failures keep their meaning.
 cantor.frontend.ucmRetry : Nat -> '{IO, Exception} (Nat, Text, Text) ->{IO, Exception} (Nat, Text, Text)
@@ -145,44 +152,54 @@ cantor.frontend.ucmRetry attempts operation =
     result = operation()
     (code, _, err) = result
     credentialLock = code != 0 && Text.contains "Unable to acquire lock file:" err && Text.contains "credentials.json.lock" err
-    if remaining > 1 && credentialLock then
+    (_, out, _) = result
+    if remaining > 1 && (credentialLock || code != 0 && cantor.frontend.busyCodebase (out ++ err)) then
       IO.concurrent.sleepMicroseconds delay
       go (remaining - 1) (delay + 250000)
     else result
   go attempts 250000
 
--- Runs the commands in a transcript on the frontend's codebase and returns its output ("" if none).
-cantor.frontend.libTranscript : cantor.frontend.Config -> Text -> [Text] ->{IO, Exception} Text
-cantor.frontend.libTranscript config workRoot commands =
+-- Runs the commands in a branch of the frontend's codebase (by a transcript: `run.file` takes no branch and
+-- uses whichever was used last). With `copy` it runs on a throwaway copy, which takes no lock, so that
+-- several compiles can run at once; without it the codebase is changed. Returns the exit status, what UCM printed, and the transcript's output
+-- ("" if none).
+cantor.frontend.transcript : Boolean -> cantor.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
+cantor.frontend.transcript copy config workRoot branch commands =
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
-  md = dir ++ "/libs.md"
+  md = dir ++ "/commands.md"
   FilePath.writeFileUtf8 (FilePath md)
-    ("```ucm\n" ++ Text.join "" (List.map (command -> "cantor/main> " ++ command ++ "\n") commands) ++ "```\n")
+    ("```ucm\n" ++ Text.join "" (List.map (command -> "cantor/" ++ branch ++ "> " ++ command ++ "\n") commands) ++ "```\n")
   -- The watchdog's descriptors must not keep runInherit's captured pipes open after UCM exits. It
   -- kills UCM's descendants too, and preserves UCM's status for the startup retry below.
   watchdog = "tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; kill_tree() { for c in $(tree_pids \"$1\"); do kill -TERM \"$c\" 2>/dev/null; done; }; flag=$(mktemp) || exit 1; \"$@\" & p=$!; (sleep 300; echo timeout > $flag; pids=$(tree_pids $p); for c in $pids; do kill -TERM $c 2>/dev/null; done; sleep 5; for c in $pids; do kill -KILL $c 2>/dev/null; done) </dev/null >/dev/null 2>&1 & w=$!; wait $p; rc=$?; if [ -s $flag ]; then wait $w 2>/dev/null; else kill_tree $w; wait $w 2>/dev/null; fi; rm -f $flag; exit $rc"
-  outFile = dir ++ "/libs.output.md"
+  outFile = dir ++ "/commands.output.md"
   runOnce _ =
     if FilePath.exists (FilePath outFile) then FilePath.removeFile (FilePath outFile) else ()
-    cantor.proc.runInherit "/bin/sh" ["-c", watchdog, "sh", cantor.frontend.Config.ucm config, "-C", cantor.frontend.Config.codebase config, "transcript.in-place", md]
-  (_, _, _) = cantor.frontend.ucmRetry 20 runOnce
-  out = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
+    (option, mode) = if copy then ("-c", "transcript.fork") else ("-C", "transcript.in-place")
+    -- UCM leaves the copy of a failed run behind: it goes with this directory
+    cantor.proc.runInherit "/usr/bin/env" ["TMPDIR=" ++ dir, "/bin/sh", "-c", watchdog, "sh", cantor.frontend.Config.ucm config, option, cantor.frontend.Config.codebase config, mode, md]
+  (code, out, err) = cantor.frontend.ucmRetry 20 runOnce
+  output = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
   cantor.worker.rmrf dir
-  out
+  (code, out ++ err, output)
+
+cantor.frontend.libTranscript : cantor.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} Text
+cantor.frontend.libTranscript config workRoot branch commands =
+  at3 (cantor.frontend.transcript false config workRoot branch commands)
 
 -- Checks that the codebase has the pinned library, and installs it if not. UCM does not check the hash
 -- itself. `lib.install` contacts Share even for an installed release, so it runs only when the hash does
 -- not match already: builds with installed libraries then work offline. (`history` also succeeds for an
 -- absent library, showing the empty namespace's hash, so it cannot tell whether one is installed.)
-cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} ()
-cantor.frontend.ensureLib config workRoot release pinned =
+cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.frontend.ensureLib config workRoot branch release pinned =
   name = cantor.frontend.libName release
   history = "history lib." ++ name
-  present = cantor.frontend.parseHash (cantor.frontend.libTranscript config workRoot [history])
+  present = cantor.frontend.parseHash (cantor.frontend.libTranscript config workRoot branch [history])
   if Optional.exists (cantor.frontend.hashesAgree pinned) present then ()
   else
-    out = cantor.frontend.libTranscript config workRoot ["lib.install " ++ release, history]
+    out = cantor.frontend.libTranscript config workRoot branch ["lib.install " ++ release, history]
     if out == "" || Text.contains "The transcript failed" out then
       cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
     else match cantor.frontend.parseHash out with
@@ -194,9 +211,106 @@ cantor.frontend.ensureLib config workRoot release pinned =
             ("the rule library " ++ release ++ " has hash " ++ actual ++ " in the codebase, but cantor.toml pins " ++ pinned
               ++ " (to use this version, change the pin in cantor.toml)")
 
-cantor.frontend.ensureLibs : cantor.frontend.Config -> Text ->{IO, Exception} ()
-cantor.frontend.ensureLibs config workRoot =
-  List.foreach (cases (release, pinned) -> cantor.frontend.ensureLib config workRoot release pinned) (cantor.frontend.Config.libs config)
+-- ---------------------------------------------------------------------------------------------
+-- Source environments (docs/design/build-sources/managed-dependencies.md): BUILD.u is compiled in a branch
+-- of its own that holds the managed libraries and this repository's pins, so that nothing another
+-- repository installed, and no dependency of a library, can be named. cantor/main is the release branch.
+-- ---------------------------------------------------------------------------------------------
+
+-- The libraries of cantor/main that BUILD.u may name (tools/dev.sh installs them; change them together).
+-- `base` is the one that `project.create` adds.
+cantor.frontend.managedLibs : [Text]
+cantor.frontend.managedLibs = ["base", "unison_base_8_2_2", "unison_json_1_4_2"]
+
+-- The names listed by `ls lib` in a transcript output: lines like "  2. unison_base_8_2_2. (9348 terms, ...)".
+cantor.frontend.parseNames : Text -> [Text]
+cantor.frontend.parseNames out =
+  entry line = match Text.words line with
+    number +: rest | Text.endsWith "." number -> match List.head rest with
+      Some name | Text.endsWith "." name -> Some (Text.dropEnd 1 name)
+      _ -> None
+    _ -> None
+  List.filterMap entry (Text.split ?\n out)
+
+-- Runs `action` while holding a directory lock in the codebase; a lock left by a dead process expires.
+cantor.frontend.locked : Text -> '{IO, Exception} a ->{IO, Exception} a
+cantor.frontend.locked lock action =
+  acquire remaining =
+    if IO.Process.call "/bin/sh" ["-c", "mkdir \"$1\" 2>/dev/null", "sh", lock] == 0 then ()
+    else if remaining == 0 then cantor.fail ("cannot lock the frontend codebase: " ++ lock)
+    else
+      _ = IO.Process.call "/bin/sh" ["-c", "if [ -n \"$(find \"$1\" -maxdepth 0 -mmin +10 2>/dev/null)\" ]; then rmdir \"$1\" 2>/dev/null; fi; exit 0", "sh", lock]
+      IO.concurrent.sleepMicroseconds 200000
+      acquire (remaining - 1)
+  acquire 3000
+  result = catch action
+  _ = IO.Process.call "/bin/rmdir" [lock]
+  match result with
+    Right value -> value
+    Left failure -> Exception.raise failure
+
+-- A new branch from cantor/main; one left by an interrupted attempt is deleted first.
+cantor.frontend.newBranch : cantor.frontend.Config -> Text -> Text ->{IO, Exception} ()
+cantor.frontend.newBranch config workRoot branch =
+  create = do cantor.frontend.transcript false config workRoot "main" ["branch " ++ branch]
+  (code, _, _) = create()
+  if code == 0 then ()
+  else
+    _ = cantor.frontend.transcript false config workRoot "main" ["delete.branch cantor/" ++ branch]
+    (again, printed, _) = create()
+    if again == 0 then ()
+    else cantor.fail ("cannot create a branch of the frontend codebase:\n" ++ printed)
+
+-- The branch holding one pinned library as installed (this is the only step that uses the network).
+cantor.frontend.ensureStore : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} Text
+cantor.frontend.ensureStore config workRoot release pinned =
+  digest = cantor.Digest.ofBytes (cantor.canon.text release Bytes.++ cantor.canon.text pinned)
+  branch = "store-" ++ Text.take 32 (cantor.Digest.toHex digest)
+  marker = cantor.frontend.Config.codebase config ++ "/cantor-env/" ++ branch
+  if FilePath.exists (FilePath marker) then branch
+  else
+    cantor.frontend.newBranch config workRoot branch
+    cantor.frontend.ensureLib config workRoot branch release pinned
+    FilePath.writeFileUtf8 (FilePath marker) (release ++ " " ++ pinned ++ "\n")
+    branch
+
+-- The environment branch for these library sources and pins, created on first use.
+cantor.frontend.ensureEnvironment : cantor.frontend.Config -> Text ->{IO, Exception} Text
+cantor.frontend.ensureEnvironment config workRoot =
+  branch = "env-" ++ Text.take 32 (cantor.Digest.toHex (cantor.frontend.fingerprint config))
+  directory = cantor.frontend.Config.codebase config ++ "/cantor-env"
+  marker = directory ++ "/" ++ branch
+  if FilePath.exists (FilePath marker) then branch
+  else
+    cantor.fs.mkdirp directory
+    cantor.frontend.locked (directory ++ "/lock") do
+      if FilePath.exists (FilePath marker) then branch
+      else
+        pins = cantor.frontend.Config.libs config
+        names = List.map (cases (release, _) -> cantor.frontend.libName release) pins
+        if List.size (List.distinct names) != List.size names then
+          cantor.failUser ("two pinned libraries have the same name: " ++ Text.join ", " (List.map at1 pins))
+        else ()
+        stores = List.map (cases (release, pinned) -> (cantor.frontend.libName release, cantor.frontend.ensureStore config workRoot release pinned)) pins
+        cantor.frontend.newBranch config workRoot branch
+        run commands = cantor.frontend.transcript false config workRoot branch commands
+        must commands =
+          (code, printed, _) = run commands
+          if code == 0 then ()
+          else cantor.fail ("cannot prepare the source environment (" ++ Text.join "; " commands ++ "):\n" ++ printed)
+        listed = do cantor.frontend.parseNames (cantor.frontend.libTranscript config workRoot branch ["ls lib"])
+        -- libraries that are in cantor/main but not managed (installed by an earlier version of cantor)
+        foreign = List.filter (n -> not (List.contains n cantor.frontend.managedLibs)) (listed())
+        List.foreach (n -> must ["delete.namespace.force lib." ++ n]) foreign
+        List.foreach (cases (name, store) -> must ["fork /" ++ store ++ ":lib." ++ name ++ " lib." ++ name]) stores
+        -- the dependencies of a library keep their definitions and lose their names; a library without a
+        -- nested `lib` makes the command fail, which is fine
+        prune n =
+          _ = run ["delete.namespace.force lib." ++ n ++ ".lib"]
+          ()
+        List.foreach prune (listed())
+        FilePath.writeFileUtf8 (FilePath marker) (Text.join "" (List.map (cases (release, pinned) -> release ++ " " ++ pinned ++ "\n") pins))
+        branch
 
 -- `expansions` is optional in BUILD.u: the driver uses it only when BUILD.u defines it.
 cantor.frontend.driverSource : Text -> Text
@@ -326,26 +440,36 @@ cantor.frontend.sourceOf repo package =
   hereDef = "\ncantor.dsl.here : cantor.dsl.Pkg\ncantor.dsl.here = cantor.dsl.package \"" ++ package ++ "\"\n"
   (Text.toUtf8 (if Text.isEmpty combined then combined else combined ++ hereDef), own, note)
 
+-- The error itself from what a failed transcript printed (without the banner and the commands run); all
+-- of it when UCM did not say where the error is.
+cantor.frontend.compileError : Text -> Text
+cantor.frontend.compileError printed =
+  after = List.dropWhile (l -> not (Text.contains "The error is:" l)) (Text.split ?\n printed)
+  match after with
+    [] -> printed
+    _ +: rest ->
+      body = List.takeWhile (l -> not (Text.contains "Run `ucm" l)) rest
+      Text.trim (Text.join "\n" (List.filter (l -> not (Text.trim l == "```")) body))
+
 -- Compiles BUILD.u (as bytes) to a bundle by running UCM on BUILD.u + the driver.
 cantor.frontend.compile : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
 cantor.frontend.compile config workRoot source =
-  cantor.frontend.ensureLibs config workRoot
-  cantor.frontend.compileChecked config workRoot source
+  branch = cantor.frontend.ensureEnvironment config workRoot
+  cantor.frontend.compileChecked config workRoot branch source
 
--- Like compile, for when the pinned libraries have been checked already.
-cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
-cantor.frontend.compileChecked config workRoot source =
+-- Like compile, in an environment branch that exists already.
+cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
+cantor.frontend.compileChecked config workRoot branch source =
   (buildSource, ownSource, note) = source
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
   outFile = dir ++ "/bundle"
   FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.frontend.driverSource ownSource)
-  ucmArgs = ["-C", cantor.frontend.Config.codebase config, "run.file", driverFile, "cantor.frontend.driver", outFile]
-  (code, out, err) = cantor.frontend.ucmRetry 20 do cantor.proc.runInherit (cantor.frontend.Config.ucm config) ucmArgs
+  (code, printed, _) = cantor.frontend.transcript true config workRoot branch ["load " ++ driverFile, "run cantor.frontend.driver " ++ outFile]
   result =
     if code == 0 && FilePath.exists (FilePath outFile) then Right (FilePath.readFile (FilePath outFile))
-    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ out ++ err ++ (if note == "" then "" else "\n" ++ note))
+    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ cantor.frontend.compileError printed ++ (if note == "" then "" else "\n" ++ note))
   cantor.worker.rmrf dir
   match result with
     Right b -> b
@@ -371,7 +495,7 @@ cantor.frontend.fingerprint config =
 
 cantor.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
 cantor.frontend.cacheKey fingerprint buildSource =
-  material = cantor.canon.text "cantor-frontend-v2-canonical-artifacts" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
+  material = cantor.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
   cantor.Digest.ofBytes material
 
 structural type cantor.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
@@ -433,7 +557,7 @@ cantor.frontend.instantiate config store repo bundleKey configuration f =
       ts
 
 -- UCM compiles one BUILD.u in about a second, almost all of it starting the process and typechecking,
--- and several processes can use the same codebase at once. So the BUILD.u files that are not in the
+-- and several copies of the codebase can be compiled in at once. So the BUILD.u files that are not in the
 -- compile cache are compiled together, at most CANTOR_COMPILE_JOBS (default 4) processes at a time
 -- (docs/development/spikes/cold-start.md). A compile that fails is left to the sequential load that
 -- follows, which reports it for its package. Returns the packages that were compiled here.
@@ -458,13 +582,13 @@ cantor.frontend.precompile config store repo packages =
   todo = List.filterMap missing packages
   if List.size todo < 2 then []
   else
-    cantor.frontend.ensureLibs config workRoot
+    branch = cantor.frontend.ensureEnvironment config workRoot
     compileOne : (Text, (Bytes, Text, Text), Text) ->{IO, Exception} (Text, Promise Boolean)
     compileOne = cases (package, source, cachePath) ->
       done = Promise.new()
       _ = IO.concurrent.fork do
         ok = catch do
-          bundle = cantor.frontend.compileChecked config workRoot source
+          bundle = cantor.frontend.compileChecked config workRoot branch source
           cantor.fs.writeAtomic cachePath bundle
         Promise.write_ done (Either.isRight ok)
       (package, done)

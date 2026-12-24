@@ -1,0 +1,18 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+
+
+copy : cantor.TargetSpec
+copy =
+  TargetSpec
+    (Label "//p:copy")
+    []
+    (ActionSpec ["/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    ["out.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [copy]
+
+-- installed by the steps before, no longer pinned
+unpinned = lib.unison_json_1_3_0.core.Json.Text "pin"
