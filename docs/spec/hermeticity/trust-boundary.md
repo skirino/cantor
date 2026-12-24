@@ -18,7 +18,7 @@ Typed transport and digest verification of references alone do not guarantee the
 
 ## Workers that the service does not control
 
-A developer's machine that runs Actions can read their inputs and can return any result. The sandbox protects the machine from the Action, not the Action from the machine's owner. Which Actions such a worker may receive and where its results may be written follow [developer machines as workers](../execution/worker-scaling.md#developer-machines-as-workers).
+A developer's machine that runs Actions can read their inputs and can return any result, which other builds then reuse if it is written to a remote cache. The sandbox protects the machine from the Action, not the Action from the machine's owner. The service accepts this exposure; the conditions follow [developer machines as workers](../execution/worker-scaling.md#developer-machines-as-workers).
 
 ## Unverified items
 

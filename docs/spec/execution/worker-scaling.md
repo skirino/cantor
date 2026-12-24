@@ -7,7 +7,7 @@ Defines what a remote execution service must make known so that the number of wo
 ## Terms
 
 - **Worker slot**: the unit of concurrent execution capacity that a worker declares ([matching and dispatch](worker-capabilities.md#matching-and-dispatch)). A worker process, container or machine can have several slots.
-- **Capacity class**: how much the capacity can be relied on and trusted. **Managed** capacity is operated for the service. **Volunteer** capacity, such as a developer's machine, is [interruptible and separately trusted](#developer-machines-as-workers).
+- **Capacity class**: how much the capacity can be relied on, and who controls the machine. **Managed** capacity is operated for the service. **Volunteer** capacity, such as a developer's machine, is [interruptible and not controlled by the service](#developer-machines-as-workers).
 - **Pool**: a set of workers of one capacity class that is provisioned as a unit and offers the same execution environments. A pool has a stable identity within a broker, independent of the workers that are registered at any moment, so that it exists when it has none. A **scaled pool** is one whose number of workers is changed to follow demand.
 - **Demand for a pool**: the Actions that a slot of that pool could run.
 
@@ -75,17 +75,16 @@ A developer's machine can contribute idle capacity. It is volunteer capacity: it
 
 - **Enrollment**: a machine registers with a credential that is issued for it or its owner, limited to the pools and the storage access it needs, and revocable without affecting other workers. A revoked worker receives no further Action, and its results are not accepted.
 - **Classes**: the capacity class of a worker is determined by its credential, not by what the worker claims about itself.
-- **Routing**: an Action is given to volunteer capacity only when the configuration permits it. Actions that are sensitive (their inputs must not be disclosed to that machine's owner) or that have external side effects, including every Action permitted to use the network beyond loopback, other than a checksum-pinned fetch, are not given to it.
+- **Routing**: volunteer capacity can be given any Action whose execution requirements it satisfies. Actions are not classified by the sensitivity of their inputs or by their external side effects. Inputs, including environment variables, are not meant to carry secrets; keeping them out is the responsibility of whoever declares the Action.
 - **Limits**: the owner sets the CPU, memory, disk and concurrency a machine offers. The limits are enforced, not merely advertised, and the worker declares no more slots than they allow. Isolation requirements for Actions are the same as for managed workers.
 - **Interruption**: a planned withdrawal (the owner wants the machine back, it is about to sleep) goes through drain where time permits and otherwise stops the Actions and says so. An unplanned one is a worker loss. Neither is a failure of the Action. Volunteer capacity is not counted in the R of a managed pool.
-- **Shared caches**: the Action key does not identify the worker, so a wrong or malicious result published under it would be reused by everyone. A result produced on volunteer capacity is used by the build that requested it and is **not written to a cache that other builds read**, unless the owner of that cache has explicitly decided to trust that class of worker. The origin of a published entry can be determined, so that the entries of a revoked worker can be withdrawn.
+- **Shared caches**: a result produced on volunteer capacity is treated like any other. It is written to a remote cache when writing to that cache is configured, so that other builds can reuse it. The Action key does not identify the worker, so a wrong or malicious result is reused in the same way; a user who cannot accept that does not write, and gives up the reuse. The origin of a published entry can be determined, so that the entries of a revoked worker can be withdrawn.
 
 ## Open questions
 
-- Whether a rule needs a declaration that forbids repeating an Action, or restricts it to particular classes, and how sensitivity is declared.
 - How a build tool tells that a new broker has replaced the one it knew, as opposed to the same one after a short disconnection, and whether the latter may resume without resubmitting.
 - The default time limits (provisioning wait, drain deadline, reconnection, validity of held-back demand).
-- Whether results from volunteer capacity can be verified, for example by running a sample again, and whether that could justify sharing them.
+- Whether results from volunteer capacity are verified, for example by running a sample again.
 - Fairness between pools of different classes when an Action is compatible with both.
 
 Related: [scheduling](scheduling.md), [execution requirements and worker capabilities](worker-capabilities.md), [broker protocol](../distribution/broker-protocol.md), [trust boundary](../hermeticity/trust-boundary.md), [Action Cache identity](../caching/action-cache-identity.md).
