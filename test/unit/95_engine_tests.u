@@ -787,3 +787,34 @@ cantor.tests.planReads = do
     , cantor.test.check "a package that appears under a pattern is noticed" (is "the set of packages" packageAdded)
     , cantor.test.check "an edited build definition is noticed" (is "p/BUILD.u" definitionEdited)
     ]
+
+-- Requests for one Action key (possible without outputs) with different timeouts.
+cantor.tests.engineSharedTimeouts : '{IO, Exception} [Result]
+cantor.tests.engineSharedTimeouts = do
+  cantor.test.withStore cases store ->
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    a = cantor.Label.Label "//shared:a"
+    b = cantor.Label.Label "//shared:b"
+    action timeout = cantor.ActionSpec.ActionSpec ["producer"] [] [] [] cantor.platform false timeout
+    targets depsOfB first second = Map.fromList [
+        ("//shared:a", cantor.TargetSpec.TargetSpec a [] (action first) [] None)
+      , ("//shared:b", cantor.TargetSpec.TargetSpec b depsOfB (action second) [] None) ]
+    empty = cantor.internal.cas.put store Bytes.empty
+    -- the runs of a build whose attempts wait (for a while) until `expected` of them have started
+    runsOf expected graph =
+      runs = TVar.newIO 0
+      await n =
+        if TVar.readIO runs >= expected || n == 0 then ()
+        else
+          IO.concurrent.sleepMicroseconds 10000
+          await (Int.truncate0 (Nat.toInt n Int.- +1))
+      runner _resolved _publish =
+        cantor.internal.tvar.modify runs (n -> n + 1)
+        await 500
+        cantor.internal.ActionResult.ActionResult 0 [] empty empty
+      _ = engine.buildWithEarly config runner graph false cantor.test.noProgress [a, b]
+      TVar.readIO runs
+    [ cantor.test.check "concurrent requests with the same timeout share an attempt" (runsOf 1 (targets [] 30 30) == 1)
+    , cantor.test.check "concurrent requests with different timeouts run separate attempts" (runsOf 2 (targets [] 30 31) == 2)
+    , cantor.test.check "a successful result is reused whatever its timeout" (runsOf 1 (targets [a] 30 31) == 1)
+    ]

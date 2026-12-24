@@ -157,6 +157,11 @@ cantor.internal.ResolvedAction.earlyOutputs = cases
   cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ early _ _ _ _ _ _ _ -> early
   _ -> []
 
+cantor.internal.ResolvedAction.timeout : cantor.internal.ResolvedAction -> Nat
+cantor.internal.ResolvedAction.timeout = cases
+  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ t _ _ _ -> t
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ t _ _ _ -> t
+
 cantor.internal.ResolvedAction.declaringPackage : cantor.internal.ResolvedAction -> Text
 cantor.internal.ResolvedAction.declaringPackage = cases
   cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ _ _ p _ -> p

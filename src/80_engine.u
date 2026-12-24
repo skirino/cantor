@@ -557,17 +557,28 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
         else if not (List.isEmpty nonRegular) then cantor.fail ("early outputs must be regular files: " ++ Text.join ", " nonRegular)
         else ()
 
-  -- run an Action once per build, whichever target asks first
+  -- run an Action once per build, whichever target asks first. The timeout is not in the key: a request
+  -- shares a queued or running attempt only if it has the same one (and so its failure), and takes the
+  -- result of any attempt that succeeded.
   runShared key action label labelText =
     keyText = Digest.toHex key
+    timeout = cantor.internal.ResolvedAction.timeout action
     own = ownCells labelText
     mineExecution = cantor.internal.engine.ActionExecution.ActionExecution own (Promise.new()) (TVar.newIO (false, Map.empty, None))
     existing = STM.atomically do
       m = TVar.read running
-      match Map.get keyText m with
-        Some execution -> Some execution
+      attempts = Optional.getOrElse [] (Map.get keyText m)
+      succeeded = cases (_, cantor.internal.engine.ActionExecution.ActionExecution _ _ state) ->
+        (terminal, _, failure) = TVar.read state
+        terminal && Optional.isNone failure
+      sameTimeout = List.find (cases (t, _) -> t == timeout) attempts
+      reusable = match sameTimeout with
+        Some found -> Some found
+        None -> List.find succeeded attempts
+      match reusable with
+        Some (_, execution) -> Some execution
         None ->
-          TVar.write running (Map.insert keyText mineExecution m)
+          TVar.write running (Map.insert keyText (attempts :+ (timeout, mineExecution)) m)
           None
     match existing with
       Some execution ->
