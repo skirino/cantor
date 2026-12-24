@@ -16,14 +16,14 @@ BrokerEnvelope
   lease / deadline / cancellation
 ```
 
-The `Action object reference` points to a serialized Action object stored in object storage. The Action object is data that contains no functions or code; the worker fetches its content, fills in the necessary type definitions, deserializes it, and runs it with its own code. The Action object of a [Function Action](../execution/action-semantics.md#function-actions) names a code closure by digest, which the worker runs in a child process. The command, input tree, declared outputs, and so on are concepts on the ActionSpec side, and are not duplicated as fields that the broker edits or inspects.
+The `Action object reference` points to a serialized Action object stored in object storage. The Action object is data that contains no functions or code; the worker fetches its content, deserializes it, and runs it with its own code. The Action object of a [Function Action](../execution/action-semantics.md#function-actions) names a code closure by digest, which the worker runs in a child process. The command, input tree, declared outputs, and so on are concepts on the ActionSpec side, and are not duplicated as fields that the broker edits or inspects.
 
 ```text
 build tool                         broker                         worker
     │ publish Action object to storage │                              │
     │──── reference + control info ───→│──── reference + control info →│
     │                                │                              │
-    │                                │       fetch content and dependencies from object storage, deserialize
+    │                                │       fetch content from object storage, deserialize
 ```
 
 Large values, Artifacts, stdout / stderr, and the content of ActionResult are not stored inline in the envelope. The broker handles references but does not interpret the type or meaning of serialized bytes.

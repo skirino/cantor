@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This area maps each processing step of the build to the purpose of the cache that holds its result. The source frontend, target discovery, target instantiation, Action execution, and distribution of type definitions to workers are not handled with a single cache identity.
+This area maps each processing step of the build to the purpose of the cache that holds its result. The source frontend, target discovery, target instantiation, Action execution, and distribution of code to workers are not handled with a single cache identity.
 
 ## Processing and caches
 
@@ -14,11 +14,11 @@ This area maps each processing step of the build to the purpose of the cache tha
 | Dynamic graph expansion | Adds targets / Providers from the content of generated Artifacts | [instantiation cache](instantiation-cache.md) (the cache of expansion results is also handled in that spec) |
 | IR generation | Emits the necessary nodes / edges into the graph IR and freezes | No independent cache is defined here |
 | Action execution | Passes the Action IR to the executor and obtains the result | [Action Cache identity](action-cache-identity.md) |
-| Definition distribution to workers | Provides serialized definitions and their dependencies to workers | [definition cache](../distribution/definition-loading.md) |
+| Definition distribution to workers | Provides Function Action code closures to workers | [definition cache](../distribution/definition-loading.md) |
 
 ## Common principles
 
-Each cache key is built from the inputs that its processing depends on, and is not casually made subordinate to the storage format of other caches or to worker-local state. In particular, the distribution cache of type definitions to workers and the identity of the long-term Action Cache must not be confused.
+Each cache key is built from the inputs that its processing depends on, and is not casually made subordinate to the storage format of other caches or to worker-local state. In particular, the distribution cache of code to workers and the identity of the long-term Action Cache must not be confused.
 
 Incremental compile / caching of build definitions and rule libraries is combined with query-driven lazy evaluation. Compiling / linking the whole repository into a single executable is not a precondition for execution, and loading or recompiling unrelated subtrees is not required.
 

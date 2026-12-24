@@ -70,7 +70,7 @@ An entry for the same Action key is not changed once written (**first write wins
 
 ## Requirements and constraints
 
-The canonical representation that expresses the meaning of an Action is distinguished from the byte sequence of a serialized Unison object. The distribution cache of type definitions to workers, the worker-local definition cache, and the compatibility information of the runtime / codec must not be confused with the Action Cache key. This is so that changes to Unison's serialize format or runtime do not cause unrelated Action Cache invalidation.
+The canonical representation that expresses the meaning of an Action is distinguished from the byte sequence of a serialized Unison object. The distribution cache of code to workers, the worker-local definition cache, and the compatibility information of the runtime / codec must not be confused with the Action Cache key. This is so that changes to Unison's serialize format or runtime do not cause unrelated Action Cache invalidation.
 
 Conversely, differences that affect the meaning of an Action, such as the command, inputs, toolchain, platform, and execution policy, must not be overlooked because of identity at the transport level. A Unison definition hash is useful, but it does not fully replace operational version management such as the broker protocol and runtime / codec compatibility.
 

@@ -37,9 +37,9 @@ See [design: early outputs](../../design/execution/early-outputs.md).
 
 ### `unison-objects/`
 
-- Type definitions and the dependency closure can be traced from the root value published by the build tool.
+- The code closure can be traced from the root value published by the build tool.
 - The worker's definition cache is a copy for speed, and does not replace publishing / retention on the shared object storage side.
-- Even if serialized values and type definitions are under the same prefix, their owner / retention are not necessarily the same.
+- Even if serialized values and code are under the same prefix, their owner / retention are not necessarily the same.
 - Root judgment and GC of unreferenced definitions, and the handling of remaining objects on runtime / codec updates, are undecided.
 
 ### `action-cache/`

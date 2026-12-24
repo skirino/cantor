@@ -8,7 +8,7 @@ This area defines the division of roles among the source layout of build definit
 
 Parsing / typechecking / compiling Unison source, target discovery from source, and target instantiation are separate processes. UCM is the compiler (source frontend) that compiles Unison build definitions into a code bundle, and it is not needed for executing compiled programs, such as in an execution worker. For details, [UCM and the execution runtime](ucm.md) is the authoritative source.
 
-The definition transport that distributes Action objects (data) and their type definitions to workers is separate from the path that loads source and evaluates build definitions. The former concerns retrieval and caching of serialized definitions; the latter concerns source files, package dependencies and invocation of the frontend.
+The definition transport that distributes Action objects (data) and Function Action code to workers is separate from the path that loads source and evaluates build definitions. The former concerns retrieval and caching of serialized values and code; the latter concerns source files, package dependencies and invocation of the frontend.
 
 Both the importing of source and target instantiation are limited to the necessary scope according to [query-driven lazy evaluation](../planning/lazy-evaluation.md). Even if only the evaluation of definitions can be selective, an approach that loads / typechecks all build sources in advance does not satisfy this requirement.
 

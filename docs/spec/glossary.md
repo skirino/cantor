@@ -56,4 +56,4 @@ Each term has a one-sentence description and only a link to the authoritative sp
 | CAS | An immutable object store referenced by content digest. | [cas](storage/cas.md) |
 | Action Cache | The mapping from Action key to ActionResult. | [action-cache-identity](caching/action-cache-identity.md) |
 | broker | The process that handles jobs, leases, and routing. The payload is opaque. | [broker-protocol](distribution/broker-protocol.md) |
-| Definition completion | Fetching, from object storage, the data type definitions needed for deserialization. | [definition-loading](distribution/definition-loading.md) |
+| Definition loading | Supplying, from object storage, the code that a received value refers to. | [definition-loading](distribution/definition-loading.md) |

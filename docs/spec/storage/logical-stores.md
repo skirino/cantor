@@ -11,7 +11,7 @@ At least the following prefixes / stores are distinguished.
 | Logical store | What is stored | Identity / reference |
 | --- | --- | --- |
 | `cas/` | Immutable bytes such as ordinary files, ArtifactTree manifests, and Action outputs | Content digest, and references from ActionResult and so on |
-| `unison-objects/` | Opaque bytes of serialized values and data type definitions | definition hash, object reference, codec / runtime compatibility |
+| `unison-objects/` | Opaque bytes of serialized values and the code they refer to | definition hash, object reference, codec / runtime compatibility |
 | `action-cache/` | Mapping from an Action key to an Action Result | Action identity based on a stable canonical ActionSpec |
 | `plan-cache/` | Plan-side caches: the [compile cache](../caching/compile-cache.md), the [discovery cache](../caching/discovery-cache.md), the [instantiation cache](../caching/instantiation-cache.md), and the cache of dynamic graph expansion results | The key defined by each cache's spec (source / config, read set, cantor-build version, etc.) |
 
@@ -35,7 +35,7 @@ Unless the user chooses a location, the local store is kept in the per-user cach
 ```text
 build tool / worker
   ├─ Artifact / output bytes ───────────→ cas/
-  ├─ root values, type definitions, cache values ───→ unison-objects/ (written by the build tool only)
+  ├─ root values, code closures, cache values ───→ unison-objects/ (written by the build tool only)
   └─ Action key / Result mapping ─────────→ action-cache/
          │
          └─ pass references via the protocol ─→ broker / other processes

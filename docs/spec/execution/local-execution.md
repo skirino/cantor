@@ -22,7 +22,7 @@ The local broker does not interpret the contents of opaque payloads. Large entit
 
 Even when the local broker / worker are on the same host, the following must be verifiable at the same boundary as remote.
 
-- Missing type definitions and their completion from object storage
+- Loading of Function Action code from object storage
 - deserialize and its failures
 - worker crash
 - retry, cancellation, cache decisions
@@ -33,9 +33,9 @@ These are an enumeration of the phenomena to verify, and the detailed handling c
 
 - The build tool, the local broker, and the local worker are started as three separate processes, and the local worker alone is not embedded in the build tool. The local disk object store does not require a separate process; each process shares it via a storage adapter.
 - The local worker must not implicitly access the build tool's memory, in-process caches, or the UCM project / codebase.
-- The values the worker needs are passed, as with remote, by serialization, object references, and completion of type definitions.
+- The values the worker needs are passed, as with remote, by serialization and object references.
 - The local store and the broker are subject to endpoint / adapter replacement, and the semantics of ActionSpec and Actions are not changed for local use.
-- Start a fresh worker without UCM or a codebase and verify that it can deserialize data types newly defined on the build tool side by completing their definitions.
+- Start a fresh worker without UCM or a codebase and verify that it can execute Actions, including a Function Action whose code it does not have, from the objects in object storage.
 
 ## Startup, shutdown, and concurrent builds
 
@@ -71,7 +71,7 @@ In a configuration that chooses a server-type store such as RustFS, that server 
 ## Unverified assumptions and open questions
 
 - Measure whether sufficient startup time, throughput, and cache locality are obtained with the separate-process local path.
-- Confirm in a PoC that definition completion and deserialize work in the same way as remote.
+- Confirm in a PoC that code loading and deserialize work in the same way as remote.
 - The concrete data path of the shared disk optimization is decided by implementation and measurement.
 - Result consistency of crash / retry / cancellation, and details such as leases, are not defined here.
 

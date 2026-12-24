@@ -41,7 +41,7 @@ The [resident engine](../planning/resident-engine.md) uses these compatibility r
 
 ## Unverified assumptions and open questions
 
-- With which combinations of `.uc` / `unisonrt` / bundle do filling in unknown definitions and deserialization work.
+- With which combinations of `.uc` / `unisonrt` / bundle do loading unknown code and deserialization work.
 - How to display the runtime / codec version, and how far compatible operation is possible on update.
 - Provider type compatibility between independent libraries and error display.
 - Runtime and JIT costs on real workloads, and resource tradeoffs between resident and non-resident operation. These affect optimization, not compatibility or build semantics.

@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Distinguishes the trust boundaries needed for a worker that deserializes Unison objects and for external processes such as compilers and tests. The worker process runs its own code, and what it deserializes is data (Action objects) and their type definitions. The one kind of distributed Unison code is the closure of a [Function Action](../execution/action-semantics.md#function-actions), which is loaded and run only in child processes.
+Distinguishes the trust boundaries needed for a worker that deserializes Unison objects and for external processes such as compilers and tests. The worker process runs its own code, and what it deserializes is data (Action objects). The one kind of distributed Unison code is the closure of a [Function Action](../execution/action-semantics.md#function-actions), which is loaded and run only in child processes.
 
 ## Threat model
 
@@ -16,7 +16,7 @@ The worker process deserializes opaque data fetched from the object storage and 
 
 Whoever can submit jobs or write `unison-objects/` can have code run on a worker. That access is granted only to those trusted to supply code ([authentication and roles](../distribution/broker-protocol.md#authentication-and-roles)).
 
-Typed transport and digest verification of references alone do not guarantee the safety of the data being deserialized or of the type definitions being filled in, nor all side effects. Conversely, control of time, randomness, thread schedules, etc. by an execution policy such as Hermit does not by itself provide a security boundary or isolation of host files / network.
+Typed transport and digest verification of references alone do not guarantee the safety of the data being deserialized or of the code being installed, nor all side effects. Conversely, control of time, randomness, thread schedules, etc. by an execution policy such as Hermit does not by itself provide a security boundary or isolation of host files / network.
 
 ## Workers that the service does not control
 

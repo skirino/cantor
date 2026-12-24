@@ -27,7 +27,7 @@ An Action object is data that represents an `ActionSpec` and contains no functio
 
 What is passed to the broker is not the inline payload of the whole ActionSpec but the Action object reference on object storage plus control information such as routing. The representation of `ActionSpec` / `ActionResult` and the broker's [`BrokerEnvelope`](../distribution/broker-protocol.md) are treated as separate layers.
 
-The [Action Cache key](../caching/action-cache-identity.md) is the Action key above and uses a stable canonical representation intended for long-term storage. The object references and definition hashes used to distribute type definitions are not treated as identical to the long-term Action identity.
+The [Action Cache key](../caching/action-cache-identity.md) is the Action key above and uses a stable canonical representation intended for long-term storage. The object references and definition hashes used to distribute code are not treated as identical to the long-term Action identity.
 
 ## Function Actions
 

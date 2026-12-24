@@ -25,7 +25,7 @@ object reference
   ↓ pass through the broker
 worker fetches the content
   ↓ check codec / runtime compatibility
-fill in dependent definitions, deserialize / run
+load the code it refers to (if any), deserialize / run
 ```
 
 ## Requirements and constraints
@@ -34,7 +34,7 @@ fill in dependent definitions, deserialize / run
 - The codec holds the identification information needed to decode the serialized bytes. The concrete schema, which is not yet designed, is not fixed.
 - For Unison values, compatibility information of the runtime / serialize format is associated with the reference as needed.
 - Huge payloads are not embedded in JSON / broker messages by base64 or the like. Direct download from object storage, streaming, and bulk processing are used.
-- Passing a reference is not proof that the referent or its dependency closure already exists. Publishing and filling in are implemented as separate responsibilities.
+- Passing a reference is not proof that the referent or its dependency closure already exists. Publishing and loading are implemented as separate responsibilities.
 - The CAS content digest and the ETag are not treated as identical. The authoritative source for CAS-specific verification is [CAS](../storage/cas.md).
 
 ## Separation of transport identity and Action identity

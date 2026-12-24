@@ -29,7 +29,7 @@ Each document is the authoritative source for the entry point of its area and fo
 | Caching | [caching](docs/spec/caching/spec.md) | compile / discovery / instantiation / Action / definition cache |
 | Artifacts | [artifacts](docs/spec/artifacts/spec.md) | ArtifactTree, generators, external environments |
 | Execution | [execution](docs/spec/execution/spec.md) | The common execution path, local execution, scheduling |
-| Distribution | [distribution](docs/spec/distribution/spec.md) | Broker protocol, Unison objects, filling in unknown definitions, runtime compatibility |
+| Distribution | [distribution](docs/spec/distribution/spec.md) | Broker protocol, Unison objects, loading Function Action code, runtime compatibility |
 | Storage | [storage](docs/spec/storage/spec.md) | CAS, opaque object store, GC |
 | Hermeticity | [hermeticity](docs/spec/hermeticity/spec.md) | Prohibition of implicit inputs, toolchains, network, sandbox |
 | Determinism | [determinism](docs/spec/determinism/spec.md) | Hermit, deterministic / chaos execution |
@@ -55,4 +55,4 @@ The order of implementation and the comparison with existing tools are managed s
 
 In the specs, requirements and invariants that must be kept are distinguished from current implementation choices, unverified assumptions, and open questions. The types and APIs in conceptual examples do not represent the existing implementation.
 
-In particular, the mechanism by which a fresh worker without UCM can fill in unknown definitions, and the runtime performance on real workloads, are important unverified items. Writing down the intent of a design is distinguished from having confirmed that the corresponding mechanism exists.
+In particular, the mechanism by which a fresh worker without UCM can load code it does not have, and the runtime performance on real workloads, are important unverified items. Writing down the intent of a design is distinguished from having confirmed that the corresponding mechanism exists.

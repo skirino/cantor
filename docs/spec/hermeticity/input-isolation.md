@@ -35,7 +35,7 @@ The environment variables passed to an Action and the standard state of the sand
 
 The worker must construct, as declared, what the [ActionSpec](../execution/action-semantics.md) (the Action with its inputs resolved to content digests at execution time) holds: the command argv, input root digest, declared outputs, environment / cwd, platform / worker requirements, tool identity, and execution policy. It is not treated as being blocked automatically by declaration alone, and is verified in the implementation of the worker / container / OS sandbox.
 
-- Distribution of type definitions for the build tool / worker is checked separately from input control of the compiler / test processes inside Actions.
+- Distribution of code from the build tool to the worker is checked separately from input control of the compiler / test processes inside Actions.
 - Optimizations of shared disks or local caches must not become a path that makes undeclared host files / state into inputs.
 - A local worker also does not implicitly access the memory of the build tool or the UCM codebase.
 - An ArtifactTree created by a network-only Action, including its manifest etc., becomes an input of subsequent Actions; when its content is reflected in the graph or in Providers, [dynamic graph expansion](../planning/dynamic-graph.md) is followed.

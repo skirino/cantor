@@ -6,7 +6,7 @@ This spec defines the requirements for reusing the compile results of BUILD-equi
 
 ## Model
 
-An entry of the compile cache is the [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) of the definition closure of the requested target. The key is built from the hash of the definition closure and the version of cantor-build (including the UCM version). The source module, the interface of the rule library, the Unison definition hash, and so on are reflected in the hash of the closure. Using Unison's content-addressed code allows identity to be handled based on definition hashes rather than names, which may make the compile cache and the distribution of type definitions simpler.
+An entry of the compile cache is the [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) of the definition closure of the requested target. The key is built from the hash of the definition closure and the version of cantor-build (including the UCM version). The source module, the interface of the rule library, the Unison definition hash, and so on are reflected in the hash of the closure. Using Unison's content-addressed code allows identity to be handled based on definition hashes rather than names, which may make the compile cache and the distribution of code simpler.
 
 The compile cache per definition closure of the requested target is combined with query-driven evaluation, and reprocessing is done according to changes and cache state. Compiling / linking the whole repository into a single executable is not a precondition for execution.
 
