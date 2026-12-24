@@ -26,7 +26,7 @@ A short-lived CLI and a long-lived evaluator are separated through the [resident
 
 ## Plan-side caches and the cantor-build version
 
-The **key of the plan-side caches (compile cache, discovery cache, instantiation cache) includes the cantor-build version** (including the UCM version; the UCM version is [tied to the cantor-build version](../build-sources/ucm.md#ucm-version)). When the version changes, these caches are not reused. This is because the meaning of evaluation may change with the version. This is a conservative rule, and optimizations that widen the range reusable across version differences will be considered when they become necessary.
+The **key of the plan-side caches (compile cache, discovery cache, instantiation cache, including the cache of dynamic graph expansion results) includes the cantor-build version** (including the UCM version; the UCM version is [tied to the cantor-build version](../build-sources/ucm.md#ucm-version)). When the version changes, these caches are not reused. This is because the meaning of evaluation may change with the version. This is a conservative rule, and optimizations that widen the range reusable across version differences will be considered when they become necessary.
 
 The key of the Action Cache does not include the cantor-build version. The Action protocol version is used. This is so that raising the build tool version does not discard the Action cache ([Action Cache identity](action-cache-identity.md)).
 

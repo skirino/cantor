@@ -77,7 +77,7 @@ Run normal Actions
 
 The freezing conditions, including future execution per partial graph, follow [graph freezing](graph-freezing.md).
 
-Discovery results can be cached. The cache inputs include the discovery tool digest, arguments, target environment, protocol version, and so on. The sources / config that were read are checked against the read set above. Details are defined in the [discovery cache](../caching/discovery-cache.md).
+Discovery results can be cached. The cache inputs include the discovery tool digest, arguments, target environment, protocol version, [cantor-build version](../caching/spec.md#plan-side-caches-and-the-cantor-build-version), and so on. The sources / config that were read are checked against the read set above. Details are defined in the [discovery cache](../caching/discovery-cache.md).
 
 ## Use of Action outputs
 

@@ -8,7 +8,7 @@ Target instantiation is computation on the plan construction side and is not an 
 
 ## Model
 
-The instantiation cache is built from the target ID, the version of the definition, the configuration, the discovery results depended on, and so on. Even when a result is reused, the graph of the necessary dependency closure and the normalized target representation must be the same as in instantiation without the cache.
+The instantiation cache is built from the target ID, the version of the definition, the configuration, the discovery results depended on, the [cantor-build version](spec.md#plan-side-caches-and-the-cantor-build-version), and so on. Even when a result is reused, the graph of the necessary dependency closure and the normalized target representation must be the same as in instantiation without the cache.
 
 If the same target is referenced from multiple dependencies, it is memoized by target ID and so on and instantiated only once. Unison is basically strictly evaluated and defers by explicit thunks, so instantiation and memoization on demand are made explicit regardless of whether there is a cache hit.
 
@@ -28,7 +28,7 @@ The cache must not require eager registration of all targets or generation of a 
 
 The key reflects not only the target definition but also the configuration and discovery dependencies that instantiation refers to. It is necessary not to use an old result as is when a depended-on discovery result changes, but how to track this is not settled.
 
-The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts and the definition and configuration of the expansion. It is kept paired with the read set of the source / config that the expansion read, and is reused under the [same judgment](#reuse-judgment-by-read-set) as instantiation. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
+The result of target instantiation is not handled with the same key as IR generation or the Action Cache. The result of [dynamic graph expansion](../planning/dynamic-graph.md) can be cached keyed by the content digests of the input Artifacts the definition and configuration of the expansion, and the [cantor-build version](spec.md#plan-side-caches-and-the-cantor-build-version). It is kept paired with the read set of the source / config that the expansion read, and is reused under the [same judgment](#reuse-judgment-by-read-set) as instantiation. However, a path that recomputes Providers or targets from Action outputs without going through an expansion is not added as a way to update the cache.
 
 ## Open questions
 
