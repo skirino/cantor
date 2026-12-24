@@ -8,7 +8,7 @@ This spec defines the stable representation of `ActionSpec` used for the key of 
 
 The authoritative source is [the structure of `ActionSpec`](../execution/action-semantics.md) for the Action Cache and external execution.
 
-The key is built from the command, the inputs (resolved to content digests), the toolchain, the platform, the network access policy, the execution policy, the Action protocol version, and so on. Which items go into the key is decided by the following rule. Input content digests, and therefore the key, become computable when every actual input Artifact is ready. A final output becomes ready on producer success, while a declared early regular-file output can become ready independently before that completion. The key is not computed at graph freezing. For long-term storage, the canonical digest of a stable `ActionSpec` is used, not the opaque object used for Unison's higher-level value transport.
+The key is built from what defines the Action, such as the command, inputs (as content digests), toolchain, platform, network policy, execution policy, and Action protocol version; the rule below decides what goes in. It can be computed only when every input Artifact is ready ([early outputs](#early-outputs) can be ready before their producer finishes), so it is not computed at graph freezing. It is the digest of a stable canonical `ActionSpec`, not of the Unison object used for transport.
 
 ## Items in the key
 
@@ -31,7 +31,7 @@ An alias is a graph binding, not another Action, so it has no separate Action ke
 
 - Changing the timeout does not change the key. A result that failed by timeout is [not cached](#results-that-are-cached), so a re-run with a longer timeout never returns an old failure result.
 - Even if the resource amounts or the worker the Action is placed on change, the Action guarantees that the result does not change. An Action whose result depends on resource amounts declares that difference as a command or environment and reflects it in the key.
-- The platform is also treated as part of the worker requirements, but it goes into the key because it changes the result. For the other worker requirements, whether they go into the key is decided by the rule above. In particular, the selected worker and its maximum advertised capabilities do not enter the key merely because they were used for dispatch; a required ISA or execution environment enters it when the requirement changes the meaning or verification result of the Action ([worker capabilities](../execution/worker-capabilities.md#action-cache-identity)).
+- The platform is a worker requirement that also changes the result, so it is in the key. Other worker requirements follow the rule above: which worker ran the Action and what it can do do not enter the key, while a required ISA or execution environment does when it changes the meaning or verification of the result ([worker capabilities](../execution/worker-capabilities.md#action-cache-identity)).
 
 ### Early outputs
 

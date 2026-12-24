@@ -16,7 +16,7 @@ A function obtained from Share is invoked by, and constructs targets for, the ca
 
 ## `Build`-equivalent ability that restricts plan construction
 
-Plan construction is restricted to a `Build`-equivalent ability. Its handler handles the reading of source / config. Additions to the graph and memoization are done by the engine, on the values that plan construction returns; the content of Artifacts for dynamic expansion is given to the expansion (the choice between an ability operation and an argument is a [design](../../design/language-rules/dynamic-expansion.md) matter). The handler is held by the build tool. The rule's code is loaded into the build tool's process as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and is limited by types to `Build` operations. For the structure of the handler, see the [design](../../design/language-rules/typed-unison-rules.md).
+Plan construction is restricted to a `Build`-equivalent ability, whose handler (held by the build tool) reads source / config. Rules are loaded into the build tool as a [code bundle](../build-sources/ucm.md#loading-rule-code-code-bundle) and limited by types to these operations. Graph additions and memoization are done by the engine on the returned values, and an expansion receives Artifact content as described in the [design](../../design/language-rules/dynamic-expansion.md). See also the [handler design](../../design/language-rules/typed-unison-rules.md).
 
 Build definitions and typed rules are required to do the following.
 

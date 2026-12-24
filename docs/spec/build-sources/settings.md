@@ -34,7 +34,7 @@ For ordinary overrideable settings, later entries override earlier ones.
 2. User and machine settings
 3. Per-run specification (command line)
 
-The repository-selected cantor version and dependency pins and their name bindings are identity-bearing build-source records rather than ambient overrides. Uncommitted user / machine settings and ordinary per-run precedence cannot silently change the managed Base or JSON version, replace a user library's release, namespace hash, or qualification root, or make internal libraries visible to source. An explicitly invoked local experiment is outside the checked-in-pin contract: it must expose and use its complete effective release, dependency, and name-binding identities for validation and plan-cache reuse, and cannot claim the exact-closure guarantee of the checked-in pins. The ordinary build configuration may still affect target and Action semantics under their existing rules.
+The cantor version and dependency pins are part of the build's identity, not ordinary overrides: user / machine settings and per-run options cannot silently change the managed Base or JSON, a user library's release or hash or qualification root, or expose internal libraries. An explicit local experiment is allowed; it uses its own effective identities for validation and plan caching, and does not claim the guarantee of the checked-in pins. The ordinary build configuration still affects targets and Actions under its own rules.
 
 ## Effect on results
 

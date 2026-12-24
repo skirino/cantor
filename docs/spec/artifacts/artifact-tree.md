@@ -14,9 +14,9 @@ Language-specific source types are not necessarily limited to a static file list
 
 ## Canonical tree paths and overlays
 
-A generated ArtifactTree is rooted at `<declaring package>/<declared output path>`, just like any other generated Artifact. Its root is declared before execution even though its contents are not. The root and its declaring target therefore follow [output identity and path validation](../planning/graph-validation.md#output-identity-and-path-validation): it cannot replace an existing repository file or directory, enter a nested package, or conflict by equality or ancestry with another output in its package. New directories leading to the root may be below existing real directories.
+A generated ArtifactTree is rooted at `<declaring package>/<declared output path>`. The root is declared before execution, though its contents are not, and follows [output path validation](../planning/graph-validation.md#output-identity-and-path-validation): it cannot replace an existing file or directory, enter a nested package, or overlap another output of the package. New directories leading to the root may be below existing directories.
 
-When the tree is input to an Action, the sparse sandbox contains the tree at that same canonical root. In the initial model, every input tree root must be disjoint by equality and ancestry from every other declared input path and from every output path declared by that Action. There are no layering, merging, or file-into-tree exceptions, including for repeated references to the same tree. This is an Action-local input restriction; the same tree can be used by other Actions without making their sandboxes identical.
+An input tree appears in the sandbox at that same root. For now, the root must not overlap (be equal to, above, or below) any other input or declared output of the Action, even another use of the same tree. There is no merging or layering. This restricts one Action only; other Actions can use the same tree.
 
 An alias can rebind a complete ArtifactTree at another package-owned generated path without executing a copy Action. It preserves the tree's root digest and remains a single tree Artifact. An aliased tree is subject to the same input-separation rule and may not be overlaid with the original tree or any other input or own output in the consuming Action. Tree aliases do not imply support for copying, mounting, or importing another source repository.
 
@@ -34,7 +34,7 @@ A specific path inside an ArtifactTree (a file or a partial directory) can be re
 
 ## Reading conventions for sources and Artifacts
 
-[Target discovery](../planning/target-discovery.md), whose input is source / config, is distinguished from the generated Artifacts of Actions. A generated Artifact can be passed as an input to a subsequent Action. Its content (the list of generated files, the content of a manifest, the content of a product) can also be used as input to [dynamic graph expansion](../planning/dynamic-graph.md) to build targets and Providers. Content is not fed back into the graph without going through expansion. The difference between referencing metadata and the execution dependency of an Artifact follows [Generic Actions and Providers](../model/provider-and-action.md).
+Sources and config are read by [target discovery](../planning/target-discovery.md). Generated Artifacts can be inputs of later Actions, and their content can feed [dynamic graph expansion](../planning/dynamic-graph.md), which is the only way it changes the graph. Referring to an Artifact as metadata is different from depending on it at execution time ([Actions and Providers](../model/provider-and-action.md)).
 
 The result of validating and analyzing an ArtifactTree as language-specific source is also reflected in the graph according to the rules of dynamic graph expansion.
 

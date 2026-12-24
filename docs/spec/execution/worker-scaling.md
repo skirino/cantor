@@ -67,7 +67,7 @@ A broker may lose all of its job state, for example when it is restarted or repl
 - An attempt that had [visibly published early output](scheduling.md#artifact-readiness-action-completion-and-final-outcomes) and is lost in this way is a terminal failure of its Action, as for any other loss of its worker. Actions that only consume such an input are resubmitted as usual.
 - Replacement does not reset the attempt limit for an Action whose attempts the build tool knows to have started. The number of reconnections of one build, and the time spent reconnecting, are bounded; after that the build fails and says that the broker could not be reached. It does not switch to local execution.
 
-**Execution is at least once.** A cancellation may not reach a worker that is cut off, so an Action can run more than once and two attempts can overlap. The result of a build stays unique through the rejection of stale messages and through [first write wins](../caching/action-cache-identity.md#meaning-of-an-entry). Effects outside the declared outputs are not covered: the service gives no exactly-once guarantee for an Action that changes something external, and a rule must not rely on one. Such an Action has to tolerate being repeated.
+**Execution is at least once.** A cancellation may not reach a worker that is cut off, so an Action can run more than once, even concurrently. The build result stays unique because stale messages are rejected and the [first write wins](../caching/action-cache-identity.md#meaning-of-an-entry). This does not cover effects outside the declared outputs: an Action that changes something external must tolerate being repeated, and no rule may rely on exactly-once execution.
 
 ## Developer machines as workers
 
@@ -77,8 +77,13 @@ A developer's machine can contribute idle capacity. It is volunteer capacity: it
 - **Classes**: the capacity class of a worker is determined by its credential, not by what the worker claims about itself.
 - **Routing**: volunteer capacity can be given any Action whose execution requirements it satisfies. Actions are not classified by the sensitivity of their inputs or by their external side effects. Inputs, including environment variables, are not meant to carry secrets; keeping them out is the responsibility of whoever declares the Action.
 - **Limits**: the owner sets the CPU, memory, disk and concurrency a machine offers. The limits are enforced, not merely advertised, and the worker declares no more slots than they allow. Isolation requirements for Actions are the same as for managed workers.
-- **Interruption**: a planned withdrawal (the owner wants the machine back, it is about to sleep) goes through drain where time permits and otherwise stops the Actions and says so. An Action stopped in that way, or by an unplanned withdrawal, is lost with its worker. The interruption is not a result of the Action, but the attempt limit and the rule for [early output](scheduling.md#abnormal-cases) apply to it, so it can make the Action fail. Volunteer capacity is not counted in the R of a managed pool.
-- **Shared caches**: a result produced on volunteer capacity is treated like any other. It is written to a remote cache when writing to that cache is configured, so that other builds can reuse it. The Action key does not identify the worker, so a wrong or malicious result is reused in the same way. Keeping a shared cache trustworthy is a matter of operation: if its users cannot accept results from volunteer capacity, builds that can use volunteer capacity are not configured to write to it, and it gets nothing to reuse from them. The origin of a published entry can be determined, so that the entries of a revoked worker can be withdrawn.
+- **Interruption**: a planned withdrawal (the owner wants the machine back, or it is about to sleep) uses drain where time permits, and otherwise stops the Actions and says so.
+  - An Action stopped this way, or by an unplanned withdrawal, is lost with its worker. That is not a result of the Action, but the attempt limit and the [early output rule](scheduling.md#abnormal-cases) apply, so the Action can fail.
+  - Volunteer capacity is not counted in the R of a managed pool.
+- **Shared caches**: results from volunteer capacity are treated like any other, and are written to a remote cache when writing to it is configured.
+  - The Action key does not identify the worker, so a wrong or malicious result is reused like a correct one.
+  - Keeping a shared cache trustworthy is therefore a matter of operation: if its users cannot accept volunteer results, builds that can use volunteer capacity are not configured to write to it.
+  - The origin of an entry can be determined, so entries of a revoked worker can be withdrawn.
 
 ## Open questions
 

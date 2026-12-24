@@ -30,7 +30,7 @@ Conceptual examples:
 - Cycles
 - Statistics
 
-A query does not change the graph and does not run Actions. Since it does not run the generator Actions of dynamic expansion either, expansion points are handled as unexpanded, and when the result may be partial this is stated explicitly ([Graph validation and read-only queries](../planning/graph-validation.md)). The results are not fed back into target discovery, dynamic expansion, or Provider construction. When aggregation over the whole repository is requested, the target scope of that query is loaded / evaluated. This does not mean that evaluating the whole repository is made mandatory for a normal target build.
+A query does not change the graph or run Actions. Expansion points therefore stay unexpanded, and the output says when a result may be partial ([read-only queries](../planning/graph-validation.md)). Results are not fed back into discovery, expansion, or Providers. A query over the whole repository evaluates that scope; a normal target build never has to.
 
 ## C. Information that cannot be known without running an Action
 
@@ -43,7 +43,7 @@ Conceptual examples:
 - The content of the products themselves
 - Test results
 
-Among information of this stage, the content of an Artifact can be an input of [dynamic graph expansion](../planning/dynamic-graph.md) and, through an expansion, can be used to add targets, graph edges, and Providers. Without going through an expansion, these are not used for adding targets, changing graph edges, or recomputing Providers. It is not a problem in itself that the output content and content digest are not known before execution, but the output paths / ArtifactTrees and the dependencies that become expansion points are declared in advance. The exit status, stdout / stderr, and test results are not inputs of expansion.
+The content of such an Artifact can be the input of [dynamic graph expansion](../planning/dynamic-graph.md), which is the only way it adds targets, edges, or Providers. Content and digests may be unknown before execution, but output paths / ArtifactTrees and expansion points are declared in advance. Exit status, stdout / stderr, and test results are not expansion inputs.
 
 ## Boundary with other information
 

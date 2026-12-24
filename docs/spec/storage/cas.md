@@ -38,7 +38,7 @@ The design principle of immutable content is distinguished from the implementati
 
 A declared [early output](../execution/action-semantics.md#early-output-publication) must be published as complete immutable CAS content before it is reported ready. It has an ordinary digest, size, and representation: consumers verify and retrieve it like final Action output content. Readiness is not exposed until the complete representation is retrievable from the configured store by any worker that may execute a dependent Action; accessibility only through the producer's workspace or worker-local cache does not qualify.
 
-The digest is bound once to that declared output for that execution. The early content remains immutable even if the producer later fails or its workspace changes; no replacement or rollback changes the meaning of inputs already resolved from it. A final `ActionResult` referring to that output must confirm exactly the same digest. An early Artifact not referenced by a final result or cache entry is still an actual CAS reference while executions depend on it ([retention](retention-and-gc.md#in-flight-use-of-early-artifacts)). The requirement to make the representation available is independent of whether Action Cache writes are permitted.
+The digest is bound to that output of that execution once, and the content stays immutable even if the producer later fails. The final `ActionResult` must confirm the same digest. While executions depend on an early Artifact, it is a live CAS reference even without a final result or cache entry ([retention](retention-and-gc.md#in-flight-use-of-early-artifacts)). It is made available whether or not Action Cache writes are permitted.
 
 See [design: early outputs](../../design/execution/early-outputs.md).
 
@@ -53,7 +53,7 @@ To reduce the number of object fetches / uploads per small file, ArtifactTree ma
 
 Bulking is an optimization of content placement and operation count, and does not change the content verification of files or the meaning of the ArtifactTree at the interface. At present, no single archive method is made mandatory.
 
-For a large ArtifactTree, its transfer representation must not require memory proportional to the total bytes of that tree. A bounded-size streaming or chunked representation must preserve per-file digest verification and keep remote operation counts proportional to its transfer units rather than to the number of files. Selection of a file or directory subpath retains the identity and availability rules of the original tree. Missing representations may use a compatible per-file fallback, while malformed or corrupt data is an error rather than a cache miss.
+A large ArtifactTree is transferred without memory proportional to its total size, in streams or chunks that keep per-file digest verification and need remote operations in proportion to transfer units, not files. Selecting a subpath keeps the identity and availability rules of the tree. A missing representation may fall back to per-file transfer; a corrupt one is an error, not a cache miss.
 
 Compatibility covers both trees written before bulk transfer and a rollout in which clients and workers are upgraded at different times. Verification must include these representation transitions and measure a real large-toolchain tree, including an incremental change, with entry count, bytes, time, request count, and peak memory recorded.
 

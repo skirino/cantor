@@ -18,9 +18,9 @@ A target can declare the **default outputs** (Artifact / ArtifactTree) that the 
 
 Only a target explicitly intended for direct user execution makes the following runtime-packaging promise. Not every executable Artifact, executable target, or default output has to provide a runnable, self-contained application, and `build` does not infer such a promise from an executable bit.
 
-Such a target exposes an executable entry point and every build-supplied file required to run it as part of its [default outputs](#default-outputs), including required runtime data and runtime libraries. An application that needs a library, resource, or environment Artifact produced by a dependency includes that Artifact as a default output (directly or within a declared tree) rather than expecting it to be materialized as a transitive dependency. A plain build otherwise has the same output-selection rules as any other target and does not implicitly materialize the transitive dependency closure.
+Such a target has an executable entry point, and its [default outputs](#default-outputs) include every file the build supplies to run it, including runtime data and libraries. A library, resource, or environment produced by a dependency must be included in those outputs (directly or inside a declared tree), because `build` does not materialize transitive dependencies. Otherwise output selection is the same as for any target.
 
-The entry point uses an explicitly relocatable layout, or an explicit launcher within those outputs, that can locate the packaged runtime files after the outputs have been materialized and relocated to a compatible user environment. Direct usability must not require the original Action sandbox, source working tree, worker or CAS location, configuration-specific sandbox paths, or a generic runfiles lookup mechanism. The rule / adapter determines this runtime layout and entry-point contract; no language-specific directory layout, launcher implementation, or rule-library API is prescribed here.
+The entry point finds its runtime files after the outputs are materialized and moved to a compatible user environment, through a relocatable layout or a launcher among the outputs. It must not need the Action sandbox, source tree, worker or CAS location, configuration-specific sandbox paths, or a generic runfiles lookup. The layout and entry point are decided by the rule / adapter; this spec prescribes no language-specific layout, launcher, or API.
 
 Self-contained output packaging concerns the files delivered by the build. It does not imply static linkage against every operating-system facility, nor prevent the application from using network services, user configuration, credentials, or other runtime context supplied by the user. Once directly executed, the application is an ordinary user process rather than a hermetic Action; its runtime environment and side effects are not build results or Action Cache entries.
 
@@ -43,7 +43,7 @@ With remote execution, outputs are in the CAS.
 
 ## Results before final Action success
 
-An [early output](action-semantics.md#early-output-publication) is not a successful build or target result. Even though a dependent Action can already use its immutable bytes, default-output materialization waits for final success of all relevant producing targets. A dependent target also does not become successful until every upstream target whose early output it used has succeeded. Its tests do not run before those upstream outcomes are successful. Final reports and logs retain the distinction between Action readiness, Action completion, and target completion.
+An [early output](action-semantics.md#early-output-publication) is not a successful build or target result. A dependent Action can already use it, but materializing default outputs, running tests, and reporting a dependent target as successful wait until the upstream targets have succeeded. Reports and logs distinguish Action readiness, Action completion, and target completion.
 
 If the producer later fails, the build follows ordinary fail-fast or keep-going policy. A dependent Action that has already run is not retroactively changed, and its valid cache entry is retained, but that Action's success does not make its target, its tests, materialization, or the build successful. Cancellation likewise makes no result successful merely because an early Artifact was accepted; already completed ordinary cache entries remain governed by their own keys.
 
@@ -88,7 +88,7 @@ The shape of the test information type, the names of environment variables, and 
 
 ## Test execution and results
 
-Tests are not a general application-execution command. They run with the argv, environment, inputs, and other execution properties declared as test information, inside the same hermetic and cached Action model as other tests. A user-launched application has its own runtime arguments and context and is not executed or cached as a test Action. A test target that also offers direct execution must separately satisfy the [direct-output packaging contract](#outputs-intended-for-direct-execution); running an executable successfully as a test does not make every target directly runnable or its default outputs self-contained.
+Tests are not a way to run applications. A test runs with the argv, environment, and inputs declared as test information, as a hermetic and cached Action, whereas a user-launched application is neither. A test target that also offers direct execution must meet the [packaging contract](#outputs-intended-for-direct-execution) separately: running as a test does not make a target directly runnable or its default outputs self-contained.
 
 - As with Bazel, a test succeeds if the exit status is 0 and fails otherwise.
 - Test execution is an Action and is subject to caching. Its result is reported in the same form whether it was run or obtained from the cache. A cache hit is indicated in the result.

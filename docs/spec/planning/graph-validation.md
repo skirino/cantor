@@ -30,7 +30,11 @@ The declared output path is a non-empty package-relative path. Absolute paths, e
 - may be located below an existing real directory in its package, creating new intermediate directories when needed, and may sit beside ordinary source files and other generated files in that directory; and
 - differs from every other declared output path in the same package and has no ancestor/descendant relationship with any of them. This includes outputs of the same Action and pure graph aliases, regardless of whether their content could be identical.
 
-There is no reserved generated-output namespace. The prohibition is on claiming an existing file or directory, not on placing outputs inside existing parent directories. Because an output cannot leave its package or enter a nested package, source/output and output/output path validation is package-local. Ordinary source and generated files can share directories without introducing an input/output overlay. A declared output directory or ArtifactTree cannot root itself at an existing real directory; merely placing its prospective children below that directory does not make the root valid. This does not prohibit regular-file outputs or new output directories below existing real parent directories.
+There is no reserved directory for generated outputs. An output must not take the path of an existing file or directory, but may be placed inside existing directories, next to sources:
+
+- a declared output directory or ArtifactTree cannot have an existing directory as its root;
+- regular files and new output directories can be created below existing directories;
+- since an output cannot leave its package, path validation only needs that package.
 
 All equality, ancestry, and path-uniqueness checks use the [case and Unicode folding rules](../artifacts/paths.md). A case- or normalization-only variant is not a way to avoid an output/source or output/output collision, and sibling directory names introduced by outputs must likewise be unambiguous under those rules.
 

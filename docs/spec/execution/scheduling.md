@@ -44,13 +44,26 @@ outputs of executed Actions → dynamic expansion ──→ add to graph and fre
 
 A declared regular-file [early output](action-semantics.md#early-output-publication) can supply an immutable input Artifact before its producer Action finishes. Readiness alone must not be represented as a successful `ActionResult`, a successful target, or a completed build.
 
-Materialization, producer success reporting, final success progress, Provider evaluation depending on generated content, dynamic expansion, and test admission remain final-result operations. A dependent Action may start as soon as all of its actual Artifact inputs are ready, but its target's success is gated by final success of every upstream target whose early output it consumed. Dependencies not represented by an actual Artifact input, including ordering and test dependencies, remain final-success barriers. Every output not published early remains unresolved until final successful collection; producer failure fails those unresolved waits rather than leaving them pending indefinitely. Sharing of an attempt and its early Artifact bindings follows the rules for [duplicate Actions](#duplicate-actions-within-the-same-build); completed results are reused under the ordinary Action-key rules. Scheduling, capacity, fairness, and failure handling remain unchanged except for the readiness and no-retry rules below. See [design: early outputs](../../design/execution/early-outputs.md) for the execution forms.
+An early output changes only when its consumers can start:
+
+- A dependent Action may start as soon as all of its actual Artifact inputs are ready.
+- A target succeeds only after every upstream target whose early output it consumed has succeeded.
+- Dependencies that are not Artifact inputs, such as ordering and test dependencies, still wait for final success.
+- Materialization, success reporting of the producer, Provider evaluation that depends on generated content, dynamic expansion, and test admission also wait for the final result.
+- An output that was not published early is resolved on final successful collection. If the producer fails, everything waiting for its unresolved outputs fails instead of waiting forever.
+
+An attempt and its early Artifacts are shared under the rules for [duplicate Actions](#duplicate-actions-within-the-same-build). Scheduling, capacity, fairness, and failure handling are otherwise unchanged. For the execution forms, see [design: early outputs](../../design/execution/early-outputs.md).
 
 ## Duplicate Actions within the same build
 
-Within one build, requests for the same Action key share a successfully completed result under the ordinary Action-key rules. A queued or running attempt is also shared when multiple targets request the same Action (for example, acquisition of the same toolchain), but only when that attempt satisfies every sharing request's execution requirements and every sharing request has the same [timeout](action-semantics.md#timeout). Before worker selection this is determined from the requirements the attempt will use; after selection, the selected execution environment must satisfy them.
+Within one build, requests for the same Action key share a successful result under the ordinary Action-key rules.
 
-- A later request whose requirements are not satisfied by an existing attempt, or whose timeout differs from that attempt's, does not inherit that attempt or its early events merely because the Action keys match. It requires a separate eligible attempt, so completion of the build's requests can involve multiple attempts with the same Action key but different execution requirements or timeouts. Once an attempt has successfully completed, result reuse follows the Action key and [cache identity rules](../caching/action-cache-identity.md), not the timeout of that attempt or the capabilities of the worker that happened to execute it.
+A queued or running attempt is also shared (for example, when several targets need the same toolchain), but only when the attempt:
+
+- satisfies every sharing request's execution requirements (judged by the requirements the attempt will use before a worker is selected, and by the selected environment afterwards), and
+- has the same [timeout](action-semantics.md#timeout) as every sharing request.
+
+- A request that cannot share an existing attempt gets its own, and does not inherit the other attempt or its early events. One build can therefore run several attempts with the same Action key. Once one has succeeded, its result is reused by Action key ([cache identity](../caching/action-cache-identity.md)), whatever its timeout or worker was.
 - If a shared execution fails, the same failure is returned to the requests sharing that attempt. Since failures are [not cached](../caching/action-cache-identity.md), they are run again in the next build.
 - Duplicates across multiple clients or builds are not deduplicated ([abnormal cases](#abnormal-cases)).
 
@@ -70,7 +83,11 @@ Within one build, requests for the same Action key share a successfully complete
 
 A broker and its workers can be shared by several clients at the same time, for example the build tools of the members of a team and CI runners. The clients do not coordinate with each other; what keeps them from harming one another is the broker, with a limit on the client side as a safeguard.
 
-**What a client is.** A client is a **connection (or equivalent isolated broker-session boundary) that belongs to one build invocation**. It is not the person, the machine, a resident engine process, or the credentials behind it. When a resident engine or local pool serves multiple concurrent builds, each build keeps its own broker-client boundary, in-flight accounting, cancellation, and fair share ([resident engine](../planning/resident-engine.md)). This is deliberate: CI runners often use one identity and run many builds in parallel, and each of those builds is expected to make steady progress, so each run is given its own share; a person who starts two builds likewise gets two shares. Authentication ([broker protocol](../distribution/broker-protocol.md)) decides who may use the broker, and does not change the unit of fairness.
+**What a client is.** A client is one **broker session (a connection or equivalent) of one build invocation**. It is not a person, a machine, a resident engine, or a credential.
+
+- Each concurrent build has its own session, in-flight accounting, cancellation, and fair share, even when a [resident engine](../planning/resident-engine.md) or local pool serves several.
+- This is deliberate: CI runners often run many builds under one identity, and each should make steady progress. A person who starts two builds likewise gets two shares.
+- [Authentication](../distribution/broker-protocol.md) decides who may use the broker and does not change the unit of fairness.
 
 **Fairness at the broker.**
 
@@ -85,22 +102,37 @@ A broker and its workers can be shared by several clients at the same time, for 
 **Limits on the number of jobs in flight.**
 
 - The broker has a limit on the jobs that one client may have in flight (submitted and not finished), and tells the client the limit when it connects. A submission beyond the limit is refused with an error that names the limit; it is not queued silently. The limit bounds the work that the broker keeps for one client.
-- The build tool also limits the jobs it has in flight, with a value of its own that has a default and can be set in the [settings](../build-sources/settings.md) and for a single run. It never exceeds the limit that the broker told it: the effective limit is the lower of the two. A ready Action beyond the effective limit waits in the build tool and is submitted, in the order in which it became ready, when a job finishes. An Action that is waiting for its dependencies is not submitted, so the limit cannot stall a build.
+- The build tool also has its own limit on jobs in flight. It has a default and can be set in the [settings](../build-sources/settings.md) or for a single run. The effective limit is the lower of this and the broker's.
+  - A ready Action beyond the limit waits in the build tool and is submitted, in the order it became ready, when a job finishes.
+  - An Action waiting for its dependencies is not submitted, so the limit cannot stall a build.
 - Neither limit is a setting of what a build produces: they do not enter an Action key and do not change a result.
 - The limits are safeguards, not the mechanism of fairness: fairness is guaranteed by the broker whatever the clients do (a client with no limit, or with a large one, cannot take more than its share while others wait).
 - An attempt that several targets share within a build ([duplicate Actions](#duplicate-actions-within-the-same-build)) counts once.
 
-**Showing why something waits.** "Slow for no visible reason" is a defect of its own. The broker tells the client, for a job that is waiting, what it knows that explains the wait: the number of compatible registered workers and how many of them are busy, the number of jobs waiting for compatible environments, how many other clients have such jobs waiting, and any available information about the order in which the job will be served. Because jobs can have different compatible worker sets, a reported ordering position applies to a particular execution environment or is identified as an estimate rather than a single global position. If no compatible worker is registered, the explanation identifies the unsatisfied execution requirements. The build tool shows this for the Actions that are waiting, and says so when the reason is its own limit (the Action is held back by the in-flight limit, and which limit). The information is shown as far as it is known: a broker that cannot tell some of it does not stop the build tool from showing the rest. How often it is refreshed, and its form, are [design](../../design/execution/cli.md) matters; it must not flood the output.
+**Showing why something waits.** "Slow for no visible reason" is a defect of its own. For a waiting job, the broker tells the client what it knows that explains the wait:
+
+- the number of compatible registered workers and how many are busy;
+- the number of jobs waiting for compatible environments, and how many other clients have such jobs;
+- where known, the order in which the job will be served. Jobs can have different compatible workers, so a position applies to one execution environment or is marked as an estimate;
+- if no compatible worker is registered, which execution requirements are not met.
+
+The build tool shows this for waiting Actions. It also says when its own side holds an Action back, and which in-flight limit does so. What a broker cannot tell does not stop the rest from being shown. The output must not flood; its form and refresh interval are [design](../../design/execution/cli.md) matters.
 
 ## Abnormal cases
 
 Actions are hermetic, outputs remain only inside the worker's sandbox, and publication to the cache is only on success and first write wins ([Action Cache](../caching/action-cache-identity.md)). Therefore, running an Action again does not change the meaning of the result. On this premise, the following is defined.
 
-- **Loss of a worker before visible early publication**: If no [early output](#artifact-readiness-action-completion-and-final-outcomes) has become visible and a worker is lost while executing an Action (the connection is cut, or the lease described below expires), that Action is **run again** on another worker. The attempts, including the first execution, are **at most 3**. If it is lost all three times, it is a failure and is returned as an error that includes the number of attempts. An early event is visible only once its complete immutable representation is retrievable by consumers and accepted by the build tool.
+- **Loss of a worker before visible early publication**: If a worker is lost while executing an Action (the connection is cut, or the lease below expires) and no [early output](#artifact-readiness-action-completion-and-final-outcomes) has become visible, the Action is **run again** on another worker.
+  - There are **at most 3 attempts**, including the first. If all are lost, the Action fails with an error that says how many attempts were made.
+  - An early event is visible only once consumers can retrieve its complete immutable content and the build tool has accepted it.
 - **Loss of a worker after visible early publication**: Once an early event is visible, loss of that producer is a terminal failure of the logical Action and is not retried. A replacement attempt could produce another digest for a path whose first immutable digest has already selected dependent executions. Dependent Actions whose input snapshot is immutable keep the ordinary worker-loss retry rule. Published objects are not regarded as proof of producer success.
 - **What is not retried**: A failure of the Action itself (non-zero exit status, timeout, missing declared outputs, or changed early bytes) is the **result** of the Action and is not retried. An error in the worker's processing, such as a missing input object or an unreadable Action object, is also returned as an error of that job and is not retried (because the cause is not necessarily fixed by another worker).
-- **lease**: The grace period from handing a job to a worker until the result is returned is the Action's timeout plus 30 seconds. A worker that does not return a result after this is treated as lost (the connection is closed). An early event neither renews this lease nor releases the job's in-flight capacity; it precedes, rather than replaces, the final result. The lease is control information included in the request to the broker, and the broker does not interpret the contents of the Action.
-- **Interruption by the user / termination of the build tool**: When the connection between the build tool and the broker is closed, the worker stops the running Action and its recursive descendants following [Action process containment](action-semantics.md#action-process-containment) ([interruption by the user](build-results.md#interruption-by-the-user)). The result of a stopped Action is discarded. After terminal cancellation or timeout is observed, no further early event is accepted. Previously accepted immutable snapshots are not rolled back; their retention follows [in-flight use of early Artifacts](../storage/retention-and-gc.md#in-flight-use-of-early-artifacts). Worker loss leaves containment recovery to an owner independent of that worker.
+- **lease**: A worker must return the result within the Action's timeout plus 30 seconds of being handed the job. Otherwise it is treated as lost and its connection is closed.
+  - An early event does not renew the lease or release the job's in-flight capacity.
+  - The lease is control information in the request to the broker, which does not interpret the Action.
+- **Interruption by the user / termination of the build tool**: When the connection between the build tool and the broker closes, the worker stops the running Action and all its descendants ([process containment](action-semantics.md#action-process-containment), [interruption by the user](build-results.md#interruption-by-the-user)) and discards the result.
+  - No early event is accepted after cancellation or timeout is observed. Snapshots accepted earlier are not rolled back, and are kept as long as [in-flight use](../storage/retention-and-gc.md#in-flight-use-of-early-artifacts) requires.
+  - If the worker is lost, something independent of it cleans up its processes.
 - **fail-fast**: After a failure, new Actions are not started. Actions that are already running are waited for until completion.
 - Duplicates of the same Action across multiple clients or builds (dedup) are not handled. Within the same build, requests for the same Action [share an attempt as long as it satisfies their execution requirements and their timeouts are the same](#duplicate-actions-within-the-same-build).
 

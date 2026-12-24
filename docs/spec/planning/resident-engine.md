@@ -20,19 +20,29 @@ A **resident engine** accepts sessions from the CLI and retains reusable state a
 - other derived plan-side state whose dependencies are explicit; and
 - references to local execution capacity managed under [local execution](../execution/local-execution.md).
 
-None of these is a new kind of cache with weaker identity rules. The [compile cache](../caching/compile-cache.md), [discovery cache](../caching/discovery-cache.md), [instantiation cache](../caching/instantiation-cache.md), and [graph-validation](graph-validation.md) requirements apply independently of whether their state resides in memory or a persistent plan cache. A retained value is reused only under the identity and read-set rules of its existing cache. A different source snapshot or effective configuration does not itself prohibit reuse when every input required by those rules is valid for the later session; conversely, an in-memory representation must not omit any required input. Changes outside the applicable identity and dependency read set do not invalidate the entry.
+None of these is a new kind of cache with weaker rules. The rules of the [compile cache](../caching/compile-cache.md), [discovery cache](../caching/discovery-cache.md), [instantiation cache](../caching/instantiation-cache.md), and [graph validation](graph-validation.md) apply whether the state is in memory or persistent:
 
-Retaining a graph representation does not imply that it can replace evaluation, freezing, or validation for the current session. A retained graph fragment or validation result can do so only at a boundary with a complete identity and dependency read set. Reusing it does not transfer a session's mutable frozen graph or permit later expansion or validation to modify shared retained state. A retained graph-validation result must include every source-tree observation on which it depends: source/output collisions, nested-package boundaries, directory membership and ancestry, and case- or Unicode-fold path checks, including sources not declared as Action inputs. Target-instantiation read sets alone do not establish graph validity. If any required graph validation identity or observation is missing or cannot be validated, that validation is rerun.
+- A retained value is reused only under the identity and read-set rules of its cache. In-memory representations must not leave out any required input.
+- A different source snapshot or configuration does not by itself prevent reuse, and changes outside the identity and read set do not invalidate an entry.
+
+A retained graph does not replace evaluation, freezing, or validation in the current session, except where it has a complete identity and dependency read set. Even then, a session's frozen graph is not handed to another, and later expansion or validation does not modify shared retained state.
+
+A retained graph-validation result must record every source-tree observation it depends on, including undeclared sources: source/output collisions, nested-package boundaries, directory membership and ancestry, and case / Unicode-fold path checks. Target-instantiation read sets alone do not show that a graph is valid. If anything required is missing or cannot be checked, validation runs again.
 
 Volatile retained state belongs to its engine, while snapshots, credentials, cancellation, and results remain session-scoped. Ownership, concurrent use, and reclamation of persistent stores remain governed by [retention and GC](../storage/retention-and-gc.md); introducing an engine does not assign itself exclusive ownership of a shared store or establish a new cache root.
 
-In-memory state and JIT code are disposable optimizations. There must be a supported non-resident execution path, selectable by the user, which does not reuse state left by a resident engine. That path supports CI, diagnosis, recovery, and performance comparison. It may use ordinary persistent caches under their normal rules, but it must not depend on a daemon, filesystem watcher, or process-local state retained from an earlier build's engine or workers. Running it must be possible after all resident state has been lost, without changing build semantics or expected results.
+In-memory state and JIT code are disposable optimizations. The user can select a **non-resident path** that uses no state left by a resident engine, for CI, diagnosis, recovery, and performance comparison. It may use ordinary persistent caches, but depends on no daemon, watcher, or process state from earlier builds. It works after all resident state is lost, with the same build semantics and results.
 
 ## Transparent use and compatibility
 
 For ordinary interactive use, the CLI finds or starts a compatible resident engine without asking the user to manage it separately. An unavailable engine must produce an actionable error, not leave the invocation waiting indefinitely. It must not silently change repository, build version, configuration, execution backend, or trust domain in order to find a running process.
 
-An engine belongs to one source checkout and one local security owner. A **source checkout** is one repository worktree whose root is the [repository root used by query resolution](query-resolution.md#repository-root-and-labels). Linked worktrees and separate clones are distinct source checkouts even when they share a Git repository, revision, or repository name. Source-derived resident evaluation state is scoped to one worktree; persistent caches can still be shared under their own identity and storage rules. A pathname, repository name, revision, or stale service record alone does not establish checkout identity. Moving or replacing a checkout must not attach a session to resident state for unrelated source content. The identity used for reuse accounts for at least:
+An engine belongs to one source checkout and one local security owner. A **source checkout** is one repository worktree, rooted at the [repository root](query-resolution.md#repository-root-and-labels).
+
+- Linked worktrees and separate clones are different checkouts, even with the same repository, revision, or name. Resident evaluation state belongs to one worktree; persistent caches can still be shared under their own rules.
+- A pathname, repository name, revision, or stale service record alone does not identify a checkout. Moving or replacing a checkout must not attach a session to state of unrelated content.
+
+The identity used for reuse accounts for at least:
 
 - the source checkout, independently of which revision or snapshot an individual build selects;
 - the repository-selected cantor-build version, including its associated UCM version;
@@ -44,7 +54,12 @@ A per-build configuration or credential is not made process-global by sending it
 
 An incompatible CLI or retained value is not used speculatively. A version or compatibility mismatch results in a separate compatible service, an explicit refusal, or safe replacement of an unused incompatible service. Replacement does not silently interrupt an active build. Engine and protocol compatibility does not weaken the repository's [version pin](../build-sources/settings.md#pinning-the-cantor-build-version), the plan-cache key requirements in [caching](../caching/spec.md#plan-side-caches-and-the-cantor-build-version), or [runtime compatibility](../distribution/runtime-compatibility.md).
 
-Compatibility, ownership, and authorization are checked when an engine, broker, or worker is initially acquired and whenever a service or process is replaced. An endpoint, PID, connection, or metadata record continuing to exist does not alone establish process identity. A responsive but unexpectedly replaced or reconfigured process is not assumed to own the old process's state or sessions. An incompatible replacement is rejected; a failure of a process already serving a session follows the ordinary session, broker, or worker failure rules. Recovery based on stale metadata must not terminate or commandeer an unrelated replacement process.
+Compatibility, ownership, and authorization are checked when an engine, broker, or worker is acquired, and again when a process is replaced:
+
+- A surviving endpoint, PID, connection, or metadata record does not prove process identity.
+- A replaced or reconfigured process is not assumed to own the old process's state or sessions, and an incompatible one is rejected.
+- A failing process that serves a session follows the ordinary failure rules.
+- Recovery from stale metadata must not terminate or take over an unrelated process.
 
 A working CLI remains usable if it finds stale service metadata or a process that no longer responds. Such a process is not treated as a valid engine, and any replacement is distinguished from its old build sessions.
 
@@ -54,7 +69,7 @@ Each build uses one source snapshot as defined in [Source Artifacts](../artifact
 
 Every source / config observation on which a session relies, including an observation used to validate retained evaluation or graph-validation state, is included in that session's source-snapshot bookkeeping. Such an observation is subject to the same start-to-end edit detection as a freshly performed read. If a recorded dependency differs at the end, the build fails with the ordinary instruction to build again rather than hiding the edit behind an immutable retained graph.
 
-Reuse follows the existing dependency identity and read-set rules. In particular, a retained target-instantiation result is not used merely because there is no filesystem notification: the file-content digests, directory-enumeration results, and absent paths in its [read set](../caching/instantiation-cache.md) must match the current build's snapshot or the entry is conservatively invalidated. The same applies to each dependency of a retained graph-validation result. Validation remains limited to dependencies needed for the retained result and query and does not require scanning the whole repository.
+Reuse follows the existing identity and read-set rules. The absence of a filesystem notification is not enough: the file digests, directory listings, and absent paths of the [read set](../caching/instantiation-cache.md) must match the current snapshot, or the entry is invalidated. The same holds for each dependency of a retained graph-validation result. Only those dependencies are checked; the whole repository is not scanned.
 
 Filesystem watching may be used to:
 
@@ -64,7 +79,11 @@ Filesystem watching may be used to:
 
 Watching may trigger, prioritize, or narrow validation, but watch coverage or the absence of notification alone never establishes that a retained entry matches the current snapshot. It does not replace the dependency observations required by the applicable cache spec. Any uncertainty about observation coverage requires ordinary read-set validation or conservative invalidation. No resident-engine-specific alternative weakens the reuse conditions of the discovery, instantiation, or graph-validation requirements.
 
-A watch-based observation is useful only when the engine can establish its ordering against a baseline snapshot / read-set observation, leaving no unobserved interval in which a dependency could change. Coverage must remain valid through the later source observation. Changes before the baseline, watched-root replacement, rename or replacement of files and directories, directory-listing and absent-path changes, unreadable paths, and unsupported or failed watches must be accounted for. Overflow, loss, disconnection, unavailable reliable metadata or content, and other uncertainty end the affected observation guarantee; if the affected coverage cannot be bounded, all watch-derived guarantees for the checkout are invalidated. Direct read-set validation can still reuse entries or establish a new baseline. An event, timestamp, or metadata comparison alone does not prove content unchanged.
+A watch-based observation counts only if it is ordered against a baseline observation with no gap in which a dependency could change, and coverage lasts through the later observation.
+
+- Watching must account for changes before the baseline, replacement of the watched root, renames and replacements, listing and absent-path changes, unreadable paths, and unsupported or failed watches.
+- Overflow, loss, disconnection, unreliable metadata, or any other uncertainty ends the guarantee for the affected paths, or for the whole checkout if they cannot be bounded. Entries can still be reused by checking the read set directly.
+- An event, timestamp, or metadata comparison alone never proves that content is unchanged.
 
 Background preparation does not broaden a query or eagerly evaluate the whole repository. It follows previously established dependency read sets and is marked as derived from a particular source state; a later build cannot accept it without its normal validation. It must not make an older build observe later source content, launch user build Actions outside an explicitly authorized build session, or publish a speculative plan result as a completed build result.
 
@@ -76,7 +95,12 @@ Interrupting or disconnecting one CLI requests cancellation of that build only. 
 
 Memory, retained graph state, watches, local workers, and background preparation are bounded by policy. Limits affecting scheduling and exchange of external artifacts are not silently transformed into changes to Action identity or expected build results. Policies may evict or stop unused resources, with an explicit distinction between stopping idle resources and cancelling active work.
 
-An engine entering graceful retirement stops accepting new sessions, and a pool entering retirement stops admitting new work to the capacity being retired. Existing sessions either reach a terminal state or retirement reports that active work prevents completion without ending them unexpectedly. A user-requested forced discard of resident state and termination of managed local processes is separately supported. Forced discard reports and cancels the affected sessions and their queued or running Actions under scheduling and process-containment rules before discarding their owners. It must not leave untracked background work; preserving active work requires graceful retirement. An explicit retirement or discard must affect only the addressed compatible service and its owned local processes; it must not terminate unrelated builds, independent worktrees, or shared processes belonging to other security owners.
+Stopping is either graceful or forced:
+
+- **Graceful retirement**: the engine accepts no new sessions, and a retiring pool admits no new work. Active sessions finish, or retirement reports that they prevent completion.
+- **Forced discard** (requested by the user): affected sessions and their queued or running Actions are cancelled and reported before their owners are discarded, leaving no untracked background work.
+
+Both affect only the addressed service and its own processes, never unrelated builds, other worktrees, or processes of other security owners.
 
 There is no required fixed idle timeout. Idle retention and eviction values are operational policy, not cache identity, and an expired service must be restartable using the normal cold path.
 
@@ -94,7 +118,11 @@ Action workers retain the same isolation as non-resident workers. They do not ga
 
 ## Failure, replacement, and cold-path behavior
 
-Failure of a resident engine fails or interrupts its affected build sessions with a reportable error. If a broker or local pool survives, the affected isolated broker-session boundaries and their queued or running work are terminated or cancelled so that work cannot continue orphaned under a lost owner. A new CLI invocation may establish a new engine, but a session must not silently continue as another session or report success from unverified partial state after an engine replacement. Completed, validated cache entries remain reusable under their ordinary identities; partial evaluation and incomplete results are not promoted to successful cache entries merely because an engine survives or restarts.
+When a resident engine fails, its build sessions fail with a reportable error.
+
+- Work left on a surviving broker or pool is cancelled, so that nothing runs without an owner.
+- A new invocation may start a new engine, but no session silently continues as another or reports success from partial state.
+- Completed, validated cache entries stay reusable. Partial or incomplete results never become cache entries.
 
 An unresponsive or stale service is not left indefinitely as the preferred target for new sessions. It can be rejected or retired without waiting for its evaluation state to become authoritative. Recovery may discard any in-memory state, local worker state, and watches. It does not delete shared content-addressed data solely to recover, nor change remote execution into local execution.
 
