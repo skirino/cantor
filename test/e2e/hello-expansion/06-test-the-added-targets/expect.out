@@ -1,0 +1,6 @@
+[frontend] compiled gen/BUILD.u
+[cached]  //gen:list
+[cached]  //gen:item-one
+[cached]  //gen:item-two
+[passed]  //gen:item-one
+[passed]  //gen:item-two

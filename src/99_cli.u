@@ -208,6 +208,24 @@ cantor.internal.cli.context opts =
       None -> cantor.internal.broker.defaultInFlight
   cantor.internal.cli.Context.Context repo package (cantor.Configuration.Configuration platform envSettings) mode frontend mainRoot broker maxInFlight
 
+-- The targets of a graph that the patterns select; `packages` of each pattern were found before.
+cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
+cantor.internal.cli.matching targets patternPackages =
+  matchOne = cases (_, packages) ->
+    List.sortBy cantor.internal.label.text (List.filter (l -> List.contains (cantor.internal.label.package l) packages) (List.map cantor.internal.target.label (Map.values targets)))
+  List.flatMap matchOne patternPackages
+
+cantor.internal.cli.requireMatches : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] ->{Exception} ()
+cantor.internal.cli.requireMatches targets patternPackages =
+  List.foreach (p -> if List.isEmpty (cantor.internal.cli.matching targets [p]) then cantor.internal.failUser "a pattern matches no target" else ()) patternPackages
+
+-- The expansion points whose targets the patterns select: those of the matched packages. A label given
+-- as an argument never needs one: what an expansion adds is selected through patterns only.
+cantor.internal.cli.matchedExpansions : [cantor.Expansion] -> [(cantor.internal.Pattern, [Text])] -> [cantor.Expansion]
+cantor.internal.cli.matchedExpansions expansions patternPackages =
+  packages = List.flatMap at2 patternPackages
+  List.filter (e -> List.contains (cantor.internal.label.package (cantor.Expansion.anchor e)) packages) expansions
+
 cantor.internal.cli.prepare : [Text] ->{IO, Exception} cantor.internal.cli.Session
 cantor.internal.cli.prepare args =
   opts = cantor.internal.cli.parseOptions args
@@ -228,12 +246,20 @@ cantor.internal.cli.prepare args =
     (targets, expansions, frontendStatuses) =
       cantor.internal.frontend.loadPackages (cantor.internal.cli.Context.frontend ctx) (cantor.internal.Store.local mainRoot) repo (cantor.internal.cli.Context.configuration ctx)
         (List.map cantor.internal.label.package explicit ++ List.flatMap at2 patternPackages)
-    matchOne = cases (_, packages) ->
-      found = List.sortBy cantor.internal.label.text (List.filter (l -> List.contains (cantor.internal.label.package l) packages) (List.map cantor.internal.target.label (Map.values targets)))
-      if List.isEmpty found then cantor.internal.failUser "a pattern matches no target" else found
-    matched = List.flatMap matchOne patternPackages
-    labels = List.distinct (explicit ++ matched)
     List.foreach (s -> printLine (cantor.internal.cli.frontendLine s)) frontendStatuses
+    List.foreach (label ->
+      if Map.contains (cantor.internal.label.text label) targets then ()
+      else
+        hint =
+          if List.any (e -> cantor.internal.label.package (cantor.Expansion.anchor e) == cantor.internal.label.package label) expansions then
+            " (a target that an expansion adds can only be selected through a pattern, such as //" ++ cantor.internal.label.package label ++ ":all)"
+          else ""
+        cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label ++ hint)) explicit
+    -- a pattern over a package with expansion points is judged after they are evaluated
+    expanding = List.map (e -> cantor.internal.label.package (cantor.Expansion.anchor e)) expansions
+    cantor.internal.cli.requireMatches targets (List.filter (cases (_, packages) -> not (List.any (p -> List.contains p expanding) packages)) patternPackages)
+    matched = cantor.internal.cli.matching targets patternPackages
+    labels = List.distinct (explicit ++ matched)
     observed = cantor.internal.frontend.Config.observed (cantor.internal.cli.Context.frontend ctx)
     (storeRoot, cleanup) = match mode with
       engine.CacheMode.Off ->
@@ -379,13 +405,37 @@ cantor.internal.cli.withLocalPool session f =
     Left e -> Exception.raise e
     Right r -> r
 
--- Builds the closure of the labels. Raises the first failure unless keepGoing.
-cantor.internal.cli.buildAll : cantor.internal.cli.Session ->{IO, Exception} (engine.Report, Map Text cantor.TargetSpec)
-cantor.internal.cli.buildAll session =
-  progress l s = printLine (cantor.internal.cli.statusLine l s)
+-- Builds the closure of the selected targets, after evaluating the expansions that the patterns need.
+-- `keep` says which of the targets that a pattern matched are wanted (tests only, for `test`).
+-- Returns the report, the graph, the selected labels and those of them that a pattern matched. Raises the
+-- first failure unless keepGoing.
+cantor.internal.cli.buildSelected :
+  cantor.internal.cli.Session
+  -> (Map Text cantor.TargetSpec -> cantor.Label ->{Exception} Boolean)
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  ->{IO, Exception} (engine.Report, Map Text cantor.TargetSpec, [cantor.Label], [cantor.Label])
+cantor.internal.cli.buildSelected session keep run =
+  config = cantor.internal.cli.Session.config session
+  sourceReads = cantor.internal.cli.Session.sourceReads session
   keepGoing = cantor.internal.cli.Options.keepGoing (cantor.internal.cli.Session.options session)
-  build run = engine.buildExpandingRecording (cantor.internal.cli.Session.sourceReads session) (cantor.internal.cli.Session.evaluate session) (cantor.internal.cli.Session.config session) run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress (cantor.internal.cli.Session.labels session)
-  cantor.internal.cli.withPool session build
+  progress l s = printLine (cantor.internal.cli.statusLine l s)
+  static = cantor.internal.cli.Session.targets session
+  patterns = cantor.internal.cli.Session.patterns session
+  expansions = cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) patterns
+  (targets, reported) =
+    if List.isEmpty expansions then (static, [])
+    else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
+  cantor.internal.cli.requireMatches targets patterns
+  matched = List.filter (keep targets) (cantor.internal.cli.matching targets patterns)
+  given = List.filter (l -> not (List.contains (cantor.internal.label.text l) (List.map cantor.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
+  labels = List.distinct (given ++ matched)
+  quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
+  report = engine.buildRecording sourceReads config run targets keepGoing quiet labels
+  (report, targets, labels, matched)
+
+cantor.internal.cli.buildAll : cantor.internal.cli.Session ->{IO, Exception} (engine.Report, Map Text cantor.TargetSpec, [cantor.Label], [cantor.Label])
+cantor.internal.cli.buildAll session =
+  cantor.internal.cli.withPool session (cantor.internal.cli.buildSelected session (_ _ -> true))
 
 cantor.internal.cli.failuresOf : engine.Report -> [Text]
 cantor.internal.cli.failuresOf = cases engine.Report.Report statuses _ _ ->
@@ -430,7 +480,7 @@ cantor.internal.cli.reportDigests targets report built =
 
 cantor.internal.cli.runBuild : cantor.internal.cli.Session ->{IO, Exception} Nat
 cantor.internal.cli.runBuild session =
-  (report, targets) = cantor.internal.cli.buildAll session
+  (report, targets, selected, _) = cantor.internal.cli.buildAll session
   config = cantor.internal.cli.Session.config session
   store = cantor.internal.cli.Session.store session
   (statuses, results) = match report with
@@ -443,7 +493,7 @@ cantor.internal.cli.runBuild session =
   logOf l = match Map.get (cantor.internal.label.text l) results with
     Some r -> engine.resultLog store r
     None -> ""
-  built = List.filter isBuilt (cantor.internal.cli.Session.labels session)
+  built = List.filter isBuilt selected
   if cantor.internal.cli.Options.digestOnly (cantor.internal.cli.Session.options session) then
     cantor.internal.cli.reportDigests targets report built
   else
@@ -485,23 +535,20 @@ cantor.internal.cli.runTest session =
   store = cantor.internal.cli.Session.store session
   staticTargets = cantor.internal.cli.Session.targets session
   if cantor.internal.cli.Options.digestOnly (cantor.internal.cli.Session.options session) then cantor.internal.failUser "--digest-only applies to build only" else ()
-  matchedKeys = List.map cantor.internal.label.text (cantor.internal.cli.Session.matched session)
-  -- a pattern selects the tests among the targets it matches; an explicit label must be a test
-  keep l = not (List.contains (cantor.internal.label.text l) matchedKeys) || (match Map.get (cantor.internal.label.text l) staticTargets with
-    Some t -> Optional.isSome (cantor.internal.target.test t)
-    None -> true)
-  labels = List.filter keep (cantor.internal.cli.Session.labels session)
-  progress l s = printLine (cantor.internal.cli.statusLine l s)
-  keepGoing = cantor.internal.cli.Options.keepGoing (cantor.internal.cli.Session.options session)
-  -- fail before building anything when every label is already known and one is not a test
-  if List.all (l -> Map.contains (cantor.internal.label.text l) staticTargets) labels then engine.requireTests staticTargets labels else ()
+  explicit = List.filter (l -> not (List.contains (cantor.internal.label.text l) (List.map cantor.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
+  -- fail before building anything when a label given as an argument is not a test
+  engine.requireTests staticTargets explicit
   buildAndTest run =
-    sourceReads = cantor.internal.cli.Session.sourceReads session
-    (report, targets) = engine.buildExpandingRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress labels
-    engine.requireTests targets labels
+    -- a pattern selects the tests among the targets it matches; a label given as an argument must be a test
+    isTest targets l = match Map.get (cantor.internal.label.text l) targets with
+      Some t -> Optional.isSome (cantor.internal.target.test t)
+      None -> true
+    (report, targets, tests, _) = cantor.internal.cli.buildSelected session isTest run
+    engine.requireTests targets tests
     ignoreEarly _ = ()
     runFinal action = run action ignoreEarly
-    tested = engine.runTestsRecording sourceReads config runFinal targets report labels
+    sourceReads = cantor.internal.cli.Session.sourceReads session
+    tested = engine.runTestsRecording sourceReads config runFinal targets report tests
     match engine.sourceChanged config (TVar.readIO sourceReads) with
       Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
       None -> ()
