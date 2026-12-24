@@ -59,7 +59,7 @@ A rule can read the configuration and change the contents of an Action (command,
 
 - The user can select the configuration by explicitly specifying the target platform in the `build` / `test` invocation. For example, a macOS arm64 build tool can build for Linux x86_64.
 - If nothing is specified, the default is the configuration targeting the build tool's own platform. Therefore the configuration of one build is determined as one, not implicitly, regardless of whether it is specified.
-- If the specified platform is not a supported platform, or there is no worker that can run Actions of that platform, it is an error.
+- If the specified platform is not a supported platform, it is an error. If an Action has to run and no worker can be obtained for it, that is an error under the rules of [waiting for workers](scheduling.md#waiting-for-workers) and [provisioning](worker-scaling.md#provisioning-drain-and-scale-to-zero). A build that has no Action to run needs no worker.
 - Initially, no mechanism (such as `select`) is provided to vary target definitions per platform. The same target definition is used in any configuration. A rule can change the contents of an Action according to the configuration's target platform.
 - The concrete spelling of the specification is decided in the [design](../../design/README.md).
 
