@@ -303,6 +303,15 @@ cantor.internal.discovery.reads repo package tool = cases (files, directories, m
   insideTool = if Text.startsWith "/" tool then [] else [fileRead tool]
   List.map fileRead (List.distinct ([cantor.internal.discovery.declPath package] ++ files ++ missing)) ++ insideTool ++ List.map dirRead (List.distinct directories)
 
+-- The cantor-build version is part of the key, like of the other plan-side caches: another version may
+-- read the same output differently.
+cantor.internal.discovery.cacheKey : Text -> Text -> cantor.Digest -> [Text] -> Text -> cantor.Digest
+cantor.internal.discovery.cacheKey version package toolDigest command platform =
+  cantor.internal.Digest.ofBytes
+    (cantor.internal.canon.text "cantor-discovery-key" Bytes.++ cantor.internal.canon.text version Bytes.++ cantor.internal.canon.text package
+      Bytes.++ cantor.internal.canon.digest toolDigest Bytes.++ cantor.internal.canon.list cantor.internal.canon.text command
+      Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat cantor.internal.discovery.protocolVersion)
+
 -- Some (targets, providers, true if from the cache) when the package has a DISCOVER.json.
 -- `observe` is given what was read of the source tree, also for a result that is reused.
 cantor.internal.discovery.load : ([cantor.internal.build.Read] ->{IO} ()) -> cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} Optional ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], Boolean)
@@ -322,10 +331,7 @@ cantor.internal.discovery.load observe store repo package configuration =
         Some (d, _) -> d
         None -> cantor.fail ("the discovery tool does not exist: " ++ tool)
     platform = cantor.Configuration.platform configuration
-    keyBytes =
-      cantor.internal.canon.text "cantor-discovery-key" Bytes.++ cantor.internal.canon.text package Bytes.++ cantor.internal.canon.digest toolDigest
-        Bytes.++ cantor.internal.canon.list cantor.internal.canon.text command Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat cantor.internal.discovery.protocolVersion
-    key = cantor.internal.Digest.ofBytes keyBytes
+    key = cantor.internal.discovery.cacheKey cantor.internal.version package toolDigest command platform
     path = cantor.internal.Store.root store ++ "/plan-cache/discovery/" ++ cantor.internal.Digest.toHex key
     tryCached = do
       if not (FilePath.exists (FilePath path)) then None

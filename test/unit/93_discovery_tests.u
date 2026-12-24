@@ -7,6 +7,7 @@ cantor.tests.discovery = do
   simple = "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}]}"
   doc version targets reads = "{\"protocol_version\": " ++ version ++ ", \"targets\": [" ++ Text.join "," targets ++ "], \"read_set\": " ++ reads ++ "}"
   noReads = "{}"
+  keyOf version = cantor.internal.Digest.toHex (cantor.internal.discovery.cacheKey version "p" (cantor.internal.Digest.ofBytes (Text.toUtf8 "tool")) ["./d.sh"] "macos-arm64")
   adapt text = catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse text)
   failsWith needle text = match adapt text with
     Left f -> Text.contains needle (cantor.internal.failureText f)
@@ -38,7 +39,8 @@ cantor.tests.discovery = do
       cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> Text.join "," early == "o"
       _ -> false
     _ -> false
-  [ ok "a valid answer becomes TargetSpecs with the dependencies of its inputs" shape
+  [ ok "a discovery result of another cantor-build version has another key" (keyOf "0.1.0" != keyOf "0.2.0" && keyOf "0.1.0" == keyOf "0.1.0")
+  , ok "a valid answer becomes TargetSpecs with the dependencies of its inputs" shape
   , ok "an Action can select the host platform" hostPlatform
   , ok "an early output declaration is preserved" early
   , ok "an early output must be declared" (failsWith "early output o" (doc "1" [target "//p:a" "{\"argv\": [\"x\"], \"outputs\": [{\"path\": \"z\", \"form\": \"file\"}], \"early_outputs\": [\"o\"]}"] noReads))
