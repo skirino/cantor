@@ -280,7 +280,9 @@ cantor.cli.withPool session f = match cantor.cli.Session.broker session with
 cantor.cli.withExternalBroker : cantor.cli.Session -> Text -> ((cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult) ->{IO, Exception} a) ->{IO, Exception} a
 cantor.cli.withExternalBroker session endpoint f =
   (host, port) = cantor.net.splitEndpoint endpoint
-  connect = do cantor.broker.Client.connectWith host port (cantor.cli.Session.maxInFlight session) cantor.cli.notice 5
+  connect = do
+    cantor.broker.Client.connectResilient cantor.broker.reconnections cantor.broker.reconnectSeconds host port
+      (cantor.cli.Session.maxInFlight session) cantor.cli.notice 5 (cantor.broker.envToken "CANTOR_BROKER_TOKEN")
   match catch connect with
     Left e -> cantor.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.failureText e)
     Right client -> f (cantor.broker.Client.runWithEarly client (cantor.cli.Session.store session))

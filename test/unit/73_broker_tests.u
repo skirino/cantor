@@ -874,3 +874,95 @@ cantor.tests.poolReadiness = do
   , cantor.test.check "an unanswered readiness query reaches its failure bound" (not slowReady && TVar.readIO slowQueries == 1)
   , cantor.test.check "a missing welcome reaches the same failure bound" (not welcomeReady && TVar.readIO welcomeAccepted)
   ]
+
+-- A replaced broker, played by the test: it takes three jobs, answers one, lets another publish early and
+-- drops the connection. The next session must be asked for the unanswered job only.
+cantor.tests.brokerReplacement : '{IO, Exception} [Result]
+cantor.tests.brokerReplacement = do
+  withStore cases store ->
+    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    port = Nat.toText portNumber
+    readSubmit socket = match cantor.net.readFrame socket with
+      Some msg ->
+        (_, r0) = cantor.codec.readText msg
+        (id, r1) = cantor.codec.readNat r0
+        (_, r2) = cantor.codec.readText r1
+        (_, r3) = cantor.codec.readNat r2
+        (request, _) = cantor.codec.readBytes r3
+        (id, Text.fromUtf8 request)
+      None -> cantor.fail "the client closed the connection"
+    accept _ =
+      socket = Socket.accept listening
+      _ = cantor.net.readFrame socket
+      cantor.net.writeFrame socket (cantor.broker.welcome 8)
+      socket
+    resubmitted = Promise.new()
+    workerSessions = TVar.newIO 0
+    _ = IO.concurrent.fork do
+      _ = catch do
+        first = accept ()
+        jobs = List.map (_ -> readSubmit first) [1, 2, 3]
+        answer = cases (id, name) ->
+          if name == "answered" then cantor.net.writeFrame first (cantor.broker.done "result" id (Text.toUtf8 "first"))
+          else if name == "early" then
+            digest = cantor.cas.put store (Text.toUtf8 "metadata")
+            event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "out" digest)
+            cantor.net.writeFrame first (cantor.broker.done "early" id event)
+          else ()
+        List.foreach answer jobs
+        Socket.close first
+        second = accept ()
+        (id, name) = readSubmit second
+        cantor.net.writeFrame second (cantor.broker.done "result" id (Text.toUtf8 "second"))
+        Promise.write_ resubmitted name
+        -- a marker job: had more been resubmitted, it would be read before this one
+        (nextId, nextName) = readSubmit second
+        cantor.net.writeFrame second (cantor.broker.done "result" nextId (Text.toUtf8 nextName))
+        Socket.close second
+        Socket.close (accept ())
+        Socket.close (accept ())
+      ()
+    client = cantor.broker.Client.connectResilient 2 10 "127.0.0.1" port 8 (line -> ()) 5 ""
+    call name =
+      p = Promise.new()
+      _ = IO.concurrent.fork do
+        r = catch do Text.fromUtf8 (cantor.broker.Client.call client "replaced+e" 30 (Text.toUtf8 name))
+        Promise.write_ p (match r with
+          Right response -> Right response
+          Left f -> Left (cantor.failureText f))
+      p
+    answered = call "answered"
+    early = call "early"
+    unanswered = call "unanswered"
+    answeredResult = Promise.read answered
+    earlyResult = Promise.read early
+    unansweredResult = Promise.read unanswered
+    again = Promise.read resubmitted
+    marker = Promise.read (call "marker")
+    -- the broker drops every later session: after the second reconnection the client gives up
+    exhausted = Promise.read (call "never")
+    refused = catch do cantor.broker.Client.call client "replaced+e" 30 (Text.toUtf8 "after")
+
+    -- a worker whose connection is dropped opens a new session
+    (workerListening, workerPortNumber) = cantor.broker.listen "127.0.0.1" "0"
+    _ = IO.concurrent.fork do
+      _ = catch do cantor.worker.stayConnected 2 store "127.0.0.1" (Nat.toText workerPortNumber) "replaced+e" cantor.broker.protocolVersion ""
+      ()
+    session _ =
+      socket = Socket.accept workerListening
+      hello = cantor.net.readFrame socket
+      Socket.close socket
+      Optional.isSome hello
+    twice = session () && session ()
+
+    [ check "a result that was accepted is kept" (answeredResult === Right "first")
+    , check "only the unanswered job is submitted again" (again === "unanswered" && unansweredResult === Right "second" && marker === Right "marker")
+    , check "a job with a visible early output fails instead" (match earlyResult with
+        Left message -> Text.contains "early output" message
+        Right _ -> false)
+    , check "reconnections are bounded" (match exhausted with
+        Left message -> Text.contains "could not be reached" message
+        Right _ -> false)
+    , check "a client that gave up fails later calls at once" (Either.isLeft refused)
+    , check "a worker opens a new session after losing one" twice
+    ]
