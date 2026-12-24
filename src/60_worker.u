@@ -1021,24 +1021,31 @@ cantor.containment.startService storeRoot worker target =
   else ()
 
 -- Only a service that used up the whole bound is replaced (-k), for the next attempt.
-cantor.containment.waitService : Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.waitService storeRoot worker target remaining =
+cantor.containment.waitService : '{IO, Exception} Boolean -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.containment.waitService abandoned storeRoot worker target remaining =
   root = cantor.containment.root storeRoot
   helper = (cantor.containment.executable worker)()
   live = cantor.containment.serviceReady root helper
   if live then ()
+  else if abandoned() then cantor.fail "cantor containment: stopped waiting for the recovery service"
   else if remaining == 0 then
     _ = cantor.containment.launchd ["kickstart", "-k", target]
     cantor.fail "cantor containment: recovery service is not ready; refusing to start an Action"
   else
     if Nat.mod remaining 20 == 0 then cantor.containment.startService storeRoot worker target else ()
     IO.concurrent.sleepMicroseconds 50000
-    cantor.containment.waitService storeRoot worker target (remaining - 1)
+    cantor.containment.waitService abandoned storeRoot worker target (remaining - 1)
 
 -- Starts or repairs one store-scoped recovery owner. Readiness is withdrawn before idle shutdown;
 -- abnormal exit is restarted by launchd and replays all registrations.
 cantor.containment.ensureService : Text -> Text ->{IO, Exception} ()
 cantor.containment.ensureService storeRoot worker =
+  cantor.containment.ensureServiceUnless (do false) storeRoot worker
+
+-- `abandoned` ends the wait for a service that is still starting: a cancelled or expired Action must
+-- not hold its worker for the rest of the readiness bound.
+cantor.containment.ensureServiceUnless : '{IO, Exception} Boolean -> Text -> Text ->{IO, Exception} ()
+cantor.containment.ensureServiceUnless abandoned storeRoot worker =
   root = cantor.containment.root storeRoot
   helper = (cantor.containment.executable worker)()
   (checked, probeOut, probeErr) = cantor.proc.runInherit helper ["check"]
@@ -1058,7 +1065,7 @@ cantor.containment.ensureService storeRoot worker =
         cantor.fail ("cantor containment: could not inspect recovery service " ++ target ++ ": " ++ inspectedMessage)
       else
         healthy = inspectedCode == 0 && cantor.containment.serviceReady root helper
-        if healthy then () else cantor.containment.waitService storeRoot worker target 400
+        if healthy then () else cantor.containment.waitService abandoned storeRoot worker target 400
 
 cantor.containment.parseReady : Text ->{Exception} (cantor.containment.WorkerIdentity, Text)
 cantor.containment.parseReady text =
@@ -1222,7 +1229,8 @@ cantor.containment.submitWithRegistrationHook token beforePhase storeRoot worker
         environmentArgs = if inheritEnvironment then ["--inherited-env"] else []
         -- Publish the complete nonterminal registration before checking the service. An idle service
         -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
-        cantor.containment.ensureService storeRoot worker
+        abandoned = do Optional.isSome (cantor.containment.prelaunchCode deadline cancel)
+        cantor.containment.ensureServiceUnless abandoned storeRoot worker
         -- The argv goes through a file: XML cannot carry every byte an argument may contain.
         if List.any (Text.contains "\0") argv then cantor.fail "cantor containment: an Action argument contains NUL" else ()
         cantor.fs.writeAtomic (directory ++ "/argv") (Text.toUtf8 (Text.join "" (List.map (argument -> argument ++ "\0") argv)))

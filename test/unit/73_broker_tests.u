@@ -639,6 +639,10 @@ cantor.tests.brokerSharing = do
     port3 = startBroker 100 3 30
     startWorker port3 "drop+e"
     pause 300
+    -- the store's recovery service takes about a second to start: without a first Action the sleep below
+    -- is still waiting for it when the connection closes, and no running job is stopped
+    warm = cantor.broker.Client.connect "127.0.0.1" port3
+    _ = Promise.read (runIn warm "drop+e" ["/usr/bin/true"])
     refSleep = cantor.cas.put store (cantor.codec.encodeResolved (action "drop+e" ["/bin/sleep", "50"]))
     quitter = Socket.client (HostName "127.0.0.1") (Port port3)
     cantor.net.writeFrame quitter cantor.broker.helloClient

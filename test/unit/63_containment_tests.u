@@ -404,6 +404,10 @@ cantor.tests.macosContainment = do
           IO.concurrent.sleepMicroseconds 50000
           awaitRemoval (remaining - 1)
       idleRemoved = awaitRemoval 200
+      abandonedWait = catch do cantor.containment.ensureServiceUnless (do true) storeRoot worker
+      waitAbandoned = match abandonedWait with
+        Left _ -> cantor.containment.launchdAbsent (cantor.containment.launchd ["print", serviceTarget])
+        Right _ -> false
       cantor.containment.ensureService storeRoot worker
       idleReadmitted = cantor.containment.serviceReady (cantor.containment.root storeRoot) helper
       [ cantor.test.check "normal direct fork and setsid descendants are reaped" normalDirect
@@ -425,5 +429,6 @@ cantor.tests.macosContainment = do
       , cantor.test.check "failed teardown is recovered even while recorded worker and supervisor remain live" recoveryRetried
       , cantor.test.check "an idle recovery service removes its launchd job" idleRemoved
       , cantor.test.check "idle draining stays readable and can be restarted for admission" (idleDraining && idleReadmitted)
+      , cantor.test.check "an abandoned Action does not start or await the recovery service" waitAbandoned
       , scaleResult
       ]
