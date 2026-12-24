@@ -49,7 +49,7 @@ The configuration consists of the following.
 - The target platform (required)
 - Settings passed by the user (such as explicit specification of environment variables passed to Actions). Determined from the [settings file](../build-sources/settings.md) and per-run specifications
 
-A rule can read the configuration and change the contents of an Action (command, environment). The changed contents are reflected in the [Action key](../caching/action-cache-identity.md) by the usual rules. The configuration itself does not directly enter the Action key.
+A rule can read the configuration and change the contents of an Action (command, environment). The changed contents are reflected in the [Action key](../caching/action-cache-identity.md) by the usual rules. The target platform enters the key as the platform of the Actions that require it (a [host-pinned Action](../language-rules/spec.md#host-and-target-actions) has the host's platform instead). Other configuration settings enter the key only as far as they are reflected in the contents of an Action.
 
 - Environment variables are passed to Actions only if they are explicitly specified as configuration settings. The host / broker environment variables are not passed as they are ([input isolation](../hermeticity/input-isolation.md)).
 - The kind of build (debug / release, optimization) and target-specific options (equivalent to Bazel's `--define`) are not required initially. They are added as configuration settings when they become necessary.
