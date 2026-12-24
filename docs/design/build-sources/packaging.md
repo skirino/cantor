@@ -68,7 +68,8 @@ A repository that commits the digest of a release's closure record runs exactly 
 - `cantor pin <version>` fetches the records and writes `version` and `[closure]` into `cantor.toml`.
 - With a `[closure]` table the launcher installs the release into `~/.cache/cantor/closures/<digest>/` (record checked against the pin, archive against the record, files against the record; one rename), checks `bin/`, `libexec/` and `lib/` on every start and `share/` when it copies the codebase into `work/`, and moves aside what does not match. The environment cannot replace the executables, the library sources or the codebase. No entry for the platform, a record or archive that does not match, or no source for a missing release is an error.
 - The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
-- Not part of the closure yet: UCM is still the one on the `PATH`, checked by its version; the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); no publisher signature. The first `cantor pin` trusts the publisher and the transport.
+- UCM is a member (cantor-21yw): `package.sh` packs the installation of the UCM that compiled the bundles as `ucm-<release>-<platform>-<digest>.tar.gz`, published under `CANTOR_DIST_URL` like the release; the record names it and lists its files. The launcher installs it beside the release, verifies every file on each start (with `openssl`, about a quarter of a second) and uses no other UCM for a pinned repository.
+- Not part of the closure yet: the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); no publisher signature. The first `cantor pin` trusts the publisher and the transport.
 
 ## Obtaining the pinned version (cantor-gja)
 

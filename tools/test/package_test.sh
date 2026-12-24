@@ -63,6 +63,12 @@ run build "$label" || fail "a build with a pinned closure"
 installed="$(echo "$XDG_CACHE_HOME"/cantor/closures/*)"
 [ -x "$installed/release/cantor-$version/bin/cantor" ] || fail "the release is not kept under its closure digest"
 offline build "$label" || fail "a build from the kept release without the distribution"
+# the UCM of the closure is used, whatever the PATH or CANTOR_UCM name
+(CANTOR_UCM="$tmp/ucm"; export CANTOR_UCM; offline build "$label") || fail "CANTOR_UCM replaced the UCM of the closure"
+echo tampered >> "$installed/ucm/ui/$(ls "$installed/ucm/ui" | head -n 1)" 2>/dev/null || echo tampered >> "$installed/ucm/ucm"
+if offline build "$label"; then fail "a tampered UCM ran"; fi
+grep -q "failed verification" "$tmp/c.err" || fail "no verification message for UCM"
+run build "$label" || fail "a tampered UCM is not fetched again"
 echo tampered >> "$installed/release/cantor-$version/libexec/cantor-bin"
 if offline build "$label"; then fail "a tampered release ran"; fi
 grep -q "failed verification" "$tmp/c.err" || fail "no verification message"
@@ -75,9 +81,13 @@ for record in "$tmp"/bad-dist/*.closure; do echo "file extra sha256:00" >> "$rec
 if run build "$label"; then fail "a replaced record was accepted"; fi
 grep -q "does not match cantor.toml" "$tmp/c.err" || fail "no record mismatch message"
 cp "$dist"/*.closure "$tmp/bad-dist/"
-for replaced in "$tmp"/bad-dist/*.tar.gz; do echo tampered >> "$replaced"; done
+for replaced in "$tmp"/bad-dist/cantor-*.tar.gz; do echo tampered >> "$replaced"; done
 if run build "$label"; then fail "a replaced archive was accepted"; fi
 grep -q "does not match its closure record" "$tmp/c.err" || fail "no archive mismatch message"
+cp "$dist"/cantor-*.tar.gz "$tmp/bad-dist/"
+for replaced in "$tmp"/bad-dist/ucm-*.tar.gz; do echo tampered >> "$replaced"; done
+if run build "$label"; then fail "a replaced UCM archive was accepted"; fi
+grep -q "ucm-.*does not match its closure record" "$tmp/c.err" || fail "no UCM archive mismatch message"
 [ -z "$(ls "$XDG_CACHE_HOME/cantor/closures" 2>/dev/null)" ] || fail "something was installed from a bad distribution"
 # the program started directly does not accept the pinned repository
 (cd "$closure_repo" && CANTOR_STORE="$tmp/closure-store" CANTOR_EXIT_FILE="$tmp/code" "$(dirname "$bin")/../libexec/cantor-bin" build "$label" >"$tmp/c.out" 2>"$tmp/c.err") || true

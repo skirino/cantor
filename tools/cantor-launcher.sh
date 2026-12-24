@@ -27,20 +27,24 @@ closure_entry() {
   ' "$1"
 }
 
-# verify_files <release dir> <record> <prefix regex>: the files of the record under the prefixes are there
-# with their digests, and there is nothing else there
+# verify_files <dir> <record> <key> <prefix regex>: the files that the record lists under <key> and the
+# prefixes are there with their digests, and there is nothing else there
+# (openssl: the files of UCM are a few hundred MB and are hashed on every start)
 verify_files() {
-  local dir="$1" record="$2" prefixes="$3" listed present
-  listed="$(awk -v re="^($prefixes)" '$1 == "file" && $2 ~ re { sub(/^sha256:/, "", $3); print $3 "  " $2 }' "$record")"
+  local dir="$1" record="$2" key="$3" prefixes="$4" listed present
+  listed="$(awk -v key="$key" -v re="^($prefixes)" '$1 == key && $2 ~ re { sub(/^sha256:/, "", $3); print $3 " *" $2 }' "$record")"
   present="$(cd "$dir" 2>/dev/null && find . ! -type d | sed 's|^\./||' | grep -E "^($prefixes)" | LC_ALL=C sort)"
-  [ -n "$listed" ] || { echo "the closure record lists no file under $prefixes" >&2; return 1; }
-  if [ "$present" != "$(printf '%s\n' "$listed" | awk '{print $2}')" ]; then
+  [ -n "$listed" ] || { echo "the closure record lists no $key under $prefixes" >&2; return 1; }
+  if [ "$present" != "$(printf '%s\n' "$listed" | awk '{print substr($2, 2)}')" ]; then
     echo "$dir does not have the files of its closure record" >&2; return 1
   fi
-  if ! (cd "$dir" && printf '%s\n' "$listed" | shasum -a 256 -c - >/dev/null 2>&1); then
+  if [ "$(cd "$dir" && printf '%s\n' "$present" | tr '\n' '\0' | xargs -0 openssl dgst -sha256 -r 2>/dev/null)" != "$listed" ]; then
     echo "$dir has files that differ from its closure record" >&2; return 1
   fi
 }
+
+# the parts of an installed closure that are used on every start
+verify_closure() { verify_files "$1/release/cantor-$2" "$1/record" file 'bin/|libexec/|lib/' && verify_files "$1/ucm" "$1/record" ucm-file '.'; }
 
 # what failed verification is moved away, never run and never silently replaced
 set_aside() { mv "$1" "$1.rejected.$$" 2>/dev/null && echo "moved aside: $1.rejected.$$" >&2; }
@@ -65,15 +69,23 @@ fetch_release() {
     echo "$archive does not match its closure record: not installing it" >&2; return 1
   fi
   mkdir "$tmp/release" && tar -C "$tmp/release" -xzf "$packed" || { echo "cannot unpack $archive" >&2; return 1; }
-  verify_files "$tmp/release/cantor-$version" "$tmp/record" 'bin/|libexec/|lib/|share/'
+  verify_files "$tmp/release/cantor-$version" "$tmp/record" file 'bin/|libexec/|lib/|share/' || return 1
+  archive="$(awk '$1 == "ucm" { print $3 }' "$tmp/record")"
+  want="$(awk '$1 == "ucm" { sub(/^sha256:/, "", $4); print $4 }' "$tmp/record")"
+  case "$archive" in ""|*/*) echo "$name names no UCM archive" >&2; return 1 ;; esac
+  download "${CANTOR_DIST_URL%/}/$archive" "$packed" || return 1
+  if [ "$(sha256_of "$packed")" != "$want" ]; then
+    echo "$archive does not match its closure record: not installing it" >&2; return 1
+  fi
+  mkdir "$tmp/ucm" && tar -C "$tmp/ucm" -xzf "$packed" || { echo "cannot unpack $archive" >&2; return 1; }
+  verify_files "$tmp/ucm" "$tmp/record" ucm-file '.'
 }
 
 # install_closure <dir> <digest> <version> <platform>: <dir> holds the verified release afterwards
 install_closure() {
   local dir="$1" digest="$2" version="$3" platform="$4" tmp packed rc
   if [ -d "$dir" ]; then
-    if [ "sha256:$(sha256_of "$dir/record" 2>/dev/null)" = "$digest" ] \
-      && verify_files "$dir/release/cantor-$version" "$dir/record" 'bin/|libexec/|lib/'; then return 0; fi
+    if [ "sha256:$(sha256_of "$dir/record" 2>/dev/null)" = "$digest" ] && verify_closure "$dir" "$version"; then return 0; fi
     echo "the installed release of cantor $version failed verification" >&2
     set_aside "$dir"
   fi
@@ -160,6 +172,7 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     fi
     # nothing of the closure can be replaced from the environment
     unset CANTOR_WORKER_BIN CANTOR_LIB_DIR CANTOR_FRONTEND_CODEBASE CANTOR_CONTAINMENT_BIN CANTOR_SUPERVISOR_BIN
+    export CANTOR_UCM="$closure/ucm/ucm"
     export CANTOR_CLOSURE_DIGEST="$digest"
   else
     unset CANTOR_CLOSURE_DIGEST
@@ -226,7 +239,7 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     cache="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/$version"
     if [ -n "$closure" ]; then cache="$closure/work"; fi
     if [ ! -d "$cache/codebase" ]; then
-      if [ -n "$closure" ] && ! verify_files "$root" "$closure/record" 'share/'; then
+      if [ -n "$closure" ] && ! verify_files "$root" "$closure/record" file 'share/'; then
         set_aside "$closure"; echo "run the command again to fetch the release" >&2; exit 2
       fi
       mkdir -p "$cache"
