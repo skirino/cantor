@@ -17,13 +17,29 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | `tools/dev.sh setup` | Creates the development codebase (installs the pinned `@unison/base` and `@unison/json`: `BASE_RELEASE` and `JSON_RELEASE` in `tools/dev.sh`). |
 | `tools/dev.sh sync` | Loads `src/*.u`, then `test/unit/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
 | `tools/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*` in `CANTOR_TEST_JOBS` (default 4) parallel UCM processes, each on its own copy of the codebase. If any fail, the exit status is 1. When a job fails or times out, the suite it was in is printed (`test job N stopped in …`). |
-| `tools/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hash of the template and of the files loaded so far, checkpoints every 8 files and after the last `src/` file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it: unchanged sources take 1 s instead of 110 s, an edit of the last file 2 s, an edit in the middle loads the files from there on. `sync` and the bundles are skipped when the sources have not changed (stamps in `.cantor-dev/`: `synced`, `bin/.built`; `reset` removes them), so calling it again is instant. The bundles themselves are also kept in `~/.cache/cantor-dev/bundles/`, keyed by the hash of `src/`, the UCM release and the pinned libraries, and shared by every dev directory (`CANTOR_BUNDLE_CACHE`, `CANTOR_BUNDLE_CACHE_KEEP`=10), so `reset` and `package.sh` do not bundle unchanged sources again. |
+| `tools/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. Unchanged sources are not rebuilt ([caching](#build-caching)). |
 | `tools/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>-base<release>-json<release>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Changing a pinned release makes a new template (and the names `lib.unison_json_<version>` in `src/` change with it). |
-| `tools/ci.sh` | **Run before committing.** Checks that there are no untracked files in `src/`, `test/` and `tools/`, recreates the codebase from `src/*.u` and `test/unit/*.u` only, and runs the tests and the e2e. It prints the elapsed time of every stage; `tools/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`; `1` runs them in order) and prints the time of every step and case and ranks the slowest. Run it under `caffeinate -i` on a laptop (a sleeping machine stops it). With `CANTOR_CI_LINUX=1` it also runs `tools/test/linux_ci.sh` (the Linux worker image, its unit tests and `hello-linux`; docker/colima needed). |
+| `tools/ci.sh` | **Run before committing** ([what it does](#ci)). |
 | `tools/test/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
 | `python3 tools/test/containment_death_test.py "$PWD"` | On macOS, kills a real worker, per-Action supervisor, and persistent recovery service in separate external scenarios and requires independent empty coalition censuses. The coordinator is deliberately not a `cantor.tests.*` suite because it must outlive the tested worker. `tools/ci.sh` runs it on macOS after `tools/dev.sh build`. |
 | `CANTOR_E2E_SLOW=1 tools/test/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
 | `tools/test/e2e.sh` | Actually builds and checks the cases under `test/e2e/` with the executables (`cantor`, `cantor-worker`). Cases are placed as ordinary files ([test/e2e/README.md](../../test/e2e/README.md)). |
+
+### Build caching
+
+- `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hashes of the template and of the files loaded so far; checkpoints every 8 files and after the last `src/` file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it. Unchanged sources take 1 s instead of 110 s.
+- `sync` and the bundles are skipped when the sources are unchanged (stamps `synced` and `bin/.built` in `.cantor-dev/`; `reset` removes them).
+- Bundles are also shared between dev directories in `~/.cache/cantor-dev/bundles/`, keyed by `src/`, the UCM release, and the pinned libraries (`CANTOR_BUNDLE_CACHE`, `CANTOR_BUNDLE_CACHE_KEEP`=10).
+
+### CI
+
+`tools/ci.sh` checks that there are no untracked files in `src/`, `test/`, and `tools/`, recreates the codebase from `src/*.u` and `test/unit/*.u`, and runs the tests and e2e cases.
+
+- It prints the time of every stage; `tools/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`) and ranks the slowest.
+- Run it under `caffeinate -i` on a laptop: a sleeping machine stops it.
+- `CANTOR_CI_LINUX=1` also runs `tools/test/linux_ci.sh` (Linux worker image, its unit tests, `hello-linux`; needs docker/colima).
+
+### Notes
 
 - UCM's version is pinned in `mise.toml`. If `ucm` is not on `PATH`, use `mise exec -- ucm`.
 - `tools/dev.sh build` records the normalized build-time release in `.cantor-dev/bin/.ucm-release` and rebuilds bundles when that release changes. The launcher and test scripts export it as `CANTOR_UCM_RELEASE`; export the same sidecar value when starting `cantor-worker` directly. It is required lazily for Function publication/execution, not for non-Function work, and is never inferred with an execution-time `PATH` fallback.

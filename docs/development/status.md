@@ -11,7 +11,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |
 | Action key / cache | Canonical encoding, only successes are cached, first write wins, an entry with missing outputs is a miss | `src/30_actionkey.u`, `src/50_store.u` |
-| Execution | broker (TCP), worker (registered by platform id), local pool, external endpoint (`--broker`, TCP, `ws://` or `wss://`), token authentication per role (the pool's broker takes only its own build's processes), a broker on workerd (spike, local only), S3-compatible remote object store (`CANTOR_REMOTE_STORE`; tested against a local server, not R2), sandbox (macOS: sandbox-exec, Linux: bubblewrap). A Linux arm64 worker in a container on macOS. Re-run on loss of a worker (up to 3 times), lease, interruption stops the Action. Fair sharing of a broker among connections (round robin), a limit on jobs in flight (broker's, told at connect, and the build tool's own), jobs of a closed connection dropped and cancelled, reports of why a job waits | `src/60_worker.u`, `src/62_broker.u` |
+| Execution | Local pool or external broker ([details](#execution)); re-run on worker loss, lease, interruption; fair sharing and in-flight limits; sandbox (macOS `sandbox-exec`, Linux bubblewrap) | `src/60_worker.u`, `src/62_broker.u` |
 | Cross-package typing | `EXPORTS.u` + `-- cantor-import: //pkg`: one assembled file, typed `Target P` across packages | `src/85_frontend.u` |
 | Frontend speed | BUILD.u files that are not cached compiled in parallel (`CANTOR_COMPILE_JOBS`, default 4); measured cold start, `tools/bench/cold_start.sh` | `src/85_frontend.u` |
 | Scale | 2000 discovered targets build and rebuild without problems (20 ms per target cold with `-j 8`, 5 ms when cached, 350 MB); `tools/bench/many_targets.sh`, [spike](spikes/many-targets.md) | `src/83_discovery.u`, `src/80_engine.u` |
@@ -31,6 +31,14 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `src/45_settings.u`, `src/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
 | discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation. An external process (`DISCOVER.json`) returns versioned JSON (`cantor.command` kind) that is validated and cached with a read set; a target can declare a Provider (type, version, value) that a BUILD.u reads typed with `cantor.provider.require` | `src/11_build.u`, `src/46_buildrun.u`, `src/47_json.u`, `src/83_discovery.u` |
 | dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `src/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
+
+### Execution
+
+- Broker over TCP, `ws://`, or `wss://`, with token authentication per role; the local pool's broker accepts only its own build's processes. A broker on workerd exists as a local spike.
+- Workers register by platform id. A Linux arm64 worker runs in a container on macOS.
+- An S3-compatible remote object store (`CANTOR_REMOTE_STORE`), tested against a local server, not R2.
+- A lost worker's job is re-run (up to 3 attempts).
+- A shared broker serves connections round robin, limits jobs in flight (broker's and build tool's limits), drops the jobs of a closed connection, and reports why a job waits.
 
 ## Not implemented (in the spec but not yet present)
 
