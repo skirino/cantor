@@ -51,10 +51,6 @@ Discover the next necessary dependencies from the evaluation result
 
 A query that explicitly targets the whole scope, such as `build //...` or an inspection of the whole repository, may load / discover / evaluate the whole target scope. This is not a reason to change the behavior of a normal single target build.
 
-## Implementation choices
-
-In a small PoC, the central Unison sources can be loaded into one UCM project in advance, and labels can be converted into definition names for selective evaluation. This approach can verify lazy evaluation of the graph, but it is distinct from a mechanism that limits even the initial source loading to the necessary packages.
-
 ## Open questions
 
 - The search order when multiple sources / discovery recipes per package are allowed
