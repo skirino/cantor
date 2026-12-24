@@ -36,7 +36,7 @@ With remote execution, outputs are in the CAS.
 
 ## Build result
 
-- If the default outputs of all requested targets are available, the build succeeds.
+- The build succeeds if every Action it needs has succeeded (by execution or from the cache), the default outputs of all requested targets are available, and nothing else fails the build, such as a [detected edit of the source tree](../artifacts/source-artifacts.md#source-snapshot). Available outputs alone do not make a build successful.
 - If any Action fails, the build fails. The target / Action, exit status, and stdout / stderr of the failed Action are reported.
 - By default, starting new Actions is stopped when a failure is detected. Actions that are already running are waited for until completion ([scheduling](scheduling.md#abnormal-cases)).
 - A **keep-going** mode may be provided that continues the parts without dependency relationships as far as possible and collects all failures. With keep-going, targets that depend on a failed Action cannot be built, and this is reported.
