@@ -16,7 +16,7 @@ The local cache and the remote cache can each be chosen separately. For example,
 
 ## Target
 
-This choice applies to the **Action Cache** and the CAS outputs it points to. The discovery cache, instantiation cache, and compile cache are plan-side caches, and the correctness of their reuse is maintained by the read set and hashes, so they are not covered by this choice. If disabling the plan-side caches is also wanted, it will be added as a separate option when it becomes necessary.
+This choice applies to the **Action Cache** only: "the cache" in the options above means its entries. It does not restrict writing to the CAS. Objects that execution needs, such as outputs passed to later Actions, [materialized](../execution/build-results.md), or published early, are stored in the CAS under every option. The discovery cache, instantiation cache, and compile cache are plan-side caches, and the correctness of their reuse is maintained by the read set and hashes, so they are not covered by this choice. If disabling the plan-side caches is also wanted, it will be added as a separate option when it becomes necessary.
 
 ## Requirements
 
