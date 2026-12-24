@@ -24,8 +24,8 @@ cantor.internal.broker.helloClientWith token = cantor.internal.canon.text "hello
 -- Version of the messages between broker, workers and clients. A worker that announces another
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.internal.broker.protocolVersion : Nat
--- (written as a sum: a bare `3` is lib.base's Map.internal.delta, see maxAttempts)
-cantor.internal.broker.protocolVersion = 3 Nat.+ 1
+-- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
+cantor.internal.broker.protocolVersion = 4 Nat.+ 1
 
 -- A worker announces the id of its platform and base environment (cantor.internal.platform.fullId) and the protocol version.
 cantor.internal.broker.helloWorker : Text -> Nat -> Bytes
@@ -86,6 +86,88 @@ cantor.internal.broker.waiting platform registered busy queued others ahead =
 cantor.internal.broker.failed : Text -> Nat -> Text -> Bytes
 cantor.internal.broker.failed tag id msg = cantor.internal.broker.done tag id (cantor.internal.wire.encodeResponse (Left msg))
 
+-- to a client: a worker has job `id`; `attempt` counts the attempts so far, this one included. A client that
+-- submits the job again (to a new broker) says how many are used, so that the limit holds.
+cantor.internal.broker.started : Nat -> Nat -> Bytes
+cantor.internal.broker.started id attempt =
+  cantor.internal.canon.text "started" Bytes.++ cantor.internal.canon.nat id Bytes.++ cantor.internal.canon.nat attempt
+
+cantor.internal.broker.submitAfter : Nat -> Text -> Nat -> Bytes -> Nat -> Bytes
+cantor.internal.broker.submitAfter id platform lease request used =
+  cantor.internal.broker.submit id platform lease request Bytes.++ cantor.internal.canon.nat used
+
+-- ---------------------------------------------------------------------------------------------
+-- Heartbeats: a peer that vanishes without closing its connection. A client or a worker pings the broker
+-- every `period`, the broker answers each ping, and either side closes a connection on which nothing has
+-- arrived for `silent`. A side watches only a peer that has sent a ping.
+-- ---------------------------------------------------------------------------------------------
+
+cantor.internal.broker.ping : Bytes
+cantor.internal.broker.ping = cantor.internal.canon.text "ping"
+
+-- (period, silent), microseconds
+unique type cantor.internal.broker.Heartbeat = Heartbeat Nat Nat
+
+cantor.internal.broker.defaultHeartbeat : cantor.internal.broker.Heartbeat
+cantor.internal.broker.defaultHeartbeat = cantor.internal.broker.Heartbeat.Heartbeat 10000000 35000000
+
+-- of one connection: when a message last arrived, whether the peer pings, whether the connection is in use
+unique type cantor.internal.broker.Liveness = Liveness (TVar Int) (TVar Boolean) (TVar Boolean)
+
+cantor.internal.broker.Liveness.new : '{IO} cantor.internal.broker.Liveness
+cantor.internal.broker.Liveness.new = do
+  now = match catch do Duration.countMicrosecondsInt (Clock.monotonic()) with
+    Right t -> t
+    Left _ -> +0
+  cantor.internal.broker.Liveness.Liveness (TVar.newIO now) (TVar.newIO false) (TVar.newIO true)
+
+-- Records a message that arrived; true if it was a ping (which needs no further handling).
+cantor.internal.broker.Liveness.arrived : cantor.internal.broker.Liveness -> Bytes ->{IO, Exception} Boolean
+cantor.internal.broker.Liveness.arrived live msg = match live with
+  cantor.internal.broker.Liveness.Liveness heard armed _ ->
+    now = Duration.countMicrosecondsInt (Clock.monotonic())
+    isPing = msg == cantor.internal.broker.ping
+    STM.atomically do
+      TVar.write heard now
+      if isPing then TVar.write armed true else ()
+    isPing
+
+cantor.internal.broker.Liveness.done : cantor.internal.broker.Liveness ->{IO} ()
+cantor.internal.broker.Liveness.done = cases
+  cantor.internal.broker.Liveness.Liveness _ _ open -> STM.atomically do TVar.write open false
+
+-- Calls `close` if the peer pings and nothing has arrived for the silent time.
+cantor.internal.broker.Liveness.watch : cantor.internal.broker.Heartbeat -> cantor.internal.broker.Liveness -> '{IO} () ->{IO} ()
+cantor.internal.broker.Liveness.watch heartbeat live close = match (heartbeat, live) with
+  (cantor.internal.broker.Heartbeat.Heartbeat period silent, cantor.internal.broker.Liveness.Liveness heard armed open) ->
+    step = Nat.min period (silent / 4)
+    loop _ =
+      IO.concurrent.sleepMicroseconds step
+      if TVar.readIO open then
+        quiet = Duration.countMicrosecondsInt (Clock.monotonic()) Int.- TVar.readIO heard
+        if TVar.readIO armed && Int.truncate0 quiet >= silent then close()
+        else loop()
+      else ()
+    _ = IO.concurrent.fork do
+      _ = catch do loop()
+      ()
+    ()
+
+-- The pinging side (client, worker): pings at once and every period, and watches the broker.
+cantor.internal.broker.Liveness.pinging : cantor.internal.broker.Heartbeat -> cantor.internal.broker.Liveness -> cantor.internal.net.Out -> '{IO} () ->{IO} ()
+cantor.internal.broker.Liveness.pinging heartbeat live out close = match (heartbeat, live) with
+  (cantor.internal.broker.Heartbeat.Heartbeat period _, cantor.internal.broker.Liveness.Liveness _ _ open) ->
+    loop _ =
+      if TVar.readIO open then
+        cantor.internal.net.Out.send out cantor.internal.broker.ping
+        IO.concurrent.sleepMicroseconds period
+        loop()
+      else ()
+    _ = IO.concurrent.fork do
+      _ = catch do loop()
+      ()
+    cantor.internal.broker.Liveness.watch heartbeat live close
+
 -- ---------------------------------------------------------------------------------------------
 -- Broker
 -- ---------------------------------------------------------------------------------------------
@@ -93,20 +175,20 @@ cantor.internal.broker.failed tag id msg = cantor.internal.broker.done tag id (c
 -- id (the submitting client's own number, used in messages), request, reply (sends a `result` message
 -- to the submitting client), attempt (0 for the first), lease, key (unique in the broker: clients number
 -- their jobs independently, so an id alone would name the jobs of several clients), conn (the
--- submitting connection: the unit of fairness)
-unique type cantor.internal.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) (Bytes ->{IO, Exception} ()) Nat Nat Nat Nat
+-- submitting connection: the unit of fairness), started (tells the client the number of the attempt)
+unique type cantor.internal.broker.Job = Job Nat Bytes (Bytes ->{IO, Exception} ()) (Bytes ->{IO, Exception} ()) Nat Nat Nat Nat (Nat ->{IO, Exception} ())
 
 cantor.internal.broker.Job.id : cantor.internal.broker.Job -> Nat
-cantor.internal.broker.Job.id = cases cantor.internal.broker.Job.Job i _ _ _ _ _ _ _ -> i
+cantor.internal.broker.Job.id = cases cantor.internal.broker.Job.Job i _ _ _ _ _ _ _ _ -> i
 
 cantor.internal.broker.Job.key : cantor.internal.broker.Job -> Nat
-cantor.internal.broker.Job.key = cases cantor.internal.broker.Job.Job _ _ _ _ _ _ k _ -> k
+cantor.internal.broker.Job.key = cases cantor.internal.broker.Job.Job _ _ _ _ _ _ k _ _ -> k
 
 cantor.internal.broker.Job.conn : cantor.internal.broker.Job -> Nat
-cantor.internal.broker.Job.conn = cases cantor.internal.broker.Job.Job _ _ _ _ _ _ _ c -> c
+cantor.internal.broker.Job.conn = cases cantor.internal.broker.Job.Job _ _ _ _ _ _ _ c _ -> c
 
--- A job that a worker has: its connection, its platform, and the worker's socket (to cancel it).
-unique type cantor.internal.broker.Running = Running Nat Text Socket
+-- A job that a worker has: its connection, its platform, and the way to the worker (to cancel it).
+unique type cantor.internal.broker.Running = Running Nat Text cantor.internal.net.Out
 
 -- queued jobs per platform, registered workers per platform, the next number (jobs and connections),
 -- per connection the sequence number at which it was last served (fairness), running jobs by key,
@@ -121,6 +203,7 @@ unique type cantor.internal.broker.State =
   , gone : TVar (Set Nat)
   , limit : Nat
   , reportSeconds : Nat
+  , heartbeat : cantor.internal.broker.Heartbeat
   , clientTokens : Optional [Bytes]
   , workerTokens : Optional [Bytes] }
 
@@ -129,7 +212,7 @@ cantor.internal.broker.defaultLimit = 128
 
 cantor.internal.broker.State.newWith : Nat -> Nat ->{IO} cantor.internal.broker.State
 cantor.internal.broker.State.newWith limit reportSeconds =
-  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds None None
+  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds cantor.internal.broker.defaultHeartbeat None None
 
 -- The hash of a token: tokens are kept and compared as hashes, so a comparison reveals nothing of the secret.
 cantor.internal.broker.tokenHash : Text -> Bytes
@@ -169,16 +252,17 @@ cantor.internal.broker.enqueue state platform job =
 -- Blocks until a job for the platform is queued. Among the connections that have jobs queued for the
 -- platform, the one that was served least recently is served (each connection's jobs in the order
 -- they were queued): a connection with many jobs does not get ahead of the others.
-cantor.internal.broker.dequeue : cantor.internal.broker.State -> Text ->{IO} cantor.internal.broker.Job
-cantor.internal.broker.dequeue state platform =
+-- None once `closed` (the worker is gone).
+cantor.internal.broker.dequeue : cantor.internal.broker.State -> Text -> TVar Boolean ->{IO} Optional cantor.internal.broker.Job
+cantor.internal.broker.dequeue state platform closed =
   jobs = cantor.internal.broker.State.jobs state
   served = cantor.internal.broker.State.served state
   sequence = cantor.internal.broker.State.sequence state
   STM.atomically do
     m = TVar.read jobs
-    queue = Optional.getOrElse [] (Map.get platform m)
+    queue = if TVar.read closed then [] else Optional.getOrElse [] (Map.get platform m)
     match queue with
-      [] -> STM.retry()
+      [] -> if TVar.read closed then None else STM.retry()
       first +: _ ->
         lastServed c = Optional.getOrElse 0 (Map.get c (TVar.read served))
         pick acc c = match acc with
@@ -192,7 +276,7 @@ cantor.internal.broker.dequeue state platform =
         n = TVar.read sequence + 1
         TVar.write sequence n
         TVar.modify served (sm -> Map.insert chosen n sm)
-        job
+        Some job
 
 -- Removes a still-queued job by its key; true if it was queued.
 cantor.internal.broker.dequeueByKey : cantor.internal.broker.State -> Text -> Nat ->{IO} Boolean
@@ -237,7 +321,7 @@ cantor.internal.broker.timeoutNoWorker state platform key =
 -- that are only busy are waited for).
 cantor.internal.broker.watchNoWorker : cantor.internal.broker.State -> Nat -> Text -> cantor.internal.broker.Job ->{IO} ()
 cantor.internal.broker.watchNoWorker state waitSeconds platform job = match job with
-  cantor.internal.broker.Job.Job _ _ reply _ _ _ key _ ->
+  cantor.internal.broker.Job.Job _ _ reply _ _ _ key _ _ ->
     _ = IO.concurrent.fork do
       _ = catch do
         IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
@@ -258,7 +342,7 @@ cantor.internal.broker.dropConnection state conn =
     -- remembered, so that a job of this connection that comes back (its worker is lost) is not run again
     TVar.modify (cantor.internal.broker.State.gone state) (s -> Set.insert conn s)
     List.filter (cases (_, cantor.internal.broker.Running.Running c _ _) -> c == conn) (Map.toList (TVar.read running))
-  List.foreach (cases (_, cantor.internal.broker.Running.Running _ _ worker) -> match catch do cantor.internal.net.writeFrame worker cantor.internal.broker.cancel with
+  List.foreach (cases (_, cantor.internal.broker.Running.Running _ _ worker) -> match catch do cantor.internal.net.Out.send worker cantor.internal.broker.cancel with
     _ -> ()) cancelled
 
 -- Why a connection's jobs wait: for every platform where it has jobs queued, what the broker knows.
@@ -293,6 +377,9 @@ cantor.internal.broker.serveClient state waitSeconds socket =
     release()
     cantor.internal.net.Out.send out (cantor.internal.broker.done tag id response)
   _ = catch do cantor.internal.net.Out.send out (cantor.internal.broker.welcome limit)
+  live = cantor.internal.broker.Liveness.new()
+  cantor.internal.broker.Liveness.watch (cantor.internal.broker.State.heartbeat state) live do
+    cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
   _ = IO.concurrent.fork do
     tick = do
       IO.concurrent.sleepMicroseconds (cantor.internal.broker.State.reportSeconds state * 1000000)
@@ -306,32 +393,45 @@ cantor.internal.broker.serveClient state waitSeconds socket =
     match cantor.internal.net.readFrame socket with
       None -> ()
       Some msg ->
-        r = catch do
+        pinged = match catch do cantor.internal.broker.Liveness.arrived live msg with
+          Right p -> p
+          Left _ -> false
+        r = if pinged then Right ("ping", 0, "", 0, Bytes.empty, 0) else catch do
           (tag, r0) = cantor.internal.codec.readText msg
           if tag == "workers" then
             (platform, _) = cantor.internal.codec.readText r0
-            (tag, 0, platform, 0, Bytes.empty)
+            (tag, 0, platform, 0, Bytes.empty, 0)
           else
             (id, r1) = cantor.internal.codec.readNat r0
             (platform, r2) = cantor.internal.codec.readText r1
             (lease, r3) = cantor.internal.codec.readNat r2
-            (request, _) = cantor.internal.codec.readBytes r3
-            (tag, id, platform, lease, request)
+            (request, r4) = cantor.internal.codec.readBytes r3
+            used = match catch do cantor.internal.codec.readNat r4 with
+              Right (n, _) -> n
+              Left _ -> 0
+            (tag, id, platform, lease, request, used)
         match r with
-          Right ("workers", _, platform, _, _) ->
+          Right ("ping", _, _, _, _, _) ->
+            _ = catch do cantor.internal.net.Out.send out cantor.internal.broker.ping
+            loop()
+          Right ("workers", _, platform, _, _, _) ->
             count = cantor.internal.broker.workerCount state platform
             _ = catch do cantor.internal.net.Out.send out (cantor.internal.broker.workerCountReply count)
             loop()
-          Right ("submit", id, platform, lease, request) ->
+          Right ("submit", id, platform, lease, request, used) ->
             admitted = STM.atomically do
               n = TVar.read inflight
               if n >= limit then false
               else
                 TVar.write inflight (n + 1)
                 true
-            if admitted then
+            if admitted && used >= cantor.internal.broker.maxAttempts then
+              _ = catch do reply "result" id (cantor.internal.wire.encodeResponse (Left ("the worker was lost while running the job (" ++ Nat.toText used ++ " attempts)")))
+              ()
+            else if admitted then
               early event = cantor.internal.net.Out.send out (cantor.internal.broker.done "early" id event)
-              job = cantor.internal.broker.Job.Job id request (response -> reply "result" id response) early 0 lease (cantor.internal.broker.State.newKey state) conn
+              started attempt = cantor.internal.net.Out.send out (cantor.internal.broker.started id attempt)
+              job = cantor.internal.broker.Job.Job id request (response -> reply "result" id response) early used lease (cantor.internal.broker.State.newKey state) conn started
               cantor.internal.broker.enqueue state platform job
               cantor.internal.broker.watchNoWorker state waitSeconds platform job
             else
@@ -341,6 +441,7 @@ cantor.internal.broker.serveClient state waitSeconds socket =
           _ -> ()
   loop()
   STM.atomically do TVar.write open false
+  cantor.internal.broker.Liveness.done live
   cantor.internal.broker.dropConnection state conn
 
 -- Lease expiry and delivery of an early frame are admitted in one STM transaction. Visibility is
@@ -362,18 +463,46 @@ cantor.internal.broker.serveWorker : cantor.internal.broker.State -> Nat -> Text
 cantor.internal.broker.serveWorker state waitSeconds platform socket =
   cantor.internal.broker.addWorkers state platform +1
   running = cantor.internal.broker.State.running state
+  out = cantor.internal.net.Out.new (cantor.internal.net.Link.Tcp socket)
+  -- what the worker sent, pings aside; None once the connection has ended
+  inbox = TVar.newIO []
+  closed = TVar.newIO false
+  live = cantor.internal.broker.Liveness.new()
+  cantor.internal.broker.Liveness.watch (cantor.internal.broker.State.heartbeat state) live do
+    cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
+  push message = STM.atomically do TVar.modify inbox (l -> l :+ message)
+  read _ =
+    match cantor.internal.net.readFrame socket with
+      None -> ()
+      Some msg ->
+        if cantor.internal.broker.Liveness.arrived live msg then
+          cantor.internal.net.Out.send out cantor.internal.broker.ping
+        else push (Some msg)
+        read()
+  _ = IO.concurrent.fork do
+    _ = catch do read()
+    STM.atomically do TVar.write closed true
+    push None
+  take _ = STM.atomically do
+    match TVar.read inbox with
+      [] -> STM.retry()
+      first +: rest ->
+        TVar.write inbox rest
+        first
   loop = do
-    job = cantor.internal.broker.dequeue state platform
-    match job with
-      cantor.internal.broker.Job.Job id request reply forwardEarly attempt lease key conn ->
-        sent = catch do cantor.internal.net.writeFrame socket (cantor.internal.broker.run id request)
+    match cantor.internal.broker.dequeue state platform closed with
+     None -> ()
+     Some job -> match job with
+      cantor.internal.broker.Job.Job id request reply forwardEarly attempt lease key conn started ->
+        sent = catch do cantor.internal.net.Out.send out (cantor.internal.broker.run id request)
         match sent with
           Left _ ->
             -- the worker is gone before it got the job: give the job back
             cantor.internal.broker.enqueue state platform job
             cantor.internal.broker.watchNoWorker state waitSeconds platform job
           Right _ ->
-            STM.atomically do TVar.modify running (m -> Map.insert key (cantor.internal.broker.Running.Running conn platform socket) m)
+            STM.atomically do TVar.modify running (m -> Map.insert key (cantor.internal.broker.Running.Running conn platform out) m)
+            _ = catch do started (attempt + 1)
             finished = TVar.newIO false
             expired = TVar.newIO false
             earlyVisible = TVar.newIO false
@@ -407,7 +536,7 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
                 _ = catch do reply (cantor.internal.wire.encodeResponse (Left (reason ++ " after an early output became visible; the Action is not retried")))
                 ()
               else if next < cantor.internal.broker.maxAttempts then
-                again = cantor.internal.broker.Job.Job id request reply forwardEarly next lease key conn
+                again = cantor.internal.broker.Job.Job id request reply forwardEarly next lease key conn started
                 cantor.internal.broker.enqueue state platform again
                 cantor.internal.broker.watchNoWorker state waitSeconds platform again
               else
@@ -423,11 +552,9 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
                   Right () -> (u, None)
                   Left _ -> (u, Some "the client stopped accepting early output")
             receive recurse =
-              received = catch do cantor.internal.net.readFrame socket
-              match received with
-                Left _ -> lost "the worker was lost while running the job"
-                Right None -> lost "the worker was lost while running the job"
-                Right (Some msg) ->
+              match take() with
+                None -> lost "the worker was lost while running the job"
+                Some msg ->
                   parsed = catch do
                     (tag, r0) = cantor.internal.codec.readText msg
                     (answerId, r1) = cantor.internal.codec.readNat r0
@@ -457,6 +584,8 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
                     _ -> lost "the worker answered with a malformed response to the job"
             receive()
   loop()
+  cantor.internal.broker.Liveness.done live
+  cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
   cantor.internal.broker.addWorkers state platform -1
 
 cantor.internal.broker.serveConnection : cantor.internal.broker.State -> Nat -> Socket ->{IO} ()
@@ -514,9 +643,9 @@ cantor.internal.broker.acceptLoop state waitSeconds listening =
 -- ---------------------------------------------------------------------------------------------
 
 -- platform, lease, request (to submit the job again), early callback, result, whether an early output was
--- delivered
+-- delivered, attempts that brokers started
 unique type cantor.internal.broker.ClientPending =
-  ClientPending Text Nat Bytes (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) (Promise (Either Text Bytes)) Boolean
+  ClientPending Text Nat Bytes (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) (Promise (Either Text Bytes)) Boolean Nat
 
 -- out (None while the client reconnects), jobs waiting for their result, next job id, jobs in flight,
 -- the limit in force (the lower of the client's own and the broker's), the broker's limit, how many calls
@@ -604,6 +733,11 @@ cantor.internal.broker.Client.attempt host port token micros =
 cantor.internal.broker.Client.connectResilient : Nat -> Nat -> Text -> Text -> Nat -> (Text ->{IO} ()) -> Nat -> Text
   ->{IO, Exception} cantor.internal.broker.Client
 cantor.internal.broker.Client.connectResilient reconnections seconds host port ownLimit notify noticeSeconds token =
+  cantor.internal.broker.Client.connectWatching cantor.internal.broker.defaultHeartbeat reconnections seconds host port ownLimit notify noticeSeconds token
+
+cantor.internal.broker.Client.connectWatching : cantor.internal.broker.Heartbeat -> Nat -> Nat -> Text -> Text -> Nat -> (Text ->{IO} ()) -> Nat -> Text
+  ->{IO, Exception} cantor.internal.broker.Client
+cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds host port ownLimit notify noticeSeconds token =
   (firstLink, firstOut, brokerLimit) = match cantor.internal.broker.Client.handshake host port token with
     Right session -> session
     Left reason -> cantor.internal.failUser ("the broker rejected this client: " ++ reason)
@@ -621,13 +755,13 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
       m = TVar.read pending
       TVar.write pending Map.empty
       m
-    List.foreach (cases (_, cantor.internal.broker.ClientPending.ClientPending _ _ _ _ p _) -> Promise.write_ p (Left msg)) (Map.toList m)
+    List.foreach (cases (_, cantor.internal.broker.ClientPending.ClientPending _ _ _ _ p _ _) -> Promise.write_ p (Left msg)) (Map.toList m)
   deliver id result =
     waiting = STM.atomically do
       m = TVar.read pending
       TVar.write pending (Map.delete id m)
       match Map.get id m with
-        Some (cantor.internal.broker.ClientPending.ClientPending _ _ _ _ p _) ->
+        Some (cantor.internal.broker.ClientPending.ClientPending _ _ _ _ p _ _) ->
           TVar.modify inflight (n -> Int.truncate0 (Nat.toInt n Int.- +1))
           Some p
         None -> None
@@ -638,8 +772,8 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
     found = STM.atomically do
       m = TVar.read pending
       match Map.get id m with
-        Some (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p _) ->
-          TVar.write pending (Map.insert id (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p true) m)
+        Some (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p _ used) ->
+          TVar.write pending (Map.insert id (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p true used) m)
           Some callback
         None -> None
     match found with
@@ -653,6 +787,11 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
     "[waiting] " ++ platform ++ ": " ++ Nat.toText busy ++ " of " ++ Nat.toText registered ++ " workers busy, " ++ Nat.toText queued
       ++ " jobs waiting, " ++ Nat.toText others ++ " other connections waiting"
       ++ (if others == 0 then "" else "; " ++ Nat.toText ahead ++ " of them are served before your next job")
+  noteStarted id attempt = STM.atomically do
+    TVar.modify pending (m -> match Map.get id m with
+      Some (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p seen _) ->
+        Map.insert id (cantor.internal.broker.ClientPending.ClientPending platform lease request callback p seen attempt) m
+      None -> m)
   receive msg =
     r = catch do
       (tag, r0) = cantor.internal.codec.readText msg
@@ -664,6 +803,11 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
         (others, r5) = cantor.internal.codec.readNat r4
         (ahead, _) = cantor.internal.codec.readNat r5
         (tag, 0, waitingLine platform registered busy queued others ahead, Bytes.empty)
+      else if tag == "started" then
+        (id, r1) = cantor.internal.codec.readNat r0
+        (attempt, _) = cantor.internal.codec.readNat r1
+        noteStarted id attempt
+        (tag, id, "", Bytes.empty)
       else
         (id, r1) = cantor.internal.codec.readNat r0
         (response, _) = cantor.internal.codec.readBytes r1
@@ -673,21 +817,27 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
         _ = catch do notify line
         ()
       Right ("early", id, _, event) -> deliverEarly id event
+      Right ("started", _, _, _) -> ()
       Right (_, id, _, response) -> deliver id (Right response)
       Left _ -> ()
-  readSession link = match cantor.internal.net.Link.read link with
+  readSession link live = match cantor.internal.net.Link.read link with
     None -> ()
     Some msg ->
-      receive msg
-      readSession link
+      match catch do cantor.internal.broker.Liveness.arrived live msg with
+        Right true -> ()
+        _ -> receive msg
+      readSession link live
   resume newOut =
     entries = STM.atomically do
       TVar.write out (Some newOut)
       Map.toList (TVar.read pending)
     _ = catch do notify ("[broker] reconnected; submitting " ++ Nat.toText (List.size entries) ++ " unfinished Actions again")
-    List.foreach (cases (id, cantor.internal.broker.ClientPending.ClientPending platform lease request _ _ _) ->
-      _ = catch do cantor.internal.net.Out.send newOut (cantor.internal.broker.submit id platform lease request)
-      ()) entries
+    List.foreach (cases (id, cantor.internal.broker.ClientPending.ClientPending platform lease request _ _ _ used) ->
+      if used >= cantor.internal.broker.maxAttempts then
+        deliver id (Right (cantor.internal.wire.encodeResponse (Left ("the worker or its broker was lost while running the job (" ++ Nat.toText used ++ " attempts)"))))
+      else
+        _ = catch do cantor.internal.net.Out.send newOut (cantor.internal.broker.submitAfter id platform lease request used)
+        ()) entries
   recover used =
     if used >= reconnections then
       giveUp (if reconnections == 0 then "the broker closed the connection"
@@ -696,7 +846,7 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
     else
       visible = STM.atomically do
         TVar.write out None
-        List.filter (cases (_, cantor.internal.broker.ClientPending.ClientPending _ _ _ _ _ seen) -> seen) (Map.toList (TVar.read pending))
+        List.filter (cases (_, cantor.internal.broker.ClientPending.ClientPending _ _ _ _ _ seen _) -> seen) (Map.toList (TVar.read pending))
       List.foreach (cases (id, _) -> deliver id (Left "the connection to the broker was lost after an early output became visible; the Action is not retried")) visible
       _ = catch do notify "[broker] the connection to the broker was lost; reconnecting"
       now = do Duration.countMicrosecondsInt (Clock.monotonic())
@@ -714,7 +864,7 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
               None
             else
               resume newOut
-              Some link
+              Some (link, newOut)
           Some (Left reason) ->
             giveUp ("the broker rejected this client: " ++ reason)
             None
@@ -722,13 +872,16 @@ cantor.internal.broker.Client.connectResilient reconnections seconds host port o
             _ = catch do IO.concurrent.sleepMicroseconds delay
             again (if delay < 500000 then delay * 2 else 1000000)
       again 100000
-  sessions link used =
-    readSession link
+  sessions link current used =
+    live = cantor.internal.broker.Liveness.new()
+    cantor.internal.broker.Liveness.pinging heartbeat live current do cantor.internal.net.Link.close link
+    readSession link live
+    cantor.internal.broker.Liveness.done live
     match recover used with
-      Some next -> sessions next (used + 1)
+      Some (next, nextOut) -> sessions next nextOut (used + 1)
       None -> ()
   _ = IO.concurrent.fork do
-    _ = catch do sessions firstLink 0
+    _ = catch do sessions firstLink firstOut 0
     ()
   -- calls held back by the limit are reported now and then
   _ = IO.concurrent.fork do
@@ -774,7 +927,7 @@ cantor.internal.broker.Client.callWithEarly client platform lease request onEarl
       TVar.write counter (n + 1)
       n
     promise = Promise.new()
-    waiting = cantor.internal.broker.ClientPending.ClientPending platform lease request onEarly promise false
+    waiting = cantor.internal.broker.ClientPending.ClientPending platform lease request onEarly promise false 0
     -- in one transaction with the read of `out`: a new session then sends the job exactly once
     registered = STM.atomically do
       match TVar.read dead with
@@ -867,6 +1020,10 @@ cantor.internal.worker.stayConnected seconds store host port platformId version 
 -- Runs the jobs of one session; returns when the connection closes, after the running job has stopped.
 cantor.internal.worker.serveSession : cantor.internal.Store -> cantor.internal.net.Link -> cantor.internal.net.Out ->{IO, Exception} ()
 cantor.internal.worker.serveSession store link out =
+  cantor.internal.worker.serveWatching cantor.internal.broker.defaultHeartbeat store link out
+
+cantor.internal.worker.serveWatching : cantor.internal.broker.Heartbeat -> cantor.internal.Store -> cantor.internal.net.Link -> cantor.internal.net.Out ->{IO, Exception} ()
+cantor.internal.worker.serveWatching heartbeat store link out =
   -- the running job's cancel signal and completion; the job runs in its own thread so that this
   -- loop notices when the connection closes (the build tool was interrupted, the broker went
   -- away) and then kills the running command instead of letting it run on
@@ -878,10 +1035,15 @@ cantor.internal.worker.serveSession store link out =
         IO.concurrent.Promise.write_ cancel ()
         IO.concurrent.Promise.read done
       None -> ()
+  live = cantor.internal.broker.Liveness.new()
+  cantor.internal.broker.Liveness.pinging heartbeat live out do cantor.internal.net.Link.close link
   loop = do
     match cantor.internal.net.Link.read link with
-      None -> stopRunning()
+      None ->
+        cantor.internal.broker.Liveness.done live
+        stopRunning()
       Some msg ->
+        _ = cantor.internal.broker.Liveness.arrived live msg
         (tag, r0) = cantor.internal.codec.readText msg
         if tag == "rejected" then
           (reason, _) = cantor.internal.codec.readText r0

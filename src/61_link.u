@@ -207,6 +207,12 @@ cantor.internal.net.Link.write = cases
   cantor.internal.net.Link.Tcp s -> cantor.internal.net.writeFrame s
   cantor.internal.net.Link.Ws s -> cantor.internal.ws.write s
 
+cantor.internal.net.Link.close : cantor.internal.net.Link ->{IO} ()
+cantor.internal.net.Link.close = cases
+  cantor.internal.net.Link.Tcp s -> match catch do Socket.close s with
+    _ -> ()
+  cantor.internal.net.Link.Ws c -> cantor.internal.net.Conn.close c
+
 -- host is a name, or "ws://name" / "wss://name" for a broker that speaks WebSocket
 cantor.internal.net.Link.connect : Text -> Text ->{IO, Exception} cantor.internal.net.Link
 cantor.internal.net.Link.connect host port =

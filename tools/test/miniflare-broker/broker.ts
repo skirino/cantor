@@ -4,11 +4,12 @@
 //
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
-//   client -> broker   hello-client token | submit id platform lease request
+//   client -> broker   hello-client token | submit id platform lease request [used attempts] | ping
 //   worker -> broker   hello-worker platform version token | early id event | done id response
 //   broker -> worker   run id request | cancel | rejected reason
 //   broker -> client   welcome limit | early id event | result id response |
-//                      waiting platform registered busy queued others ahead
+//                      waiting platform registered busy queued others ahead | started id attempt
+//   either way         ping (the broker answers each one)
 //
 // State is in the memory of the Durable Object and the sockets are not hibernated: enough for a
 // spike, not for production (a hibernating object loses it; see the design notes).
@@ -23,8 +24,10 @@ interface Env {
   WORKER_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 5;
 const MAX_ATTEMPTS = 3;
+// a peer that has pinged and then sends nothing for this long is gone (src/62_broker.u: Heartbeat)
+const SILENT_MS = 35000;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -84,6 +87,8 @@ interface Conn {
   inflight: number; // client: jobs submitted and not answered
   lastServed: number; // client: when it was last handed a worker (fairness)
   reportTimer?: ReturnType<typeof setInterval>;
+  heard: number;
+  silenceTimer?: ReturnType<typeof setInterval>;
 }
 
 interface Job {
@@ -143,7 +148,7 @@ export class Broker {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
-    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0 };
+    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0, heard: Date.now() };
     server.addEventListener("message", async (ev: MessageEvent) => {
       try {
         await this.tokensReady;
@@ -169,6 +174,20 @@ export class Broker {
   async onMessage(conn: Conn, data: Uint8Array) {
     const r = new Reader(data);
     const tag = r.text();
+    conn.heard = Date.now();
+    if (tag === "ping" && conn.kind !== "new") {
+      // only a peer that pings is watched
+      conn.silenceTimer ??= setInterval(() => {
+        if (Date.now() - conn.heard < SILENT_MS) return;
+        clearInterval(conn.silenceTimer);
+        try {
+          conn.ws.close(1000, "silent");
+        } catch (_) {}
+        this.drop(conn);
+      }, SILENT_MS / 4);
+      this.send(conn, text("ping"));
+      return;
+    }
     if (conn.kind === "new") {
       if (tag === "hello-worker") {
         const platform = r.text();
@@ -211,13 +230,18 @@ export class Broker {
       const platform = r.text();
       const lease = r.nat();
       const request = r.bytes();
+      const used = r.at < data.length ? r.nat() : 0;
       // the broker's own key: clients number their jobs independently
       if (conn.inflight >= this.limit) {
         this.send(conn, concat([text("result"), nat(id), bytes(failedResponse(`the broker allows ${this.limit} jobs in flight per connection and this connection has that many: the job is refused`))]));
         return;
       }
       conn.inflight += 1;
-      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: 0, earlyVisible: false, client: conn };
+      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: used, earlyVisible: false, client: conn };
+      if (used >= MAX_ATTEMPTS) {
+        this.reply(job, failedResponse(`the worker was lost while running the job (${used} attempts)`));
+        return;
+      }
       this.enqueue(job);
     } else if (conn.kind === "worker") {
       // one frame leases no slots, renews no leases, and frees no workers: only done is terminal.
@@ -285,6 +309,7 @@ export class Broker {
       const job = this.takeFair(q)!;
       w.current = job;
       this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
+      this.send(job.client, concat([text("started"), nat(job.id), nat(job.attempt + 1)]));
       // a worker that has not answered when the lease runs out is lost
       w.leaseTimer = setTimeout(() => {
         try {
@@ -309,6 +334,7 @@ export class Broker {
   }
 
   drop(conn: Conn) {
+    clearInterval(conn.silenceTimer);
     if (conn.kind === "client" && !conn.closed) {
       // the waiting jobs of a connection that is gone are dropped, its running jobs are told to stop
       conn.closed = true;

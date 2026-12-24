@@ -799,18 +799,20 @@ cantor.tests.brokerNoWorkerWatchdog : '{IO, Exception} [Result]
 cantor.tests.brokerNoWorkerWatchdog = do
   state = cantor.internal.broker.State.newWith 100 3
   platform = "watchdog+p"
-  job key = cantor.internal.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0
+  job key = cantor.internal.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0 (_ -> ())
   key1 = cantor.internal.broker.State.newKey state
   cantor.internal.broker.enqueue state platform (job key1)
   cantor.internal.broker.addWorkers state platform +1
   registeredTimedOut = cantor.internal.broker.timeoutNoWorker state platform key1
-  served = cantor.internal.broker.dequeue state platform
+  served = cantor.internal.broker.dequeue state platform (TVar.newIO false)
   key2 = cantor.internal.broker.State.newKey state
   cantor.internal.broker.addWorkers state platform (-1)
   cantor.internal.broker.enqueue state platform (job key2)
   absentTimedOut = cantor.internal.broker.timeoutNoWorker state platform key2
   queue = Optional.getOrElse [] (Map.get platform (TVar.readIO (cantor.internal.broker.State.jobs state)))
-  [ cantor.test.check "a registered worker keeps a queued job when the no-worker watchdog expires" (not registeredTimedOut && cantor.internal.broker.Job.key served == key1)
+  [ cantor.test.check "a registered worker keeps a queued job when the no-worker watchdog expires" (not registeredTimedOut && (match served with
+      Some j -> cantor.internal.broker.Job.key j == key1
+      None -> false))
   , cantor.test.check "an expired queue entry is atomically removed only when no worker is registered" (absentTimedOut && List.isEmpty queue)
   ]
 
@@ -882,7 +884,7 @@ cantor.tests.brokerReplacement = do
   withStore cases store ->
     (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    readSubmit socket = match cantor.internal.net.readFrame socket with
+    readSubmit socket = match cantor.test.nextFrame socket with
       Some msg ->
         (_, r0) = cantor.internal.codec.readText msg
         (id, r1) = cantor.internal.codec.readNat r0
@@ -975,3 +977,113 @@ cantor.tests.poolMissingExecutable = do
   [ cantor.test.check "a missing broker fails at once and is named" (Text.contains "/nonexistent/cantor-broker is missing" (failure "/nonexistent/cantor-broker" "/bin/sh"))
   , cantor.test.check "a missing worker fails at once and is named" (Text.contains "/nonexistent/cantor-worker is missing" (failure "/bin/sh" "/nonexistent/cantor-worker"))
   ]
+
+-- A broker played by the test: `session` is called for each connection, with its number.
+cantor.test.fakeBroker : (Nat -> Socket ->{IO, Exception} ()) ->{IO, Exception} Text
+cantor.test.fakeBroker session =
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  accept n =
+    socket = Socket.accept listening
+    _ = IO.concurrent.fork do
+      _ = catch do session n socket
+      ()
+    accept (n + 1)
+  _ = IO.concurrent.fork do
+    _ = catch do accept 0
+    ()
+  Nat.toText portNumber
+
+-- the next frame that is not a ping
+cantor.test.nextFrame : Socket ->{IO} Optional Bytes
+cantor.test.nextFrame socket = match cantor.internal.net.readFrame socket with
+  Some m -> if m == cantor.internal.broker.ping then cantor.test.nextFrame socket else Some m
+  None -> None
+
+-- The attempt limit holds when the broker is replaced after it started the job, and again.
+cantor.tests.brokerAttemptsAcross : '{IO, Exception} [Result]
+cantor.tests.brokerAttemptsAcross = do
+  submitted = TVar.newIO []
+  session _ socket =
+    _ = cantor.test.nextFrame socket
+    cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 8)
+    match cantor.test.nextFrame socket with
+      Some m ->
+        (_, r0) = cantor.internal.codec.readText m
+        (id, r1) = cantor.internal.codec.readNat r0
+        (_, r2) = cantor.internal.codec.readText r1
+        (_, r3) = cantor.internal.codec.readNat r2
+        (_, r4) = cantor.internal.codec.readBytes r3
+        used = match catch do cantor.internal.codec.readNat r4 with
+          Right (n, _) -> n
+          Left _ -> 0
+        cantor.internal.tvar.modify submitted (l -> l :+ used)
+        cantor.internal.net.writeFrame socket (cantor.internal.broker.started id (used + 1))
+        IO.concurrent.sleepMicroseconds 100000
+        Socket.close socket
+      None -> ()
+  port = cantor.test.fakeBroker session
+  client = cantor.internal.broker.Client.connectResilient 5 10 "127.0.0.1" port 8 (_ -> ()) 60 ""
+  outcome = catch do cantor.internal.broker.Client.call client "p" 60 (Text.toUtf8 "request")
+  message = match outcome with
+    Left f -> cantor.internal.failureText f
+    Right response -> match cantor.internal.wire.decodeResponse response with
+      Left m -> m
+      Right _ -> ""
+  [ cantor.test.check "each new broker is told how many attempts are used" (TVar.readIO submitted === [0, 1, 2])
+  , cantor.test.check "after three started attempts the Action fails" (Text.contains "(3 attempts)" message)
+  ]
+
+-- A peer that stops sending without closing its connection is noticed, on every side.
+cantor.tests.brokerSilentPeer : '{IO, Exception} [Result]
+cantor.tests.brokerSilentPeer = do
+  withStore cases store ->
+    quick = cantor.internal.broker.Heartbeat.Heartbeat 100000 1000000
+    pause ms = IO.concurrent.sleepMicroseconds (ms * 1000)
+    now _ = Duration.countMicrosecondsInt (Clock.monotonic())
+    seconds since = Int.truncate0 (now() Int.- since) / 1000000
+    -- answers the hello (for a client) and the first ping, then says nothing and keeps the connection
+    mute greet _ socket =
+      _ = cantor.internal.net.readFrame socket
+      if greet then cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 8) else ()
+      _ = cantor.internal.net.readFrame socket
+      cantor.internal.net.writeFrame socket cantor.internal.broker.ping
+      pause 60000
+
+    clientPort = cantor.test.fakeBroker (mute true)
+    client = cantor.internal.broker.Client.connectWatching quick 0 0 "127.0.0.1" clientPort 8 (_ -> ()) 60 ""
+    clientStart = now()
+    clientOutcome = catch do cantor.internal.broker.Client.call client "p" 60 (Text.toUtf8 "request")
+    clientSeconds = seconds clientStart
+
+    workerPort = cantor.test.fakeBroker (mute false)
+    (link, out) = cantor.internal.worker.openSession "127.0.0.1" workerPort "p" cantor.internal.broker.protocolVersion ""
+    workerStart = now()
+    _ = catch do cantor.internal.worker.serveWatching quick store link out
+    workerSeconds = seconds workerStart
+
+    state = cantor.internal.broker.State.heartbeat.set quick (cantor.internal.broker.State.new())
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 60 listening
+    connect _ = Socket.client (HostName "127.0.0.1") (Port (Nat.toText portNumber))
+    silentWorker = connect()
+    cantor.internal.net.writeFrame silentWorker (cantor.internal.broker.helloWorker "p" cantor.internal.broker.protocolVersion)
+    cantor.internal.net.writeFrame silentWorker cantor.internal.broker.ping
+    pause 300
+    registered = cantor.internal.broker.workerCount state "p"
+    pause 3000
+    afterwards = cantor.internal.broker.workerCount state "p"
+
+    silentClient = connect()
+    cantor.internal.net.writeFrame silentClient cantor.internal.broker.helloClient
+    cantor.internal.net.writeFrame silentClient cantor.internal.broker.ping
+    untilClosed _ = match cantor.internal.net.readFrame silentClient with
+      Some _ -> untilClosed()
+      None -> ()
+    brokerStart = now()
+    untilClosed()
+    brokerSeconds = seconds brokerStart
+    [ cantor.test.check "a client gives up on a silent broker" (Either.isLeft clientOutcome && clientSeconds < 20)
+    , cantor.test.check "a worker ends its session with a silent broker" (workerSeconds < 20)
+    , cantor.test.check "the broker forgets a silent idle worker" (registered == 1 && afterwards == 0)
+    , cantor.test.check "the broker closes the connection of a silent client" (brokerSeconds < 20)
+    ]

@@ -33,13 +33,19 @@ function connect(p = port) {
     const inbox = [];
     const waiting = [];
     let closed = false;
+    // "started id attempt" tells a client that a worker has its job: kept aside, so that the tests read the
+    // messages they are about
+    const started = [];
     ws.onmessage = (ev) => {
       const m = new Uint8Array(ev.data);
+      const r = new Reader(m);
+      if (r.text() === "started") { started.push([r.nat(), r.nat()]); return; }
       const w = waiting.shift();
       if (w) w(m); else inbox.push(m);
     };
     ws.onclose = () => { closed = true; for (const w of waiting.splice(0)) w(null); };
     ws.onopen = () => resolve({
+      started,
       send: (m) => ws.send(m),
       next: (ms = 8000) => new Promise((res, rej) => {
         if (inbox.length) return res(inbox.shift());
@@ -64,7 +70,7 @@ const client = async (p = port, token = "") => {
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 4, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const worker = async (platform, version = 5, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -315,10 +321,10 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const workerAsClient = await connect(secured.port);
   workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 4, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 4, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 5, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 5, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 4, secured.port, "worker-secret");
+  const w = await worker("sec", 5, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());
@@ -326,6 +332,29 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.equal(dec.decode((await resultOf(c)).response), "ok");
   w.close(); c.close();
   ok("tokens are required, of the right role, and then the broker works");
+}
+
+// the client is told which attempt a worker has; what it says is used already still counts at a new broker
+{
+  const w1 = await worker("p9");
+  const c = await client();
+  c.send(concat([text("submit"), nat(5), text("p9"), nat(60), bytes(enc.encode("x")), nat(1)]));
+  parseRun(await w1.next());
+  await settle(200);
+  assert.deepEqual(c.started, [[5, 2]]);
+  w1.close();
+  const w2 = await worker("p9");
+  parseRun(await w2.next());
+  await settle(200);
+  assert.deepEqual(c.started, [[5, 2], [5, 3]]);
+  w2.close();
+  assert.match(errorText((await resultOf(c)).response), /3 attempts/);
+  c.send(concat([text("submit"), nat(6), text("p9"), nat(60), bytes(enc.encode("x")), nat(3)]));
+  assert.match(errorText((await resultOf(c)).response), /3 attempts/);
+  c.send(text("ping"));
+  assert.equal(new Reader(await c.next()).text(), "ping");
+  c.close();
+  ok("attempts are counted across brokers, and a ping is answered");
 }
 
 await mf.dispose();
