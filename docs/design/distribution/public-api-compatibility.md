@@ -114,7 +114,7 @@ Both run at release time. Neither says that an already compiled bundle, a serial
 
 Seen with UCM 2.0.2: the API returns signatures with full reference hashes and marks type variables, and full declaration hashes for types. Walking `lib.base` (9338 terms, 216 types) took 52 s on a loaded machine, without the per-term `getDefinition` calls.
 
-To be checked (cantor-0j2i): whether the order of abilities in a signature is canonical; whether the normalised tokens are the same for the same definitions in another codebase with other names; structural against unique types; the cost of `getDefinition` for the whole of Base; and how a UCM upgrade changes the tokens (a baseline must then be regenerated from the old release with the new UCM).
+Checked in [the signature spike](../../development/spikes/api-signatures.md) (cantor-0j2i): the order of abilities is canonical; the normalised tokens are the same for the same definitions in another codebase with other names; `getDefinition` over the whole of Base takes about 17 minutes. Not checked: how a UCM upgrade changes the tokens (a baseline must then be regenerated from the old release with the new UCM).
 
 ## Open questions
 
