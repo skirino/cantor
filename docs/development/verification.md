@@ -105,7 +105,7 @@ Confirm the following items together with the relevant demonstrations.
 - Whether, among workers with different base environments (libc versions), the Action keys differ and the broker dispatches only to compatible workers ([supported platforms](../spec/execution/platform.md)).
 - Whether no writes to the Action Cache happen with the cache usage modes (read-only, off) ([cache usage](../spec/caching/cache-usage.md)).
 - The decision of reuse of the discovery cache and instantiation cache by the read set (it is not invalidated by changes to unrelated files and is invalidated by changes to files that were read).
-- Whether Actions with the same Action key are executed only once within the same build ([scheduling](../spec/execution/scheduling.md)).
+- Whether Actions with the same Action key share an attempt within the same build as long as it satisfies their execution requirements ([scheduling](../spec/execution/scheduling.md)).
 
 ## Recording scale and performance
 
