@@ -133,4 +133,3 @@ Retry conditions, leases, cancellation, and the handling of abnormal cases are d
 ## Unverified assumptions and open questions
 
 - Whether the Action Cache, input trees, and output collection can be operated consistently with this protocol will be confirmed in a PoC.
-- Whether existing Unison libraries such as `Remote` can be used as they are, or a thin implementation for the custom broker is needed, is undecided.

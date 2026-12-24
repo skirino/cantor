@@ -60,8 +60,8 @@ A read-only query does not run Actions. Therefore it does not run the generator 
 
 To inspect the graph after expansion, freeze the expansion with a normal build.
 
+How far a query result can be reused when the definition of an unrelated target changes in a later build is an issue for the [instantiation cache](../caching/instantiation-cache.md).
+
 ## Failure semantics
 
 A normal Action must not be started in a state where validation of the required graph has failed. The error includes the target concerned and, where possible, the package / definition / discovery recipe it was generated from.
-
-How far this query result can be reused when the definition of an unrelated target changes in a later build is an issue for the [instantiation cache](../caching/instantiation-cache.md).
