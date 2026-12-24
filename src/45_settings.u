@@ -73,6 +73,42 @@ cantor.internal.settings.validEnvName : Text -> Boolean
 cantor.internal.settings.validEnvName name =
   Text.size name > 0 && List.all (c -> isAlphaNum c || c == ?_) (Text.toCharList name)
 
+-- A line of the [closure] table: (platform, digest of the closure record).
+cantor.internal.settings.closureLine : Text -> Text -> Text ->{Exception} (Text, Text)
+cantor.internal.settings.closureLine file key value =
+  platform = cantor.internal.settings.unquote (file ++ ": platform name") key
+  hex = Text.drop 7 value
+  if Text.startsWith "sha256:" value && Text.size hex == 64 && List.all (c -> List.contains c (Text.toCharList "0123456789abcdef")) (Text.toCharList hex) then (platform, value)
+  else cantor.internal.failUser (file ++ ": [closure] " ++ platform ++ " must be \"sha256:<64 hex digits>\"")
+
+-- The [closure] table of cantor.toml (platform -> digest of the closure record), empty without one.
+cantor.internal.settings.closureOf : Text ->{Exception} Map Text Text
+cantor.internal.settings.closureOf content =
+  step st rawLine =
+    (inside, found) = st
+    line = Text.trim rawLine
+    if Text.startsWith "[" line && Text.endsWith "]" line then (Text.trim (Text.drop 1 (Text.dropEnd 1 line)) == "closure", found)
+    else if not inside || line == "" || Text.startsWith "#" line then st
+    else match Text.indexOf "=" line with
+      None -> st
+      Some i ->
+        value = cantor.internal.settings.unquote "cantor.toml: [closure]" (Text.trim (Text.drop (i + 1) line))
+        (platform, digest) = cantor.internal.settings.closureLine "cantor.toml" (Text.trim (Text.take i line)) value
+        (inside, Map.insert platform digest found)
+  (_, result) = List.foldLeft step (false, Map.empty) (Text.split ?\n content)
+  result
+
+-- With a [closure] table, the program runs only as the release that the launcher verified against it
+-- (`running` is the digest the launcher passes), also when it is started directly.
+cantor.internal.settings.checkClosure : Map Text Text -> Text -> Optional Text ->{Exception} ()
+cantor.internal.settings.checkClosure closure host running =
+  if Map.toList closure === [] then ()
+  else match Map.get host closure with
+    None -> cantor.internal.failUser ("cantor.toml has a [closure] table without an entry for " ++ host)
+    Some digest ->
+      if running === Some digest then ()
+      else cantor.internal.failUser ("cantor.toml pins the release " ++ digest ++ " ([closure]), which this is not verified to be: run it through the cantor launcher")
+
 -- Parses one settings file. `file` is used in error messages.
 cantor.internal.settings.parse : Text -> Text ->{Exception} cantor.internal.Settings
 cantor.internal.settings.parse file content =
@@ -85,14 +121,20 @@ cantor.internal.settings.parse file content =
       name = Text.trim (Text.drop 1 (Text.dropEnd 1 line))
       if name == "env" then ("env", acc)
       else if name == "libs" then ("libs", acc)
-      else cantor.internal.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env] and [libs] are supported)")
+      else if name == "closure" then
+        if file == "cantor.toml" then ("closure", acc)
+        else cantor.internal.failUser (file ++ ": [closure] is read from cantor.toml only")
+      else cantor.internal.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env], [libs] and [closure] are supported)")
     else match Text.indexOf "=" line with
       None -> cantor.internal.failUser (file ++ ": expected `key = \"value\"`: " ++ line)
       Some i ->
         key = Text.trim (Text.take i line)
         value = cantor.internal.settings.unquote (file ++ ": " ++ key) (Text.trim (Text.drop (i + 1) line))
         set platform cache env libs version broker inflight = (table, cantor.internal.Settings.Settings platform cache env libs version broker inflight)
-        if table == "env" then
+        if table == "closure" then
+          _ = cantor.internal.settings.closureLine file key value
+          st
+        else if table == "env" then
           if cantor.internal.settings.validEnvName key then
             set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (Map.insert key value (cantor.internal.Settings.env acc)) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
           else cantor.internal.failUser (file ++ ": invalid environment variable name: " ++ key)

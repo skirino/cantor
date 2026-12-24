@@ -60,6 +60,16 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 - Archives for other platforms; signing.
 - The frontend codebase is the full development codebase (about 20 MB). A smaller one with only what `BUILD.u` needs is possible.
 
+## Closure pin (`[closure]`, cantor-m5ds)
+
+A repository that commits the digest of a release's closure record runs exactly that release ([managed dependencies](managed-dependencies.md#selection-and-verification)).
+
+- `tools/package.sh` writes `cantor-<version>-<platform>.closure` (platform as `cantor` names it, e.g. `macos-arm64`) next to the archive: the archive's name and SHA-256, the UCM release, the action / broker / discovery format versions, and the SHA-256 of every file of the archive. It is published with the archive under `CANTOR_DIST_URL`.
+- `cantor pin <version>` fetches the records and writes `version` and `[closure]` into `cantor.toml`.
+- With a `[closure]` table the launcher installs the release into `~/.cache/cantor/closures/<digest>/` (record checked against the pin, archive against the record, files against the record; one rename), checks `bin/`, `libexec/` and `lib/` on every start and `share/` when it copies the codebase into `work/`, and moves aside what does not match. The environment cannot replace the executables, the library sources or the codebase. No entry for the platform, a record or archive that does not match, or no source for a missing release is an error.
+- The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
+- Not part of the closure yet: UCM is still the one on the `PATH`, checked by its version; the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); no publisher signature. The first `cantor pin` trusts the publisher and the transport.
+
 ## Obtaining the pinned version (cantor-gja)
 
 When a repository pins another version (`version = "x"` in the `cantor.toml` of its root), the installed launcher runs that version instead of failing, like bazelisk:

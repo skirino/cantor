@@ -157,6 +157,8 @@ cantor.internal.cli.readSettings root =
     Some text -> cantor.internal.settings.parse "cantor.user.toml" text
     None -> cantor.internal.Settings.empty
   cantor.internal.settings.checkPins repo user
+  closure = cantor.internal.settings.closureOf (Optional.getOrElse "" repoText)
+  cantor.internal.settings.checkClosure closure (cantor.internal.platform.host()) (cantor.internal.cli.env "CANTOR_CLOSURE_DIGEST")
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.

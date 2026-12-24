@@ -44,4 +44,42 @@ XEOF
 chmod +x "$tmp/ucm"
 if (cd "$repo" && CANTOR_NO_FETCH=1 CANTOR_UCM="$tmp/ucm" "$bin" version >/dev/null 2>"$tmp/err2"); then echo "FAIL: a wrong UCM version was accepted" >&2; exit 1; fi
 grep -q "needs UCM" "$tmp/err2" || { echo "FAIL: UCM version message missing" >&2; cat "$tmp/err2" >&2; exit 1; }
+# [closure]: `cantor pin` writes it from the published record; the release is fetched, verified against it,
+# kept by digest, and fetched again only if what is kept no longer matches
+closure_repo="$tmp/closure-repo"
+cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree" "$closure_repo"
+dist="$(dirname "$archive")"
+export CANTOR_DIST_URL="file://$dist"
+version="$("$bin" version | awk '{print $2}')"
+fail() { echo "FAIL: $1" >&2; cat "$tmp/c.err" >&2 2>/dev/null; exit 1; }
+run() { (cd "$closure_repo" && CANTOR_STORE="$tmp/closure-store" "$bin" "$@" >"$tmp/c.out" 2>"$tmp/c.err"); }
+offline() { (cd "$closure_repo" && env -u CANTOR_DIST_URL CANTOR_STORE="$tmp/closure-store" "$bin" "$@" >"$tmp/c.out" 2>"$tmp/c.err"); }
+run pin "$version" || fail "cantor pin"
+grep -q '^\[closure\]' "$closure_repo/cantor.toml" && grep -q "^version = \"$version\"" "$closure_repo/cantor.toml" || fail "cantor pin wrote no [closure]"
+run pin "$version" || fail "cantor pin again"
+[ "$(grep -c '^\[closure\]' "$closure_repo/cantor.toml")" = 1 ] && [ "$(grep -c '^version' "$closure_repo/cantor.toml")" = 1 ] || fail "cantor pin repeated entries"
+label="//hello:shout"
+run build "$label" || fail "a build with a pinned closure"
+installed="$(echo "$XDG_CACHE_HOME"/cantor/closures/*)"
+[ -x "$installed/release/cantor-$version/bin/cantor" ] || fail "the release is not kept under its closure digest"
+offline build "$label" || fail "a build from the kept release without the distribution"
+echo tampered >> "$installed/release/cantor-$version/libexec/cantor-bin"
+if offline build "$label"; then fail "a tampered release ran"; fi
+grep -q "failed verification" "$tmp/c.err" || fail "no verification message"
+run build "$label" || fail "a tampered release is not fetched again"
+# a record or an archive that was replaced at the distribution is refused and nothing is installed
+export XDG_CACHE_HOME="$tmp/cache-for-bad-dist"
+cp -R "$dist" "$tmp/bad-dist"
+export CANTOR_DIST_URL="file://$tmp/bad-dist"
+for record in "$tmp"/bad-dist/*.closure; do echo "file extra sha256:00" >> "$record"; done
+if run build "$label"; then fail "a replaced record was accepted"; fi
+grep -q "does not match cantor.toml" "$tmp/c.err" || fail "no record mismatch message"
+cp "$dist"/*.closure "$tmp/bad-dist/"
+for replaced in "$tmp"/bad-dist/*.tar.gz; do echo tampered >> "$replaced"; done
+if run build "$label"; then fail "a replaced archive was accepted"; fi
+grep -q "does not match its closure record" "$tmp/c.err" || fail "no archive mismatch message"
+[ -z "$(ls "$XDG_CACHE_HOME/cantor/closures" 2>/dev/null)" ] || fail "something was installed from a bad distribution"
+# the program started directly does not accept the pinned repository
+(cd "$closure_repo" && CANTOR_STORE="$tmp/closure-store" CANTOR_EXIT_FILE="$tmp/code" "$(dirname "$bin")/../libexec/cantor-bin" build "$label" >"$tmp/c.out" 2>"$tmp/c.err") || true
+grep -q "run it through the cantor launcher" "$tmp/c.err" || fail "no direct-run message"
 echo "PACKAGE OK"

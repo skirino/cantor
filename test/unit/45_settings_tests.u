@@ -51,3 +51,21 @@ cantor.tests.settings = do
       (optIs "#new" (Map.get "@a/b/releases/1" (cantor.internal.Settings.libs (cantor.internal.Settings.merge libs libsUser))) && Map.size (cantor.internal.Settings.libs (cantor.internal.Settings.merge libs libsUser)) == 2)
   , check "an unquoted library name is a user error" (isUser (bad "[libs]\n@a/b = \"#x\"\n"))
   ]
+
+cantor.tests.settingsClosure : '{IO, Exception} [Result]
+cantor.tests.settingsClosure = do
+  digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  content = "version = \"1.0.0\"\n[closure]\n# comment\n\"macos-arm64\" = \"" ++ digest ++ "\"\n[env]\nA = \"1\"\n"
+  closure = cantor.internal.settings.closureOf content
+  parsed = catch do cantor.internal.settings.parse "cantor.toml" content
+  userTable = catch do cantor.internal.settings.parse "cantor.user.toml" content
+  short = catch do cantor.internal.settings.parse "cantor.toml" "[closure]\n\"macos-arm64\" = \"sha256:abc\"\n"
+  check host running = catch do cantor.internal.settings.checkClosure closure host running
+  [ cantor.test.check "the [closure] table is read" (Map.toList closure === [("macos-arm64", digest)] && Either.isRight parsed)
+  , cantor.test.check "[closure] in the user's file is refused" (Either.isLeft userTable)
+  , cantor.test.check "a digest that is not complete is refused" (Either.isLeft short)
+  , cantor.test.check "the verified release is accepted" (Either.isRight (check "macos-arm64" (Some digest)))
+  , cantor.test.check "another or an unverified release is refused" (Either.isLeft (check "macos-arm64" None) && Either.isLeft (check "macos-arm64" (Some "sha256:other")))
+  , cantor.test.check "a platform without an entry is refused" (Either.isLeft (check "linux-x86_64" (Some digest)))
+  , cantor.test.check "without a table nothing is required" (Either.isRight (catch do cantor.internal.settings.checkClosure Map.empty "macos-arm64" None))
+  ]

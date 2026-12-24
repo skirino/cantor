@@ -12,6 +12,6 @@ The file is `cantor.user.toml` at the repository root; it is not committed. The 
 
 ## Pinning and launching the cantor-build version
 
-Decided and implemented: `version = "..."` in `cantor.toml`, checked at start; the archive, the launcher and the UCM version check are in [packaging](packaging.md). The launcher obtains the pinned version by itself.
+Decided and implemented: `version = "..."` in `cantor.toml`, checked at start; the archive, the launcher and the UCM version check are in [packaging](packaging.md). The launcher obtains the pinned version by itself; `[closure]` additionally pins its content ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)).
 
 The version and dependency pins are identity-bearing and are not overridable by user settings; see [settings precedence](managed-dependencies.md#settings-precedence).

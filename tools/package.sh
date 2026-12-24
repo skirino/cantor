@@ -38,4 +38,26 @@ mkdir -p "$out"
 tar -C "$stage" -czf "$out/$name-$target.tar.gz" "$name"
 # the checksum next to the archive: the launcher of another version checks the download against it
 (cd "$out" && shasum -a 256 "$name-$target.tar.gz" > "$name-$target.tar.gz.sha256")
+# The closure record (docs/design/build-sources/managed-dependencies.md): the identities of the release for
+# this platform. A repository commits its SHA-256 in [closure] of cantor.toml.
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=macos-arm64 ;;
+  Linux-aarch64|Linux-arm64) platform=linux-arm64 ;;
+  Linux-x86_64) platform=linux-x86_64 ;;
+  *) echo "package.sh: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+constant() { sed -n "s/^$1 = \([0-9][0-9]*\)$/\1/p" "$2"; }
+action="$(constant cantor.internal.actionProtocolVersion "$ROOT/src/10_types.u")"
+discovery="$(constant cantor.internal.discovery.protocolVersion "$ROOT/src/83_discovery.u")"
+broker="$(sed -n 's/^cantor.internal.broker.protocolVersion = \(.*\) Nat.+ \(.*\)$/\1 \2/p' "$ROOT/src/62_broker.u" | awk '{print $1 + $2}')"
+[ -n "$action" ] && [ -n "$discovery" ] && [ -n "$broker" ] || { echo "package.sh: cannot read the format versions" >&2; exit 1; }
+{
+  printf 'format 1\ncantor %s\nplatform %s\n' "$version" "$platform"
+  printf 'archive %s sha256:%s\n' "$name-$target.tar.gz" "$(shasum -a 256 "$out/$name-$target.tar.gz" | awk '{print $1}')"
+  printf 'ucm %s\n' "$ucm_version"
+  printf 'format-version action %s\nformat-version broker %s\nformat-version discovery %s\n' "$action" "$broker" "$discovery"
+  (cd "$d" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) | while IFS= read -r file; do
+    printf 'file %s sha256:%s\n' "$file" "$(shasum -a 256 "$d/$file" | awk '{print $1}')"
+  done
+} > "$out/$name-$platform.closure"
 echo "$out/$name-$target.tar.gz"

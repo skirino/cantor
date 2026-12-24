@@ -14,16 +14,160 @@
 #                always the validated UCM release in share/VERSION.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+toml_version() { sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1; }
+
+# the value of "<platform>" in the [closure] table of a cantor.toml
+closure_entry() {
+  awk -v p="\"$2\"" '
+    /^[[:space:]]*\[/ { inside = ($0 ~ /^[[:space:]]*\[closure\][[:space:]]*$/); next }
+    inside && $1 == p && $2 == "=" { v = $3; gsub(/"/, "", v); print v; exit }
+  ' "$1"
+}
+
+# verify_files <release dir> <record> <prefix regex>: the files of the record under the prefixes are there
+# with their digests, and there is nothing else there
+verify_files() {
+  local dir="$1" record="$2" prefixes="$3" listed present
+  listed="$(awk -v re="^($prefixes)" '$1 == "file" && $2 ~ re { sub(/^sha256:/, "", $3); print $3 "  " $2 }' "$record")"
+  present="$(cd "$dir" 2>/dev/null && find . ! -type d | sed 's|^\./||' | grep -E "^($prefixes)" | LC_ALL=C sort)"
+  [ -n "$listed" ] || { echo "the closure record lists no file under $prefixes" >&2; return 1; }
+  if [ "$present" != "$(printf '%s\n' "$listed" | awk '{print $2}')" ]; then
+    echo "$dir does not have the files of its closure record" >&2; return 1
+  fi
+  if ! (cd "$dir" && printf '%s\n' "$listed" | shasum -a 256 -c - >/dev/null 2>&1); then
+    echo "$dir has files that differ from its closure record" >&2; return 1
+  fi
+}
+
+# what failed verification is moved away, never run and never silently replaced
+set_aside() { mv "$1" "$1.rejected.$$" 2>/dev/null && echo "moved aside: $1.rejected.$$" >&2; }
+
+# download <url> <file>
+download() { curl -fsSL "$1" -o "$2" || { echo "cannot download $1" >&2; return 1; }; }
+
+# fetch_release <new dir> <digest> <version> <platform> <file for the archive>: the record and the unpacked
+# archive in <new dir>, verified against the digest
+fetch_release() {
+  local tmp="$1" digest="$2" version="$3" platform="$4" packed="$5" name archive want
+  name="cantor-$version-$platform.closure"
+  download "${CANTOR_DIST_URL%/}/$name" "$tmp/record" || return 1
+  if [ "sha256:$(sha256_of "$tmp/record")" != "$digest" ]; then
+    echo "the closure record $name does not match cantor.toml (it has sha256:$(sha256_of "$tmp/record"), pinned is $digest)" >&2; return 1
+  fi
+  archive="$(awk '$1 == "archive" { print $2 }' "$tmp/record")"
+  want="$(awk '$1 == "archive" { sub(/^sha256:/, "", $3); print $3 }' "$tmp/record")"
+  case "$archive" in ""|*/*) echo "$name names no archive" >&2; return 1 ;; esac
+  download "${CANTOR_DIST_URL%/}/$archive" "$packed" || return 1
+  if [ "$(sha256_of "$packed")" != "$want" ]; then
+    echo "$archive does not match its closure record: not installing it" >&2; return 1
+  fi
+  mkdir "$tmp/release" && tar -C "$tmp/release" -xzf "$packed" || { echo "cannot unpack $archive" >&2; return 1; }
+  verify_files "$tmp/release/cantor-$version" "$tmp/record" 'bin/|libexec/|lib/|share/'
+}
+
+# install_closure <dir> <digest> <version> <platform>: <dir> holds the verified release afterwards
+install_closure() {
+  local dir="$1" digest="$2" version="$3" platform="$4" tmp packed rc
+  if [ -d "$dir" ]; then
+    if [ "sha256:$(sha256_of "$dir/record" 2>/dev/null)" = "$digest" ] \
+      && verify_files "$dir/release/cantor-$version" "$dir/record" 'bin/|libexec/|lib/'; then return 0; fi
+    echo "the installed release of cantor $version failed verification" >&2
+    set_aside "$dir"
+  fi
+  if [ -z "${CANTOR_DIST_URL:-}" ]; then
+    echo "cantor $version ($digest) is not installed: set CANTOR_DIST_URL to where releases are published" >&2; return 1
+  fi
+  mkdir -p "$(dirname "$dir")" || return 1
+  tmp="$(mktemp -d "$dir.tmp.XXXXXX")" || return 1
+  packed="$(mktemp)" || return 1
+  fetch_release "$tmp" "$digest" "$version" "$platform" "$packed"
+  rc=$?
+  rm -f "$packed"
+  if [ "$rc" -ne 0 ]; then rm -rf "$tmp"; return 1; fi
+  # one rename: a concurrent installation of the same digest has the same content
+  perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$tmp" "$dir" || rm -rf "$tmp"
+  [ -x "$dir/release/cantor-$version/bin/cantor" ] || { echo "the archive does not contain cantor-$version/bin/cantor" >&2; return 1; }
+}
+
+# pin_closure <cantor.toml> <version>: writes `version` and [closure] from the published records
+pin_closure() {
+  local toml="$1" version="$2" record new p entries=""
+  [ -n "$toml" ] || { echo "cantor pin: not inside a cantor repository" >&2; return 2; }
+  case "$version" in ""|*[!A-Za-z0-9._-]*) echo "usage: cantor pin <version>" >&2; return 2 ;; esac
+  [ -n "${CANTOR_DIST_URL:-}" ] || { echo "cantor pin: set CANTOR_DIST_URL to where releases are published" >&2; return 2; }
+  record="$(mktemp)" || return 2
+  for p in macos-arm64 linux-arm64 linux-x86_64; do
+    if curl -fsSL "${CANTOR_DIST_URL%/}/cantor-$version-$p.closure" -o "$record" 2>/dev/null; then
+      entries="$entries\"$p\" = \"sha256:$(sha256_of "$record")\"
+"
+    fi
+  done
+  rm -f "$record"
+  [ -n "$entries" ] || { echo "cantor pin: no closure record of $version at $CANTOR_DIST_URL" >&2; return 2; }
+  new="$(mktemp)" || return 2
+  # top-level keys come before the tables; the old version and [closure] go
+  {
+    printf 'version = "%s"\n' "$version"
+    awk '
+      /^[[:space:]]*\[/ { inside = ($0 ~ /^[[:space:]]*\[closure\][[:space:]]*$/); tables = 1 }
+      !inside && !(!tables && $0 ~ /^version[[:space:]]*=/)
+    ' "$toml"
+    printf '\n[closure]\n%s' "$entries"
+  } > "$new" && cp "$new" "$toml" || { rm -f "$new"; return 2; }
+  rm -f "$new"
+  printf 'pinned cantor %s in %s:\n%s' "$version" "$toml" "$entries"
+}
+
 bin="$here/cantor-bin"
 if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
   root="$(cd "$here/.." && pwd)"
   bin="$root/libexec/cantor-bin"
   version="$(sed -n 's/^cantor //p' "$root/share/VERSION")"
   ucm_wanted="$(sed -n 's/^ucm //p' "$root/share/VERSION")"
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) platform=macos-arm64 ;;
+    Linux-aarch64|Linux-arm64) platform=linux-arm64 ;;
+    *) platform="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)" ;;
+  esac
+  toml=""
+  d="$PWD"
+  while [ -n "$d" ]; do
+    if [ -f "$d/cantor.toml" ]; then toml="$d/cantor.toml"; break; fi
+    [ "$d" = "/" ] && break
+    d="$(dirname "$d")"
+  done
+  if [ "${1:-}" = pin ]; then pin_closure "$toml" "${2:-}"; exit $?; fi
+  # [closure] in cantor.toml: run exactly the release whose record has that digest, verified
+  closure=""
+  if [ -n "$toml" ] && grep -q '^[[:space:]]*\[closure\]' "$toml"; then
+    wanted="$(toml_version "$toml")"
+    digest="$(closure_entry "$toml" "$platform")"
+    case "$digest" in
+      sha256:*) ;;
+      *) echo "cantor.toml has a [closure] table without an entry for $platform: write it with 'cantor pin <version>'" >&2; exit 2 ;;
+    esac
+    case "${digest#sha256:}" in *[!0-9a-f]*|"") echo "cantor.toml: [closure] has a malformed digest" >&2; exit 2 ;; esac
+    case "$wanted" in ""|*[!A-Za-z0-9._-]*) echo "cantor.toml has a [closure] table but no usable version" >&2; exit 2 ;; esac
+    closures="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/closures"
+    closure="$closures/${digest#sha256:}"
+    # verified on every start, also when the launcher of the closure is started itself
+    install_closure "$closure" "$digest" "$wanted" "$platform" || exit 2
+    if [ "$root" != "$(cd "$closure/release/cantor-$wanted" && pwd)" ]; then
+      exec "$closure/release/cantor-$wanted/bin/cantor" "$@"
+    fi
+    # nothing of the closure can be replaced from the environment
+    unset CANTOR_WORKER_BIN CANTOR_LIB_DIR CANTOR_FRONTEND_CODEBASE CANTOR_CONTAINMENT_BIN CANTOR_SUPERVISOR_BIN
+    export CANTOR_CLOSURE_DIGEST="$digest"
+  else
+    unset CANTOR_CLOSURE_DIGEST
+  fi
   # The repository may pin another version (version = "x" in the cantor.toml of its root): run that one,
   # downloaded from CANTOR_DIST_URL on first use (bazelisk-like). CANTOR_NO_FETCH=1 turns this off; the
   # launched launcher sets it, so a mismatch that remains ends in the pin error of cantor-bin, not in a loop.
-  if [ -z "${CANTOR_NO_FETCH:-}" ]; then
+  if [ -z "${CANTOR_NO_FETCH:-}" ] && [ -z "$closure" ]; then
     pin=""
     d="$PWD"
     while [ -n "$d" ]; do
@@ -80,7 +224,11 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
   export CANTOR_LIB_DIR="${CANTOR_LIB_DIR:-$root/lib}"
   if [ -z "${CANTOR_FRONTEND_CODEBASE:-}" ]; then
     cache="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/$version"
+    if [ -n "$closure" ]; then cache="$closure/work"; fi
     if [ ! -d "$cache/codebase" ]; then
+      if [ -n "$closure" ] && ! verify_files "$root" "$closure/record" 'share/'; then
+        set_aside "$closure"; echo "run the command again to fetch the release" >&2; exit 2
+      fi
       mkdir -p "$cache"
       tmp="$(mktemp -d "$cache/codebase.XXXXXX")"
       cp -R "$root/share/codebase/." "$tmp/"
