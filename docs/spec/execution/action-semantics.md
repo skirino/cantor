@@ -128,10 +128,9 @@ On the other hand, the following Action semantics are needed even without REAPI.
 - Worker resources and the sandbox
 - Result consistency and handling of abnormal cases
 
-Listing these as required items is separate from deciding individual retry conditions or the point at which results become visible. Undecided abnormal cases remain in [scheduling](scheduling.md).
+Retry conditions, leases, cancellation, and the handling of abnormal cases are defined in [scheduling](scheduling.md#abnormal-cases).
 
 ## Unverified assumptions and open questions
 
 - Whether the Action Cache, input trees, and output collection can be operated consistently with this protocol will be confirmed in a PoC.
-- Worker crash, missing object, deserialize failure, retry, and cancellation are subjects of verification, but detailed handling conventions are not fixed at this time.
 - Whether existing Unison libraries such as `Remote` can be used as they are, or a thin implementation for the custom broker is needed, is undecided.
