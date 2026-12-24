@@ -135,7 +135,7 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat }
+type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
@@ -243,7 +243,12 @@ cantor.internal.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.internal.Store.open storeRoot
     config = engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
-    cantor.internal.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions observed patternPackages (TVar.newIO []) (cantor.internal.cli.Context.broker ctx) cleanup (cantor.internal.cli.Options.showOutput opts) (match cantor.internal.cli.Options.jobs opts with
+    frontend = cantor.internal.cli.Context.frontend ctx
+    configuration = cantor.internal.cli.Context.configuration ctx
+    -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot
+    evaluate f input =
+      cantor.internal.expansion.evaluate repo (cantor.internal.frontend.providerOf frontend (cantor.internal.Store.local mainRoot) repo configuration) (cantor.internal.frontend.observe frontend) f input
+    cantor.internal.cli.Session.Session evaluate opts labels matched config store storeRoot workerExe targets expansions observed patternPackages (TVar.newIO []) (cantor.internal.cli.Context.broker ctx) cleanup (cantor.internal.cli.Options.showOutput opts) (match cantor.internal.cli.Options.jobs opts with
       Some n -> n
       None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx)
 
@@ -379,7 +384,7 @@ cantor.internal.cli.buildAll : cantor.internal.cli.Session ->{IO, Exception} (en
 cantor.internal.cli.buildAll session =
   progress l s = printLine (cantor.internal.cli.statusLine l s)
   keepGoing = cantor.internal.cli.Options.keepGoing (cantor.internal.cli.Session.options session)
-  build run = engine.buildExpandingRecording (cantor.internal.cli.Session.sourceReads session) (cantor.internal.cli.Session.config session) run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress (cantor.internal.cli.Session.labels session)
+  build run = engine.buildExpandingRecording (cantor.internal.cli.Session.sourceReads session) (cantor.internal.cli.Session.evaluate session) (cantor.internal.cli.Session.config session) run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress (cantor.internal.cli.Session.labels session)
   cantor.internal.cli.withPool session build
 
 cantor.internal.cli.failuresOf : engine.Report -> [Text]
@@ -492,7 +497,7 @@ cantor.internal.cli.runTest session =
   if List.all (l -> Map.contains (cantor.internal.label.text l) staticTargets) labels then engine.requireTests staticTargets labels else ()
   buildAndTest run =
     sourceReads = cantor.internal.cli.Session.sourceReads session
-    (report, targets) = engine.buildExpandingRecording sourceReads config run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress labels
+    (report, targets) = engine.buildExpandingRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress labels
     engine.requireTests targets labels
     ignoreEarly _ = ()
     runFinal action = run action ignoreEarly

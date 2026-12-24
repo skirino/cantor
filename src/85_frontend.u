@@ -571,6 +571,23 @@ cantor.internal.frontend.cacheKey fingerprint buildSource =
 
 structural type cantor.internal.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
 
+-- The Provider that the external discovery of the label's package declared (the discovery is cached on its
+-- own read set); another type or version is an error.
+cantor.internal.frontend.providerOf :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> Text -> Text -> Nat
+  ->{IO, Exception} Optional Text
+cantor.internal.frontend.providerOf config store repo configuration label ty version =
+  target = cantor.internal.label.parse label
+  match cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo (cantor.internal.label.package target) configuration with
+    Some (_, providers, fromCache) ->
+      if not fromCache then cantor.internal.tvar.modify (cantor.internal.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.internal.label.package target) else ()
+      match List.find (cases (k, _) -> k == label) providers with
+        Some (_, (t, v, json)) ->
+          if t == ty && v == version then Some json
+          else cantor.internal.failUser ("the Provider of " ++ label ++ " is " ++ t ++ " version " ++ Nat.toText v ++ ", but the rule expects " ++ ty ++ " version " ++ Nat.toText version)
+        None -> None
+    None -> None
+
 -- Instantiation: evaluating `targets` for a configuration. The result is cached under the bundle
 -- key and the configuration, together with the read set of the evaluation; it is reused only while
 -- every read would still return the same (a changed or added file the evaluation looked at
@@ -588,20 +605,7 @@ cantor.internal.frontend.instantiate :
 cantor.internal.frontend.instantiate config store repo bundleKey configuration f =
   keyBytes = cantor.internal.canon.text "cantor-instantiation-key" Bytes.++ cantor.internal.canon.digest bundleKey Bytes.++ cantor.internal.canon.bytes (cantor.internal.frontend.configurationBytes configuration)
   key = cantor.internal.Digest.ofBytes keyBytes
-  -- the Provider that the external discovery of the label's package declared (the discovery is cached on its
-  -- own read set); another type or version is an error
-  providerOf : Text -> Text -> Nat ->{IO, Exception} Optional Text
-  providerOf label ty version =
-    target = cantor.internal.label.parse label
-    match cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo (cantor.internal.label.package target) configuration with
-      Some (_, providers, fromCache) ->
-        if not fromCache then cantor.internal.tvar.modify (cantor.internal.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.internal.label.package target) else ()
-        match List.find (cases (k, _) -> k == label) providers with
-          Some (_, (t, v, json)) ->
-            if t == ty && v == version then Some json
-            else cantor.internal.failUser ("the Provider of " ++ label ++ " is " ++ t ++ " version " ++ Nat.toText v ++ ", but the rule expects " ++ ty ++ " version " ++ Nat.toText version)
-          None -> None
-      None -> None
+  providerOf = cantor.internal.frontend.providerOf config store repo configuration
   path = cantor.internal.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.internal.Digest.toHex key
   tryCached = do
     if not (FilePath.exists (FilePath path)) then None

@@ -28,10 +28,11 @@ unique type cantor.internal.build.Read
 -- A dynamic graph expansion point (see docs/spec/planning/dynamic-graph.md). It belongs to the
 -- target `anchor`, which must exist before the expansion is evaluated. When `anchor` is built,
 -- the content of its declared output `path` (UTF-8 text, usually JSON, at most 100 MB) is passed
--- to the function, which returns targets to add to the graph. Added targets may depend on any
+-- to the function, which returns targets to add to the graph. The function may also read the
+-- repository through the Build ability (which files can depend on the content). Added targets may depend on any
 -- target of the graph; the graph never changes in any other way, and added targets cannot have
 -- expansion points themselves.
-unique type cantor.Expansion = Expansion cantor.Label Text (Text -> [cantor.TargetSpec])
+unique type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build} [cantor.TargetSpec])
 
 cantor.Expansion.anchor : cantor.Expansion -> cantor.Label
 cantor.Expansion.anchor = cases cantor.Expansion.Expansion a _ _ -> a
@@ -39,5 +40,5 @@ cantor.Expansion.anchor = cases cantor.Expansion.Expansion a _ _ -> a
 cantor.Expansion.path : cantor.Expansion -> Text
 cantor.Expansion.path = cases cantor.Expansion.Expansion _ p _ -> p
 
-cantor.Expansion.expand : cantor.Expansion -> Text -> [cantor.TargetSpec]
+cantor.Expansion.expand : cantor.Expansion -> Text ->{cantor.Build} [cantor.TargetSpec]
 cantor.Expansion.expand = cases cantor.Expansion.Expansion _ _ f -> f

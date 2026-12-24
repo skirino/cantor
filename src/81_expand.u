@@ -32,6 +32,26 @@ cantor.internal.expansion.input store outputs expansion =
         Right t -> t
         Left _ -> cantor.internal.failUser (where_ ++ ": the input is not valid UTF-8")
 
+-- Evaluates an expansion function with the Build ability handled against the repository; `observe` is
+-- given the reads it made (the build checks at its end that they still hold).
+cantor.internal.expansion.evaluate :
+  Text
+  -> (Text -> Text -> Nat ->{IO, Exception} Optional Text)
+  -> ([cantor.internal.build.Read] ->{IO} ())
+  -> (Text ->{cantor.Build} [cantor.TargetSpec])
+  -> Text
+  ->{IO, Exception} [cantor.TargetSpec]
+cantor.internal.expansion.evaluate repo providerOf observe f input =
+  (added, reads) = cantor.internal.build.eval repo providerOf f input
+  observe reads
+  added
+
+-- For callers without a frontend: no Providers, and nobody to check the reads.
+cantor.internal.expansion.evaluateIn :
+  Text -> (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec]
+cantor.internal.expansion.evaluateIn repo f input =
+  cantor.internal.expansion.evaluate repo (_ _ _ -> None) (_ -> ()) f input
+
 -- Adds the targets of every expansion to `targets`. The anchors are built first (fail-fast);
 -- `progress` reports them. Returns the extended graph and the labels the build of the anchors
 -- reported, so that the main build does not report them again.
@@ -43,18 +63,20 @@ cantor.internal.engine.expandWithEarly :
   -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
 cantor.internal.engine.expandWithEarly config run targets expansions progress =
-  cantor.internal.engine.expandRecording (TVar.newIO []) config run targets expansions progress
+  evaluate = cantor.internal.expansion.evaluateIn (cantor.internal.engine.Config.repo config)
+  cantor.internal.engine.expandRecording (TVar.newIO []) evaluate config run targets expansions progress
 
 -- Like expandWithEarly, recording the source inputs (see buildRecording).
 cantor.internal.engine.expandRecording :
   TVar [(Text, cantor.Digest)]
+  -> ((Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec])
   -> cantor.internal.engine.Config
   -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
   -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
-cantor.internal.engine.expandRecording sourceReads config run targets expansions progress =
+cantor.internal.engine.expandRecording sourceReads evaluate config run targets expansions progress =
   store = cantor.internal.engine.Config.store config
   anchors = List.map cantor.Expansion.anchor expansions
   report = cantor.internal.engine.buildRecording sourceReads config run targets false progress anchors
@@ -64,7 +86,7 @@ cantor.internal.engine.expandRecording sourceReads config run targets expansions
     anchorLabel = cantor.Expansion.anchor expansion
     where_ = "expansion of " ++ cantor.internal.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
     input = cantor.internal.expansion.input store outputs expansion
-    added = match catch do cantor.Expansion.expand expansion input with
+    added = match catch do evaluate (cantor.Expansion.expand expansion) input with
       Right ts -> ts
       Left f -> cantor.internal.failUser (where_ ++ ": " ++ cantor.internal.failureText f)
     addOne m t =
@@ -94,11 +116,13 @@ cantor.internal.engine.buildExpandingWithEarly :
   -> [cantor.Label]
   ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
 cantor.internal.engine.buildExpandingWithEarly config run targets expansions keepGoing progress roots =
-  cantor.internal.engine.buildExpandingRecording (TVar.newIO []) config run targets expansions keepGoing progress roots
+  evaluate = cantor.internal.expansion.evaluateIn (cantor.internal.engine.Config.repo config)
+  cantor.internal.engine.buildExpandingRecording (TVar.newIO []) evaluate config run targets expansions keepGoing progress roots
 
 -- Like buildExpandingWithEarly, recording the source inputs (see buildRecording).
 cantor.internal.engine.buildExpandingRecording :
   TVar [(Text, cantor.Digest)]
+  -> ((Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec])
   -> cantor.internal.engine.Config
   -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
@@ -107,12 +131,12 @@ cantor.internal.engine.buildExpandingRecording :
   -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   -> [cantor.Label]
   ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
-cantor.internal.engine.buildExpandingRecording sourceReads config run targets expansions keepGoing progress roots =
+cantor.internal.engine.buildExpandingRecording sourceReads evaluate config run targets expansions keepGoing progress roots =
   allDefined = List.all (l -> Map.contains (cantor.internal.label.text l) targets) roots
   if allDefined || List.isEmpty expansions then
     (cantor.internal.engine.buildRecording sourceReads config run targets keepGoing progress roots, targets)
   else
-    (merged, reported) = cantor.internal.engine.expandRecording sourceReads config run targets expansions progress
+    (merged, reported) = cantor.internal.engine.expandRecording sourceReads evaluate config run targets expansions progress
     quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
     (cantor.internal.engine.buildRecording sourceReads config run merged keepGoing quiet roots, merged)
 

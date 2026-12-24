@@ -1,0 +1,5 @@
+[frontend] cached   gen/BUILD.u
+[cached]  //gen:list
+[ran]     //gen:item-two
+built //gen:item-two
+  file item-two.txt -> $WORK/cantor-out/gen/item-two/item-two.txt

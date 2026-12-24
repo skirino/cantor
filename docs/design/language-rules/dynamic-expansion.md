@@ -10,12 +10,12 @@ A `BUILD.u` may define, next to `targets`, an optional
 
 ```unison
 expansions : cantor.Configuration -> [cantor.Expansion]
-unique type cantor.Expansion = Expansion cantor.Label Text (Text -> [cantor.TargetSpec])
+unique type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build} [cantor.TargetSpec])
 --                                       anchor       output path   expand function
 ```
 
 - `anchor` is a target that exists before any expansion is evaluated; `path` is one of its declared outputs.
-- The function receives the content of that output (UTF-8 text, at most 100 MB) and returns the targets to add. It is a pure function: it cannot read other files or storage, which keeps the result a function of the input digest (invariant: determinism).
+- The function receives the content of that output (UTF-8 text, at most 100 MB) and returns the targets to add. Besides that content it can only read the repository through the `Build` ability (`readFile`, `listDir`, `provider`, `fail`), so which files are read may depend on the content, and it cannot read other Artifacts, host files or storage (invariant: determinism). The reads are part of the [source snapshot](../build-sources/source-snapshot.md): a change to any of them during the build fails it. A function that reads nothing is written as a pure function.
 - Added targets must be in the package of the anchor. They are `TargetSpec` values, so they cannot carry expansion points (invariant: no chaining). Both `ActionProduction` and `AliasProduction` are permitted; an alias returns no replacement text and cannot rebind an existing output or alias.
 
 ## Evaluation
@@ -27,7 +27,7 @@ unique type cantor.Expansion = Expansion cantor.Label Text (Text -> [cantor.Targ
 ## Current limits
 
 - Only the requested labels may be defined by an expansion; no statically declared target can depend on an added one.
-- Expansion results are not cached separately; the anchor is cached as an Action, and the (cheap) function is re-applied.
+- Expansion results are not cached separately; the anchor is cached as an Action, and the function is evaluated again in every build that needs it, reading the sources as they are then.
 - Added targets can only depend on packages that are already loaded.
 - Read-only `query` does not evaluate expansions, as the spec requires.
-- The `Build` ability has no operation to read Artifacts; the function receives the content as its argument.
+- The `Build` ability has no operation to read Artifacts; the function receives the content of the anchor's output as its argument. A `provider` of a package that is not loaded is obtained by running its external discovery, as in `targets`.
