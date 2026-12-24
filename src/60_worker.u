@@ -1081,10 +1081,13 @@ cantor.containment.parseReady text =
 
 cantor.containment.reap : Text -> Text -> Text -> Nat ->{IO, Exception} ()
 cantor.containment.reap helper readyText label graceMicroseconds =
-  (_, cid) = cantor.containment.parseReady readyText
-  (code, out, err) = cantor.proc.runInherit helper ["reap", cid, "--grace-nanoseconds", Nat.toText (graceMicroseconds * 1000)]
-  if code != 0 then cantor.fail ("cantor containment: teardown failed for " ++ label ++ ": " ++ err ++ out)
-  else ()
+  (supervisor, cid) = cantor.containment.parseReady readyText
+  match supervisor with
+    cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+      arguments = ["reap", cid, "--grace-nanoseconds", Nat.toText (graceMicroseconds * 1000), "--idle-member", pid, uniqueId]
+      (code, out, err) = cantor.proc.runInherit helper arguments
+      if code != 0 then cantor.fail ("cantor containment: teardown failed for " ++ label ++ ": " ++ err ++ out)
+      else ()
 
 cantor.containment.reapJob : Text -> Text -> Text -> Nat ->{IO, Exception} ()
 cantor.containment.reapJob helper label readyText grace =

@@ -65,7 +65,7 @@ Output completion, direct-child exit, job removal, and an empty coalition are fo
 ### Normal child return
 
 1. The supervisor durably records the direct child's exit status and asks the service for normal teardown.
-2. The service sends TERM by audit token to running members and allows the existing one-second grace. Cancellation of a worker connection also closes early-output admission before this phase.
+2. The service sends TERM by audit token to running members and allows the existing one-second grace, which ends as soon as the supervisor, which ignores TERM, is the only member left. Cancellation of a worker connection also closes early-output admission before this phase.
 3. It runs **freeze-and-kill rounds**:
 
    - census the full coalition and send STOP to every member not stopped;

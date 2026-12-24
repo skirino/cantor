@@ -33,6 +33,7 @@
 #define OPERATION_LIMIT_NANOSECONDS UINT64_C(10000000000)
 #define DEFAULT_GRACE_NANOSECONDS UINT64_C(1000000000)
 #define REAP_INTERVAL_NANOSECONDS UINT64_C(1000000)
+#define GRACE_INTERVAL_NANOSECONDS UINT64_C(10000000)
 #define IDENTITY_ABSENT 3
 
 /* These private XNU flavors and records have no SDK compatibility contract. A
@@ -92,7 +93,7 @@ static void usage(FILE *stream) {
             "       %s identity PID\n"
             "       %s publish-registration SOURCE DEST\n"
             "       %s count CID\n"
-            "       %s reap CID [--grace-nanoseconds N]\n",
+            "       %s reap CID [--grace-nanoseconds N [--idle-member PID UNIQUE_ID]]\n",
             PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME);
 }
 
@@ -788,7 +789,45 @@ static int command_publish_registration(const char *source, const char *destinat
     return 0;
 }
 
-static int command_reap(uint64_t coalition_id, uint64_t grace_nanoseconds) {
+/*
+ * Waits out the SIGTERM grace, or less: the idle member (the supervisor, which ignores SIGTERM) has
+ * nothing to clean up, so once no one else is left there is nothing to wait for.
+ */
+static int wait_grace(uint64_t coalition_id, uid_t uid, uint64_t grace_nanoseconds,
+                      const struct member *idle) {
+    if (grace_nanoseconds == 0) {
+        return 0;
+    }
+    uint64_t end;
+    if (deadline_after(grace_nanoseconds, &end) != 0) {
+        return -1;
+    }
+    for (;;) {
+        struct census current;
+        if (take_census(coalition_id, uid, &current) != 0) {
+            return -1;
+        }
+        bool done = !current.saw_member_disappearance &&
+                    (current.count == 0 ||
+                     (idle != NULL && current.count == 1 && current.members[0].pid == idle->pid &&
+                      current.members[0].unique_id == idle->unique_id));
+        destroy_census(&current);
+        uint64_t now;
+        if (monotonic_nanoseconds(&now) != 0) {
+            return -1;
+        }
+        if (done || now >= end) {
+            return 0;
+        }
+        uint64_t remaining = end - now;
+        if (pause_nanoseconds(remaining < GRACE_INTERVAL_NANOSECONDS ? remaining
+                                                                     : GRACE_INTERVAL_NANOSECONDS) != 0) {
+            return -1;
+        }
+    }
+}
+
+static int command_reap(uint64_t coalition_id, uint64_t grace_nanoseconds, const struct member *idle) {
     if (coalition_id <= 1) {
         fprintf(stderr, "%s: coalition ID must be greater than 1\n", PROGRAM_NAME);
         return EX_USAGE;
@@ -834,7 +873,7 @@ static int command_reap(uint64_t coalition_id, uint64_t grace_nanoseconds) {
         }
     }
     destroy_census(&initial);
-    if (pause_nanoseconds(grace_nanoseconds) != 0) {
+    if (wait_grace(coalition_id, uid, grace_nanoseconds, idle) != 0) {
         report_errno("wait for coalition SIGTERM grace");
         return EX_OSERR;
     }
@@ -1021,7 +1060,19 @@ int main(int argc, char **argv) {
             return EX_USAGE;
         }
         uint64_t grace = DEFAULT_GRACE_NANOSECONDS;
-        if (argc == 5) {
+        struct member idle = {0};
+        bool has_idle = argc == 8;
+        if (has_idle) {
+            uint64_t idle_pid;
+            if (strcmp(argv[5], "--idle-member") != 0 || parse_u64(argv[6], &idle_pid) != 0 ||
+                idle_pid == 0 || idle_pid > INT_MAX || parse_u64(argv[7], &idle.unique_id) != 0) {
+                fprintf(stderr, "%s: invalid idle member\n", PROGRAM_NAME);
+                usage(stderr);
+                return EX_USAGE;
+            }
+            idle.pid = (pid_t)idle_pid;
+        }
+        if (argc == 5 || has_idle) {
             if (strcmp(argv[3], "--grace-nanoseconds") != 0 ||
                 parse_u64(argv[4], &grace) != 0) {
                 fprintf(stderr, "%s: invalid grace interval\n", PROGRAM_NAME);
@@ -1032,7 +1083,7 @@ int main(int argc, char **argv) {
             usage(stderr);
             return EX_USAGE;
         }
-        return command_reap(coalition_id, grace);
+        return command_reap(coalition_id, grace, has_idle ? &idle : NULL);
     }
 
     usage(stderr);

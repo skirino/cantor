@@ -202,6 +202,47 @@ class Scenario:
         )
         assert new_service[0] != old_service[0]
 
+    def freeze_owners(self):
+        """Keeps the worker and the recovery service from reaping the coalition first."""
+        service = wait_for("the recovery service", self.service)
+        self.kill(service[0], service[1], signal.SIGSTOP)
+        self.kill(self.worker, field(self.job / "worker", "unique_id"), signal.SIGSTOP)
+        return service[0]
+
+    def timed_reap(self, grace_seconds):
+        ready = self.job / "ready"
+        started = time.monotonic()
+        result = run(
+            HELPER, "reap", str(self.coalition), "--grace-nanoseconds", str(grace_seconds * 10**9),
+            "--idle-member", field(ready, "pid"), field(ready, "unique_id"),
+        )
+        assert result.returncode == 0, result.stderr
+        return time.monotonic() - started
+
+    def thaw_owners(self, service):
+        os.kill(self.worker, signal.SIGCONT)
+        os.kill(service, signal.SIGCONT)
+        self.finish_worker()
+        self.assert_clean()
+
+    def grace_for_descendants(self):
+        service = self.freeze_owners()
+        # a stopped process cannot act on SIGTERM, so it is still there when the grace ends
+        for pid in self.pids:
+            os.kill(pid, signal.SIGSTOP)
+        elapsed = self.timed_reap(3)
+        assert elapsed >= 3, elapsed
+        self.thaw_owners(service)
+
+    def no_grace_for_supervisor_alone(self):
+        service = self.freeze_owners()
+        for pid in self.pids:
+            os.kill(pid, signal.SIGKILL)
+        wait_for("only the supervisor to remain", lambda: self.members() == 1, 30)
+        elapsed = self.timed_reap(60)
+        assert elapsed < 30, elapsed
+        self.thaw_owners(service)
+
     def close(self):
         if self.process is not None and self.process.poll() is None:
             self.process.kill()
@@ -237,6 +278,8 @@ def main():
                 ("supervisor", Scenario.supervisor_death),
                 ("worker", Scenario.worker_death),
                 ("service", Scenario.service_death),
+                ("grace", Scenario.grace_for_descendants),
+                ("idle", Scenario.no_grace_for_supervisor_alone),
             ):
                 scenario = Scenario(base, name)
                 scenarios.append(scenario)
