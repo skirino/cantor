@@ -87,10 +87,10 @@ cantor.cli.notice line = match catch do Handle.putText Handle.stdErr (line ++ "\
   _ -> ()
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, labels : [Text] }
+type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, labels : [Text] }
 
 cantor.cli.parseOptions : [Text] ->{Exception} cantor.cli.Options
 cantor.cli.parseOptions args =
@@ -107,6 +107,9 @@ cantor.cli.parseOptions args =
       Some "jobs" -> match Nat.fromText a with
         Some n -> if n == 0 then cantor.failUser "--jobs must be at least 1" else (cantor.cli.Options.jobs.set (Some n) acc, None)
         None -> cantor.failUser ("--jobs expects a number: " ++ a)
+      Some "experimental-lib" -> match Text.indexOf "=" a with
+        Some i -> (cantor.cli.Options.experimentalLibs.modify (m -> Map.insert (Text.take i a) (Text.drop (i + 1) a) m) acc, None)
+        None -> cantor.failUser ("--experimental-lib expects RELEASE=#HASH: " ++ a)
       Some "env" -> match Text.indexOf "=" a with
         Some i -> (cantor.cli.Options.env.modify (m -> Map.insert (Text.take i a) (Text.drop (i + 1) a) m) acc, None)
         None -> cantor.failUser ("--env expects NAME=VALUE: " ++ a)
@@ -116,6 +119,7 @@ cantor.cli.parseOptions args =
         else if a == "--digest-only" then (cantor.cli.Options.digestOnly.set true acc, None)
         else if a == "--platform" then (acc, Some "platform")
         else if a == "--env" then (acc, Some "env")
+        else if a == "--experimental-lib" then (acc, Some "experimental-lib")
         else if a == "--broker" then (acc, Some "broker")
         else if a == "--max-in-flight" then (acc, Some "max-in-flight")
         else if a == "--jobs" || a == "-j" then (acc, Some "jobs")
@@ -125,7 +129,7 @@ cantor.cli.parseOptions args =
         else if Text.startsWith "--cache=" a then cantor.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
         else if Text.startsWith "-" a then cantor.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.cli.usage)
         else (cantor.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false false None Map.empty None None None [], None) args
+  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false false None Map.empty None None None Map.empty [], None) args
   match pending with
     Some name -> cantor.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -151,6 +155,7 @@ cantor.cli.readSettings root =
   userFile = root ++ "/cantor.user.toml"
   repo = cantor.settings.parse "cantor.toml" (FilePath.readFileUtf8 (FilePath repoFile))
   user = if FilePath.exists (FilePath userFile) then cantor.settings.parse "cantor.user.toml" (FilePath.readFileUtf8 (FilePath userFile)) else cantor.Settings.empty
+  cantor.settings.checkPins repo user
   cantor.Settings.merge repo user
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
@@ -184,7 +189,12 @@ cantor.cli.context opts =
       None -> engine.CacheMode.ReadWrite
   mainRoot = cantor.cli.storeRootOf repo
   cantor.fs.mkdirp mainRoot
-  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList (cantor.Settings.libs settings)) (TVar.newIO [])
+  libs = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.Settings.libs settings) (Map.toList (cantor.cli.Options.experimentalLibs opts))
+  frontend = cantor.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.cli.env "CANTOR_UCM")) (cantor.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.cli.required "CANTOR_LIB_DIR") (Map.toList libs) (TVar.newIO [])
+  if Map.toList (cantor.cli.Options.experimentalLibs opts) === [] then ()
+  else
+    environment = Text.take 32 (cantor.Digest.toHex (cantor.frontend.fingerprint frontend))
+    cantor.cli.notice ("[experimental] library pins were changed on the command line (environment " ++ environment ++ "): the build of the committed pins is not reproduced")
   broker = match cantor.cli.Options.broker opts with
     Some b -> Some b
     None -> cantor.Settings.broker settings

@@ -21,7 +21,12 @@ cantor.tests.settings = do
     Left e -> cantor.isUserError e
     Right _ -> false
   cfg = cantor.Configuration.Configuration "macos-arm64" env
-  [ check "platform and cache are read"
+  pinsRefused u = isUser (catch do cantor.settings.checkPins libs u)
+  [ check "the user file may repeat a pin" (not (pinsRefused (cantor.settings.parse "cantor.user.toml" "[libs]\n\"@a/b/releases/1\" = \"#old\"\n")))
+  , check "the user file cannot change or add a pin or the version"
+      (pinsRefused libsUser && pinsRefused (cantor.settings.parse "cantor.user.toml" "[libs]\n\"@c/d/releases/1\" = \"#x\"\n")
+        && pinsRefused (cantor.settings.parse "cantor.user.toml" "version = \"9\"\n"))
+  , check "platform and cache are read"
       (cantor.settings.orEmpty (cantor.Settings.platform repo) == "linux-x86_64" && cantor.settings.orEmpty (cantor.Settings.cache repo) == "ro")
   , check "env values may contain '='" (cantor.settings.orEmpty (Map.get "PATH_LIKE" (cantor.Settings.env repo)) == "a=b")
   , check "quotes in values are unescaped" (cantor.settings.orEmpty (Map.get "QUOTED" (cantor.Settings.env repo)) == "say \"x\"")

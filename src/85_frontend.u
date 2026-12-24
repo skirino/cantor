@@ -122,16 +122,22 @@ cantor.frontend.libName release =
       else cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
     _ -> cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
 
--- The first "#hash" printed after the `history lib.<name>` command in a transcript output.
-cantor.frontend.parseHash : Text -> Optional Text
-cantor.frontend.parseHash out =
-  after = List.dropWhile (l -> not (Text.contains "> history lib." l)) (Text.split ?\n out)
-  hashOf w = match Text.indexOf "#" w with
+-- The complete hash of lib.<name> in what `debug.dump-namespace` printed (`history` and `ls` only show
+-- abbreviations): the root lists `lib CausalHash ("h")`, and the block headed by that hash lists its children.
+cantor.frontend.parseDump : Text -> Text -> Optional Text
+cantor.frontend.parseDump name out =
+  lines = Text.split ?\n out
+  entry wanted line = match Text.words line with
+    [n, "CausalHash", quoted] | n == wanted ->
+      Some (Text.fromCharList (List.filter isAlphaNum (Text.toCharList quoted)))
+    _ -> None
+  match List.head (List.filterMap (entry "lib") lines) with
     None -> None
-    Some i ->
-      rest = Text.fromCharList (List.takeWhile isAlphaNum (Text.toCharList (Text.drop (i + 1) w)))
-      if Text.size rest >= 4 then Some ("#" ++ rest) else None
-  List.head (List.flatMap (l -> List.filterMap hashOf (Text.words l)) after)
+    Some lib ->
+      header = "Namespace CausalHash (\"" ++ lib ++ "\")"
+      block = List.dropWhile (l -> not (Text.contains header l)) lines
+      children = List.takeWhile (l -> not (Text.contains "Namespace CausalHash" l)) (List.drop 1 block)
+      Optional.map (h -> "#" ++ h) (List.head (List.filterMap (entry name) children))
 
 -- Namespace hashes are exact identities: an abbreviated pin is not an alternative spelling.
 cantor.frontend.hashesAgree : Text -> Text -> Boolean
@@ -188,28 +194,24 @@ cantor.frontend.libTranscript : cantor.frontend.Config -> Text -> Text -> [Text]
 cantor.frontend.libTranscript config workRoot branch commands =
   at3 (cantor.frontend.transcript false config workRoot branch commands)
 
--- Checks that the codebase has the pinned library, and installs it if not. UCM does not check the hash
--- itself. `lib.install` contacts Share even for an installed release, so it runs only when the hash does
--- not match already: builds with installed libraries then work offline. (`history` also succeeds for an
--- absent library, showing the empty namespace's hash, so it cannot tell whether one is installed.)
+-- Installs the pinned library in a branch and compares the complete hash of what was installed with the pin.
+-- UCM does not check it, and the pin is the only thing that says which content the repository means.
 cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text -> Text ->{IO, Exception} ()
 cantor.frontend.ensureLib config workRoot branch release pinned =
   name = cantor.frontend.libName release
-  history = "history lib." ++ name
-  present = cantor.frontend.parseHash (cantor.frontend.libTranscript config workRoot branch [history])
-  if Optional.exists (cantor.frontend.hashesAgree pinned) present then ()
+  out = cantor.frontend.libTranscript config workRoot branch ["lib.install " ++ release]
+  if out == "" || Text.contains "The transcript failed" out then
+    cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
   else
-    out = cantor.frontend.libTranscript config workRoot branch ["lib.install " ++ release, history]
-    if out == "" || Text.contains "The transcript failed" out then
-      cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
-    else match cantor.frontend.parseHash out with
+    (_, printed, _) = cantor.frontend.transcript false config workRoot branch ["debug.dump-namespace"]
+    match cantor.frontend.parseDump name printed with
       None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)
       Some actual ->
         if cantor.frontend.hashesAgree actual pinned then ()
         else
           cantor.failUser
-            ("the rule library " ++ release ++ " has hash " ++ actual ++ " in the codebase, but cantor.toml pins " ++ pinned
-              ++ " (to use this version, change the pin in cantor.toml)")
+            ("the rule library " ++ release ++ " that Share serves does not match: cantor.toml pins " ++ pinned
+              ++ " (a pin is the complete hash). To use what was installed, write under [libs]:\n\"" ++ release ++ "\" = \"" ++ actual ++ "\"")
 
 -- ---------------------------------------------------------------------------------------------
 -- Source environments (docs/design/build-sources/managed-dependencies.md): BUILD.u is compiled in a branch

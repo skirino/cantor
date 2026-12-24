@@ -167,33 +167,28 @@ cantor.tests.expansionEarly = do
         (waitedForFinal && Map.contains (cantor.label.text generatedLabel) merged)
     ]
 
--- A ucm that knows one library: absent (the empty namespace's hash) until `lib.install`.
+-- A ucm whose lib.install succeeds unless the release is unknown, and whose namespace dump holds one library.
 cantor.test.libInstallRuns : '{IO, Exception} [Result]
 cantor.test.libInstallRuns = do
   cantor.test.withStore cases store ->
     dir = cantor.Store.root store
     ucm = dir ++ "/fake-ucm"
-    log = dir ++ "/log"
     script =
       "#!/bin/sh\n" ++
-      "md=$4; d=$(dirname \"$0\")\n" ++
-      "if grep -q lib.install \"$md\"; then echo install >> \"$d/log\"; : > \"$d/installed\"; else echo history >> \"$d/log\"; fi\n" ++
-      "if [ -f \"$d/installed\" ]; then h=abcdefgh; else h=00000000; fi\n" ++
-      "printf 'cantor/main> history lib.x\\n  1. #%s\\n' $h > \"${md%.md}.output.md\"\n"
+      "md=$4\n" ++
+      "if grep -q unknown \"$md\"; then exit 1; fi\n" ++
+      "echo done > \"${md%.md}.output.md\"\n" ++
+      "printf '  Children:\\n    lib    CausalHash (\"l1\")\\nNamespace CausalHash (\"l1\")\\n  Children:\\n    u_p_1_0_0 CausalHash (\"abcdefgh\")\\nNamespace CausalHash (\"abcdefgh\")\\n'\n"
     FilePath.writeFileUtf8 (FilePath ucm) script
     _ = IO.Process.call "/bin/chmod" ["700", ucm]
     config = cantor.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO [])
-    ensure pinned = catch do cantor.frontend.ensureLib config (dir ++ "/tmp") "main" "@u/p/releases/1.0.0" pinned
-    runs _ = Text.split ?\n (FilePath.readFileUtf8 (FilePath log))
-    absent = ensure "#abcdefgh"
-    afterAbsent = runs()
-    present = ensure "#abcdefgh"
-    afterPresent = runs()
-    mismatch = ensure "#zzzzzzzz"
-    [ check "an absent library is installed" (Either.isRight absent && afterAbsent === ["history", "install", ""])
-    , check "an installed library with the pinned hash is not installed again, so no network is needed"
-        (Either.isRight present && afterPresent === ["history", "install", "history", ""])
-    , check "a different hash is still an error" (Either.isLeft mismatch)
+    ensure release pinned = catch do cantor.frontend.ensureLib config (dir ++ "/tmp") "main" release pinned
+    says text = cases
+      Left f -> Text.contains text (cantor.failureText f)
+      Right _ -> false
+    [ check "a library with the pinned complete hash is accepted" (Either.isRight (ensure "@u/p/releases/1.0.0" "#abcdefgh"))
+    , check "an abbreviated pin is refused, with the line to write" (says "\"@u/p/releases/1.0.0\" = \"#abcdefgh\"" (ensure "@u/p/releases/1.0.0" "#abcd"))
+    , check "a library that cannot be installed is reported" (says "cannot install" (ensure "@u/unknown/releases/1.0.0" "#abcdefgh"))
     ]
 
 cantor.tests.libpins : '{IO, Exception} [Result]
@@ -211,8 +206,7 @@ cantor.tests.libpins = do
   optIs t = cases
     Some x -> x == t
     None -> false
-  esc = Text.fromCharList [Optional.getOrElse ?a (Char.fromNat 27)]
-  transcript = "``` ucm\ncantor/main> lib.install @unison/base/releases/3.0.0\n\n  @unison/base/releases/3.0.0 is already installed as\n  lib.unison_base_3_0_0. I didn't install it again.\n\ncantor/main> history lib.unison_base_3_0_0\n\n  Note: The most recent namespace hash is immediately below this\n        message.\n\n  " ++ esc ++ "[1m□ 1. #ugkffbq8v0" ++ esc ++ "[0m (start of history)\n```\n"
+  dump = "  Children:\n    cantor CausalHash (\"c0\")\n    lib    CausalHash (\"l1\")\nNamespace CausalHash (\"c0\")\n  Children:\n    x CausalHash (\"wrong\")\nNamespace CausalHash (\"l1\")\n  Children:\n    x      CausalHash (\"right\")\nNamespace CausalHash (\"right\")\n  Children:\n    y CausalHash (\"nested\")\n"
   printed = "banner\n  The transcript failed due to an error in the stanza above. The error is:\n\n  ```\n  I couldn't figure out what x refers to\n  ```\n\n  Run `ucm --codebase cb` to do more work with it.\n"
   listing = "``` ucm\ncantor/env> ls lib\n\n  1. base.              (9338 terms, 216 types)\n  2. unison_json_1_4_2. (8189 terms, 189 types)\n```\n"
   installs ++
@@ -224,8 +218,8 @@ cantor.tests.libpins = do
   , check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
   , check "a branch is not a release" (isUser (name "@unison/base/topic"))
   , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
-  , check "the hash is read from the history output (with colors)" (optIs "#ugkffbq8v0" (cantor.frontend.parseHash transcript))
-  , check "no history output gives no hash" (Optional.isNone (cantor.frontend.parseHash "nothing"))
+  , check "the hash of a direct child of lib is read from the dump" (optIs "#right" (cantor.frontend.parseDump "x" dump))
+  , check "a nested library of the same kind is not taken for it" (Optional.isNone (cantor.frontend.parseDump "y" dump))
   , check "identical complete namespace hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkffbq8v0")
   , check "an abbreviated expected namespace hash is rejected" (not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff"))
   , check "an expected namespace hash longer than the installed hash is rejected" (not (cantor.frontend.hashesAgree "#ugkff" "#ugkffbq8v0"))

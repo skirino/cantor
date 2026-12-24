@@ -48,7 +48,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## The pin
 
-`version = "<cantor-build version>"` in `cantor.toml` (or `cantor.user.toml`; the user file wins). A different running version is a usage error (status 2) before anything is loaded: `this repository requires cantor-build X (cantor.toml), but this is cantor-build Y`.
+`version = "<cantor-build version>"` in `cantor.toml` (`cantor.user.toml` may only repeat it). A different running version is a usage error (status 2) before anything is loaded: `this repository requires cantor-build X (cantor.toml), but this is cantor-build Y`.
 
 ## Checks
 

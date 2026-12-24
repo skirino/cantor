@@ -35,6 +35,17 @@ cantor.Settings.broker = cases cantor.Settings.Settings _ _ _ _ _ b _ -> b
 cantor.Settings.maxInFlight : cantor.Settings -> Optional Text
 cantor.Settings.maxInFlight = cases cantor.Settings.Settings _ _ _ _ _ _ m -> m
 
+-- The version and the library pins say what the sources mean, so they come from the committed file: the
+-- user's file may repeat them and nothing else.
+cantor.settings.checkPins : cantor.Settings -> cantor.Settings ->{Exception} ()
+cantor.settings.checkPins repo user =
+  refuse what = cantor.failUser ("cantor.user.toml cannot change " ++ what ++ " (it is set by cantor.toml; for a local experiment use --experimental-lib)")
+  match cantor.Settings.version user with
+    Some v | not (cantor.Settings.version repo === Some v) -> refuse "the cantor-build version"
+    _ -> ()
+  List.foreach (cases (release, hash) ->
+    if Map.get release (cantor.Settings.libs repo) === Some hash then () else refuse ("the pin of " ++ release)) (Map.toList (cantor.Settings.libs user))
+
 -- `over` wins over `base`, key by key.
 cantor.Settings.merge : cantor.Settings -> cantor.Settings -> cantor.Settings
 cantor.Settings.merge base over =
