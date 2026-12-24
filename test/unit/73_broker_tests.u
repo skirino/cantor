@@ -966,3 +966,12 @@ cantor.tests.brokerReplacement = do
     , check "a client that gave up fails later calls at once" (Either.isLeft refused)
     , check "a worker opens a new session after losing one" twice
     ]
+
+cantor.tests.poolMissingExecutable : '{IO, Exception} [Result]
+cantor.tests.poolMissingExecutable = do
+  failure broker worker = match catch do cantor.internal.pool.startGroups broker [([worker], "127.0.0.1", "p", "p+e", 1)] "/nonexistent-store" 1 1 (_ -> ()) with
+    Left f -> cantor.internal.failureText f
+    Right _ -> ""
+  [ cantor.test.check "a missing broker fails at once and is named" (Text.contains "/nonexistent/cantor-broker is missing" (failure "/nonexistent/cantor-broker" "/bin/sh"))
+  , cantor.test.check "a missing worker fails at once and is named" (Text.contains "/nonexistent/cantor-worker is missing" (failure "/bin/sh" "/nonexistent/cantor-worker"))
+  ]

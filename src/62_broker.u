@@ -1092,6 +1092,14 @@ cantor.internal.pool.start brokerExe workerCmd workerHost storeRoot platform pla
 -- broker; each tuple is the worker command, broker host, platform, expected platform id and worker count.
 cantor.internal.pool.startGroups : Text -> [([Text], Text, Text, Text, Nat)] -> Text -> Nat -> Nat -> (Text ->{IO} ()) ->{IO, Exception} cantor.internal.pool.Pool
 cantor.internal.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit notify =
+  -- starting a file that does not exist raises nothing: the build would wait for it without a message
+  require exe =
+    if FilePath.exists (FilePath exe) then ()
+    else cantor.fail ("cannot start the local pool: " ++ exe ++ " is missing")
+  require brokerExe
+  List.foreach (cases (workerCmd, _, _, _, _) -> match List.head workerCmd with
+    Some exe -> require exe
+    None -> ()) groups
   -- the pool's broker only takes connections that know a token made for this build (another process of
   -- the machine could otherwise connect to the port)
   clientToken = cantor.internal.pool.newToken()
