@@ -62,7 +62,15 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 | `show <label>` | The target dependencies and standard information; an ordinary target shows inputs, `OutputDecl` paths/forms, and canonical-path previews, a tree subpath shows its base/kind/path, and an alias shows its original Artifact and own canonical path rather than a synthetic command |
 | `validate` | Static validation of the whole repository. Exit status 1 if there is a problem |
 
-Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, package-local output/alias paths that equal an existing real file or directory or conflict under folding/ancestry, confinement violations, Action-local tree overlays, and dependency or alias cycles. Canonical input names are derived rather than accepted as remaps. Incremental builds apply these checks only to the required frozen package-local indices and each dynamic addition; `query validate` explicitly evaluates the whole repository. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). The whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
+`validate` reports:
+
+- undefined dependencies, and dependency or alias cycles;
+- inputs taken from a target that is not a dependency, and references to missing outputs;
+- output or alias paths that equal an existing file or directory, conflict by folding or ancestry, or leave their package;
+- tree overlays within an Action;
+- packages whose `BUILD.u` fails to load (type errors, foreign targets, duplicate labels), while other packages continue.
+
+A build applies these checks only to what it freezes and to expansion additions; `query validate` evaluates the whole repository, finding packages by their `BUILD.u` (skipping `.`-directories and `cantor-out`). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 
 A query does not evaluate expansions: it names on standard error the targets in its result that have an expansion point (`targets`, `deps`, `show`), or all of them where an added target could change the answer (`rdeps`, `validate`).
 
@@ -76,7 +84,7 @@ A query does not evaluate expansions: it names on standard error the targets in 
 ## Options
 
 - `-k`, `--keep-going`: As described above.
-- `--cache=rw|ro|off`: How the Action Cache is used. `rw` (default) reads and writes. `ro` only reads and does not write to the Action Cache. `off` neither reads nor writes. With `off`, a throwaway scratch store (under `<store>/scratch/`) is used and deleted at exit, so the existing cache is neither read nor changed. The plan-side cache (the `BUILD.u` bundle) is not affected. Even with `ro`, output blobs are written to the CAS (they are needed to pass data between Actions). [Cache usage](../../spec/caching/cache-usage.md)
+- `--cache=rw|ro|off`: how the Action Cache is used ([cache usage](../../spec/caching/cache-usage.md)). `rw` (default) reads and writes; `ro` only reads; `off` does neither, using a scratch store under `<store>/scratch/` that is deleted at exit. The `BUILD.u` bundle cache is unaffected, and output blobs are written to the CAS even with `ro`.
 - `--max-in-flight N`: The most jobs this build keeps in flight at the broker (default 64; `max-in-flight = "N"` in the settings). The limit in force is the lower of this and the broker's ([sharing](../distribution/broker.md#sharing-fairness-limits-and-reports-of-waiting)). Actions that wait for a free slot, and jobs that wait at the broker, are reported on standard error as `[waiting] ...` lines.
 - `-j N`, `--jobs N`: The number of workers to start per required group, and the build-wide limit on concurrently running Actions (default: the number of CPUs, at most 8; 1 for a worker in a container). A Linux-container build starts target and host groups but does not double this limit. The broker and the workers are started as child processes ([broker](../distribution/broker.md)).
 - `--platform <platform>`: The target platform (`macos-arm64`, `linux-arm64`, `linux-x86_64`). The default is the `platform` in the settings file, or, if absent, this machine's platform. An unsupported platform, or a platform for which there is no worker (currently any platform other than this machine's, except `linux-arm64` through a [container](../hermeticity/sandbox.md#linux-worker-on-macos-container) on macOS arm64), is a user error.
@@ -99,7 +107,11 @@ A successfully resolved pure alias may be reported with the distinct final targe
 
 ## Default outputs and aliases
 
-Default outputs retain the target-owned destination `cantor-out/<package>/<name>/<declared output path>`. An ordinary output is selected from `ActionResult` by its canonical `<package>/<declared path>` identity. Requesting an alias target follows its original `ArtifactRef` and materializes the exact same file or tree at the alias target's destination without running a copy command, storing an alias `ActionResult`, or creating an Action Cache entry. Only requested default outputs are retrieved. Subpaths retain their complete base-root-plus-subpath identity until resolution, and are never confused with a complete output whose declaration merely shares a string prefix.
+Default outputs go to `cantor-out/<package>/<name>/<declared output path>`, and only requested defaults are retrieved.
+
+- An ordinary output is picked from `ActionResult` by its canonical `<package>/<declared path>`.
+- An alias target materializes the original's file or tree at its own destination, with no copy command, `ActionResult`, or cache entry.
+- A subpath keeps its base-root-plus-subpath identity until resolution, and is never confused with an output whose path merely shares a prefix.
 
 ### Direct-execution result UX
 

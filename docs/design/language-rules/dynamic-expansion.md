@@ -15,14 +15,23 @@ unique type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build
 ```
 
 - `anchor` is a target that exists before any expansion is evaluated; `path` is one of its declared outputs.
-- The function receives the content of that output (UTF-8 text, at most 100 MB) and returns the targets to add. Besides that content it can only read the repository through the `Build` ability (`readFile`, `listDir`, `provider`, `fail`), so which files are read may depend on the content, and it cannot read other Artifacts, host files or storage (invariant: determinism). The reads are part of the [source snapshot](../build-sources/source-snapshot.md): a change to any of them during the build fails it. A function that reads nothing is written as a pure function.
+- The function receives that output's content (UTF-8 text, at most 100 MB) and returns the targets to add.
+  - Otherwise it can only read the repository through the `Build` ability (`readFile`, `listDir`, `provider`, `fail`), so which files it reads may depend on the content. It cannot read other Artifacts, host files, or storage (determinism).
+  - The reads are part of the [source snapshot](../build-sources/source-snapshot.md): changing one during the build fails it.
+  - A function that reads nothing is a pure function.
 - Added targets must be in the package of the anchor. They are `TargetSpec` values, so they cannot carry expansion points (invariant: no chaining). Both `ActionProduction` and `AliasProduction` are permitted; an alias returns no replacement text and cannot rebind an existing output or alias.
 
 ## Evaluation
 
 1. The build tool loads `expansions` from the same bundle as `targets` (bundle v2 stores both).
-2. The command line selects what is expanded: the expansions of the packages that a `build` / `test` pattern matched are evaluated (`cantor.internal.cli.buildSelected`). Their anchors are built (fail-fast), the functions are applied to the outputs, and the results are merged into the graph; a clash with an existing label is an error. The patterns are then matched against the extended graph, and a pattern that matches nothing is a usage error. A label given as an argument must already be defined: a target that an expansion adds is selected through patterns only.
-3. The closure of the requested labels is then computed over the extended graph, which performs the usual validation (undefined dependencies, cycles). The main build runs; anchors are not reported twice. Before any addition becomes visible, validate all ordinary `OutputDecl` paths/forms, static subpath kinds, and alias output paths/forms in the batch against one another and the frozen package-local trie, including real paths, folded directory spellings, output ancestry, alias original references, regular-file early eligibility, and Action-local tree separation over every occurrence (including repeated trees). Commit the batch atomically; failure does not partially alter the graph. Alias cells then forward ordinary output readiness, but the expansion itself still waits for final producer success rather than early publication. See [canonical graph and alias design](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
+2. The command line selects what is expanded.
+   - The expansions of the packages matched by a `build` / `test` pattern are evaluated (`cantor.internal.cli.buildSelected`): anchors are built (fail-fast), the functions applied to their outputs, and the results merged into the graph. A clash with an existing label is an error.
+   - Patterns are then matched against the extended graph; one that matches nothing is a usage error.
+   - A label given as an argument must already be defined, so added targets are selected only through patterns.
+3. The closure of the requested labels is computed over the extended graph with the usual validation, and the main build runs (anchors are not reported twice).
+   - Before any addition becomes visible, the whole batch is validated against itself and the frozen package index: output and alias paths and forms, subpath kinds, real paths, folded spellings, output ancestry, alias originals, early eligibility, and tree separation over every occurrence.
+   - The batch is committed atomically. See [canonical graph and alias design](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
+   - Alias cells forward output readiness, but the expansion still waits for the producer's final success.
 
 ## Current limits
 

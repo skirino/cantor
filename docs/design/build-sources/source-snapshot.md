@@ -6,9 +6,19 @@ Requirements satisfied: the content of sources / config observed by one build is
 
 ## Implementation (`src/80_engine.u`, `src/85_frontend.u`, `src/99_cli.u`)
 
-- **Source inputs**: when the engine resolves the inputs of an Action (`resolveRecording`), it records the digest it obtained as (canonical repository path, digest) for each `SourceRef`. A `SourceRef` is never paired with a second sandbox destination. At the end of the build, it recomputes the digest of the content of each recorded path, and if any differs (or is gone), the build fails with `source changed during the build: <path> (build again)`. The CLI shares one record among the builds of a command (the anchors of a dynamic expansion, the main build, the test runs), so an edit between two of them fails too.
-- **Output declarations**: the package-local path index asks this snapshot only about candidate output roots, their parents, and nested-package prefixes. It therefore detects an existing real file/directory even when that path is undeclared as an input, using `lstat`-style inspection so dangling symlinks are not mistaken for missing paths, without evaluating unrelated targets or copying the repository into a worker. Existing entries, missing roots, ancestor listings, and package markers used by these checks enter the source snapshot/read-set accounting so later changes invalidate them. Source paths also supply the static form of source-directory inputs and the exact path spellings used by sparse realization. See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
-- **Plan construction**: every read of the source tree is recorded with what it returned, at the time it was made: the settings files (also an absent `cantor.user.toml`), the `BUILD.u` and `EXPORTS.u` files that are compiled (also those that are not there), the reads of `BUILD.u` through the `Build` ability, and the files, directories and missing paths of an external discovery. A reused cache entry contributes the reads that were checked to reuse it. For a label pattern, the packages it matched are recorded. At the end all of them must still hold; otherwise the CLI prints `error: <path> changed during the build (build again)` and sets the exit status to failure.
+- **Source inputs**: when the engine resolves Action inputs (`resolveRecording`), it records (canonical path, digest) for each `SourceRef`. At the end it recomputes them, and if any differs or is gone, the build fails with `source changed during the build: <path> (build again)`. All builds of one command (expansion anchors, main build, tests) share the record.
+- **Output declarations**: the package-local path index asks only about candidate output roots, their parents, and nested-package prefixes.
+  - It thus finds an existing file or directory even if undeclared as an input (`lstat`-style, so dangling symlinks count), without evaluating unrelated targets or copying the repository.
+  - What these checks observe (existing and missing entries, ancestor listings, package markers) is part of the snapshot, so later changes invalidate it.
+  - Source paths also give the form of source-directory inputs and the exact spellings used by sparse realization. See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
+- **Plan construction**: every read of the source tree is recorded with its result when it happens:
+  - settings files (also an absent `cantor.user.toml`);
+  - compiled `BUILD.u` and `EXPORTS.u` files (also missing ones);
+  - reads of `BUILD.u` through the `Build` ability;
+  - files, directories, and missing paths of an external discovery;
+  - reads checked to reuse a cache entry, and the packages matched by a label pattern.
+
+  All must still hold at the end; otherwise the CLI prints `error: <path> changed during the build (build again)` and fails.
 - **Symlinks pointing outside the repository**: `cantor.internal.repo.requireInside` obtains the real path with `readlink -f` and checks whether it is under the repository root. This is done for `SourceRef` inputs, `readFile`, and `listDir`.
 - **Listing**: names starting with `.` and `cantor-out` are excluded, and the entries are sorted in byte order (`cantor.internal.build.listing`). `.gitignore` is not interpreted.
 

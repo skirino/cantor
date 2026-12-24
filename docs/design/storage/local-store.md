@@ -18,9 +18,14 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 
 The store root is `CANTOR_STORE`, or, when that is unset or empty, `<cache>/cantor/store/<repository id>`, where `<cache>` is `XDG_CACHE_HOME` (if absolute) or `$HOME/.cache`, on macOS too.
 
-The repository id is the SHA-256 of `cantor-store-v1`, a kind and canonical paths: in a git repository the main worktree (the first entry of `git worktree list`) and the Cantor root's path relative to its worktree; otherwise the Cantor root itself. `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE` are ignored. Linked worktrees therefore share a store; clones, other repositories and nested Cantor repositories do not. Sources, settings, queries and outputs stay those of the worktree the tool runs in, and cache entries are reused only as far as their keys and read sets match it.
+The repository id is the SHA-256 of `cantor-store-v1`, a kind, and canonical paths:
 
-Moving or renaming the repository selects a new, empty store. Neither the old one nor a `<repository>/.cantor/store` made by an earlier version is migrated or deleted: remove them by hand. `cantor gc` collects the store of the current repository only. A relative `CANTOR_STORE` is a usage error (build, test, query and gc alike): it would depend on the directory the tool is run in, and the path is handed to workers and sandboxes. The store argument of a manually started `cantor-worker` is resolved against its working directory.
+- in a git repository: the main worktree (first entry of `git worktree list`) and the Cantor root's path relative to its worktree;
+- otherwise: the Cantor root.
+
+`GIT_DIR`, `GIT_COMMON_DIR`, and `GIT_WORK_TREE` are ignored. So linked worktrees share a store, while clones, other repositories, and nested Cantor repositories do not. Sources, settings, queries, and outputs stay per worktree, and cache entries are reused only when keys and read sets match.
+
+Moving or renaming the repository starts a new, empty store; the old one (and a `<repository>/.cantor/store` of earlier versions) is left for manual removal, and `cantor gc` collects only the current repository's store. A relative `CANTOR_STORE` is a usage error, since it would depend on the current directory and is handed to workers and sandboxes. A manually started `cantor-worker` resolves its store argument against its own working directory.
 
 ## Rules
 
@@ -38,7 +43,7 @@ Implementation: `src/56_gc.u`, command `cantor gc [--keep-days N] [--cas-grace-d
 - **action-cache/**: entries older than the limit are removed. Age is the modification time; a hit rewrites the entry if it is more than a day old, so the age says when it was last used (LRU).
 - **cas/**: the roots are the Action Cache entries that remain: everything such an entry refers to (outputs, the files of output trees, stdout, stderr) is kept. Any other blob is removed unless it is younger than the grace period (a build that is running now has put inputs and outputs that no entry refers to yet).
 - **unison-objects/**: kept (no roots are defined for it yet).
-- **Order and safety**: entries go first, blobs last, and a blob goes only if no remaining entry refers to it. An interruption (or an error such as a blob that cannot be removed) at any point therefore leaves a store in which every entry still has its blobs. A build that runs at the same time can at worst find that an entry it just wrote lost a blob that was unreferenced and older than the grace period at the moment of the mark: the lookup then treats the entry as incomplete (a miss), so the Action runs again; a result is never wrong.
+- **Order and safety**: entries are removed first and blobs last, and only blobs that no remaining entry refers to. An interruption or error therefore leaves every entry with its blobs. A concurrent build can at worst lose an unreferenced, old blob that an entry it just wrote needs; the lookup then misses and the Action runs again, so no result is wrong.
 - `--dry-run` prints what would be removed and changes nothing. The counts per store go to standard output, the bytes freed to standard error.
 - Tests: `cantor.tests.gc` (including a blob that cannot be removed, in the middle of the sweep) and the e2e case `hello-gc`.
 

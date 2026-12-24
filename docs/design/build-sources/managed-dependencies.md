@@ -4,7 +4,14 @@ Corresponding spec: [managed dependencies and release closure](../../spec/build-
 
 Requirements satisfied: the repository's version selects one complete closure; that closure is verified against something the repository vouches for; each repository resolves source names only from its managed surface and its own pins.
 
-Implemented so far (stage 1, part): the environment branches, in the configured frontend codebase with `cantor/main` as the release branch (`cantor.internal.frontend.ensureEnvironment`). The environment digest is the fingerprint of the library sources and pins, markers are in `<codebase>/cantor-env/`, the managed libraries are the list `cantor.internal.frontend.managedLibs`, and compiles run as `transcript.fork` (a throwaway copy of the codebase) because `run.file` takes no branch and uses the branch used last, and a transcript in place locks the codebase against every other one. Copying races with other processes on SQLite's shared-memory file (3 of 48 concurrent runs), which is retried. Pins are complete hashes, read from `debug.dump-namespace`, and `version` and `[libs]` follow the precedence below. Also implemented (stage 3, part): the closure record, `[closure]`, `cantor pin` and launcher verification ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)). UCM is a member of the closure (cantor-21yw). Not yet: consulted-pin records and the managed hash lines of the record. `base` is the library `project.create` adds, whose version nothing pins (cantor-m5ds).
+Implementation status (cantor-m5ds):
+
+- **Stage 1**: environment branches in the frontend codebase, with `cantor/main` as the release branch (`cantor.internal.frontend.ensureEnvironment`).
+  - The environment digest is the fingerprint of the library sources and pins; markers are in `<codebase>/cantor-env/`; managed libraries are listed in `cantor.internal.frontend.managedLibs`.
+  - Compiles run as `transcript.fork` (a throwaway codebase copy), because `run.file` takes no branch and an in-place transcript locks the codebase. Copying occasionally races on SQLite's shared-memory file (3 of 48 concurrent runs), which is retried.
+  - Pins are complete hashes read from `debug.dump-namespace`; `version` and `[libs]` follow the precedence below.
+- **Stage 3, in part**: the closure record, `[closure]`, `cantor pin`, launcher verification ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)), and UCM as a closure member (cantor-21yw).
+- **Not yet**: consulted-pin records and the managed hash lines of the record. `base` is the library `project.create` adds, whose version nothing pins.
 
 ## Decisions at a glance
 
