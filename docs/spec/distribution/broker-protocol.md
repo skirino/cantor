@@ -51,14 +51,14 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 
 ### Early output events
 
-Workers can make a declared regular-file [early output](../execution/action-semantics.md#early-output-publication) visible to the build tool before the final `ActionResult`. Each event identifies one job and one immutable ready Artifact. The broker transports its payload without interpreting it and must not accept it as final success or an Action Cache entry.
+A worker can report an [early output](../execution/action-semantics.md#early-output-publication) before the final `ActionResult`. Each event names one job and one immutable Artifact. The broker relays it without interpreting it and never treats it as final success.
 
-- Events and the final result preserve their order for a job; a final result cannot overtake an earlier event. An early event leaves the job active until its final result, with its execution quota and final-result responsibility unchanged.
-- Job events are evaluated in order. Every duplicate publication, including an exact repetition of a previously accepted event, is invalid. An invalid, conflicting, undeclared, ineligible, or post-final event is a job failure, not an alternate version. None can replace the original binding of a path to a digest. The worker remains responsible for final collection and digest reconciliation after accepted early publication.
-- An event becomes visible only after the referenced complete representation is retrievable by consumers and the event is accepted by the build tool. If worker loss happens before any such event becomes visible, ordinary bounded worker-loss retry applies. Loss after the first visible event is terminal for that producer Action: no retry may expose a different Artifact for an already consumed output.
-- Early events are not a lease extension and do not relax deadline, cancellation, timeout, or terminal-result requirements. Cancellation prevents acceptance of subsequent early events but does not delete previously accepted content. Losing a producer without an early event remains the only retryable worker-loss case for that Action.
+- Events and the final result of a job keep their order. The job stays active, keeping its quota, until the final result, and an event does not extend the lease.
+- A duplicate (even an exact repeat), conflicting, undeclared, ineligible, or post-final event fails the job. No event can replace the digest first bound to a path.
+- An event is visible only once consumers can retrieve the content and the build tool has accepted it. Worker loss after that is not retried ([abnormal cases](../execution/scheduling.md#abnormal-cases)).
+- Cancellation stops further events from being accepted but does not delete accepted content.
 
-A protocol carrying early events requires explicit version negotiation; peers that do not support them must not silently interpret the stream as final-only. The behavioral requirements are independent of the concrete message format. See [design: early outputs](../../design/execution/early-outputs.md).
+The protocol version is negotiated: a peer without early events must not silently treat the stream as final-only. See [design: early outputs](../../design/execution/early-outputs.md).
 
 ## Schema and version
 

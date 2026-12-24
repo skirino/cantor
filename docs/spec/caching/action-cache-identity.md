@@ -35,13 +35,12 @@ An alias is a graph binding, not another Action, so it has no separate Action ke
 
 ### Early outputs
 
-The `ActionSpec` identifies which declared regular-file outputs may become ready before Action completion. Eligible output paths and eligibility semantics are part of the Action's meaning and therefore of its key. An early ready Artifact supplies its digest as an ordinary resolved input to dependent Actions. Dependent input readiness, not upstream Action completion, determines when their Action key can be computed.
+Which regular-file outputs may become ready early is part of the Action's meaning, and therefore of its key. An early Artifact is an ordinary input of dependent Actions: their keys can be computed once their inputs are ready, without waiting for the producer to finish.
 
-Publishing an early Artifact does not publish an `ActionResult` or a producer Action Cache entry. Only the complete final successful result, including all outputs and logs and reconciliation of every early digest, is cached for the producer. There are no partial or producer-success-independent producer entries.
+- The producer is cached only with its complete successful result (all outputs, logs, and early digests confirmed). There are no partial entries.
+- A dependent's cache entry records execution over immutable inputs, so it stays valid even if the producer later fails. A hit still does not bypass the [final target and build-result gates](../execution/scheduling.md#artifact-readiness-action-completion-and-final-outcomes).
 
-A dependent successful Action Cache entry is keyed by its complete immutable input snapshot. It may remain valid even if an upstream producer subsequently fails: its entry records execution over immutable inputs, not certification of every upstream target outcome. That cached Action success does not bypass the [final target and build-result gates](../execution/scheduling.md#artifact-readiness-action-completion-and-final-outcomes).
-
-See [design: early outputs](../../design/execution/early-outputs.md) for the execution forms.
+See [design: early outputs](../../design/execution/early-outputs.md).
 
 ## Results that are cached
 

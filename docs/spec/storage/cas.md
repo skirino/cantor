@@ -36,9 +36,11 @@ The design principle of immutable content is distinguished from the implementati
 
 ### Readiness of an early output
 
-A declared [early output](../execution/action-semantics.md#early-output-publication) must be published as complete immutable CAS content before it is reported ready. It has an ordinary digest, size, and representation: consumers verify and retrieve it like final Action output content. Readiness is not exposed until the complete representation is retrievable from the configured store by any worker that may execute a dependent Action; accessibility only through the producer's workspace or worker-local cache does not qualify.
+An [early output](../execution/action-semantics.md#early-output-publication) is reported ready only when its complete content is in the CAS and retrievable by any worker that may run a dependent Action; being in the producer's workspace or local cache is not enough. It is ordinary CAS content with a digest and size, verified like any output.
 
-The digest is bound to that output of that execution once, and the content stays immutable even if the producer later fails. The final `ActionResult` must confirm the same digest. While executions depend on an early Artifact, it is a live CAS reference even without a final result or cache entry ([retention](retention-and-gc.md#in-flight-use-of-early-artifacts)). It is made available whether or not Action Cache writes are permitted.
+- The digest is bound to that output of that execution once. The content stays even if the producer later fails, and the final `ActionResult` must confirm the same digest.
+- While executions depend on it, it is a live CAS reference even without a final result or cache entry ([retention](retention-and-gc.md#in-flight-use-of-early-artifacts)).
+- It is made available whether or not Action Cache writes are permitted.
 
 See [design: early outputs](../../design/execution/early-outputs.md).
 
