@@ -13,18 +13,22 @@ Realizes [shared vocabulary and coexisting versions](../../spec/distribution/pub
 ### Packages
 
 ```text
-cantor-api        shared vocabulary: types, abilities, pure constructors
-  ^        ^
-engine    <lang>-api    interface definitions (Provider types)
-             ^
-          <lang>-rules  functions only; updated freely, versions coexist
+cantor-types    shared vocabulary: types and abilities only
+cantor-api      functions over them (today's cantor.dsl.* and accessors); updated freely, versions coexist
+<lang>-types    interface definitions (Provider types)
+<lang>-rules    rules of a language: functions only; updated freely, versions coexist
+
+cantor-api    -> cantor-types
+<lang>-types  -> cantor-types
+<lang>-rules  -> cantor-types, cantor-api, <lang>-types
+engine        -> cantor-types
 ```
 
-`cantor-api` is published once per change and depended on by hash, by the engine as well as by rule packages. Its types are not re-created from source in another codebase.
+`cantor-types` is published once per change and depended on by hash, by the engine as well as by the other packages. Its types are not re-created from source in another codebase. Apart from the data constructors of its types, it provides no functions, so that a fix or an addition to a function never touches it.
 
 ### Stable identity
 
-- Every `type` and `ability` of `cantor-api` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
+- Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
 - A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
 - `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
 
@@ -38,7 +42,7 @@ unique[<guid>] type cantor.Value
 ```
 
 - `TargetSpec`, `ActionSpec`, `TestInfo` and `Configuration` each end with `[(Text, cantor.Value)]`. An association list, not `Map`, so that nothing depends on `lib.base`'s definition.
-- Rules and `BUILD.u` use functions (`cantor.dsl.*`) that set and read an item, not the slot itself.
+- Rules and `BUILD.u` use functions of `cantor-api` that set and read an item, not the slot itself.
 - The engine rejects a key it does not know, and a key given twice, naming the key and saying that a newer cantor-build is needed.
 - An item that can change a result enters the Action key, encoded in key order. An absent item adds nothing, so existing keys do not change.
 
@@ -50,7 +54,7 @@ unique[<guid>] type cantor.Value
 request : Text -> cantor.Value -> cantor.Value
 ```
 
-A later operation is a function that calls `request` with a new name; the handler fails on a name it does not know. A request that reads the source is recorded in the read set like the other reads.
+A later operation is a function in `cantor-api` that calls `request` with a new name; the handler fails on a name it does not know. A request that reads the source is recorded in the read set like the other reads.
 
 ### To settle before the first publication
 
@@ -58,8 +62,8 @@ Changing any of these later is an incompatible transition.
 
 - Replace `Map` in `Configuration`, in the function of a `FunctionAction`, and elsewhere in the vocabulary.
 - Review the basic items and the constructor variants of `TargetSpec` and `ActionSpec` (for example, whether early outputs and final dependencies are basic items).
-- Move `DirectExecutionInfo`, which is independent of languages, out of the Python rules into `cantor-api`.
-- Decide how `cantor-api` is published and how rule packages are loaded from a working tree before publication.
+- Move `DirectExecutionInfo`, which is independent of languages, out of the Python rules into `cantor-types`.
+- Decide how `cantor-types` and `cantor-api` are published and how rule packages are loaded from a working tree before publication.
 
 ## Surface
 
