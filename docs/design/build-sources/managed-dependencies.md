@@ -73,6 +73,8 @@ Creating an environment:
 2. Branch `env-…` from `cantor/release`; `fork` each pinned library from its store branch to `lib.<user>_<project>_<version>` (the hash is unchanged); delete that library's nested `lib`; delete internal namespaces.
 3. Write a completion marker outside the codebase. A branch without a marker is deleted and built again.
 
+A branch whose marker exists but which is gone (deleted by hand, or collected while a build wanted it) is made again when the compile in it fails: UCM would otherwise create it empty. The 20 most recently used environments are kept; older branches and their markers are deleted when a new one is made. Store branches are not collected, so that another environment needs no network.
+
 Steps run under a lock per codebase. A running build holds a branch whose content no later build changes, so changing pins cannot affect it.
 
 **Names.** Managed libraries are `lib.base` and `lib.json`. A user library is `lib.<user>_<project>_<version>`, which depends only on the pin; two pins that map to one name are a usage error when the settings are read. A user's own `@unison/base` pin is a second library under its own name beside the managed one.
@@ -110,7 +112,7 @@ Run with the network denied, on a copy of the development codebase (macOS arm64)
 - `fork /other-branch:lib.x lib.y` copies a library under a chosen name with the same namespace hash.
 - A transitive dependency **is** reachable by its full name (`lib.unison_json_1_4_2.lib.unison_base_4_0_0...`) until it is removed; after `delete.namespace.force lib.unison_json_1_4_2.lib` it does not resolve, and the library still runs.
 
-Not verified: ambiguity errors between two user libraries, concurrent creation of environments, growth of a codebase with many branches, and obtaining a UCM archive by digest.
+Two versions of json coexist under their `lib.` names, and a short name of both is an ambiguity error that lists the two (`libs-pin` 08, 09). Not verified: concurrent creation of environments, growth of a codebase with many branches, and obtaining a UCM archive by digest.
 
 ## Stages
 

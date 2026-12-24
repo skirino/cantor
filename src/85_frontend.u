@@ -276,13 +276,34 @@ cantor.internal.frontend.ensureStore config workRoot release pinned =
     FilePath.writeFileUtf8 (FilePath marker) (release ++ " " ++ pinned ++ "\n")
     branch
 
+cantor.internal.frontend.environmentsKept : Nat
+cantor.internal.frontend.environmentsKept = 20
+
+-- The environments beyond the most recently used ones, from their markers (newest first). The store
+-- branches stay: they are what makes another environment possible without the network.
+cantor.internal.frontend.oldEnvironments : Nat -> Text -> [Text]
+cantor.internal.frontend.oldEnvironments keep listing =
+  List.drop keep (List.filter (n -> Text.startsWith "env-" n) (Text.split ?\n listing))
+
+-- Deletes old environment branches; the caller holds the lock. A build that still wants one makes it again.
+cantor.internal.frontend.collectEnvironments : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} ()
+cantor.internal.frontend.collectEnvironments config workRoot directory =
+  (_, listing, _) = cantor.internal.proc.runInherit "/bin/ls" ["-t", directory]
+  collect branch =
+    _ = IO.Process.call "/bin/rm" ["-f", directory ++ "/" ++ branch]
+    _ = cantor.internal.frontend.transcript false config workRoot "main" ["delete.branch cantor/" ++ branch]
+    ()
+  List.foreach collect (cantor.internal.frontend.oldEnvironments cantor.internal.frontend.environmentsKept listing)
+
 -- The environment branch for these library sources and pins, created on first use.
 cantor.internal.frontend.ensureEnvironment : cantor.internal.frontend.Config -> Text ->{IO, Exception} Text
 cantor.internal.frontend.ensureEnvironment config workRoot =
   branch = "env-" ++ Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint config))
   directory = cantor.internal.frontend.Config.codebase config ++ "/cantor-env"
   marker = directory ++ "/" ++ branch
-  if FilePath.exists (FilePath marker) then branch
+  if FilePath.exists (FilePath marker) then
+    _ = IO.Process.call "/usr/bin/touch" [marker]
+    branch
   else
     cantor.internal.fs.mkdirp directory
     cantor.internal.frontend.locked (directory ++ "/lock") do
@@ -317,6 +338,7 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
         _ = run ["delete.namespace.force cantor.test"]
         _ = run ["delete.namespace.force cantor.tests"]
         FilePath.writeFileUtf8 (FilePath marker) (Text.join "" (List.map (cases (release, pinned) -> release ++ " " ++ pinned ++ "\n") pins))
+        cantor.internal.frontend.collectEnvironments config workRoot directory
         branch
 
 -- `expansions` is optional in BUILD.u: the driver uses it only when BUILD.u defines it.
@@ -490,7 +512,19 @@ cantor.internal.frontend.compileChecked config workRoot branch source =
   driverFile = dir ++ "/driver.u"
   outFile = dir ++ "/bundle"
   FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.internal.frontend.driverSource ownSource)
-  (code, printed, _) = cantor.internal.frontend.transcript true config workRoot branch ["load " ++ driverFile, "run cantor.frontend.driver " ++ outFile]
+  run _ = cantor.internal.frontend.transcript true config workRoot branch ["load " ++ driverFile, "run cantor.frontend.driver " ++ outFile]
+  -- A transcript in a branch that does not exist makes an empty one instead of failing, so a marker without
+  -- its branch (deleted by hand, or collected meanwhile) shows as names that cannot be resolved.
+  lost _ =
+    (_, listed, output) = cantor.internal.frontend.transcript false config workRoot "main" ["branches"]
+    not (Text.contains branch (listed ++ output))
+  first = run()
+  (code, printed, _) =
+    if at1 first == 0 || not (lost()) then first
+    else
+      _ = IO.Process.call "/bin/rm" ["-f", cantor.internal.frontend.Config.codebase config ++ "/cantor-env/" ++ branch]
+      _ = cantor.internal.frontend.ensureEnvironment config workRoot
+      run()
   result =
     if code == 0 && FilePath.exists (FilePath outFile) then Right (FilePath.readFile (FilePath outFile))
     else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ cantor.internal.frontend.compileError printed ++ (if note == "" then "" else "\n" ++ note))
