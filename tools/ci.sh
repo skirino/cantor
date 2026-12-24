@@ -44,6 +44,7 @@ stage "$ROOT/tools/test/miniflare_broker_test.sh"
 stage "$ROOT/tools/test/concurrent_builds_test.sh"
 stage "$ROOT/tools/test/codebase_snapshot_test.sh"
 stage "$ROOT/tools/test/shared_store_test.sh"
+stage "$ROOT/tools/test/python_app_test.sh"
 # opt-in: needs docker and the Linux worker image (a few minutes)
 if [ "${CANTOR_CI_LINUX:-}" = "1" ]; then stage "$ROOT/tools/test/linux_ci.sh"; fi
 cat "$stage_log"

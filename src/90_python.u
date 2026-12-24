@@ -1,0 +1,184 @@
+use lib.base
+
+-- Outputs that a user runs directly, and the helper that packages a Python application that way
+-- (docs/design/execution/direct-execution.md). The engine core knows none of these types.
+
+-- entryPoint: a regular-file output of the target; runtimeRoots: its other default outputs.
+unique type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
+
+unique type cantor.python.Compatibility = { targetPlatform : Text, baseEnvironment : Text, userFacilities : [Text] }
+
+-- A relocatable interpreter installation: a tree, and the interpreter's path inside it.
+unique type cantor.python.EnvironmentInfo =
+  { tree : cantor.ArtifactRef, interpreter : Text, compatibility : cantor.python.Compatibility }
+
+unique type cantor.python.ApplicationInfo =
+  { execution : cantor.DirectExecutionInfo, runtimeTree : cantor.ArtifactRef, compatibility : cantor.python.Compatibility }
+
+-- A relative path that stays inside the directory it is relative to.
+cantor.directExecution.isConfined : Text -> Boolean
+cantor.directExecution.isConfined path =
+  segments = Text.split ?/ path
+  path != "" && not (List.any (s -> s == "" || s == "." || s == "..") segments)
+
+-- Two destinations overlap if they are equal or one is inside the other.
+cantor.directExecution.overlap : Text -> Text -> Boolean
+cantor.directExecution.overlap a b = a == b || Text.startsWith (a ++ "/") b || Text.startsWith (b ++ "/") a
+
+cantor.directExecution.firstOverlap : [Text] -> Optional Text
+cantor.directExecution.firstOverlap = cases
+  [] -> None
+  x +: rest ->
+    if List.any (cantor.directExecution.overlap x) rest then Some x
+    else cantor.directExecution.firstOverlap rest
+
+-- What is wrong with `info` for a target with these output declarations and default outputs, if anything.
+-- The adapter of an external rule checks this before it publishes the Provider.
+cantor.directExecution.problem : [cantor.OutputDecl] -> [Text] -> cantor.DirectExecutionInfo -> Optional Text
+cantor.directExecution.problem outputs defaults = cases
+  cantor.DirectExecutionInfo.DirectExecutionInfo entry roots ->
+    paths = entry +: roots
+    declared path = List.find (o -> cantor.OutputDecl.path o == path) outputs
+    if not (List.all cantor.directExecution.isConfined paths) then Some "an output path is not a confined relative path"
+    else match List.find (p -> Optional.isNone (declared p)) paths with
+      Some p -> Some (p ++ " is not an output of the target")
+      None ->
+        if not (Optional.exists (o -> cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) (declared entry)) then
+          Some ("the entry point " ++ entry ++ " is not a regular file")
+        else match cantor.directExecution.firstOverlap paths with
+          Some p -> Some ("outputs overlap at " ++ p)
+          None ->
+            if defaults === paths then None
+            else Some "the default outputs must be the entry point followed by the runtime outputs"
+
+-- The value of the external Provider `cantor.direct_execution` version 1.
+cantor.directExecution.decoder : '{lib.unison_json_1_4_2.Decoder} cantor.DirectExecutionInfo
+cantor.directExecution.decoder = do
+  cantor.DirectExecutionInfo.DirectExecutionInfo
+    (lib.unison_json_1_4_2.Decoder.object.at! "entry_point" lib.unison_json_1_4_2.Decoder.text)
+    (lib.unison_json_1_4_2.Decoder.object.at! "runtime_outputs" (lib.unison_json_1_4_2.Decoder.array lib.unison_json_1_4_2.Decoder.text))
+
+cantor.python.environment : cantor.Target p -> Text -> Text -> Text -> Text -> cantor.Target cantor.python.EnvironmentInfo
+cantor.python.environment producer tree interpreter platform baseEnvironment =
+  compatibility = cantor.python.Compatibility.Compatibility platform baseEnvironment ["/bin/sh"]
+  info = cantor.python.EnvironmentInfo.EnvironmentInfo (cantor.Target.output producer tree) interpreter compatibility
+  cantor.Target.Target (cantor.Target.spec producer) info
+
+cantor.python.launcher : Text -> Text -> Text -> Text
+cantor.python.launcher name label interpreter =
+  Text.join "\n"
+    [ "#!/bin/sh"
+    , "set -u"
+    , ""
+    , "case $0 in"
+    , "  */*) launcher_dir=${0%/*} ;;"
+    , "  *)"
+    , "    printf '%s\\n' \"$0: invoke the materialized launcher by its explicit path\" >&2"
+    , "    exit 126"
+    , "    ;;"
+    , "esac"
+    , "script_dir=$(CDPATH= cd -- \"$launcher_dir\" && pwd -P) || {"
+    , "  printf '%s\\n' \"$0: cannot determine the application directory\" >&2"
+    , "  exit 126"
+    , "}"
+    , "runtime=$script_dir/" ++ name ++ ".runtime"
+    , "python=$runtime/env/" ++ interpreter
+    , "bootstrap=$runtime/bootstrap/entry.py"
+    , "main=$runtime/app/main.py"
+    , ""
+    , "incomplete () {"
+    , "  printf '%s\\n' \"$0: incomplete application output: $1\" \\"
+    , "    \"Rebuild " ++ label ++ " and keep " ++ name ++ " with the complete " ++ name ++ ".runtime/ tree.\" >&2"
+    , "  exit 126"
+    , "}"
+    , ""
+    , "[ -d \"$runtime\" ] || incomplete \"missing " ++ name ++ ".runtime/\""
+    , "[ -x \"$python\" ] || incomplete \"missing or non-executable " ++ name ++ ".runtime/env/" ++ interpreter ++ "\""
+    , "[ -f \"$bootstrap\" ] || incomplete \"missing " ++ name ++ ".runtime/bootstrap/entry.py\""
+    , "[ -f \"$main\" ] || incomplete \"missing " ++ name ++ ".runtime/app/main.py\""
+    , ""
+    , "unset PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONINSPECT PYTHONUSERBASE PYTHONEXECUTABLE"
+    , "exec \"$python\" -I \"$bootstrap\" \"$@\""
+    , ""
+    ]
+
+cantor.python.bootstrap : Text
+cantor.python.bootstrap =
+  Text.join "\n"
+    [ "import runpy"
+    , "import sys"
+    , "from pathlib import Path"
+    , ""
+    , "RUNTIME_ROOT = Path(__file__).resolve().parent.parent"
+    , "APP_DIR = RUNTIME_ROOT / \"app\""
+    , "ENTRY_MODULE = APP_DIR / \"main.py\""
+    , ""
+    , "sys.path.insert(0, str(APP_DIR))"
+    , "sys.argv = [str(ENTRY_MODULE), *sys.argv[1:]]"
+    , "runpy.run_path(str(ENTRY_MODULE), run_name=\"__main__\")"
+    , ""
+    ]
+
+-- Names and paths go into the launcher's text, so they are restricted to what needs no quoting.
+cantor.python.isPlain : Text -> Boolean
+cantor.python.isPlain t =
+  t != "" && List.all (c -> isAlphaNum c || List.contains c [?., ?_, ?-, ?/]) (Text.toCharList t)
+
+cantor.python.layoutProblem : Text -> Text -> [Text] -> [Text] -> Optional Text
+cantor.python.layoutProblem name interpreter modules resources =
+  plain p = cantor.python.isPlain p && cantor.directExecution.isConfined p
+  destinations = ["app/main.py"] ++ List.map (p -> "app/" ++ p) modules ++ List.map (p -> "resources/" ++ p) resources
+  if not (plain name) || Text.contains "/" name then Some ("the application name must be made of letters, digits, '.', '_' and '-': " ++ name)
+  else if not (plain interpreter) then Some ("the interpreter is not a plain path inside the environment: " ++ interpreter)
+  else match List.find (p -> not (cantor.directExecution.isConfined p)) (modules ++ resources) with
+    Some p -> Some ("a destination must be a relative path without '.' or '..': " ++ p)
+    None -> Optional.map (p -> "two files have overlapping destinations: " ++ p) (cantor.directExecution.firstOverlap destinations)
+
+-- The application `name` of the package: the outputs `name` (launcher) and `name.runtime` (a tree with the
+-- interpreter, the bootstrap, app/main.py, the other modules under app/ and the resources under resources/).
+--   cantor.python.application here "hello" env (src here "main.py") [("sibling.py", src here "sibling.py")] []
+cantor.python.application :
+  cantor.dsl.Pkg -> Text -> cantor.Target cantor.python.EnvironmentInfo -> cantor.ArtifactRef
+  -> [(Text, cantor.ArtifactRef)] -> [(Text, cantor.ArtifactRef)]
+  ->{cantor.Build} cantor.Target cantor.python.ApplicationInfo
+cantor.python.application pkg name environment main modules resources =
+  (tree, interpreter, compatibility) = match cantor.Target.info environment with
+    cantor.python.EnvironmentInfo.EnvironmentInfo t i c -> (t, i, c)
+  match cantor.python.layoutProblem name interpreter (List.map at1 modules) (List.map at1 resources) with
+    Some problem -> cantor.Build.fail ("python application " ++ name ++ ": " ++ problem)
+    None ->
+      label = cantor.dsl.Pkg.label pkg name
+      packagePath = match pkg with cantor.dsl.Pkg.Pkg p -> p
+      at path = if packagePath == "" then path else packagePath ++ "/" ++ path
+      runtime = name ++ ".runtime"
+      files =
+        [("app/main.py", main)]
+          ++ List.map (cases (dest, ref) -> ("app/" ++ dest, ref)) modules
+          ++ List.map (cases (dest, ref) -> ("resources/" ++ dest, ref)) resources
+      script =
+        Text.join "\n"
+          [ "set -eu"
+          , "out=$1; runtime=$2; environment=$3; launcher=$4; bootstrap=$5; interpreter=$6; shift 6"
+          , "/bin/mkdir -p \"$runtime/env\" \"$runtime/bootstrap\" \"$runtime/app\""
+          , "/bin/cp -R \"$environment/.\" \"$runtime/env/\""
+          , "while [ $# -gt 0 ]; do destination=$runtime/$2; /bin/mkdir -p \"${destination%/*}\"; /bin/cp -R \"$1\" \"$destination\"; shift 2; done"
+          , "printf '%s' \"$bootstrap\" > \"$runtime/bootstrap/entry.py\""
+          , "printf '%s' \"$launcher\" > \"$out\""
+          , "/bin/chmod 755 \"$out\""
+          , "test -x \"$out\""
+          , "test -x \"$runtime/env/$interpreter\""
+          , "test -f \"$runtime/app/main.py\""
+          ]
+      argv =
+        [ "/bin/sh", "-c", script, "sh", at name, at runtime, cantor.ArtifactRef.canonicalPath tree
+        , cantor.python.launcher name (cantor.label.text label) interpreter, cantor.python.bootstrap, interpreter ]
+          ++ List.flatMap (cases (dest, ref) -> [cantor.ArtifactRef.canonicalPath ref, dest]) files
+      command =
+        List.foldLeft (c ref -> cantor.dsl.reads ref c) (cantor.dsl.cmd argv) (tree +: List.map at2 files)
+          |> cantor.dsl.outFile name |> cantor.dsl.outTree runtime |> cantor.dsl.timeout 600
+      info =
+        cantor.python.ApplicationInfo.ApplicationInfo
+          (cantor.DirectExecutionInfo.DirectExecutionInfo name [runtime])
+          (cantor.ArtifactRef.OutputRef label runtime)
+          compatibility
+      cantor.Target.new label [] (cantor.dsl.toAction command) [name, runtime] None info

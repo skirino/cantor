@@ -1,0 +1,36 @@
+use lib.base
+
+cantor.tests.directExecution : '{IO, Exception} [Result]
+cantor.tests.directExecution = do
+  file p = cantor.OutputDecl.OutputDecl p cantor.ArtifactForm.RegularFile
+  tree p = cantor.OutputDecl.OutputDecl p cantor.ArtifactForm.Tree
+  outputs = [file "app", tree "app.runtime", file "app.runtime.txt"]
+  info = cantor.DirectExecutionInfo.DirectExecutionInfo
+  problem defaults i = cantor.directExecution.problem outputs defaults i
+  mentions text = cases
+    Some p -> Text.contains text p
+    None -> false
+  layout modules resources = cantor.python.layoutProblem "app" "bin/python3" modules resources
+  providerValue = "{\"entry_point\": \"app\", \"runtime_outputs\": [\"app.runtime\"]}"
+  decoded = lib.unison_json_1_4_2.Decoder.tryRun cantor.directExecution.decoder providerValue
+  decodedOk = match decoded with
+    Right (cantor.DirectExecutionInfo.DirectExecutionInfo entry roots) -> entry == "app" && roots === ["app.runtime"]
+    Left _ -> false
+  [ cantor.test.check "an entry point and its runtime outputs are accepted"
+      (Optional.isNone (problem ["app", "app.runtime"] (info "app" ["app.runtime"])))
+  , cantor.test.check "a sibling whose name starts like another output does not overlap it"
+      (Optional.isNone (problem ["app", "app.runtime", "app.runtime.txt"] (info "app" ["app.runtime", "app.runtime.txt"])))
+  , cantor.test.check "an undeclared output is refused" (mentions "not an output" (problem ["app", "lib"] (info "app" ["lib"])))
+  , cantor.test.check "a tree is no entry point" (mentions "not a regular file" (problem ["app.runtime"] (info "app.runtime" [])))
+  , cantor.test.check "the default outputs must be the entry point and the runtime outputs"
+      (mentions "default outputs" (problem ["app"] (info "app" ["app.runtime"])))
+  , cantor.test.check "an output listed twice overlaps" (mentions "overlap" (problem ["app", "app"] (info "app" ["app"])))
+  , cantor.test.check "the provider value is decoded" decodedOk
+  , cantor.test.check "modules and resources with distinct destinations are accepted"
+      (Optional.isNone (layout ["sibling.py", "pkg/mod.py"] ["data.json"]))
+  , cantor.test.check "a module may not replace app/main.py" (mentions "overlapping" (layout ["main.py"] []))
+  , cantor.test.check "a destination may not be inside another" (mentions "overlapping" (layout [] ["d", "d/x"]))
+  , cantor.test.check "a destination may not leave the runtime tree" (mentions "relative path" (layout ["../x.py"] []))
+  , cantor.test.check "a name that would need quoting in the launcher is refused"
+      (mentions "application name" (cantor.python.layoutProblem "a b" "bin/python3" [] []))
+  ]
