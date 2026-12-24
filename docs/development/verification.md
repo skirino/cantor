@@ -61,7 +61,7 @@ Targets:
 
 Run the build tool / broker / worker as separate processes locally, and confirm that the worker does not refer to the build tool's memory or UCM. Then change the endpoint and storage adapter, run the same Action remotely, and compare that the Action semantics do not change.
 
-Cause worker crash, missing object, cancel, timeout, and duplicate requests, and record the observed behavior. While the detailed retry / dedup / lease semantics are undecided, do not promote verification results to requirements on one's own.
+Cause worker crash, missing object, cancel, timeout, and duplicate requests, and record the observed behavior. While the detailed retry / lease semantics are undecided, do not promote verification results to requirements on one's own.
 
 ### 5. Cache identity and storage
 

@@ -66,7 +66,7 @@ Even if an Action Cache entry is found, it is a cache hit only if **all** the ou
 An entry for the same Action key is not changed once written (**first write wins**). When different results are about to be published for the same key (a non-deterministic Action, or duplicates run in parallel), the entry published first is kept. The result that arrives later is not adopted as an entry.
 
 - The build system does not detect that results for the same key differ. Making outputs deterministic is the responsibility of the Action author ([hermeticity](../hermeticity/spec.md)).
-- Whether to avoid duplicates run in parallel in the first place (dedup) is an open question of [scheduling](../execution/scheduling.md). First write wins is the rule that keeps the result unique regardless of whether dedup exists.
+- Duplicates run in parallel by different clients or builds are not deduplicated ([scheduling](../execution/scheduling.md#abnormal-cases)). First write wins is the rule that keeps the result unique.
 
 ## Requirements and constraints
 

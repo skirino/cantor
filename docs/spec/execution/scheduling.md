@@ -52,7 +52,7 @@ Within one build, requests for the same Action key share a successfully complete
 
 - A later request whose requirements are not satisfied by an existing attempt does not inherit that attempt or its early events merely because the Action keys match. It requires a separate eligible attempt, so completion of the build's requests can involve multiple attempts with the same Action key but different execution requirements. Once an attempt has successfully completed, result reuse follows the Action key and [cache identity rules](../caching/action-cache-identity.md), not the capabilities of the worker that happened to execute it.
 - If a shared execution fails, the same failure is returned to the requests sharing that attempt. Since failures are [not cached](../caching/action-cache-identity.md), they are run again in the next build.
-- The handling of duplicates across multiple clients or builds (dedup) is left as an abnormal-case issue below.
+- Duplicates across multiple clients or builds are not deduplicated ([abnormal cases](#abnormal-cases)).
 
 ## When the remote infrastructure cannot be reached
 

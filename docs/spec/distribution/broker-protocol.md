@@ -35,7 +35,7 @@ Large values, Artifacts, stdout / stderr, and the content of ActionResult are no
 - Workers advertise their execution-environment capabilities and execution capacity when registering with the broker. Registration and job submission use the same capability semantics: a worker is compatible with a job only when one advertised environment independently satisfies every job requirement, and advertising several environments does not implicitly multiply capacity. The broker preserves the original requirements on retry and distinguishes waiting for a compatible busy worker from having no compatible registered worker.
 - The broker tells the clients that submit to it apart, by connection, so that it can share the workers among them fairly ([sharing a broker and workers](../execution/scheduling.md#sharing-a-broker-and-workers)). That requirement also needs from the protocol: the limit on the jobs in flight that the broker tells a client when it connects, the refusal of a submission beyond it, dropping the waiting jobs of a client that went away, and the information that explains the wait of a job that is waiting.
 - A broker serving pools that are scaled also needs from the protocol: the identity of a build's session, so that messages of an invalidated session are rejected; reports of held-back demand; drain of a worker; and the [observations](../execution/worker-scaling.md#observations). Its job state need not survive its replacement ([broker replacement and reconnection](../execution/worker-scaling.md#broker-replacement-and-reconnection)).
-- lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate execution across multiple clients and the semantics at the time of result publication are undecided.
+- lease / deadline / cancel are necessary control items. Re-run on loss of a worker, leases, and cancellation on interruption follow [scheduling](../execution/scheduling.md#abnormal-cases). Duplicate Actions across multiple clients or builds are not deduplicated ([scheduling](../execution/scheduling.md#abnormal-cases)), and publication of their results follows [first write wins](../caching/action-cache-identity.md#meaning-of-an-entry).
 - Schema evolution of the payload is not brought into the broker.
 - Broker protocol versioning and runtime / codec compatibility are managed separately; authentication and roles are in [authentication and roles](#authentication-and-roles). A Unison definition hash is not treated as replacing all of these operational versions.
 - The digest / size / codec and so on of an object reference follow [object references](object-references.md).
@@ -70,7 +70,7 @@ Permissions are likewise not assumed to be resolved automatically from ownership
 
 ## Unverified assumptions and open questions
 
-- Assignment of job IDs, handling of attempts, and the scope of dedup of duplicate Actions.
+- Assignment of job IDs and handling of attempts.
 - Result consistency on worker crash, missing object, and deserialize failure.
 - The concrete message / error schema and wire encoding that express the above.
 - Concrete operational methods for exchanging protocol versions; finer permissions than a role (per platform, per team) and how credentials are issued and rotated.

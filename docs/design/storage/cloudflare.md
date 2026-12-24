@@ -10,7 +10,7 @@ Defines the Cloudflare configuration as a leading backend candidate for object s
 | --- | --- |
 | Persistent storage for the CAS, blobs, and the Action Cache | R2 |
 | Authentication, routing, submission, and result retrieval API | Cloudflare Workers |
-| Job state, dedup, lease, worker coordination | Durable Objects |
+| Job state, lease, worker coordination | Durable Objects |
 | Actual execution of Actions | Containers / hosts that run Unison workers. Cloudflare Containers is also a candidate |
 
 The name Cloudflare Workers is distinguished from the build system's remote execution worker. Ordinary Workers are suited to the broker / API, and the Unison worker that runs compilers and the like is treated as a separate execution process.
@@ -27,7 +27,7 @@ Reference: [R2 conditional operations](https://developers.cloudflare.com/r2/api/
 
 ## Durable Object shards
 
-Durable Objects are used for job state, dedup, lease, and worker coordination, and are not made a place that interprets Action payloads. All builds are not concentrated into a single global Durable Object, to avoid creating a bottleneck.
+Durable Objects are used for job state, lease, and worker coordination, and are not made a place that interprets Action payloads. All builds are not concentrated into a single global Durable Object, to avoid creating a bottleneck.
 
 Initially, shards such as per-build are chosen, so that they can be split later. This is an initial candidate and is not a description that finalizes lease granularity or eventual consistency during failures. It is designed together with the open questions of the broker protocol.
 
@@ -98,7 +98,7 @@ Reference: [Workers local development](https://developers.cloudflare.com/workers
 ## Unverified assumptions and open questions
 
 - Whether the Unison worker and dynamic definition loading work on Cloudflare Containers.
-- The details of Durable Object shards, dedup / lease, and eventual consistency.
+- The details of Durable Object shards, leases, and eventual consistency.
 - R2's effective latency, the effect of bulking, and the operation of bucket placement / jurisdiction.
 - The semantics of failures and retries are treated as open questions of [scheduling](../../spec/execution/scheduling.md) and [broker protocol](../../spec/distribution/broker-protocol.md).
 
