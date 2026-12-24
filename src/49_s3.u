@@ -8,12 +8,12 @@ use lib.base
 -- The credentials are not accepted anywhere else (not in cantor.toml, which is committed).
 
 -- host, port, TLS, bucket, region, access key, secret key
-unique type cantor.Remote = Remote Text Nat Boolean Text Text Text Text
+unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text
 
-cantor.Remote.parse : Text -> Text -> Text -> Text ->{Exception} cantor.Remote
-cantor.Remote.parse url region access secret =
+cantor.internal.Remote.parse : Text -> Text -> Text -> Text ->{Exception} cantor.internal.Remote
+cantor.internal.Remote.parse url region access secret =
   bad : '{Exception} a
-  bad = do cantor.failUser ("CANTOR_REMOTE_STORE must be http(s)://host[:port]/bucket: " ++ url)
+  bad = do cantor.internal.failUser ("CANTOR_REMOTE_STORE must be http(s)://host[:port]/bucket: " ++ url)
   (secure, rest) =
     if Text.startsWith "https://" url then (true, Text.drop 8 url)
     else if Text.startsWith "http://" url then (false, Text.drop 7 url)
@@ -28,12 +28,12 @@ cantor.Remote.parse url region access secret =
             Some n -> (h, n)
             None -> bad()
           _ -> bad()
-        cantor.Remote.Remote host port secure bucket region access secret
+        cantor.internal.Remote.Remote host port secure bucket region access secret
     _ -> bad()
 
 -- None when CANTOR_REMOTE_STORE is not set.
-cantor.Remote.fromEnv : '{IO, Exception} Optional cantor.Remote
-cantor.Remote.fromEnv = do
+cantor.internal.Remote.fromEnv : '{IO, Exception} Optional cantor.internal.Remote
+cantor.internal.Remote.fromEnv = do
   env name = match catch do IO.getEnv name with
     Right v -> if v == "" then None else Some v
     Left _ -> None
@@ -42,37 +42,37 @@ cantor.Remote.fromEnv = do
     Some url ->
       need name = match env name with
         Some v -> v
-        None -> cantor.failUser (name ++ " must be set when CANTOR_REMOTE_STORE is")
-      Some (cantor.Remote.parse url (Optional.getOrElse "auto" (env "CANTOR_S3_REGION")) (need "CANTOR_S3_ACCESS_KEY") (need "CANTOR_S3_SECRET_KEY"))
+        None -> cantor.internal.failUser (name ++ " must be set when CANTOR_REMOTE_STORE is")
+      Some (cantor.internal.Remote.parse url (Optional.getOrElse "auto" (env "CANTOR_S3_REGION")) (need "CANTOR_S3_ACCESS_KEY") (need "CANTOR_S3_SECRET_KEY"))
 
-cantor.Remote.describe : cantor.Remote -> Text
-cantor.Remote.describe = cases cantor.Remote.Remote host port secure bucket _ _ _ ->
+cantor.internal.Remote.describe : cantor.internal.Remote -> Text
+cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ ->
   (if secure then "https://" else "http://") ++ host ++ ":" ++ Nat.toText port ++ "/" ++ bucket
 
 -- ---------------------------------------------------------------------------------------------
 -- Signature Version 4
 -- ---------------------------------------------------------------------------------------------
 
-cantor.s3.hex : Bytes -> Text
-cantor.s3.hex b = Bytes.toBase16.text b
+cantor.internal.s3.hex : Bytes -> Text
+cantor.internal.s3.hex b = Bytes.toBase16.text b
 
-cantor.s3.sha256Hex : Bytes -> Text
-cantor.s3.sha256Hex b = cantor.s3.hex (crypto.hashBytes HashAlgorithm.Sha2_256 b)
+cantor.internal.s3.sha256Hex : Bytes -> Text
+cantor.internal.s3.sha256Hex b = cantor.internal.s3.hex (crypto.hashBytes HashAlgorithm.Sha2_256 b)
 
-cantor.s3.hmac : Bytes -> Text -> Bytes
-cantor.s3.hmac key msg = crypto.hmacBytes HashAlgorithm.Sha2_256 key (Text.toUtf8 msg)
+cantor.internal.s3.hmac : Bytes -> Text -> Bytes
+cantor.internal.s3.hmac key msg = crypto.hmacBytes HashAlgorithm.Sha2_256 key (Text.toUtf8 msg)
 
-cantor.s3.sub : Nat -> Nat -> Nat
-cantor.s3.sub a b = Int.truncate0 (Nat.toInt a Int.- Nat.toInt b)
+cantor.internal.s3.sub : Nat -> Nat -> Nat
+cantor.internal.s3.sub a b = Int.truncate0 (Nat.toInt a Int.- Nat.toInt b)
 
-cantor.s3.pad : Nat -> Nat -> Text
-cantor.s3.pad width n =
+cantor.internal.s3.pad : Nat -> Nat -> Text
+cantor.internal.s3.pad width n =
   t = Nat.toText n
-  if Text.size t < width then Text.repeat (cantor.s3.sub width (Text.size t)) "0" ++ t else t
+  if Text.size t < width then Text.repeat (cantor.internal.s3.sub width (Text.size t)) "0" ++ t else t
 
 -- (year, month, day) of a day count since 1970-01-01 (proleptic Gregorian calendar)
-cantor.s3.civil : Nat -> (Nat, Nat, Nat)
-cantor.s3.civil days =
+cantor.internal.s3.civil : Nat -> (Nat, Nat, Nat)
+cantor.internal.s3.civil days =
   z = Nat.toInt days + +719468
   era = z / +146097
   doe = z - era * +146097
@@ -85,35 +85,35 @@ cantor.s3.civil days =
   (Int.truncate0 year, Int.truncate0 month, Int.truncate0 day)
 
 -- "20130524T000000Z"
-cantor.s3.amzDate : Nat -> Text
-cantor.s3.amzDate seconds =
-  (y, mo, d) = cantor.s3.civil (seconds / 86400)
+cantor.internal.s3.amzDate : Nat -> Text
+cantor.internal.s3.amzDate seconds =
+  (y, mo, d) = cantor.internal.s3.civil (seconds / 86400)
   inDay = Nat.mod seconds 86400
-  cantor.s3.pad 4 y ++ cantor.s3.pad 2 mo ++ cantor.s3.pad 2 d ++ "T"
-    ++ cantor.s3.pad 2 (inDay / 3600) ++ cantor.s3.pad 2 (Nat.mod (inDay / 60) 60)
-    ++ cantor.s3.pad 2 (Nat.mod inDay 60) ++ "Z"
+  cantor.internal.s3.pad 4 y ++ cantor.internal.s3.pad 2 mo ++ cantor.internal.s3.pad 2 d ++ "T"
+    ++ cantor.internal.s3.pad 2 (inDay / 3600) ++ cantor.internal.s3.pad 2 (Nat.mod (inDay / 60) 60)
+    ++ cantor.internal.s3.pad 2 (Nat.mod inDay 60) ++ "Z"
 
-cantor.s3.now : '{IO} Nat
-cantor.s3.now = do Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
+cantor.internal.s3.now : '{IO} Nat
+cantor.internal.s3.now = do Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
 
-cantor.s3.signingKey : Text -> Text -> Text -> Bytes
-cantor.s3.signingKey secret date region =
-  k1 = cantor.s3.hmac (Text.toUtf8 ("AWS4" ++ secret)) date
+cantor.internal.s3.signingKey : Text -> Text -> Text -> Bytes
+cantor.internal.s3.signingKey secret date region =
+  k1 = cantor.internal.s3.hmac (Text.toUtf8 ("AWS4" ++ secret)) date
   k2 = crypto.hmacBytes HashAlgorithm.Sha2_256 k1 (Text.toUtf8 region)
   k3 = crypto.hmacBytes HashAlgorithm.Sha2_256 k2 (Text.toUtf8 "s3")
   crypto.hmacBytes HashAlgorithm.Sha2_256 k3 (Text.toUtf8 "aws4_request")
 
 -- The signature of a canonical request (AWS documents the steps; the test uses its worked example).
-cantor.s3.signature : Text -> Text -> Text -> Text -> Text
-cantor.s3.signature secret amzDate region canonicalRequest =
+cantor.internal.s3.signature : Text -> Text -> Text -> Text -> Text
+cantor.internal.s3.signature secret amzDate region canonicalRequest =
   date = Text.take 8 amzDate
   scope = date ++ "/" ++ region ++ "/s3/aws4_request"
-  toSign = "AWS4-HMAC-SHA256\n" ++ amzDate ++ "\n" ++ scope ++ "\n" ++ cantor.s3.sha256Hex (Text.toUtf8 canonicalRequest)
-  cantor.s3.hex (crypto.hmacBytes HashAlgorithm.Sha2_256 (cantor.s3.signingKey secret date region) (Text.toUtf8 toSign))
+  toSign = "AWS4-HMAC-SHA256\n" ++ amzDate ++ "\n" ++ scope ++ "\n" ++ cantor.internal.s3.sha256Hex (Text.toUtf8 canonicalRequest)
+  cantor.internal.s3.hex (crypto.hmacBytes HashAlgorithm.Sha2_256 (cantor.internal.s3.signingKey secret date region) (Text.toUtf8 toSign))
 
 -- headers: lowercase names, sorted, as they are sent and signed
-cantor.s3.canonicalRequest : Text -> Text -> [(Text, Text)] -> Text -> Text
-cantor.s3.canonicalRequest method uri headers payloadHash =
+cantor.internal.s3.canonicalRequest : Text -> Text -> [(Text, Text)] -> Text -> Text
+cantor.internal.s3.canonicalRequest method uri headers payloadHash =
   names = Text.join ";" (List.map (cases (n, _) -> n) headers)
   lines = Text.join "" (List.map (cases (n, v) -> n ++ ":" ++ v ++ "\n") headers)
   method ++ "\n" ++ uri ++ "\n\n" ++ lines ++ "\n" ++ names ++ "\n" ++ payloadHash
@@ -122,13 +122,13 @@ cantor.s3.canonicalRequest method uri headers payloadHash =
 -- HTTP
 -- ---------------------------------------------------------------------------------------------
 
-cantor.s3.crlf : Bytes
-cantor.s3.crlf = Text.toUtf8 "\r\n"
+cantor.internal.s3.crlf : Bytes
+cantor.internal.s3.crlf = Text.toUtf8 "\r\n"
 
 -- Sends the request and reads the response until the server closes the connection.
-cantor.s3.exchange : cantor.Remote -> Bytes ->{IO, Exception} Bytes
-cantor.s3.exchange remote request =
-  (host, port, secure) = match remote with cantor.Remote.Remote h p s _ _ _ _ -> (h, p, s)
+cantor.internal.s3.exchange : cantor.internal.Remote -> Bytes ->{IO, Exception} Bytes
+cantor.internal.s3.exchange remote request =
+  (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ -> (h, p, s)
   socket = Socket.client (HostName host) (Port (Nat.toText port))
   readAll : (Nat ->{IO, Exception} Bytes) -> Bytes -> Bytes
   readAll receive acc = match catch do receive 65536 with
@@ -147,26 +147,26 @@ cantor.s3.exchange remote request =
   _ = catch do Socket.close socket
   response
 
-cantor.s3.hexValue : Char -> Nat
-cantor.s3.hexValue c =
+cantor.internal.s3.hexValue : Char -> Nat
+cantor.internal.s3.hexValue c =
   n = Char.toNat c
-  if n >= 97 then cantor.s3.sub n 87 else if n >= 65 then cantor.s3.sub n 55 else cantor.s3.sub n 48
+  if n >= 97 then cantor.internal.s3.sub n 87 else if n >= 65 then cantor.internal.s3.sub n 55 else cantor.internal.s3.sub n 48
 
-cantor.s3.decodeChunked : Bytes ->{Exception} Bytes
-cantor.s3.decodeChunked raw =
-  go acc rest = match Bytes.indexOf cantor.s3.crlf rest with
+cantor.internal.s3.decodeChunked : Bytes ->{Exception} Bytes
+cantor.internal.s3.decodeChunked raw =
+  go acc rest = match Bytes.indexOf cantor.internal.s3.crlf rest with
     None -> cantor.fail "the object store sent a malformed chunked response"
     Some i ->
       sizeLine = Text.fromUtf8 (Bytes.take i rest)
       hexPart = Optional.getOrElse "" (List.head (Text.split ?; sizeLine))
-      size = List.foldLeft (acc2 c -> acc2 * 16 + cantor.s3.hexValue c) 0 (Text.toCharList (Text.trim hexPart))
+      size = List.foldLeft (acc2 c -> acc2 * 16 + cantor.internal.s3.hexValue c) 0 (Text.toCharList (Text.trim hexPart))
       after = Bytes.drop (i + 2) rest
       if size == 0 then acc else go (acc Bytes.++ Bytes.take size after) (Bytes.drop (size + 2) after)
   go Bytes.empty raw
 
 -- (status, body)
-cantor.s3.parseResponse : Bytes ->{Exception} (Nat, Bytes)
-cantor.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
+cantor.internal.s3.parseResponse : Bytes ->{Exception} (Nat, Bytes)
+cantor.internal.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
   None -> cantor.fail "the object store sent no response"
   Some i ->
     head = Text.fromUtf8 (Bytes.take i raw)
@@ -182,53 +182,53 @@ cantor.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw w
       Some v -> Text.contains "chunked" (Text.toLowercase v)
       None -> false
     decoded =
-      if chunked then cantor.s3.decodeChunked body
+      if chunked then cantor.internal.s3.decodeChunked body
       else match headerValue "content-length" with
         Some n -> Bytes.take (Optional.getOrElse (Bytes.size body) (Nat.fromText n)) body
         None -> body
     (status, decoded)
 
 -- One signed request. extra: more headers to send (lowercase names), e.g. if-none-match.
-cantor.s3.request : cantor.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} (Nat, Bytes)
-cantor.s3.request remote method key extra body =
+cantor.internal.s3.request : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} (Nat, Bytes)
+cantor.internal.s3.request remote method key extra body =
   (host, port, secure, bucket, region, access, secret) = match remote with
-    cantor.Remote.Remote h p s b r a k -> (h, p, s, b, r, a, k)
+    cantor.internal.Remote.Remote h p s b r a k -> (h, p, s, b, r, a, k)
   hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
   uri = "/" ++ bucket ++ "/" ++ key
-  payloadHash = cantor.s3.sha256Hex body
-  amzDate = cantor.s3.amzDate (cantor.s3.now())
+  payloadHash = cantor.internal.s3.sha256Hex body
+  amzDate = cantor.internal.s3.amzDate (cantor.internal.s3.now())
   base = [("host", hostHeader), ("x-amz-content-sha256", payloadHash), ("x-amz-date", amzDate)]
   headers = List.sortBy (cases (n, _) -> n) (base ++ extra)
-  signed = cantor.s3.signature secret amzDate region (cantor.s3.canonicalRequest method uri headers payloadHash)
+  signed = cantor.internal.s3.signature secret amzDate region (cantor.internal.s3.canonicalRequest method uri headers payloadHash)
   credential = access ++ "/" ++ Text.take 8 amzDate ++ "/" ++ region ++ "/s3/aws4_request"
   authorization = "AWS4-HMAC-SHA256 Credential=" ++ credential ++ ", SignedHeaders=" ++ Text.join ";" (List.map (cases (n, _) -> n) headers) ++ ", Signature=" ++ signed
   headerLines = Text.join "" (List.map (cases (n, v) -> n ++ ": " ++ v ++ "\r\n") headers)
   head = method ++ " " ++ uri ++ " HTTP/1.1\r\n" ++ headerLines ++ "authorization: " ++ authorization ++ "\r\ncontent-length: " ++ Nat.toText (Bytes.size body) ++ "\r\nconnection: close\r\n\r\n"
-  raw = cantor.s3.exchange remote (Text.toUtf8 head Bytes.++ body)
-  cantor.s3.parseResponse raw
+  raw = cantor.internal.s3.exchange remote (Text.toUtf8 head Bytes.++ body)
+  cantor.internal.s3.parseResponse raw
 
-cantor.s3.failStatus : cantor.Remote -> Text -> Text -> Nat -> Bytes ->{Exception} a
-cantor.s3.failStatus remote what key status body =
-  cantor.fail ("the object store " ++ cantor.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
+cantor.internal.s3.failStatus : cantor.internal.Remote -> Text -> Text -> Nat -> Bytes ->{Exception} a
+cantor.internal.s3.failStatus remote what key status body =
+  cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
 
-cantor.s3.has : cantor.Remote -> Text ->{IO, Exception} Boolean
-cantor.s3.has remote key =
-  (status, body) = cantor.s3.request remote "HEAD" key [] Bytes.empty
+cantor.internal.s3.has : cantor.internal.Remote -> Text ->{IO, Exception} Boolean
+cantor.internal.s3.has remote key =
+  (status, body) = cantor.internal.s3.request remote "HEAD" key [] Bytes.empty
   if status == 200 then true
   else if status == 404 then false
-  else cantor.s3.failStatus remote "HEAD" key status body
+  else cantor.internal.s3.failStatus remote "HEAD" key status body
 
-cantor.s3.get : cantor.Remote -> Text ->{IO, Exception} Optional Bytes
-cantor.s3.get remote key =
-  (status, body) = cantor.s3.request remote "GET" key [] Bytes.empty
+cantor.internal.s3.get : cantor.internal.Remote -> Text ->{IO, Exception} Optional Bytes
+cantor.internal.s3.get remote key =
+  (status, body) = cantor.internal.s3.request remote "GET" key [] Bytes.empty
   if status == 200 then Some body
   else if status == 404 then None
-  else cantor.s3.failStatus remote "GET" key status body
+  else cantor.internal.s3.failStatus remote "GET" key status body
 
 -- createOnly: do not overwrite an object that exists (the content is the same by construction)
-cantor.s3.put : cantor.Remote -> Text -> Boolean -> Bytes ->{IO, Exception} ()
-cantor.s3.put remote key createOnly body =
+cantor.internal.s3.put : cantor.internal.Remote -> Text -> Boolean -> Bytes ->{IO, Exception} ()
+cantor.internal.s3.put remote key createOnly body =
   extra = if createOnly then [("if-none-match", "*")] else []
-  (status, reply) = cantor.s3.request remote "PUT" key extra body
+  (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
   if status == 200 || status == 204 || (createOnly && status == 412) then ()
-  else cantor.s3.failStatus remote "PUT" key status reply
+  else cantor.internal.s3.failStatus remote "PUT" key status reply

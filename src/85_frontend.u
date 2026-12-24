@@ -14,13 +14,13 @@ use lib.base
 -- Bundle: magic, type tag, value (serialized), code entries (serialized [(Link.Term, Bytes)])
 -- ---------------------------------------------------------------------------------------------
 
-cantor.frontend.bundleMagic : Text
-cantor.frontend.bundleMagic = "cantor-bundle-v2"
+cantor.internal.frontend.bundleMagic : Text
+cantor.internal.frontend.bundleMagic = "cantor-bundle-v2"
 
 -- Identifies the expected type (Configuration -> [TargetSpec]): the serialized type links of its
 -- parts. Two bundles agree on the type iff their tags are equal bytes.
-cantor.frontend.targetTypeTag : Bytes
-cantor.frontend.targetTypeTag =
+cantor.internal.frontend.targetTypeTag : Bytes
+cantor.internal.frontend.targetTypeTag =
   reflection.Value.serialize_v4 (Value.value (typeLink cantor.Configuration, typeLink cantor.TargetSpec, typeLink cantor.Build, typeLink cantor.Expansion, typeLink cantor.frontend.Package))
 
 -- What a BUILD.u provides: `targets` and, optionally, `expansions` (dynamic graph expansion points).
@@ -33,42 +33,42 @@ cantor.frontend.Package.targets = cases cantor.frontend.Package.Package t _ -> t
 cantor.frontend.Package.expansions : cantor.frontend.Package -> (cantor.Configuration -> [cantor.Expansion])
 cantor.frontend.Package.expansions = cases cantor.frontend.Package.Package _ e -> e
 
-cantor.frontend.closure : [Link.Term] -> [(Link.Term, Code)] ->{IO} [(Link.Term, Code)]
-cantor.frontend.closure = cantor.uo.closure
+cantor.internal.frontend.closure : [Link.Term] -> [(Link.Term, Code)] ->{IO} [(Link.Term, Code)]
+cantor.internal.frontend.closure = cantor.internal.uo.closure
 
-cantor.frontend.encodePackageWith : Bytes -> cantor.frontend.Package ->{IO, Exception} Bytes
-cantor.frontend.encodePackageWith tag package =
+cantor.internal.frontend.encodePackageWith : Bytes -> cantor.frontend.Package ->{IO, Exception} Bytes
+cantor.internal.frontend.encodePackageWith tag package =
   v = Value.value package
-  pairs = cantor.frontend.closure (reflection.Value.dependencies v) []
+  pairs = cantor.internal.frontend.closure (reflection.Value.dependencies v) []
   encoded = List.map (cases (l, c) -> (l, reflection.Code.serialize 4 c)) pairs
-  cantor.canon.text cantor.frontend.bundleMagic
-    Bytes.++ cantor.canon.bytes tag
-    Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 v)
-    Bytes.++ cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value encoded))
+  cantor.internal.canon.text cantor.internal.frontend.bundleMagic
+    Bytes.++ cantor.internal.canon.bytes tag
+    Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 v)
+    Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value encoded))
 
-cantor.frontend.encodeWith : Bytes -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) ->{IO, Exception} Bytes
-cantor.frontend.encodeWith tag targets =
-  cantor.frontend.encodePackageWith tag (cantor.frontend.Package.Package targets (_ -> []))
+cantor.internal.frontend.encodeWith : Bytes -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) ->{IO, Exception} Bytes
+cantor.internal.frontend.encodeWith tag targets =
+  cantor.internal.frontend.encodePackageWith tag (cantor.frontend.Package.Package targets (_ -> []))
 
-cantor.frontend.encode : (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) ->{IO, Exception} Bytes
-cantor.frontend.encode targets = cantor.frontend.encodeWith cantor.frontend.targetTypeTag targets
+cantor.internal.frontend.encode : (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) ->{IO, Exception} Bytes
+cantor.internal.frontend.encode targets = cantor.internal.frontend.encodeWith cantor.internal.frontend.targetTypeTag targets
 
 -- Called by the driver that is appended to BUILD.u: writes the bundle of the package to a file.
 cantor.frontend.write : Text -> cantor.frontend.Package ->{IO, Exception} ()
 cantor.frontend.write out package =
-  FilePath.writeFile (FilePath out) (cantor.frontend.encodePackageWith cantor.frontend.targetTypeTag package)
+  FilePath.writeFile (FilePath out) (cantor.internal.frontend.encodePackageWith cantor.internal.frontend.targetTypeTag package)
 
-cantor.frontend.decode : Bytes ->{IO, Exception} cantor.frontend.Package
-cantor.frontend.decode bundle =
-  (magic, r0) = cantor.codec.readText bundle
-  if magic != cantor.frontend.bundleMagic then cantor.fail "bundle: not a cantor bundle"
+cantor.internal.frontend.decode : Bytes ->{IO, Exception} cantor.frontend.Package
+cantor.internal.frontend.decode bundle =
+  (magic, r0) = cantor.internal.codec.readText bundle
+  if magic != cantor.internal.frontend.bundleMagic then cantor.fail "bundle: not a cantor bundle"
   else
-    (tag, r1) = cantor.codec.readBytes r0
-    if not (tag == cantor.frontend.targetTypeTag) then
+    (tag, r1) = cantor.internal.codec.readBytes r0
+    if not (tag == cantor.internal.frontend.targetTypeTag) then
       cantor.fail "bundle: built for a different Configuration/TargetSpec type (rebuild it with the same cantor version)"
     else
-      (valueBytes, r2) = cantor.codec.readBytes r1
-      (codeBytes, _) = cantor.codec.readBytes r2
+      (valueBytes, r2) = cantor.internal.codec.readBytes r1
+      (codeBytes, _) = cantor.internal.codec.readBytes r2
       v = reflection.Value.deserialize valueBytes
       match (Value.load v : Either [Link.Term] cantor.frontend.Package) with
         Right ts -> ts
@@ -87,45 +87,45 @@ cantor.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text])
+unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text])
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
 -- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
 -- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded)
 
-cantor.frontend.Config.ucm : cantor.frontend.Config -> Text
-cantor.frontend.Config.ucm = cases cantor.frontend.Config.Config u _ _ _ _ -> u
+cantor.internal.frontend.Config.ucm : cantor.internal.frontend.Config -> Text
+cantor.internal.frontend.Config.ucm = cases cantor.internal.frontend.Config.Config u _ _ _ _ -> u
 
-cantor.frontend.Config.codebase : cantor.frontend.Config -> Text
-cantor.frontend.Config.codebase = cases cantor.frontend.Config.Config _ c _ _ _ -> c
+cantor.internal.frontend.Config.codebase : cantor.internal.frontend.Config -> Text
+cantor.internal.frontend.Config.codebase = cases cantor.internal.frontend.Config.Config _ c _ _ _ -> c
 
-cantor.frontend.Config.libDir : cantor.frontend.Config -> Text
-cantor.frontend.Config.libDir = cases cantor.frontend.Config.Config _ _ l _ _ -> l
+cantor.internal.frontend.Config.libDir : cantor.internal.frontend.Config -> Text
+cantor.internal.frontend.Config.libDir = cases cantor.internal.frontend.Config.Config _ _ l _ _ -> l
 
-cantor.frontend.Config.libs : cantor.frontend.Config -> [(Text, Text)]
-cantor.frontend.Config.libs = cases cantor.frontend.Config.Config _ _ _ p _ -> p
+cantor.internal.frontend.Config.libs : cantor.internal.frontend.Config -> [(Text, Text)]
+cantor.internal.frontend.Config.libs = cases cantor.internal.frontend.Config.Config _ _ _ p _ -> p
 
-cantor.frontend.Config.discoveriesRun : cantor.frontend.Config -> TVar [Text]
-cantor.frontend.Config.discoveriesRun = cases cantor.frontend.Config.Config _ _ _ _ r -> r
+cantor.internal.frontend.Config.discoveriesRun : cantor.internal.frontend.Config -> TVar [Text]
+cantor.internal.frontend.Config.discoveriesRun = cases cantor.internal.frontend.Config.Config _ _ _ _ r -> r
 
 -- ---------------------------------------------------------------------------------------------
 -- Pinned rule libraries (docs/design/build-sources/rule-libraries.md)
 -- ---------------------------------------------------------------------------------------------
 
 -- "@unison/base/releases/3.0.0" -> "unison_base_3_0_0": the name `lib.install` gives the library
-cantor.frontend.libName : Text ->{Exception} Text
-cantor.frontend.libName release =
+cantor.internal.frontend.libName : Text ->{Exception} Text
+cantor.internal.frontend.libName release =
   underscored t = Text.fromCharList (List.map (c -> if isAlphaNum c then c else ?_) (Text.toCharList t))
   match Text.split ?/ release with
     [user, project, "releases", version] ->
       if Text.startsWith "@" user && Text.size user > 1 && project != "" && version != "" then
         underscored (Text.drop 1 user) ++ "_" ++ underscored project ++ "_" ++ underscored version
-      else cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
-    _ -> cantor.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
+      else cantor.internal.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
+    _ -> cantor.internal.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
 
 -- The complete hash of lib.<name> in what `debug.dump-namespace` printed (`history` and `ls` only show
 -- abbreviations): the root lists `lib CausalHash ("h")`, and the block headed by that hash lists its children.
-cantor.frontend.parseDump : Text -> Text -> Optional Text
-cantor.frontend.parseDump name out =
+cantor.internal.frontend.parseDump : Text -> Text -> Optional Text
+cantor.internal.frontend.parseDump name out =
   lines = Text.split ?\n out
   entry wanted line = match Text.words line with
     [n, "CausalHash", quoted] | n == wanted ->
@@ -140,26 +140,26 @@ cantor.frontend.parseDump name out =
       Optional.map (h -> "#" ++ h) (List.head (List.filterMap (entry name) children))
 
 -- Namespace hashes are exact identities: an abbreviated pin is not an alternative spelling.
-cantor.frontend.hashesAgree : Text -> Text -> Boolean
-cantor.frontend.hashesAgree a b = a == b
+cantor.internal.frontend.hashesAgree : Text -> Text -> Boolean
+cantor.internal.frontend.hashesAgree a b = a == b
 
 -- UCM takes an exclusive lock on the codebase for a transcript in place, and `transcript.fork` copies the
 -- SQLite files while other processes may remove the shared-memory file: both pass on a later attempt.
-cantor.frontend.busyCodebase : Text -> Boolean
-cantor.frontend.busyCodebase printed =
+cantor.internal.frontend.busyCodebase : Text -> Boolean
+cantor.internal.frontend.busyCodebase printed =
   Text.contains "Failed to obtain a file lock on the codebase" printed
     || Text.contains "copyFile:" printed && Text.contains "unison.sqlite3" printed
 
 -- Concurrent UCM processes can contend for the process-local credentials lock before doing any work.
 -- Retry only that startup failure, with backoff; compilation errors and other IO failures keep their meaning.
-cantor.frontend.ucmRetry : Nat -> '{IO, Exception} (Nat, Text, Text) ->{IO, Exception} (Nat, Text, Text)
-cantor.frontend.ucmRetry attempts operation =
+cantor.internal.frontend.ucmRetry : Nat -> '{IO, Exception} (Nat, Text, Text) ->{IO, Exception} (Nat, Text, Text)
+cantor.internal.frontend.ucmRetry attempts operation =
   go remaining delay =
     result = operation()
     (code, _, err) = result
     credentialLock = code != 0 && Text.contains "Unable to acquire lock file:" err && Text.contains "credentials.json.lock" err
     (_, out, _) = result
-    if remaining > 1 && (credentialLock || code != 0 && cantor.frontend.busyCodebase (out ++ err)) then
+    if remaining > 1 && (credentialLock || code != 0 && cantor.internal.frontend.busyCodebase (out ++ err)) then
       IO.concurrent.sleepMicroseconds delay
       go (remaining - 1) (delay + 250000)
     else result
@@ -169,9 +169,9 @@ cantor.frontend.ucmRetry attempts operation =
 -- uses whichever was used last). With `copy` it runs on a throwaway copy, which takes no lock, so that
 -- several compiles can run at once; without it the codebase is changed. Returns the exit status, what UCM printed, and the transcript's output
 -- ("" if none).
-cantor.frontend.transcript : Boolean -> cantor.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
-cantor.frontend.transcript copy config workRoot branch commands =
-  cantor.fs.mkdirp workRoot
+cantor.internal.frontend.transcript : Boolean -> cantor.internal.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
+cantor.internal.frontend.transcript copy config workRoot branch commands =
+  cantor.internal.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   md = dir ++ "/commands.md"
   FilePath.writeFileUtf8 (FilePath md)
@@ -184,32 +184,32 @@ cantor.frontend.transcript copy config workRoot branch commands =
     if FilePath.exists (FilePath outFile) then FilePath.removeFile (FilePath outFile) else ()
     (option, mode) = if copy then ("-c", "transcript.fork") else ("-C", "transcript.in-place")
     -- UCM leaves the copy of a failed run behind: it goes with this directory
-    cantor.proc.runInherit "/usr/bin/env" ["TMPDIR=" ++ dir, "/bin/sh", "-c", watchdog, "sh", cantor.frontend.Config.ucm config, option, cantor.frontend.Config.codebase config, mode, md]
-  (code, out, err) = cantor.frontend.ucmRetry 20 runOnce
+    cantor.internal.proc.runInherit "/usr/bin/env" ["TMPDIR=" ++ dir, "/bin/sh", "-c", watchdog, "sh", cantor.internal.frontend.Config.ucm config, option, cantor.internal.frontend.Config.codebase config, mode, md]
+  (code, out, err) = cantor.internal.frontend.ucmRetry 20 runOnce
   output = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
-  cantor.worker.rmrf dir
+  cantor.internal.worker.rmrf dir
   (code, out ++ err, output)
 
-cantor.frontend.libTranscript : cantor.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} Text
-cantor.frontend.libTranscript config workRoot branch commands =
-  at3 (cantor.frontend.transcript false config workRoot branch commands)
+cantor.internal.frontend.libTranscript : cantor.internal.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} Text
+cantor.internal.frontend.libTranscript config workRoot branch commands =
+  at3 (cantor.internal.frontend.transcript false config workRoot branch commands)
 
 -- Installs the pinned library in a branch and compares the complete hash of what was installed with the pin.
 -- UCM does not check it, and the pin is the only thing that says which content the repository means.
-cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text -> Text ->{IO, Exception} ()
-cantor.frontend.ensureLib config workRoot branch release pinned =
-  name = cantor.frontend.libName release
-  out = cantor.frontend.libTranscript config workRoot branch ["lib.install " ++ release]
+cantor.internal.frontend.ensureLib : cantor.internal.frontend.Config -> Text -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.frontend.ensureLib config workRoot branch release pinned =
+  name = cantor.internal.frontend.libName release
+  out = cantor.internal.frontend.libTranscript config workRoot branch ["lib.install " ++ release]
   if out == "" || Text.contains "The transcript failed" out then
-    cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
+    cantor.internal.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
   else
-    (_, printed, _) = cantor.frontend.transcript false config workRoot branch ["debug.dump-namespace"]
-    match cantor.frontend.parseDump name printed with
-      None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)
+    (_, printed, _) = cantor.internal.frontend.transcript false config workRoot branch ["debug.dump-namespace"]
+    match cantor.internal.frontend.parseDump name printed with
+      None -> cantor.internal.failUser ("cannot read the hash of the rule library " ++ release)
       Some actual ->
-        if cantor.frontend.hashesAgree actual pinned then ()
+        if cantor.internal.frontend.hashesAgree actual pinned then ()
         else
-          cantor.failUser
+          cantor.internal.failUser
             ("the rule library " ++ release ++ " that Share serves does not match: cantor.toml pins " ++ pinned
               ++ " (a pin is the complete hash). To use what was installed, write under [libs]:\n\"" ++ release ++ "\" = \"" ++ actual ++ "\"")
 
@@ -221,12 +221,12 @@ cantor.frontend.ensureLib config workRoot branch release pinned =
 
 -- The libraries of cantor/main that BUILD.u may name (tools/dev.sh installs them; change them together).
 -- `base` is the one that `project.create` adds.
-cantor.frontend.managedLibs : [Text]
-cantor.frontend.managedLibs = ["base", "unison_base_8_2_2", "unison_json_1_4_2"]
+cantor.internal.frontend.managedLibs : [Text]
+cantor.internal.frontend.managedLibs = ["base", "unison_base_8_2_2", "unison_json_1_4_2"]
 
 -- The names listed by `ls lib` in a transcript output: lines like "  2. unison_base_8_2_2. (9348 terms, ...)".
-cantor.frontend.parseNames : Text -> [Text]
-cantor.frontend.parseNames out =
+cantor.internal.frontend.parseNames : Text -> [Text]
+cantor.internal.frontend.parseNames out =
   entry line = match Text.words line with
     number +: rest | Text.endsWith "." number -> match List.head rest with
       Some name | Text.endsWith "." name -> Some (Text.dropEnd 1 name)
@@ -235,8 +235,8 @@ cantor.frontend.parseNames out =
   List.filterMap entry (Text.split ?\n out)
 
 -- Runs `action` while holding a directory lock in the codebase; a lock left by a dead process expires.
-cantor.frontend.locked : Text -> '{IO, Exception} a ->{IO, Exception} a
-cantor.frontend.locked lock action =
+cantor.internal.frontend.locked : Text -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.frontend.locked lock action =
   acquire remaining =
     if IO.Process.call "/bin/sh" ["-c", "mkdir \"$1\" 2>/dev/null", "sh", lock] == 0 then ()
     else if remaining == 0 then cantor.fail ("cannot lock the frontend codebase: " ++ lock)
@@ -252,57 +252,57 @@ cantor.frontend.locked lock action =
     Left failure -> Exception.raise failure
 
 -- A new branch from cantor/main; one left by an interrupted attempt is deleted first.
-cantor.frontend.newBranch : cantor.frontend.Config -> Text -> Text ->{IO, Exception} ()
-cantor.frontend.newBranch config workRoot branch =
-  create = do cantor.frontend.transcript false config workRoot "main" ["branch " ++ branch]
+cantor.internal.frontend.newBranch : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} ()
+cantor.internal.frontend.newBranch config workRoot branch =
+  create = do cantor.internal.frontend.transcript false config workRoot "main" ["branch " ++ branch]
   (code, _, _) = create()
   if code == 0 then ()
   else
-    _ = cantor.frontend.transcript false config workRoot "main" ["delete.branch cantor/" ++ branch]
+    _ = cantor.internal.frontend.transcript false config workRoot "main" ["delete.branch cantor/" ++ branch]
     (again, printed, _) = create()
     if again == 0 then ()
     else cantor.fail ("cannot create a branch of the frontend codebase:\n" ++ printed)
 
 -- The branch holding one pinned library as installed (this is the only step that uses the network).
-cantor.frontend.ensureStore : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} Text
-cantor.frontend.ensureStore config workRoot release pinned =
-  digest = cantor.Digest.ofBytes (cantor.canon.text release Bytes.++ cantor.canon.text pinned)
-  branch = "store-" ++ Text.take 32 (cantor.Digest.toHex digest)
-  marker = cantor.frontend.Config.codebase config ++ "/cantor-env/" ++ branch
+cantor.internal.frontend.ensureStore : cantor.internal.frontend.Config -> Text -> Text -> Text ->{IO, Exception} Text
+cantor.internal.frontend.ensureStore config workRoot release pinned =
+  digest = cantor.internal.Digest.ofBytes (cantor.internal.canon.text release Bytes.++ cantor.internal.canon.text pinned)
+  branch = "store-" ++ Text.take 32 (cantor.internal.Digest.toHex digest)
+  marker = cantor.internal.frontend.Config.codebase config ++ "/cantor-env/" ++ branch
   if FilePath.exists (FilePath marker) then branch
   else
-    cantor.frontend.newBranch config workRoot branch
-    cantor.frontend.ensureLib config workRoot branch release pinned
+    cantor.internal.frontend.newBranch config workRoot branch
+    cantor.internal.frontend.ensureLib config workRoot branch release pinned
     FilePath.writeFileUtf8 (FilePath marker) (release ++ " " ++ pinned ++ "\n")
     branch
 
 -- The environment branch for these library sources and pins, created on first use.
-cantor.frontend.ensureEnvironment : cantor.frontend.Config -> Text ->{IO, Exception} Text
-cantor.frontend.ensureEnvironment config workRoot =
-  branch = "env-" ++ Text.take 32 (cantor.Digest.toHex (cantor.frontend.fingerprint config))
-  directory = cantor.frontend.Config.codebase config ++ "/cantor-env"
+cantor.internal.frontend.ensureEnvironment : cantor.internal.frontend.Config -> Text ->{IO, Exception} Text
+cantor.internal.frontend.ensureEnvironment config workRoot =
+  branch = "env-" ++ Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint config))
+  directory = cantor.internal.frontend.Config.codebase config ++ "/cantor-env"
   marker = directory ++ "/" ++ branch
   if FilePath.exists (FilePath marker) then branch
   else
-    cantor.fs.mkdirp directory
-    cantor.frontend.locked (directory ++ "/lock") do
+    cantor.internal.fs.mkdirp directory
+    cantor.internal.frontend.locked (directory ++ "/lock") do
       if FilePath.exists (FilePath marker) then branch
       else
-        pins = cantor.frontend.Config.libs config
-        names = List.map (cases (release, _) -> cantor.frontend.libName release) pins
+        pins = cantor.internal.frontend.Config.libs config
+        names = List.map (cases (release, _) -> cantor.internal.frontend.libName release) pins
         if List.size (List.distinct names) != List.size names then
-          cantor.failUser ("two pinned libraries have the same name: " ++ Text.join ", " (List.map at1 pins))
+          cantor.internal.failUser ("two pinned libraries have the same name: " ++ Text.join ", " (List.map at1 pins))
         else ()
-        stores = List.map (cases (release, pinned) -> (cantor.frontend.libName release, cantor.frontend.ensureStore config workRoot release pinned)) pins
-        cantor.frontend.newBranch config workRoot branch
-        run commands = cantor.frontend.transcript false config workRoot branch commands
+        stores = List.map (cases (release, pinned) -> (cantor.internal.frontend.libName release, cantor.internal.frontend.ensureStore config workRoot release pinned)) pins
+        cantor.internal.frontend.newBranch config workRoot branch
+        run commands = cantor.internal.frontend.transcript false config workRoot branch commands
         must commands =
           (code, printed, _) = run commands
           if code == 0 then ()
           else cantor.fail ("cannot prepare the source environment (" ++ Text.join "; " commands ++ "):\n" ++ printed)
-        listed = do cantor.frontend.parseNames (cantor.frontend.libTranscript config workRoot branch ["ls lib"])
+        listed = do cantor.internal.frontend.parseNames (cantor.internal.frontend.libTranscript config workRoot branch ["ls lib"])
         -- libraries that are in cantor/main but not managed (installed by an earlier version of cantor)
-        foreign = List.filter (n -> not (List.contains n cantor.frontend.managedLibs)) (listed())
+        foreign = List.filter (n -> not (List.contains n cantor.internal.frontend.managedLibs)) (listed())
         List.foreach (n -> must ["delete.namespace.force lib." ++ n]) foreign
         List.foreach (cases (name, store) -> must ["fork /" ++ store ++ ":lib." ++ name ++ " lib." ++ name]) stores
         -- the dependencies of a library keep their definitions and lose their names; a library without a
@@ -311,12 +311,17 @@ cantor.frontend.ensureEnvironment config workRoot =
           _ = run ["delete.namespace.force lib." ++ n ++ ".lib"]
           ()
         List.foreach prune (listed())
+        -- what BUILD.u must not name (public names: api/cantor.txt); definitions that use it keep working
+        must ["delete.namespace.force cantor.internal"]
+        -- the unit tests, in a development codebase only
+        _ = run ["delete.namespace.force cantor.test"]
+        _ = run ["delete.namespace.force cantor.tests"]
         FilePath.writeFileUtf8 (FilePath marker) (Text.join "" (List.map (cases (release, pinned) -> release ++ " " ++ pinned ++ "\n") pins))
         branch
 
 -- `expansions` is optional in BUILD.u: the driver uses it only when BUILD.u defines it.
-cantor.frontend.driverSource : Text -> Text
-cantor.frontend.driverSource buildSource =
+cantor.internal.frontend.driverSource : Text -> Text
+cantor.internal.frontend.driverSource buildSource =
   hasExpansions = Text.startsWith "expansions :" buildSource || Text.contains "\nexpansions :" buildSource
   expansionsTerm = if hasExpansions then "expansions" else "(_ -> [])"
   "\ncantor.frontend.driver : '{IO, Exception} ()\n"
@@ -334,32 +339,32 @@ cantor.frontend.driverSource buildSource =
 -- of different packages apart without renaming anything.
 -- ---------------------------------------------------------------------------------------------
 
-cantor.frontend.exportsPath : Text -> Text
-cantor.frontend.exportsPath package = cantor.package.path package "EXPORTS.u"
+cantor.internal.frontend.exportsPath : Text -> Text
+cantor.internal.frontend.exportsPath package = cantor.internal.package.path package "EXPORTS.u"
 
 -- The namespace of a package's exports: pkg.core.util for //core/util
-cantor.frontend.exportPrefix : Text -> Text
-cantor.frontend.exportPrefix package =
+cantor.internal.frontend.exportPrefix : Text -> Text
+cantor.internal.frontend.exportPrefix package =
   if package == "" then "pkg.root" else "pkg." ++ Text.join "." (Text.split ?/ package)
 
-cantor.frontend.validIdentifier : Text -> Boolean
-cantor.frontend.validIdentifier word = match Text.toCharList word with
+cantor.internal.frontend.validIdentifier : Text -> Boolean
+cantor.internal.frontend.validIdentifier word = match Text.toCharList word with
   [] -> false
   c +: rest -> (isAlphaNum c && not (Char.toNat c >= 48 && Char.toNat c <= 57) || c == ?_) && List.all (x -> isAlphaNum x || x == ?_) rest
 
 -- The packages that a source imports: its `-- cantor-import: //package` lines.
-cantor.frontend.importsOf : Text ->{Exception} [Text]
-cantor.frontend.importsOf source =
+cantor.internal.frontend.importsOf : Text ->{Exception} [Text]
+cantor.internal.frontend.importsOf source =
   marker = "-- cantor-import:"
   parseOne line =
     label = Text.trim (Text.drop (Text.size marker) line)
-    if Text.startsWith "//" label && cantor.label.validPackage (Text.drop 2 label) then Text.drop 2 label
-    else cantor.failUser ("invalid import (expected `-- cantor-import: //package`): " ++ line)
+    if Text.startsWith "//" label && cantor.internal.label.validPackage (Text.drop 2 label) then Text.drop 2 label
+    else cantor.internal.failUser ("invalid import (expected `-- cantor-import: //package`): " ++ line)
   List.map parseOne (List.filter (l -> Text.startsWith marker l) (Text.split ?\n source))
 
 -- The names that the top level of an EXPORTS.u defines (declarations start in column 0).
-cantor.frontend.declaredNames : Text -> [Text]
-cantor.frontend.declaredNames source =
+cantor.internal.frontend.declaredNames : Text -> [Text]
+cantor.internal.frontend.declaredNames source =
   keywords = ["unique type ", "structural type ", "type ", "unique ability ", "structural ability ", "ability "]
   nameOf line =
     skipped = [" ", "--", "{", "use ", ">", "(", "namespace "]
@@ -369,23 +374,23 @@ cantor.frontend.declaredNames source =
       None -> List.head (Text.split ?\s line)
   List.filterMap nameOf (Text.split ?\n source)
 
-cantor.frontend.checkExports : Text -> Text ->{Exception} ()
-cantor.frontend.checkExports package source =
-  if not (List.all cantor.frontend.validIdentifier (Text.split ?/ (if package == "" then "root" else package))) then
-    cantor.failUser ("//" ++ package ++ " cannot export definitions: the names of its path are not Unison identifiers")
+cantor.internal.frontend.checkExports : Text -> Text ->{Exception} ()
+cantor.internal.frontend.checkExports package source =
+  if not (List.all cantor.internal.frontend.validIdentifier (Text.split ?/ (if package == "" then "root" else package))) then
+    cantor.internal.failUser ("//" ++ package ++ " cannot export definitions: the names of its path are not Unison identifiers")
   else
-    prefix = cantor.frontend.exportPrefix package ++ "."
+    prefix = cantor.internal.frontend.exportPrefix package ++ "."
     List.foreach (n ->
       if Text.startsWith prefix n then ()
-      else cantor.failUser (cantor.frontend.exportsPath package ++ ": `" ++ n ++ "` must start with `" ++ prefix ++ "` (the definitions of an EXPORTS.u are named after their package)")) (cantor.frontend.declaredNames source)
+      else cantor.internal.failUser (cantor.internal.frontend.exportsPath package ++ ": `" ++ n ++ "` must start with `" ++ prefix ++ "` (the definitions of an EXPORTS.u are named after their package)")) (cantor.internal.frontend.declaredNames source)
 
 -- The segments of the file that a package's BUILD.u is compiled as: the exports it imports (and what
 -- those import), its own exports, then the BUILD.u. (label, text) in order.
-cantor.frontend.segments : Text -> Text ->{IO, Exception} [(Text, Text)]
-cantor.frontend.segments repo package =
+cantor.internal.frontend.segments : Text -> Text ->{IO, Exception} [(Text, Text)]
+cantor.internal.frontend.segments repo package =
   readText path = Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/" ++ path)))
   exists path = FilePath.exists (FilePath (repo ++ "/" ++ path))
-  buildPath = cantor.package.path package "BUILD.u"
+  buildPath = cantor.internal.package.path package "BUILD.u"
   own = if exists buildPath then readText buildPath else ""
   -- visit: depth-first, dependencies first; stack detects a cycle, done is what is already placed
   visit : [Text] -> ([Text], [(Text, Text)]) -> Text ->{IO, Exception} ([Text], [(Text, Text)])
@@ -393,25 +398,25 @@ cantor.frontend.segments repo package =
     (done, placed) ->
       if List.contains target done then acc
       else if List.contains target stack then
-        cantor.failUser ("import cycle: " ++ Text.join " -> " (List.map (p -> "//" ++ p) (List.reverse (target +: stack))))
+        cantor.internal.failUser ("import cycle: " ++ Text.join " -> " (List.map (p -> "//" ++ p) (List.reverse (target +: stack))))
       else
-        path = cantor.frontend.exportsPath target
+        path = cantor.internal.frontend.exportsPath target
         if not (exists path) then
-          cantor.failUser ("//" ++ target ++ " has no " ++ path ++ " to import (imported by //" ++ Optional.getOrElse package (List.head stack) ++ ")")
+          cantor.internal.failUser ("//" ++ target ++ " has no " ++ path ++ " to import (imported by //" ++ Optional.getOrElse package (List.head stack) ++ ")")
         else
           text = readText path
-          cantor.frontend.checkExports target text
-          (done2, placed2) = List.foldLeft (visit (target +: stack)) (done, placed) (cantor.frontend.importsOf text)
+          cantor.internal.frontend.checkExports target text
+          (done2, placed2) = List.foldLeft (visit (target +: stack)) (done, placed) (cantor.internal.frontend.importsOf text)
           (done2 :+ target, placed2 :+ (path, text))
-  fromBuild = List.foldLeft (visit []) ([], []) (cantor.frontend.importsOf own)
-  withOwn = if exists (cantor.frontend.exportsPath package) then visit [] fromBuild package else fromBuild
+  fromBuild = List.foldLeft (visit []) ([], []) (cantor.internal.frontend.importsOf own)
+  withOwn = if exists (cantor.internal.frontend.exportsPath package) then visit [] fromBuild package else fromBuild
   (_, placed) = withOwn
   if exists buildPath then placed :+ (buildPath, own) else placed
 
 -- The file to compile, the BUILD.u alone (for the driver), and a note that says which lines come from
 -- which file (added to a compile error). With nothing to import the file is the BUILD.u unchanged.
-cantor.frontend.assemble : [(Text, Text)] -> (Text, Text, Text)
-cantor.frontend.assemble segs = match segs with
+cantor.internal.frontend.assemble : [(Text, Text)] -> (Text, Text, Text)
+cantor.internal.frontend.assemble segs = match segs with
   [(_, only)] -> (only, only, "")
   _ ->
     isUse l = Text.startsWith "use " l
@@ -434,9 +439,9 @@ cantor.frontend.assemble segs = match segs with
     (combined, ownText, "(the file that UCM compiled is assembled from:\n" ++ Text.join "\n" notes ++ ")")
 
 -- (the compiled file as bytes, the BUILD.u alone, the note)
-cantor.frontend.sourceOf : Text -> Text ->{IO, Exception} (Bytes, Text, Text)
-cantor.frontend.sourceOf repo package =
-  (combined, own, note) = cantor.frontend.assemble (cantor.frontend.segments repo package)
+cantor.internal.frontend.sourceOf : Text -> Text ->{IO, Exception} (Bytes, Text, Text)
+cantor.internal.frontend.sourceOf repo package =
+  (combined, own, note) = cantor.internal.frontend.assemble (cantor.internal.frontend.segments repo package)
   -- `here` (cantor.dsl.here) is the package that is compiled; it is appended, so that the lines of the files
   -- and the compile errors keep their numbers
   hereDef = "\ncantor.dsl.here : cantor.dsl.Pkg\ncantor.dsl.here = cantor.dsl.package \"" ++ package ++ "\"\n"
@@ -444,8 +449,8 @@ cantor.frontend.sourceOf repo package =
 
 -- The error itself from what a failed transcript printed (without the banner and the commands run); all
 -- of it when UCM did not say where the error is.
-cantor.frontend.compileError : Text -> Text
-cantor.frontend.compileError printed =
+cantor.internal.frontend.compileError : Text -> Text
+cantor.internal.frontend.compileError printed =
   after = List.dropWhile (l -> not (Text.contains "The error is:" l)) (Text.split ?\n printed)
   match after with
     [] -> printed
@@ -454,25 +459,25 @@ cantor.frontend.compileError printed =
       Text.trim (Text.join "\n" (List.filter (l -> not (Text.trim l == "```")) body))
 
 -- Compiles BUILD.u (as bytes) to a bundle by running UCM on BUILD.u + the driver.
-cantor.frontend.compile : cantor.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
-cantor.frontend.compile config workRoot source =
-  branch = cantor.frontend.ensureEnvironment config workRoot
-  cantor.frontend.compileChecked config workRoot branch source
+cantor.internal.frontend.compile : cantor.internal.frontend.Config -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
+cantor.internal.frontend.compile config workRoot source =
+  branch = cantor.internal.frontend.ensureEnvironment config workRoot
+  cantor.internal.frontend.compileChecked config workRoot branch source
 
 -- Like compile, in an environment branch that exists already.
-cantor.frontend.compileChecked : cantor.frontend.Config -> Text -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
-cantor.frontend.compileChecked config workRoot branch source =
+cantor.internal.frontend.compileChecked : cantor.internal.frontend.Config -> Text -> Text -> (Bytes, Text, Text) ->{IO, Exception} Bytes
+cantor.internal.frontend.compileChecked config workRoot branch source =
   (buildSource, ownSource, note) = source
-  cantor.fs.mkdirp workRoot
+  cantor.internal.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   driverFile = dir ++ "/driver.u"
   outFile = dir ++ "/bundle"
-  FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.frontend.driverSource ownSource)
-  (code, printed, _) = cantor.frontend.transcript true config workRoot branch ["load " ++ driverFile, "run cantor.frontend.driver " ++ outFile]
+  FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.internal.frontend.driverSource ownSource)
+  (code, printed, _) = cantor.internal.frontend.transcript true config workRoot branch ["load " ++ driverFile, "run cantor.frontend.driver " ++ outFile]
   result =
     if code == 0 && FilePath.exists (FilePath outFile) then Right (FilePath.readFile (FilePath outFile))
-    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ cantor.frontend.compileError printed ++ (if note == "" then "" else "\n" ++ note))
-  cantor.worker.rmrf dir
+    else Left ("UCM failed to compile BUILD.u (exit " ++ Nat.toText code ++ "):\n" ++ cantor.internal.frontend.compileError printed ++ (if note == "" then "" else "\n" ++ note))
+  cantor.internal.worker.rmrf dir
   match result with
     Right b -> b
     Left msg -> cantor.fail msg
@@ -483,67 +488,67 @@ cantor.frontend.compileChecked config workRoot branch source =
 
 -- Fingerprint of the library the bundles are built against: the cantor version and the content of
 -- the library sources (sorted by file name).
-cantor.frontend.fingerprint : cantor.frontend.Config ->{IO, Exception} cantor.Digest
-cantor.frontend.fingerprint config =
-  dir = cantor.frontend.Config.libDir config
+cantor.internal.frontend.fingerprint : cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
+cantor.internal.frontend.fingerprint config =
+  dir = cantor.internal.frontend.Config.libDir config
   all = List.map FilePath.toText (FilePath.directoryContents (FilePath dir))
   -- (the unit tests are not part of what a BUILD.u can use)
   names = List.sortBy id (List.filter (n -> Text.endsWith ".u" n && not (Text.endsWith "_tests.u" n)) all)
-  addFile acc n = acc Bytes.++ cantor.canon.text n Bytes.++ cantor.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
-  withSources = List.foldLeft addFile (cantor.canon.text cantor.version) names
-  addPin acc kv = acc Bytes.++ cantor.canon.text (at1 kv) Bytes.++ cantor.canon.text (at2 kv)
-  material = List.foldLeft addPin withSources (List.sortBy at1 (cantor.frontend.Config.libs config))
-  cantor.Digest.ofBytes material
+  addFile acc n = acc Bytes.++ cantor.internal.canon.text n Bytes.++ cantor.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
+  withSources = List.foldLeft addFile (cantor.internal.canon.text cantor.internal.version) names
+  addPin acc kv = acc Bytes.++ cantor.internal.canon.text (at1 kv) Bytes.++ cantor.internal.canon.text (at2 kv)
+  material = List.foldLeft addPin withSources (List.sortBy at1 (cantor.internal.frontend.Config.libs config))
+  cantor.internal.Digest.ofBytes material
 
-cantor.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
-cantor.frontend.cacheKey fingerprint buildSource =
-  material = cantor.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.canon.digest fingerprint Bytes.++ cantor.canon.bytes buildSource
-  cantor.Digest.ofBytes material
+cantor.internal.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
+cantor.internal.frontend.cacheKey fingerprint buildSource =
+  material = cantor.internal.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.internal.canon.digest fingerprint Bytes.++ cantor.internal.canon.bytes buildSource
+  cantor.internal.Digest.ofBytes material
 
-structural type cantor.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
+structural type cantor.internal.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
 
 -- Instantiation: evaluating `targets` for a configuration. The result is cached under the bundle
 -- key and the configuration, together with the read set of the evaluation; it is reused only while
 -- every read would still return the same (a changed or added file the evaluation looked at
 -- invalidates it, an unrelated change does not).
-cantor.frontend.instantiationMagic : Text
-cantor.frontend.instantiationMagic = "cantor-instantiation-v3-canonical-artifacts"
+cantor.internal.frontend.instantiationMagic : Text
+cantor.internal.frontend.instantiationMagic = "cantor-instantiation-v3-canonical-artifacts"
 
-cantor.frontend.configurationBytes : cantor.Configuration -> Bytes
-cantor.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env ->
-  cantor.canon.text platform Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) (Map.toList env)
+cantor.internal.frontend.configurationBytes : cantor.Configuration -> Bytes
+cantor.internal.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env ->
+  cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) (Map.toList env)
 
-cantor.frontend.instantiate :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
+cantor.internal.frontend.instantiate :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
   ->{IO, Exception} [cantor.TargetSpec]
-cantor.frontend.instantiate config store repo bundleKey configuration f =
-  keyBytes = cantor.canon.text "cantor-instantiation-key" Bytes.++ cantor.canon.digest bundleKey Bytes.++ cantor.canon.bytes (cantor.frontend.configurationBytes configuration)
-  key = cantor.Digest.ofBytes keyBytes
+cantor.internal.frontend.instantiate config store repo bundleKey configuration f =
+  keyBytes = cantor.internal.canon.text "cantor-instantiation-key" Bytes.++ cantor.internal.canon.digest bundleKey Bytes.++ cantor.internal.canon.bytes (cantor.internal.frontend.configurationBytes configuration)
+  key = cantor.internal.Digest.ofBytes keyBytes
   -- the Provider that the external discovery of the label's package declared (the discovery is cached on its
   -- own read set); another type or version is an error
   providerOf : Text -> Text -> Nat ->{IO, Exception} Optional Text
   providerOf label ty version =
-    target = cantor.label.parse label
-    match cantor.discovery.load store repo (cantor.label.package target) configuration with
+    target = cantor.internal.label.parse label
+    match cantor.internal.discovery.load store repo (cantor.internal.label.package target) configuration with
       Some (_, providers, fromCache) ->
-        if not fromCache then cantor.tvar.modify (cantor.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.label.package target) else ()
+        if not fromCache then cantor.internal.tvar.modify (cantor.internal.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.internal.label.package target) else ()
         match List.find (cases (k, _) -> k == label) providers with
           Some (_, (t, v, json)) ->
             if t == ty && v == version then Some json
-            else cantor.failUser ("the Provider of " ++ label ++ " is " ++ t ++ " version " ++ Nat.toText v ++ ", but the rule expects " ++ ty ++ " version " ++ Nat.toText version)
+            else cantor.internal.failUser ("the Provider of " ++ label ++ " is " ++ t ++ " version " ++ Nat.toText v ++ ", but the rule expects " ++ ty ++ " version " ++ Nat.toText version)
           None -> None
       None -> None
-  path = cantor.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.Digest.toHex key
+  path = cantor.internal.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.internal.Digest.toHex key
   tryCached = do
     if not (FilePath.exists (FilePath path)) then None
     else
       entry = FilePath.readFile (FilePath path)
-      (magic, r0) = cantor.codec.readText entry
-      if magic != cantor.frontend.instantiationMagic then None
+      (magic, r0) = cantor.internal.codec.readText entry
+      if magic != cantor.internal.frontend.instantiationMagic then None
       else
-        (readsBytes, r1) = cantor.codec.readBytes r0
-        (valueBytes, _) = cantor.codec.readBytes r1
-        if cantor.build.holds repo providerOf (cantor.build.decodeReads readsBytes) then
+        (readsBytes, r1) = cantor.internal.codec.readBytes r0
+        (valueBytes, _) = cantor.internal.codec.readBytes r1
+        if cantor.internal.build.holds repo providerOf (cantor.internal.build.decodeReads readsBytes) then
           match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] [cantor.TargetSpec]) with
             Right ts -> Some ts
             Left _ -> None
@@ -551,11 +556,11 @@ cantor.frontend.instantiate config store repo bundleKey configuration f =
   match catch tryCached with
     Right (Some ts) -> ts
     _ ->
-      (ts, reads) = cantor.build.eval repo providerOf f configuration
-      readsPart = cantor.canon.bytes (cantor.build.encodeReads reads)
-      valuePart = cantor.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
-      entry = cantor.canon.text cantor.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
-      cantor.fs.writeAtomic path entry
+      (ts, reads) = cantor.internal.build.eval repo providerOf f configuration
+      readsPart = cantor.internal.canon.bytes (cantor.internal.build.encodeReads reads)
+      valuePart = cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
+      entry = cantor.internal.canon.text cantor.internal.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
+      cantor.internal.fs.writeAtomic path entry
       ts
 
 -- UCM compiles one BUILD.u in about a second, almost all of it starting the process and typechecking,
@@ -563,35 +568,35 @@ cantor.frontend.instantiate config store repo bundleKey configuration f =
 -- compile cache are compiled together, at most CANTOR_COMPILE_JOBS (default 4) processes at a time
 -- (docs/development/spikes/cold-start.md). A compile that fails is left to the sequential load that
 -- follows, which reports it for its package. Returns the packages that were compiled here.
-cantor.frontend.precompile : cantor.frontend.Config -> cantor.Store -> Text -> [Text] ->{IO, Exception} [Text]
-cantor.frontend.precompile config store repo packages =
+cantor.internal.frontend.precompile : cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> [Text] ->{IO, Exception} [Text]
+cantor.internal.frontend.precompile config store repo packages =
   jobs = match IO.getEnv.impl "CANTOR_COMPILE_JOBS" with
     Right t -> match Nat.fromText t with
       Some n -> if n == 0 then 1 else n
       None -> 4
     Left _ -> 4
-  fingerprint = cantor.frontend.fingerprint config
-  workRoot = cantor.Store.root store ++ "/plan-cache/tmp"
+  fingerprint = cantor.internal.frontend.fingerprint config
+  workRoot = cantor.internal.Store.root store ++ "/plan-cache/tmp"
   missing package =
-    buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
+    buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
     if not (FilePath.exists (FilePath buildPath)) then None
-    else match catch do cantor.frontend.sourceOf repo package with
+    else match catch do cantor.internal.frontend.sourceOf repo package with
       Left _ -> None
       Right source ->
         (combined, _, _) = source
-        cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex (cantor.frontend.cacheKey fingerprint combined)
+        cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex (cantor.internal.frontend.cacheKey fingerprint combined)
         if FilePath.exists (FilePath cachePath) then None else Some (package, source, cachePath)
   todo = List.filterMap missing packages
   if List.size todo < 2 then []
   else
-    branch = cantor.frontend.ensureEnvironment config workRoot
+    branch = cantor.internal.frontend.ensureEnvironment config workRoot
     compileOne : (Text, (Bytes, Text, Text), Text) ->{IO, Exception} (Text, Promise Boolean)
     compileOne = cases (package, source, cachePath) ->
       done = Promise.new()
       _ = IO.concurrent.fork do
         ok = catch do
-          bundle = cantor.frontend.compileChecked config workRoot branch source
-          cantor.fs.writeAtomic cachePath bundle
+          bundle = cantor.internal.frontend.compileChecked config workRoot branch source
+          cantor.internal.fs.writeAtomic cachePath bundle
         Promise.write_ done (Either.isRight ok)
       (package, done)
     wave : [(Text, (Bytes, Text, Text), Text)] -> [Text] ->{IO, Exception} [Text]
@@ -604,84 +609,84 @@ cantor.frontend.precompile config store repo packages =
     wave todo []
 
 -- Loads the targets of one package. Returns the targets and whether BUILD.u was compiled by UCM.
-cantor.frontend.loadPackage :
-  cantor.frontend.Config -> cantor.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.frontend.Status)
-cantor.frontend.loadPackage config store repo package configuration =
-  (ts, _, status) = cantor.frontend.loadPackageX config store repo package configuration
+cantor.internal.frontend.loadPackage :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.internal.frontend.Status)
+cantor.internal.frontend.loadPackage config store repo package configuration =
+  (ts, _, status) = cantor.internal.frontend.loadPackageX config store repo package configuration
   (ts, status)
 
 -- Like loadPackage, and also returns the expansion points of the package.
-cantor.frontend.loadPackageX :
-  cantor.frontend.Config -> cantor.Store -> Text -> Text -> cantor.Configuration
-  ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], cantor.frontend.Status)
-cantor.frontend.loadPackageX config store repo package configuration =
-  buildPath = repo ++ "/" ++ cantor.package.path package "BUILD.u"
-  if not (FilePath.exists (FilePath buildPath)) then cantor.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
+cantor.internal.frontend.loadPackageX :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> Text -> cantor.Configuration
+  ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], cantor.internal.frontend.Status)
+cantor.internal.frontend.loadPackageX config store repo package configuration =
+  buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
+  if not (FilePath.exists (FilePath buildPath)) then cantor.internal.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
-    source = cantor.frontend.sourceOf repo package
+    source = cantor.internal.frontend.sourceOf repo package
     (combined, _, _) = source
-    key = cantor.frontend.cacheKey (cantor.frontend.fingerprint config) combined
-    cachePath = cantor.Store.root store ++ "/plan-cache/compile/" ++ cantor.Digest.toHex key
+    key = cantor.internal.frontend.cacheKey (cantor.internal.frontend.fingerprint config) combined
+    cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
-      pkg = cantor.frontend.decode (FilePath.readFile (FilePath cachePath))
-      (cantor.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.FromCache)
+      pkg = cantor.internal.frontend.decode (FilePath.readFile (FilePath cachePath))
+      (cantor.internal.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.internal.frontend.Status.FromCache)
     else
-      bundle = cantor.frontend.compile config (cantor.Store.root store ++ "/plan-cache/tmp") source
-      pkg = cantor.frontend.decode bundle
-      cantor.fs.writeAtomic cachePath bundle
-      (cantor.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.frontend.Status.Compiled)
+      bundle = cantor.internal.frontend.compile config (cantor.internal.Store.root store ++ "/plan-cache/tmp") source
+      pkg = cantor.internal.frontend.decode bundle
+      cantor.internal.fs.writeAtomic cachePath bundle
+      (cantor.internal.frontend.instantiate config store repo key configuration (cantor.frontend.Package.targets pkg), cantor.frontend.Package.expansions pkg configuration, cantor.internal.frontend.Status.Compiled)
 
 -- Loads the package of `root` and, transitively, the packages of its dependencies.
 -- Every target must be defined in the package whose BUILD.u defines it.
-cantor.frontend.loadClosureX :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
-cantor.frontend.loadClosureX config store repo configuration roots =
-  cantor.frontend.loadPackages config store repo configuration (List.map cantor.label.package roots)
+cantor.internal.frontend.loadClosureX :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [cantor.Label]
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
+cantor.internal.frontend.loadClosureX config store repo configuration roots =
+  cantor.internal.frontend.loadPackages config store repo configuration (List.map cantor.internal.label.package roots)
 
 -- Loads the given packages and, transitively, the packages of their dependencies.
-cantor.frontend.loadPackages :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
-cantor.frontend.loadPackages config store repo configuration initial =
+cantor.internal.frontend.loadPackages :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
+cantor.internal.frontend.loadPackages config store repo configuration initial =
   -- seen: the packages that were offered to precompile already; here: those that it compiled (they
   -- are cache hits when they are loaded, and are reported as compiled)
-  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.frontend.Status)] -> [Text] -> [Text] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.frontend.Status)])
+  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.internal.frontend.Status)] -> [Text] -> [Text] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
   go pending targets expansions statuses seen0 here0 = match pending with
     [] -> (targets, expansions, statuses)
     package +: rest ->
       newOnes = List.filter (p -> not (List.contains p seen0)) (List.distinct pending)
-      here = here0 ++ cantor.frontend.precompile config store repo newOnes
+      here = here0 ++ cantor.internal.frontend.precompile config store repo newOnes
       seen = seen0 ++ newOnes
       if List.contains package (List.map at1 statuses) then go rest targets expansions statuses seen here
       else
-        hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.package.path package "BUILD.u"))
-        discovered = cantor.discovery.load store repo package configuration
+        hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
+        discovered = cantor.internal.discovery.load store repo package configuration
         (ts, exps, buildStatuses) =
           if hasBuild || Optional.isNone discovered then
-            (bts, bexps, bstatus) = cantor.frontend.loadPackageX config store repo package configuration
-            shown = if List.contains package here then cantor.frontend.Status.Compiled else bstatus
+            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config store repo package configuration
+            shown = if List.contains package here then cantor.internal.frontend.Status.Compiled else bstatus
             (bts, bexps, [shown])
           else ([], [], [])
         (dts, dstatuses) = match discovered with
-          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (TVar.readIO (cantor.frontend.Config.discoveriesRun config))) then cantor.frontend.Status.DiscoveryCached else cantor.frontend.Status.Discovered])
+          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (TVar.readIO (cantor.internal.frontend.Config.discoveriesRun config))) then cantor.internal.frontend.Status.DiscoveryCached else cantor.internal.frontend.Status.Discovered])
           None -> ([], [])
         status = buildStatuses ++ dstatuses
         addTarget acc t =
-          label = cantor.target.label t
-          if cantor.label.package label != package then
-            cantor.fail ("target " ++ cantor.label.text label ++ " is defined in " ++ cantor.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.label.package label)
-          else if Map.contains (cantor.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.label.text label)
-          else Map.insert (cantor.label.text label) t acc
+          label = cantor.internal.target.label t
+          if cantor.internal.label.package label != package then
+            cantor.fail ("target " ++ cantor.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label)
+          else if Map.contains (cantor.internal.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.internal.label.text label)
+          else Map.insert (cantor.internal.label.text label) t acc
         all = ts ++ dts
         added = List.foldLeft addTarget targets all
-        depPackages = List.map cantor.label.package (List.flatMap cantor.target.deps all)
+        depPackages = List.map cantor.internal.label.package (List.flatMap cantor.internal.target.deps all)
         go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status) seen here
   go initial Map.empty [] [] [] []
 
-cantor.frontend.loadClosure :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [cantor.Label]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)])
-cantor.frontend.loadClosure config store repo configuration roots =
-  (targets, _, statuses) = cantor.frontend.loadClosureX config store repo configuration roots
+cantor.internal.frontend.loadClosure :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [cantor.Label]
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.internal.frontend.Status)])
+cantor.internal.frontend.loadClosure config store repo configuration roots =
+  (targets, _, statuses) = cantor.internal.frontend.loadClosureX config store repo configuration roots
   (targets, statuses)

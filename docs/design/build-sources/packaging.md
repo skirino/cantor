@@ -18,7 +18,7 @@ cantor-<version>/share/codebase/     the UCM codebase with the cantor definition
 cantor-<version>/share/VERSION       "cantor <version>" and "ucm <version>"
 ```
 
-The version is `cantor.version` in `src/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
+The version is `cantor.internal.version` in `src/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
 
 ### Resident engine entry point (not implemented)
 

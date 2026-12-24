@@ -52,7 +52,7 @@ not alternative Artifact namespaces.
 
 ## Linux (bubblewrap)
 
-Implementation: `src/60_worker.u` (`cantor.bwrap.args`), `tools/linux-worker/`. The worker runs an Action's command under `/usr/bin/bwrap`.
+Implementation: `src/60_worker.u` (`cantor.internal.bwrap.args`), `tools/linux-worker/`. The worker runs an Action's command under `/usr/bin/bwrap`.
 
 ```text
 bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net]
@@ -66,7 +66,7 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
 - If the policy is false, the network namespace is empty (loopback only). Because it is isolated per Action, there are no loopback port collisions as on macOS.
 - Thanks to `--die-with-parent` and the pid namespace, when the worker stops an Action due to cancellation or timeout, the child processes the Action created are stopped too.
 - **The Action sees its repository at a fixed path on Linux** (cantor-byxu): `--bind <attempt/repository> /sandbox`, `--chdir /sandbox`, the resolved inputs bound read-only below it, and `TMPDIR=/cantor-action/tmp`, `HOME=/cantor-action/home`. Early and Function protocol areas are other subdirectories of `/cantor-action`; they are not repository Artifacts. The host attempt directory (a random path inside the store) is not visible, so outputs that embed the working directory, `TMPDIR` or `HOME` do not depend on the worker or its store. The repository is `/sandbox`, not `/cantor`, because the container worker lives under `/cantor` and the Action must not see it; `/cantor-action` is a separate Action-local tree (`hello-linux` checks the worker boundary: `03-isolation`, `04-fixed-directory`). macOS cannot provide these fixed paths (below).
-- **Inputs are placed by cloning** (cantor-f46r): `cantor.cas.copyTo` runs `cp -c` (macOS, a copy-on-write clone on APFS) or `cp --reflink=auto` (Linux) from the local CAS object to the sandbox path, so a large input tree such as a toolchain (500 MB) is not read into memory and hashed again for every Action (measured: +1.3 s per Action before, no measurable cost after). The copy is an independent file (a write to it leaves the CAS alone); the local object was verified when it was stored or fetched (`docs/spec/storage/cas.md`: verification is at those boundaries), while `cantor.cas.get` still verifies on every read. An object that is not local goes through `cas.get` (fetch and verify). Where the file system has no clones, `cp` copies, which is still without the hash.
+- **Inputs are placed by cloning** (cantor-f46r): `cantor.internal.cas.copyTo` runs `cp -c` (macOS, a copy-on-write clone on APFS) or `cp --reflink=auto` (Linux) from the local CAS object to the sandbox path, so a large input tree such as a toolchain (500 MB) is not read into memory and hashed again for every Action (measured: +1.3 s per Action before, no measurable cost after). The copy is an independent file (a write to it leaves the CAS alone); the local object was verified when it was stored or fetched (`docs/spec/storage/cas.md`: verification is at those boundaries), while `cantor.internal.cas.get` still verifies on every read. An object that is not local goes through `cas.get` (fetch and verify). Where the file system has no clones, `cp` copies, which is still without the hash.
 
 ### Linux worker on macOS (container)
 

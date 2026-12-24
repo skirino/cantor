@@ -4,32 +4,32 @@ use cantor Digest
 
 cantor.tests.frontend : '{IO, Exception} [Result]
 cantor.tests.frontend = do
-  ts = [cantor.fixture.greeting, cantor.fixture.shout]
+  ts = [cantor.internal.fixture.greeting, cantor.internal.fixture.shout]
   cfg = cantor.Configuration.Configuration "macos-arm64" Map.empty
   same a b = reflection.Value.serialize_v4 (Value.value a) == reflection.Value.serialize_v4 (Value.value b)
   f : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   f c = ts
-  bundle = cantor.frontend.encode f
-  (back, _) = cantor.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.frontend.decode bundle)) cfg
-  wrongTag = cantor.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) f
-  mismatch = catch do cantor.frontend.decode wrongTag
-  truncated = catch do cantor.frontend.decode (Bytes.take 20 bundle)
-  notABundle = catch do cantor.frontend.decode (Text.toUtf8 "hello")
+  bundle = cantor.internal.frontend.encode f
+  (back, _) = cantor.internal.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.internal.frontend.decode bundle)) cfg
+  wrongTag = cantor.internal.frontend.encodeWith (reflection.Value.serialize_v4 (Value.value (typeLink cantor.Digest))) f
+  mismatch = catch do cantor.internal.frontend.decode wrongTag
+  truncated = catch do cantor.internal.frontend.decode (Bytes.take 20 bundle)
+  notABundle = catch do cantor.internal.frontend.decode (Text.toUtf8 "hello")
   retryCalls = TVar.newIO 0
-  recovered = cantor.frontend.ucmRetry 5 do
+  recovered = cantor.internal.frontend.ucmRetry 5 do
     STM.atomically do TVar.modify retryCalls (n -> n + 1)
     calls = TVar.readIO retryCalls
     if calls < 3 then (1, "", "Unable to acquire lock file: credentials.json.lock") else (0, "compiled", "")
   ordinaryCalls = TVar.newIO 0
-  ordinaryFailure = cantor.frontend.ucmRetry 20 do
+  ordinaryFailure = cantor.internal.frontend.ucmRetry 20 do
     STM.atomically do TVar.modify ordinaryCalls (n -> n + 1)
     (2, "", "BUILD.u has an error")
   successCalls = TVar.newIO 0
-  success = cantor.frontend.ucmRetry 20 do
+  success = cantor.internal.frontend.ucmRetry 20 do
     STM.atomically do TVar.modify successCalls (n -> n + 1)
     (0, "compiled", "Unable to acquire lock file: credentials.json.lock")
   exhaustedCalls = TVar.newIO 0
-  exhausted = cantor.frontend.ucmRetry 2 do
+  exhausted = cantor.internal.frontend.ucmRetry 2 do
     STM.atomically do TVar.modify exhaustedCalls (n -> n + 1)
     (1, "", "Unable to acquire lock file: credentials.json.lock")
   retryOk = match recovered with
@@ -53,8 +53,8 @@ cantor.tests.frontend = do
   fnTargets = [fnTarget]
   fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   fnf c = fnTargets
-  fnBundle = cantor.frontend.encode fnf
-  (fnBack, _) = cantor.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.frontend.decode fnBundle)) cfg
+  fnBundle = cantor.internal.frontend.encode fnf
+  (fnBack, _) = cantor.internal.build.eval "." (_ _ _ -> None) (cantor.frontend.Package.targets (cantor.internal.frontend.decode fnBundle)) cfg
   [ check "bundle round trip keeps the targets" (same ts back)
   , check "a bundle round trip retains a function declaration and its code" (same fnTargets fnBack)
   , check "bundle for a different type is rejected before loading" (Either.isLeft mismatch)
@@ -65,30 +65,30 @@ cantor.tests.frontend = do
   , check "a successful UCM command is never repeated because of its stderr" successOk
   , check "a persistent UCM credentials lock stops at the retry bound" exhaustedOk
   , check "cache key depends on BUILD.u content"
-      (Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
-        != Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
+      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
   , check "cache key depends on the library fingerprint"
-      (Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
-        != Digest.toHex (cantor.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
+      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
   ]
 
 cantor.tests.expansion : '{IO, Exception} [Result]
 cantor.tests.expansion = do
   withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     writeText (repo ++ "/hello/input.txt") "x,y"
-    config = cantor.engine.Config.default store repo
-    anchor = cantor.fixture.greeting
-    anchorLabel = cantor.target.label anchor
-    runner : cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-    runner action = cantor.worker.execute store action
+    config = cantor.internal.engine.Config.default store repo
+    anchor = cantor.internal.fixture.greeting
+    anchorLabel = cantor.internal.target.label anchor
+    runner : cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult
+    runner action = cantor.internal.worker.execute store action
     extra name =
       outputPath = name ++ ".txt"
       renameAction action = match action with
         cantor.ActionSpec.ActionSpec _ inputs _ env p network timeout ->
           cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/" ++ outputPath] inputs [cantor.test.fileDeclaration outputPath] env p network timeout
         _ -> action
-      match cantor.fixture.shout with
+      match cantor.internal.fixture.shout with
         cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps (renameAction a) [outputPath] t
         cantor.TargetSpec.TargetSpecWithFinalDeps _ deps finals a outs t -> cantor.TargetSpec.TargetSpecWithFinalDeps (cantor.Label.Label ("//hello:" ++ name)) deps finals (renameAction a) [outputPath] t
         cantor.TargetSpec.AliasTargetSpec _ deps aliasPath original -> cantor.TargetSpec.AliasTargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps aliasPath original
@@ -98,35 +98,35 @@ cantor.tests.expansion = do
         Left _ -> Left "input is not UTF-8"
         Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
     generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" generatedFn [cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt"] ["out"]
-    generatedLabel = cantor.target.label generated
+    generatedLabel = cantor.internal.target.label generated
     fn : Text -> [cantor.TargetSpec]
     fn text = List.map extra (Text.split ?, text) ++ [generated]
     expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
-    targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
+    targets = Map.fromList [(cantor.internal.label.text anchorLabel, anchor)]
     progress = noProgress
-    (merged, reported) = cantor.engine.expand config runner targets [expansion] progress
-    generatedReport = cantor.engine.build config runner merged false progress [generatedLabel]
-    generatedStatuses = match generatedReport with cantor.engine.Report.Report s _ _ -> s
-    generatedRan = match cantor.engine.statusOf generatedStatuses generatedLabel with
-      Some cantor.engine.Status.Ran -> true
+    (merged, reported) = cantor.internal.engine.expand config runner targets [expansion] progress
+    generatedReport = cantor.internal.engine.build config runner merged false progress [generatedLabel]
+    generatedStatuses = match generatedReport with cantor.internal.engine.Report.Report s _ _ -> s
+    generatedRan = match cantor.internal.engine.statusOf generatedStatuses generatedLabel with
+      Some cantor.internal.engine.Status.Ran -> true
       _ -> false
-    dup = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
-    missingOutput = catch do cantor.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
+    dup = catch do cantor.internal.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [anchor])] progress
+    missingOutput = catch do cantor.internal.engine.expand config runner targets [cantor.Expansion.Expansion anchorLabel "nope.txt" fn] progress
     invalidCalls = TVar.newIO 0
     invalidRunner action =
-      cantor.tvar.modify invalidCalls (n -> n + 1)
+      cantor.internal.tvar.modify invalidCalls (n -> n + 1)
       runner action
     conflictingAction = cantor.ActionSpec.ActionSpec ["generated-conflict"] [] [cantor.test.fileDeclaration "greeting.txt"] [] cantor.platform false 30
     conflicting = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//hello:conflicting") [] conflictingAction ["greeting.txt"] None
     invalidExpansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [generated, conflicting])
-    invalidBatch = catch do cantor.engine.expand config invalidRunner targets [invalidExpansion] progress
+    invalidBatch = catch do cantor.internal.engine.expand config invalidRunner targets [invalidExpansion] progress
     callsAfterInvalid = TVar.readIO invalidCalls
     invalidBatchRejected = match invalidBatch with
-      Left failure -> Text.contains "output roots overlap" (cantor.failureText failure)
+      Left failure -> Text.contains "output roots overlap" (cantor.internal.failureText failure)
       Right _ -> false
     [ check "an expansion adds the targets computed from the anchor's output"
         (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 4)
-    , check "the anchors were reported by the first phase" (listEq reported [cantor.label.text anchorLabel])
+    , check "the anchors were reported by the first phase" (listEq reported [cantor.internal.label.text anchorLabel])
     , check "an added target that already exists is an error" (Either.isLeft dup)
     , check "an undeclared output is an error" (Either.isLeft missingOutput)
     , check "a dynamically expanded function Action is published and executed" generatedRan
@@ -137,26 +137,26 @@ cantor.tests.expansion = do
 cantor.tests.expansionEarly : '{IO, Exception} [Result]
 cantor.tests.expansionEarly = do
   withStore cases store ->
-    config = cantor.engine.Config.default store (cantor.Store.root store ++ "/repo")
+    config = cantor.internal.engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     anchorLabel = cantor.Label.Label "//expand-early:anchor"
     generatedLabel = cantor.Label.Label "//expand-early:generated"
     anchorSpec = cantor.ActionSpec.EarlyActionSpec ["anchor"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     anchor = cantor.TargetSpec.TargetSpec anchorLabel [] anchorSpec [] None
     generated = cantor.TargetSpec.TargetSpec generatedLabel [] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
-    targets = Map.fromList [(cantor.label.text anchorLabel, anchor)]
+    targets = Map.fromList [(cantor.internal.label.text anchorLabel, anchor)]
     expansion = cantor.Expansion.Expansion anchorLabel "a" (_text -> [generated])
     release = Promise.new()
     published = Promise.new()
     runner _action publish =
-      digest = cantor.cas.put store (Text.toUtf8 "early graph input")
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "expand-early/a" digest)
+      digest = cantor.internal.cas.put store (Text.toUtf8 "early graph input")
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "expand-early/a" digest)
       Promise.write_ published ()
       Promise.read release
-      cantor.ActionResult.ActionResult 0 [("expand-early/a", cantor.test.artifact digest)]
-        (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+      cantor.internal.ActionResult.ActionResult 0 [("expand-early/a", cantor.test.artifact digest)]
+        (cantor.internal.cas.put store Bytes.empty) (cantor.internal.cas.put store Bytes.empty)
     expanded = Promise.new()
     _ = IO.concurrent.fork do
-      Promise.write_ expanded (catch do cantor.engine.expandWithEarly config runner targets [expansion] noProgress)
+      Promise.write_ expanded (catch do cantor.internal.engine.expandWithEarly config runner targets [expansion] noProgress)
     Promise.read published
     waitedForFinal = Optional.isNone (Promise.tryRead expanded)
     Promise.write_ release ()
@@ -164,14 +164,14 @@ cantor.tests.expansionEarly = do
       Left failure -> Exception.raise failure
       Right (m, _reported) -> m
     [ check "dynamic expansion waits for final producer success despite an early expansion Artifact"
-        (waitedForFinal && Map.contains (cantor.label.text generatedLabel) merged)
+        (waitedForFinal && Map.contains (cantor.internal.label.text generatedLabel) merged)
     ]
 
 -- A ucm whose lib.install succeeds unless the release is unknown, and whose namespace dump holds one library.
 cantor.test.libInstallRuns : '{IO, Exception} [Result]
 cantor.test.libInstallRuns = do
   cantor.test.withStore cases store ->
-    dir = cantor.Store.root store
+    dir = cantor.internal.Store.root store
     ucm = dir ++ "/fake-ucm"
     script =
       "#!/bin/sh\n" ++
@@ -181,10 +181,10 @@ cantor.test.libInstallRuns = do
       "printf '  Children:\\n    lib    CausalHash (\"l1\")\\nNamespace CausalHash (\"l1\")\\n  Children:\\n    u_p_1_0_0 CausalHash (\"abcdefgh\")\\nNamespace CausalHash (\"abcdefgh\")\\n'\n"
     FilePath.writeFileUtf8 (FilePath ucm) script
     _ = IO.Process.call "/bin/chmod" ["700", ucm]
-    config = cantor.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO [])
-    ensure release pinned = catch do cantor.frontend.ensureLib config (dir ++ "/tmp") "main" release pinned
+    config = cantor.internal.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO [])
+    ensure release pinned = catch do cantor.internal.frontend.ensureLib config (dir ++ "/tmp") "main" release pinned
     says text = cases
-      Left f -> Text.contains text (cantor.failureText f)
+      Left f -> Text.contains text (cantor.internal.failureText f)
       Right _ -> false
     [ check "a library with the pinned complete hash is accepted" (Either.isRight (ensure "@u/p/releases/1.0.0" "#abcdefgh"))
     , check "an abbreviated pin is refused, with the line to write" (says "\"@u/p/releases/1.0.0\" = \"#abcdefgh\"" (ensure "@u/p/releases/1.0.0" "#abcd"))
@@ -194,9 +194,9 @@ cantor.test.libInstallRuns = do
 cantor.tests.libpins : '{IO, Exception} [Result]
 cantor.tests.libpins = do
   installs = cantor.test.libInstallRuns()
-  name release = catch do cantor.frontend.libName release
+  name release = catch do cantor.internal.frontend.libName release
   isUser = cases
-    Left e -> cantor.isUserError e
+    Left e -> cantor.internal.isUserError e
     Right _ -> false
   rightIs : Text -> Either Failure Text -> Boolean
   rightIs t = cases
@@ -210,29 +210,29 @@ cantor.tests.libpins = do
   printed = "banner\n  The transcript failed due to an error in the stanza above. The error is:\n\n  ```\n  I couldn't figure out what x refers to\n  ```\n\n  Run `ucm --codebase cb` to do more work with it.\n"
   listing = "``` ucm\ncantor/env> ls lib\n\n  1. base.              (9338 terms, 216 types)\n  2. unison_json_1_4_2. (8189 terms, 189 types)\n```\n"
   installs ++
-  [ check "only the error of a failed transcript is reported" (cantor.frontend.compileError printed === "I couldn't figure out what x refers to")
-  , check "a locked or vanishing codebase file is worth another attempt" (cantor.frontend.busyCodebase "Failed to obtain a file lock on the codebase." && cantor.frontend.busyCodebase "cb/.unison/v2/unison.sqlite3-shm: copyFile:openFdAt: does not exist" && not (cantor.frontend.busyCodebase "I couldn't figure out what x refers to"))
-  , check "output without an error section is reported whole" (cantor.frontend.compileError "crashed" === "crashed")
-  , check "the libraries are read from a listing" (cantor.frontend.parseNames listing === ["base", "unison_json_1_4_2"])
+  [ check "only the error of a failed transcript is reported" (cantor.internal.frontend.compileError printed === "I couldn't figure out what x refers to")
+  , check "a locked or vanishing codebase file is worth another attempt" (cantor.internal.frontend.busyCodebase "Failed to obtain a file lock on the codebase." && cantor.internal.frontend.busyCodebase "cb/.unison/v2/unison.sqlite3-shm: copyFile:openFdAt: does not exist" && not (cantor.internal.frontend.busyCodebase "I couldn't figure out what x refers to"))
+  , check "output without an error section is reported whole" (cantor.internal.frontend.compileError "crashed" === "crashed")
+  , check "the libraries are read from a listing" (cantor.internal.frontend.parseNames listing === ["base", "unison_json_1_4_2"])
   , check "the installed name of a release" (rightIs "unison_base_3_0_0" (name "@unison/base/releases/3.0.0"))
   , check "dashes and dots become underscores" (rightIs "my_org_rule_lib_1_2_3_rc1" (name "@my-org/rule.lib/releases/1.2.3-rc1"))
   , check "a branch is not a release" (isUser (name "@unison/base/topic"))
   , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
-  , check "the hash of a direct child of lib is read from the dump" (optIs "#right" (cantor.frontend.parseDump "x" dump))
-  , check "a nested library of the same kind is not taken for it" (Optional.isNone (cantor.frontend.parseDump "y" dump))
-  , check "identical complete namespace hashes agree" (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkffbq8v0")
-  , check "an abbreviated expected namespace hash is rejected" (not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#ugkff"))
-  , check "an expected namespace hash longer than the installed hash is rejected" (not (cantor.frontend.hashesAgree "#ugkff" "#ugkffbq8v0"))
-  , check "a different complete namespace hash is rejected" (not (cantor.frontend.hashesAgree "#ugkffbq8v0" "#zzzzzzzzzz"))
+  , check "the hash of a direct child of lib is read from the dump" (optIs "#right" (cantor.internal.frontend.parseDump "x" dump))
+  , check "a nested library of the same kind is not taken for it" (Optional.isNone (cantor.internal.frontend.parseDump "y" dump))
+  , check "identical complete namespace hashes agree" (cantor.internal.frontend.hashesAgree "#ugkffbq8v0" "#ugkffbq8v0")
+  , check "an abbreviated expected namespace hash is rejected" (not (cantor.internal.frontend.hashesAgree "#ugkffbq8v0" "#ugkff"))
+  , check "an expected namespace hash longer than the installed hash is rejected" (not (cantor.internal.frontend.hashesAgree "#ugkff" "#ugkffbq8v0"))
+  , check "a different complete namespace hash is rejected" (not (cantor.internal.frontend.hashesAgree "#ugkffbq8v0" "#zzzzzzzzzz"))
   ]
 
 -- Sharing definitions between packages (EXPORTS.u and `-- cantor-import:`).
 cantor.tests.exports : '{IO, Exception} [Result]
 cantor.tests.exports = do
   withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     write path content =
-      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (root ++ "/" ++ path))))
+      cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (root ++ "/" ++ path))))
       FilePath.writeFileUtf8 (FilePath (root ++ "/" ++ path)) content
     write "lib/EXPORTS.u" "use lib.base\n\nunique type pkg.lib.Info = Info Text\n\npkg.lib.word : pkg.lib.Info -> Text\npkg.lib.word = cases Info t -> t\n"
     write "lib/BUILD.u" "use lib.base\ntargets _ = []\n"
@@ -247,20 +247,20 @@ cantor.tests.exports = do
     write "bad/BUILD.u" "targets _ = []\n"
     write "noexp/BUILD.u" "-- cantor-import: //ghost\ntargets _ = []\n"
     write "ghost/BUILD.u" "targets _ = []\n"
-    segs package = catch do cantor.frontend.segments root package
+    segs package = catch do cantor.internal.frontend.segments root package
     paths package = match segs package with
       Right l -> Text.join "," (List.map at1 l)
       Left _ -> "error"
     failure package = match segs package with
-      Left f -> cantor.failureText f
+      Left f -> cantor.internal.failureText f
       Right _ -> ""
-    assembled = cantor.frontend.assemble [("a/EXPORTS.u", "use lib.base\nx = 1"), ("b/BUILD.u", "use lib.base\nuse cantor Label\ny = 2")]
+    assembled = cantor.internal.frontend.assemble [("a/EXPORTS.u", "use lib.base\nx = 1"), ("b/BUILD.u", "use lib.base\nuse cantor Label\ny = 2")]
     (combined, own, note) = assembled
-    single = cantor.frontend.assemble [("p/BUILD.u", "use lib.base\ny = 2")]
-    [ check "imports are read from the pragma lines" (Text.join "," (cantor.frontend.importsOf "-- cantor-import: //a/b\nx = 1\n-- cantor-import: //c\n") == "a/b,c")
-    , check "an import that is not a package is an error" (Either.isLeft (catch do cantor.frontend.importsOf "-- cantor-import: a/b\n"))
-    , check "the exports of a package get the namespace of its path" (cantor.frontend.exportPrefix "core/util" == "pkg.core.util" && cantor.frontend.exportPrefix "" == "pkg.root")
-    , check "the declared names of an EXPORTS.u are found" (Text.join "," (cantor.frontend.declaredNames "use lib.base\nunique type pkg.a.T = T\npkg.a.f : T -> Nat\npkg.a.f x =\n  1\n-- c\n  indented = 1\n") == "pkg.a.T,pkg.a.f,pkg.a.f")
+    single = cantor.internal.frontend.assemble [("p/BUILD.u", "use lib.base\ny = 2")]
+    [ check "imports are read from the pragma lines" (Text.join "," (cantor.internal.frontend.importsOf "-- cantor-import: //a/b\nx = 1\n-- cantor-import: //c\n") == "a/b,c")
+    , check "an import that is not a package is an error" (Either.isLeft (catch do cantor.internal.frontend.importsOf "-- cantor-import: a/b\n"))
+    , check "the exports of a package get the namespace of its path" (cantor.internal.frontend.exportPrefix "core/util" == "pkg.core.util" && cantor.internal.frontend.exportPrefix "" == "pkg.root")
+    , check "the declared names of an EXPORTS.u are found" (Text.join "," (cantor.internal.frontend.declaredNames "use lib.base\nunique type pkg.a.T = T\npkg.a.f : T -> Nat\npkg.a.f x =\n  1\n-- c\n  indented = 1\n") == "pkg.a.T,pkg.a.f,pkg.a.f")
     , check "a definition that is not named after the package is refused" (Text.contains "must start with `pkg.bad.`" (failure "bad"))
     , check "dependencies come first, then the package's own exports, then its BUILD.u" (paths "mid" == "lib/EXPORTS.u,mid/EXPORTS.u,mid/BUILD.u")
     , check "an export that is imported twice is placed once" (paths "app" == "lib/EXPORTS.u,mid/EXPORTS.u,app/BUILD.u")

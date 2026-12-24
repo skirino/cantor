@@ -7,9 +7,9 @@ cantor.tests.discovery = do
   simple = "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}]}"
   doc version targets reads = "{\"protocol_version\": " ++ version ++ ", \"targets\": [" ++ Text.join "," targets ++ "], \"read_set\": " ++ reads ++ "}"
   noReads = "{}"
-  adapt text = catch do cantor.discovery.adapt "p" "macos-arm64" (cantor.json.parse text)
+  adapt text = catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse text)
   failsWith needle text = match adapt text with
-    Left f -> Text.contains needle (cantor.failureText f)
+    Left f -> Text.contains needle (cantor.internal.failureText f)
     Right _ -> false
   withProvider provider = "{\"label\": \"//p:a\", \"kind\": \"cantor.command\", \"kind_version\": 2, \"attributes\": " ++ simple ++ ", \"provider\": " ++ provider ++ "}"
   providerOk = match adapt (doc "1" [withProvider "{\"type\": \"demo.info\", \"version\": 2, \"value\": {\"name\": \"x\\ny\", \"tags\": [\"a\", \"b\"], \"n\": 3}}"] noReads) with
@@ -19,7 +19,7 @@ cantor.tests.discovery = do
     Right (_, [], _) -> true
     _ -> false
   hostPlatform = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}], \"platform\": \"host\"}"] noReads) with
-    Right ([t], _, _) -> match cantor.target.action t with
+    Right ([t], _, _) -> match cantor.internal.target.action t with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform == "host"
       cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ platform _ _ -> platform == "host"
       cantor.ActionSpec.FunctionAction _ _ _ _ _ -> false
@@ -28,13 +28,13 @@ cantor.tests.discovery = do
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
   shape = match good with
     Right ([a, b], _, (files, dirs, missing)) ->
-      Text.join "," (List.map (l -> cantor.label.text l) (cantor.target.deps b)) == "//p:a,//q:z"
-        && List.isEmpty (cantor.target.deps a)
+      Text.join "," (List.map (l -> cantor.internal.label.text l) (cantor.internal.target.deps b)) == "//p:a,//q:z"
+        && List.isEmpty (cantor.internal.target.deps a)
         && Text.join "," files == "p/y.txt" && Text.join "," dirs == "p" && Text.join "," missing == "p/none"
-        && Text.join "," (cantor.target.defaultOutputs a) == "o"
+        && Text.join "," (cantor.internal.target.defaultOutputs a) == "o"
     _ -> false
   early = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}, {\"path\": \"z\", \"form\": \"file\"}], \"early_outputs\": [\"o\"]}"] noReads) with
-    Right ([t], _, _) -> match cantor.target.action t with
+    Right ([t], _, _) -> match cantor.internal.target.action t with
       cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> Text.join "," early == "o"
       _ -> false
     _ -> false

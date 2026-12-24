@@ -3,102 +3,102 @@ use lib.base
 -- Validation shared by the planner, codecs, worker boundary, local cache and test runner. Resolved
 -- Actions and successful results are trusted only after their canonical paths and Artifact forms have
 -- been checked; decoding the new wire shape alone is not sufficient.
-cantor.validation.pathProblem : Text -> Boolean
-cantor.validation.pathProblem path =
+cantor.internal.validation.pathProblem : Text -> Boolean
+cantor.internal.validation.pathProblem path =
   path == "" || Text.startsWith "/" path || Text.endsWith "/" path
     || List.any (s -> s == "" || s == "." || s == "..") (Text.split ?/ path)
 
-cantor.validation.overlap : Text -> Text -> Boolean
-cantor.validation.overlap a b =
-  foldedA = cantor.path.fold a
-  foldedB = cantor.path.fold b
+cantor.internal.validation.overlap : Text -> Text -> Boolean
+cantor.internal.validation.overlap a b =
+  foldedA = cantor.internal.path.fold a
+  foldedB = cantor.internal.path.fold b
   foldedA == foldedB || Text.startsWith (foldedA ++ "/") foldedB || Text.startsWith (foldedB ++ "/") foldedA
 
-cantor.validation.hasDuplicates : [Text] -> Boolean
-cantor.validation.hasDuplicates paths = List.size paths != List.size (List.distinct paths)
+cantor.internal.validation.hasDuplicates : [Text] -> Boolean
+cantor.internal.validation.hasDuplicates paths = List.size paths != List.size (List.distinct paths)
 
-cantor.validation.hasOverlap : [Text] -> Boolean
-cantor.validation.hasOverlap paths =
+cantor.internal.validation.hasOverlap : [Text] -> Boolean
+cantor.internal.validation.hasOverlap paths =
   List.any (cases (path, index) ->
-    List.any (cases (other, otherIndex) -> not ((Nat.==) otherIndex index) && cantor.validation.overlap path other) (List.indexed paths)) (List.indexed paths)
+    List.any (cases (other, otherIndex) -> not ((Nat.==) otherIndex index) && cantor.internal.validation.overlap path other) (List.indexed paths)) (List.indexed paths)
 
-cantor.validation.artifactFormProblem : Text -> cantor.ResolvedArtifact -> [Text]
-cantor.validation.artifactFormProblem path artifact =
-  digest = cantor.ResolvedArtifact.digest artifact
-  actual = if cantor.Digest.isTree digest then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
-  if cantor.ArtifactForm.equal actual (cantor.ResolvedArtifact.form artifact) then []
+cantor.internal.validation.artifactFormProblem : Text -> cantor.internal.ResolvedArtifact -> [Text]
+cantor.internal.validation.artifactFormProblem path artifact =
+  digest = cantor.internal.ResolvedArtifact.digest artifact
+  actual = if cantor.internal.Digest.isTree digest then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+  if cantor.ArtifactForm.equal actual (cantor.internal.ResolvedArtifact.form artifact) then []
   else ["Artifact form does not match its digest: " ++ path]
 
-cantor.validation.resolvedProblems : cantor.ResolvedAction -> [Text]
-cantor.validation.resolvedProblems action =
-  inputs = cantor.ResolvedAction.inputs action
-  outputs = cantor.ResolvedAction.outputs action
-  early = cantor.ResolvedAction.earlyOutputs action
-  package = cantor.ResolvedAction.declaringPackage action
+cantor.internal.validation.resolvedProblems : cantor.internal.ResolvedAction -> [Text]
+cantor.internal.validation.resolvedProblems action =
+  inputs = cantor.internal.ResolvedAction.inputs action
+  outputs = cantor.internal.ResolvedAction.outputs action
+  early = cantor.internal.ResolvedAction.earlyOutputs action
+  package = cantor.internal.ResolvedAction.declaringPackage action
   inputPaths = List.map at1 inputs
-  outputPaths = List.map cantor.ResolvedOutput.path outputs
-  packageProblem = not (cantor.validation.pathProblem package) || package == ""
+  outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
+  packageProblem = not (cantor.internal.validation.pathProblem package) || package == ""
   pathProblems =
-    List.flatMap (path -> if cantor.validation.pathProblem path then ["unsafe canonical input path: " ++ path] else []) inputPaths
-      ++ List.flatMap (path -> if cantor.validation.pathProblem path then ["unsafe canonical output path: " ++ path] else []) outputPaths
+    List.flatMap (path -> if cantor.internal.validation.pathProblem path then ["unsafe canonical input path: " ++ path] else []) inputPaths
+      ++ List.flatMap (path -> if cantor.internal.validation.pathProblem path then ["unsafe canonical output path: " ++ path] else []) outputPaths
   ownershipProblems = List.filterMap (path ->
     if package != "" && not (Text.startsWith (package ++ "/") path) then Some ("canonical output is outside its declaring package: " ++ path) else None) outputPaths
-  inputDuplicate = if cantor.validation.hasDuplicates inputPaths then ["duplicate canonical input path in Action"] else []
-  outputDuplicate = if cantor.validation.hasDuplicates outputPaths then ["duplicate canonical output path in Action"] else []
-  earlyDuplicate = if cantor.validation.hasDuplicates early then ["duplicate early output in Action"] else []
-  inputCollision = match cantor.path.collision inputPaths with
+  inputDuplicate = if cantor.internal.validation.hasDuplicates inputPaths then ["duplicate canonical input path in Action"] else []
+  outputDuplicate = if cantor.internal.validation.hasDuplicates outputPaths then ["duplicate canonical output path in Action"] else []
+  earlyDuplicate = if cantor.internal.validation.hasDuplicates early then ["duplicate early output in Action"] else []
+  inputCollision = match cantor.internal.path.collision inputPaths with
     Some (a, b) -> ["folded canonical input paths collide: " ++ a ++ " and " ++ b]
     None -> []
-  outputCollision = match cantor.path.collision outputPaths with
+  outputCollision = match cantor.internal.path.collision outputPaths with
     Some (a, b) -> ["folded canonical output paths collide: " ++ a ++ " and " ++ b]
     None -> []
-  ancestry = if cantor.validation.hasOverlap outputPaths then ["canonical output roots overlap in Action"] else []
+  ancestry = if cantor.internal.validation.hasOverlap outputPaths then ["canonical output roots overlap in Action"] else []
   treeAt pair index = match pair with
     (path, artifact) ->
-      if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
+      if cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact) then
         inputOverlaps = List.filterMap (cases (other, j) -> match other with
-          (otherPath, _) -> if not ((Nat.==) j index) && cantor.validation.overlap path otherPath then Some ("tree input overlaps another input: " ++ path ++ " and " ++ otherPath) else None) (List.indexed inputs)
-        outputOverlaps = List.filterMap (other -> if cantor.validation.overlap path other then Some ("tree input overlaps an own output: " ++ path ++ " and " ++ other) else None) outputPaths
+          (otherPath, _) -> if not ((Nat.==) j index) && cantor.internal.validation.overlap path otherPath then Some ("tree input overlaps another input: " ++ path ++ " and " ++ otherPath) else None) (List.indexed inputs)
+        outputOverlaps = List.filterMap (other -> if cantor.internal.validation.overlap path other then Some ("tree input overlaps an own output: " ++ path ++ " and " ++ other) else None) outputPaths
         inputOverlaps ++ outputOverlaps
       else []
   treeOverlap = List.flatMap (cases (pair, index) -> treeAt pair index) (List.indexed inputs)
-  formProblems = List.flatMap (cases (path, artifact) -> cantor.validation.artifactFormProblem path artifact) inputs
+  formProblems = List.flatMap (cases (path, artifact) -> cantor.internal.validation.artifactFormProblem path artifact) inputs
   earlyProblems = List.filterMap (path ->
-    match List.find (o -> cantor.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.ResolvedOutput.form o)) outputs with
+    match List.find (o -> cantor.internal.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.internal.ResolvedOutput.form o)) outputs with
       Some _ -> None
       None -> Some ("early output is not a declared regular-file output: " ++ path)) early
   (if packageProblem then [] else ["invalid declaring package: " ++ package])
     ++ pathProblems ++ ownershipProblems ++ inputDuplicate ++ outputDuplicate ++ earlyDuplicate
     ++ inputCollision ++ outputCollision ++ ancestry ++ treeOverlap ++ formProblems ++ earlyProblems
 
-cantor.validation.requireResolved : cantor.ResolvedAction ->{Exception} ()
-cantor.validation.requireResolved action =
-  problems = cantor.validation.resolvedProblems action
+cantor.internal.validation.requireResolved : cantor.internal.ResolvedAction ->{Exception} ()
+cantor.internal.validation.requireResolved action =
+  problems = cantor.internal.validation.resolvedProblems action
   if List.isEmpty problems then () else cantor.fail (Text.join "\n" problems)
 
 -- Successful execution and cache entries must contain exactly the declared canonical outputs, each
 -- with its declared form and a digest of that form. Nonzero results are failures, not partial successes.
-cantor.validation.resultProblems : cantor.ResolvedAction -> cantor.ActionResult -> [Text]
-cantor.validation.resultProblems action result = match result with
-  cantor.ActionResult.ActionResult code actual _ _ ->
-    declared = cantor.ResolvedAction.outputs action
-    declaredPaths = List.sortBy id (List.map cantor.ResolvedOutput.path declared)
+cantor.internal.validation.resultProblems : cantor.internal.ResolvedAction -> cantor.internal.ActionResult -> [Text]
+cantor.internal.validation.resultProblems action result = match result with
+  cantor.internal.ActionResult.ActionResult code actual _ _ ->
+    declared = cantor.internal.ResolvedAction.outputs action
+    declaredPaths = List.sortBy id (List.map cantor.internal.ResolvedOutput.path declared)
     actualPaths = List.sortBy id (List.map at1 actual)
     success = if code == 0 then [] else ["Action result has nonzero exit status " ++ Nat.toText code]
-    duplicate = if cantor.validation.hasDuplicates (List.map at1 actual) then ["duplicate output in Action result"] else []
+    duplicate = if cantor.internal.validation.hasDuplicates (List.map at1 actual) then ["duplicate output in Action result"] else []
     samePaths = List.size declaredPaths == List.size actualPaths && List.all (cases (a, b) -> a == b) (List.zip declaredPaths actualPaths)
     exact = if samePaths then [] else ["Action result outputs do not exactly match the declared canonical paths"]
     formProblems = List.flatMap (cases (path, artifact) ->
-      digestProblems = cantor.validation.artifactFormProblem path artifact
-      declaredProblems = match List.find (o -> cantor.ResolvedOutput.path o == path) declared with
-        Some output | cantor.ArtifactForm.equal (cantor.ResolvedOutput.form output) (cantor.ResolvedArtifact.form artifact) -> []
+      digestProblems = cantor.internal.validation.artifactFormProblem path artifact
+      declaredProblems = match List.find (o -> cantor.internal.ResolvedOutput.path o == path) declared with
+        Some output | cantor.ArtifactForm.equal (cantor.internal.ResolvedOutput.form output) (cantor.internal.ResolvedArtifact.form artifact) -> []
         Some _ -> ["Action result output has the wrong declared form: " ++ path]
         None -> ["Action result contains an undeclared output: " ++ path]
       digestProblems ++ declaredProblems) actual
     success ++ duplicate ++ exact ++ formProblems
 
-cantor.validation.requireResult : cantor.ResolvedAction -> cantor.ActionResult ->{Exception} ()
-cantor.validation.requireResult action result =
-  cantor.validation.requireResolved action
-  problems = cantor.validation.resultProblems action result
+cantor.internal.validation.requireResult : cantor.internal.ResolvedAction -> cantor.internal.ActionResult ->{Exception} ()
+cantor.internal.validation.requireResult action result =
+  cantor.internal.validation.requireResolved action
+  problems = cantor.internal.validation.resultProblems action result
   if List.isEmpty problems then () else cantor.fail (Text.join "\n" problems)

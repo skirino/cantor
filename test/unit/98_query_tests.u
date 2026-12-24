@@ -3,12 +3,12 @@ use cantor.test
 
 cantor.tests.query : '{IO, Exception} [Result]
 cantor.tests.query = do
-  targets = cantor.fixture.targets
+  targets = cantor.internal.fixture.targets
   shout = cantor.Label.Label "//hello:shout"
   greeting = cantor.Label.Label "//hello:greeting"
-  depsOfShout = cantor.query.sortedLabels (cantor.query.deps targets shout)
-  rdepsOfGreeting = cantor.query.sortedLabels (cantor.query.rdeps targets greeting)
-  fixtureProblems = cantor.query.validate targets
+  depsOfShout = cantor.internal.query.sortedLabels (cantor.internal.query.deps targets shout)
+  rdepsOfGreeting = cantor.internal.query.sortedLabels (cantor.internal.query.rdeps targets greeting)
+  fixtureProblems = cantor.internal.query.validate targets
   mk label deps inputs outs =
     cantor.TargetSpec.TargetSpec
       (cantor.Label.Label label) (List.map cantor.Label.Label deps)
@@ -33,9 +33,9 @@ cantor.tests.query = do
     , ("//q:c2", mk "//q:c2" ["//q:c1"] [] [])
     ]
   bad = Map.fromList badList
-  problems = Text.join "\n" (cantor.query.validate bad)
+  problems = Text.join "\n" (cantor.internal.query.validate bad)
   has needle = Text.contains needle problems
-  shown = cantor.query.show cantor.fixture.shout
+  shown = cantor.internal.query.show cantor.internal.fixture.shout
   [ check "deps lists the transitive dependencies" (Text.join "," depsOfShout == "//hello:greeting")
   , check "rdeps lists the dependents" (Text.join "," rdepsOfGreeting == "//hello:shout")
   , check "a consistent graph has no problems" (List.isEmpty fixtureProblems)
@@ -54,7 +54,7 @@ cantor.tests.query = do
 cantor.tests.repositoryValidation : '{IO, Exception} [Result]
 cantor.tests.repositoryValidation = do
   withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     writeText (repo ++ "/r/trees/a/b/child.txt") "source tree\n"
     writeText (repo ++ "/r/inputs/tree/file.txt") "test input\n"
     sourceCase = repo ++ "/r/Src"
@@ -73,21 +73,21 @@ cantor.tests.repositoryValidation = do
     consumer = cantor.TargetSpec.TargetSpec consumerLabel [secondAliasLabel] consumerAction [] None
     treeTargets =
       Map.fromList
-        [ (cantor.label.text firstAliasLabel, firstAlias)
-        , (cantor.label.text secondAliasLabel, secondAlias)
-        , (cantor.label.text consumerLabel, consumer) ]
-    treeFailure = catch do cantor.query.validateRepoIO repo treeTargets
+        [ (cantor.internal.label.text firstAliasLabel, firstAlias)
+        , (cantor.internal.label.text secondAliasLabel, secondAlias)
+        , (cantor.internal.label.text consumerLabel, consumer) ]
+    treeFailure = catch do cantor.internal.query.validateRepoIO repo treeTargets
     testAction = cantor.ActionSpec.ActionSpec ["test-tree"] [cantor.ArtifactRef.SourceRef "r/inputs/tree", cantor.ArtifactRef.SourceRef "r/inputs/tree/file.txt"] [] [] cantor.platform false 30
     testTarget = packageMk "source-tree-test" (cantor.ActionSpec.ActionSpec ["build"] [] [] [] cantor.platform false 30) [] (Some (cantor.TestInfo.TestInfo testAction))
-    testTreeFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label testTarget), testTarget)])
+    testTreeFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label testTarget), testTarget)])
     foldedOutput = packageMk "folded-parent" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "src/out.txt"] [] cantor.platform false 30) ["src/out.txt"] None
-    foldedFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label foldedOutput), foldedOutput)])
+    foldedFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label foldedOutput), foldedOutput)])
     decomposedOutput = packageMk "folded-root" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "é.txt"] [] cantor.platform false 30) ["é.txt"] None
-    decomposedFailure = catch do cantor.query.validateRepoIO repo (Map.fromList [(cantor.label.text (cantor.target.label decomposedOutput), decomposedOutput)])
+    decomposedFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label decomposedOutput), decomposedOutput)])
     conflictingTestAction = cantor.ActionSpec.ActionSpec ["test"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
     conflictingBuildAction = cantor.ActionSpec.ActionSpec ["build"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
     testConflict = packageMk "test-output-conflict" conflictingBuildAction ["shared.txt"] (Some (cantor.TestInfo.TestInfo conflictingTestAction))
-    conflicts = cantor.query.validate (Map.fromList [(cantor.label.text (cantor.target.label testConflict), testConflict)])
+    conflicts = cantor.internal.query.validate (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label testConflict), testConflict)])
     libActiveLabel = cantor.Label.Label "//lib:active"
     libCollisionLabel = cantor.Label.Label "//lib:collision"
     libSourceLabel = cantor.Label.Label "//lib:source"
@@ -99,14 +99,14 @@ cantor.tests.repositoryValidation = do
     appConsumer = cantor.TargetSpec.TargetSpec appLabel [libActiveLabel] (cantor.ActionSpec.ActionSpec ["consume"] [] [] [] cantor.platform false 30) [] None
     scopedTargets =
       Map.fromList
-        [ (cantor.label.text libActiveLabel, libActive)
-        , (cantor.label.text libCollisionLabel, libCollision)
-        , (cantor.label.text libSourceLabel, libSource)
-        , (cantor.label.text appLabel, appConsumer) ]
-    scoped = cantor.query.validationScope scopedTargets [appConsumer]
-    scopedFailure = catch do cantor.query.validateRepoScope repo scoped
+        [ (cantor.internal.label.text libActiveLabel, libActive)
+        , (cantor.internal.label.text libCollisionLabel, libCollision)
+        , (cantor.internal.label.text libSourceLabel, libSource)
+        , (cantor.internal.label.text appLabel, appConsumer) ]
+    scoped = cantor.internal.query.validationScope scopedTargets [appConsumer]
+    scopedFailure = catch do cantor.internal.query.validateRepoScope repo scoped
     textOf = cases
-      Left f -> cantor.failureText f
+      Left f -> cantor.internal.failureText f
       Right _ -> ""
     [ check "source directory forms recurse through nested subpaths and alias chains" (Text.contains "tree input overlaps another input: r/aliasTree/a/b and r/aliasTree/a/b/child.txt" (textOf treeFailure))
     , check "repository-derived source trees are separated in Test Actions" (Text.contains "tree input overlaps another input: r/inputs/tree and r/inputs/tree/file.txt" (textOf testTreeFailure))

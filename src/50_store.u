@@ -8,23 +8,23 @@ use cantor Digest
 -- `unique`: see the note on cantor.Label (a structural single-Text wrapper would equal Label).
 -- The local directory is always used (scratch space, sandboxes, a read-through copy); when a remote
 -- store is configured (src/49_s3.u) it is the shared place and the directory is its local cache.
-unique type cantor.Store = Store Text (Optional cantor.Remote)
+unique type cantor.internal.Store = Store Text (Optional cantor.internal.Remote)
 
-cantor.Store.root : cantor.Store -> Text
-cantor.Store.root = cases cantor.Store.Store r _ -> r
+cantor.internal.Store.root : cantor.internal.Store -> Text
+cantor.internal.Store.root = cases cantor.internal.Store.Store r _ -> r
 
-cantor.Store.remote : cantor.Store -> Optional cantor.Remote
-cantor.Store.remote = cases cantor.Store.Store _ r -> r
+cantor.internal.Store.remote : cantor.internal.Store -> Optional cantor.internal.Remote
+cantor.internal.Store.remote = cases cantor.internal.Store.Store _ r -> r
 
-cantor.Store.local : Text -> cantor.Store
-cantor.Store.local root = cantor.Store.Store root None
+cantor.internal.Store.local : Text -> cantor.internal.Store
+cantor.internal.Store.local root = cantor.internal.Store.Store root None
 
 -- The remote store, if CANTOR_REMOTE_STORE names one.
-cantor.Store.open : Text ->{IO, Exception} cantor.Store
-cantor.Store.open root = cantor.Store.Store root (cantor.Remote.fromEnv())
+cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
+cantor.internal.Store.open root = cantor.internal.Store.Store root (cantor.internal.Remote.fromEnv())
 
-cantor.fs.mkdirp : Text ->{IO, Exception} ()
-cantor.fs.mkdirp path =
+cantor.internal.fs.mkdirp : Text ->{IO, Exception} ()
+cantor.internal.fs.mkdirp path =
   parts = List.filter (p -> p != "") (Text.split ?/ path)
   go prefix rest = match rest with
     [] -> ()
@@ -39,10 +39,10 @@ cantor.fs.mkdirp path =
       go cur more
   go (if Text.startsWith "/" path then "" else ".") parts
 
-cantor.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
-cantor.fs.writeAtomic path bytes =
+cantor.internal.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
+cantor.internal.fs.writeAtomic path bytes =
   dir = Text.join "/" (dropLast (Text.split ?/ path))
-  cantor.fs.mkdirp dir
+  cantor.internal.fs.mkdirp dir
   tmpDir = FilePath.createTempDirectory (FilePath dir)
   tmp = FilePath.toText tmpDir ++ "/blob"
   FilePath.writeFile (FilePath tmp) bytes
@@ -50,117 +50,117 @@ cantor.fs.writeAtomic path bytes =
   FilePath.removeDirectory tmpDir
 
 -- The key of an object in the bucket, and its path under the local root, are the same relative name.
-cantor.Store.objectKey : Text -> cantor.Digest -> Text
-cantor.Store.objectKey kind d =
+cantor.internal.Store.objectKey : Text -> cantor.Digest -> Text
+cantor.internal.Store.objectKey kind d =
   hex = Digest.toHex (if kind == "cas" then Digest.content d else d)
   kind ++ "/" ++ Text.take 2 hex ++ "/" ++ hex
 
-cantor.Store.objectPath : Text -> cantor.Store -> cantor.Digest -> Text
-cantor.Store.objectPath kind store d = cantor.Store.root store ++ "/" ++ cantor.Store.objectKey kind d
+cantor.internal.Store.objectPath : Text -> cantor.internal.Store -> cantor.Digest -> Text
+cantor.internal.Store.objectPath kind store d = cantor.internal.Store.root store ++ "/" ++ cantor.internal.Store.objectKey kind d
 
 -- Seconds since the file was last written (modification time; the store never changes a file in place,
 -- it writes a new one and renames it).
-cantor.fs.ageSeconds : Text ->{IO, Exception} Nat
-cantor.fs.ageSeconds path =
+cantor.internal.fs.ageSeconds : Text ->{IO, Exception} Nat
+cantor.internal.fs.ageSeconds path =
   now = Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
   modified = FilePath.getTimestamp.deprecated.v1 path
   Int.truncate0 (Nat.toInt now Int.- Nat.toInt modified)
 
-cantor.cas.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
-cantor.cas.has store d =
-  if FilePath.exists (FilePath (cantor.Store.objectPath "cas" store d)) then true
-  else match cantor.Store.remote store with
+cantor.internal.cas.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.internal.cas.has store d =
+  if FilePath.exists (FilePath (cantor.internal.Store.objectPath "cas" store d)) then true
+  else match cantor.internal.Store.remote store with
     None -> false
-    Some r -> cantor.s3.has r (cantor.Store.objectKey "cas" d)
+    Some r -> cantor.internal.s3.has r (cantor.internal.Store.objectKey "cas" d)
 
 -- Objects up to this size are uploaded without asking whether they exist.
-cantor.cas.smallObject : Nat
-cantor.cas.smallObject = 262144
+cantor.internal.cas.smallObject : Nat
+cantor.internal.cas.smallObject = 262144
 
 -- Stored only in the local cache. A tree uses this while assembling a pack so that its members are not
 -- also uploaded one by one.
-cantor.cas.putLocal : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
-cantor.cas.putLocal store bytes =
+cantor.internal.cas.putLocal : cantor.internal.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.internal.cas.putLocal store bytes =
   d = Digest.ofBytes bytes
-  path = cantor.Store.objectPath "cas" store d
-  if not (FilePath.exists (FilePath path)) then cantor.fs.writeAtomic path bytes else ()
+  path = cantor.internal.Store.objectPath "cas" store d
+  if not (FilePath.exists (FilePath path)) then cantor.internal.fs.writeAtomic path bytes else ()
   d
 
-cantor.cas.upload : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
-cantor.cas.upload store d bytes =
-  match cantor.Store.remote store with
+cantor.internal.cas.upload : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.internal.cas.upload store d bytes =
+  match cantor.internal.Store.remote store with
     None -> ()
     Some r ->
-      key = cantor.Store.objectKey "cas" d
+      key = cantor.internal.Store.objectKey "cas" d
       -- a small object is sent with a create-only PUT at once (an existing object answers 412, which is fine):
       -- one request instead of a HEAD and a PUT. A large one is looked for first, so that its bytes are not sent
       -- for nothing.
-      if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
-      else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
+      if Bytes.size bytes <= cantor.internal.cas.smallObject then cantor.internal.s3.put r key true bytes
+      else if cantor.internal.s3.has r key then () else cantor.internal.s3.put r key true bytes
 
 -- Stored locally, and in the remote store when there is one (create-only: the key is the content).
-cantor.cas.put : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
-cantor.cas.put store bytes =
-  d = cantor.cas.putLocal store bytes
-  cantor.cas.upload store d bytes
+cantor.internal.cas.put : cantor.internal.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.internal.cas.put store bytes =
+  d = cantor.internal.cas.putLocal store bytes
+  cantor.internal.cas.upload store d bytes
   d
 
 -- Packs are remote-side data only: the read-through local representation is always ordinary CAS objects.
-cantor.pack.key : cantor.Digest -> Text
-cantor.pack.key d = cantor.Store.objectKey "packs" (Digest.content d)
+cantor.internal.pack.key : cantor.Digest -> Text
+cantor.internal.pack.key d = cantor.internal.Store.objectKey "packs" (Digest.content d)
 
-cantor.pack.indexKey : cantor.Digest -> Text
-cantor.pack.indexKey d = cantor.Store.objectKey "pack-indexes" (Digest.content d)
+cantor.internal.pack.indexKey : cantor.Digest -> Text
+cantor.internal.pack.indexKey d = cantor.internal.Store.objectKey "pack-indexes" (Digest.content d)
 
-cantor.pack.has : cantor.Store -> cantor.Digest ->{IO, Exception} Boolean
-cantor.pack.has store d = match cantor.Store.remote store with
+cantor.internal.pack.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.internal.pack.has store d = match cantor.internal.Store.remote store with
   None -> false
-  Some r -> if cantor.s3.has r (cantor.pack.indexKey d) then true else cantor.s3.has r (cantor.pack.key d)
+  Some r -> if cantor.internal.s3.has r (cantor.internal.pack.indexKey d) then true else cantor.internal.s3.has r (cantor.internal.pack.key d)
 
-cantor.pack.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
-cantor.pack.get store d = match cantor.Store.remote store with
+cantor.internal.pack.get : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.internal.pack.get store d = match cantor.internal.Store.remote store with
   None -> None
-  Some r -> match cantor.s3.get r (cantor.pack.indexKey d) with
+  Some r -> match cantor.internal.s3.get r (cantor.internal.pack.indexKey d) with
     Some bytes -> Some bytes
-    None -> cantor.s3.get r (cantor.pack.key d)
+    None -> cantor.internal.s3.get r (cantor.internal.pack.key d)
 
-cantor.pack.putObject : Text -> cantor.Remote -> Bytes ->{IO, Exception} ()
-cantor.pack.putObject key r bytes =
-  if Bytes.size bytes <= cantor.cas.smallObject then cantor.s3.put r key true bytes
-  else if cantor.s3.has r key then () else cantor.s3.put r key true bytes
+cantor.internal.pack.putObject : Text -> cantor.internal.Remote -> Bytes ->{IO, Exception} ()
+cantor.internal.pack.putObject key r bytes =
+  if Bytes.size bytes <= cantor.internal.cas.smallObject then cantor.internal.s3.put r key true bytes
+  else if cantor.internal.s3.has r key then () else cantor.internal.s3.put r key true bytes
 
-cantor.pack.put : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
-cantor.pack.put store d bytes = match cantor.Store.remote store with
+cantor.internal.pack.put : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.internal.pack.put store d bytes = match cantor.internal.Store.remote store with
   None -> ()
-  Some r -> cantor.pack.putObject (cantor.pack.indexKey d) r bytes
+  Some r -> cantor.internal.pack.putObject (cantor.internal.pack.indexKey d) r bytes
 
-cantor.pack.putLegacy : cantor.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
-cantor.pack.putLegacy store d bytes = match cantor.Store.remote store with
+cantor.internal.pack.putLegacy : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.internal.pack.putLegacy store d bytes = match cantor.internal.Store.remote store with
   None -> ()
-  Some r -> cantor.pack.putObject (cantor.pack.key d) r bytes
+  Some r -> cantor.internal.pack.putObject (cantor.internal.pack.key d) r bytes
 
-cantor.pack.chunkKey : cantor.Digest -> Text
-cantor.pack.chunkKey d = cantor.Store.objectKey "pack-chunks" d
+cantor.internal.pack.chunkKey : cantor.Digest -> Text
+cantor.internal.pack.chunkKey d = cantor.internal.Store.objectKey "pack-chunks" d
 
-cantor.pack.chunkPut : cantor.Store -> Bytes ->{IO, Exception} cantor.Digest
-cantor.pack.chunkPut store bytes =
+cantor.internal.pack.chunkPut : cantor.internal.Store -> Bytes ->{IO, Exception} cantor.Digest
+cantor.internal.pack.chunkPut store bytes =
   d = Digest.ofBytes bytes
-  match cantor.Store.remote store with
+  match cantor.internal.Store.remote store with
     None -> cantor.fail "tree pack: chunks need a remote store"
     Some r ->
-      key = cantor.pack.chunkKey d
-      if not (cantor.s3.has r key) then cantor.s3.put r key true bytes else ()
+      key = cantor.internal.pack.chunkKey d
+      if not (cantor.internal.s3.has r key) then cantor.internal.s3.put r key true bytes else ()
       d
 
-cantor.pack.chunkGet : cantor.Store -> cantor.Digest ->{IO, Exception} Bytes
-cantor.pack.chunkGet store d = match cantor.Store.remote store with
+cantor.internal.pack.chunkGet : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Bytes
+cantor.internal.pack.chunkGet store d = match cantor.internal.Store.remote store with
   None -> cantor.fail "tree pack: chunks need a remote store"
-  Some r -> match cantor.s3.get r (cantor.pack.chunkKey d) with
+  Some r -> match cantor.internal.s3.get r (cantor.internal.pack.chunkKey d) with
     None -> cantor.fail ("tree pack: chunk is not in the store: " ++ Digest.toHex d)
-    Some bytes -> cantor.cas.verified d bytes
+    Some bytes -> cantor.internal.cas.verified d bytes
 
-cantor.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
-cantor.cas.verified d b =
+cantor.internal.cas.verified : cantor.Digest -> Bytes ->{Exception} Bytes
+cantor.internal.cas.verified d b =
   if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then b
   else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
 
@@ -169,15 +169,15 @@ cantor.cas.verified d b =
 -- in the local directory is copied this way: it was verified when it was stored or fetched
 -- (docs/spec/storage/cas.md: verification is at the boundaries of fetching and storing). Anything else goes
 -- through `cas.get` (fetch from the remote store, verification). Returns False if the object is absent.
-cantor.cas.copyTo : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} Boolean
-cantor.cas.copyTo store d dest =
-  path = cantor.Store.objectPath "cas" store d
+cantor.internal.cas.copyTo : cantor.internal.Store -> cantor.Digest -> Text ->{IO, Exception} Boolean
+cantor.internal.cas.copyTo store d dest =
+  path = cantor.internal.Store.objectPath "cas" store d
   if FilePath.exists (FilePath path) then
     -- BSD cp (macOS) clones with -c, GNU cp with --reflink=auto; the plist exists only on macOS (no process to ask)
     flag = if FilePath.exists (FilePath "/System/Library/CoreServices/SystemVersion.plist") then "-c" else "--reflink=auto"
-    (code, _, err) = cantor.proc.runInherit "/bin/cp" [flag, path, dest]
+    (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" [flag, path, dest]
     if code == 0 then true else cantor.fail ("cannot copy " ++ path ++ ": " ++ Text.trim err)
-  else match cantor.cas.get store d with
+  else match cantor.internal.cas.get store d with
     Some b ->
       FilePath.writeFile (FilePath dest) b
       true
@@ -185,15 +185,15 @@ cantor.cas.copyTo store d dest =
 
 -- Returns None if absent. Raises if the stored content does not match its digest (corruption); what
 -- comes from the remote store is verified before it is used and kept locally.
-cantor.cas.get : cantor.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
-cantor.cas.get store d =
-  path = cantor.Store.objectPath "cas" store d
-  if FilePath.exists (FilePath path) then Some (cantor.cas.verified d (FilePath.readFile (FilePath path)))
-  else match cantor.Store.remote store with
+cantor.internal.cas.get : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
+cantor.internal.cas.get store d =
+  path = cantor.internal.Store.objectPath "cas" store d
+  if FilePath.exists (FilePath path) then Some (cantor.internal.cas.verified d (FilePath.readFile (FilePath path)))
+  else match cantor.internal.Store.remote store with
     None -> None
-    Some r -> match cantor.s3.get r (cantor.Store.objectKey "cas" d) with
+    Some r -> match cantor.internal.s3.get r (cantor.internal.Store.objectKey "cas" d) with
       None -> None
       Some b ->
-        checked = cantor.cas.verified d b
-        cantor.fs.writeAtomic path checked
+        checked = cantor.internal.cas.verified d b
+        cantor.internal.fs.writeAtomic path checked
         Some checked

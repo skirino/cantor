@@ -45,7 +45,7 @@ npm ci --no-audit --no-fund
 ```
 
 The two-stage build downloads Linux x64 UCM `release/2.0.2`, snapshots the current development
-codebase, bundles `cantor/main:cantor.broker.main`, and checks that the resulting image reports
+codebase, bundles `cantor/main:cantor.internal.broker.main`, and checks that the resulting image reports
 `linux/amd64`. The Debian base is pinned by digest. Workerd expects its egress sidecar to exist
 already; the build script pre-pulls this exact image because the runtime did not reliably pull a
 missing sidecar during startup:

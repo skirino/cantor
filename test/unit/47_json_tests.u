@@ -4,7 +4,7 @@ use lib.unison_json_1_4_2.core Json
 cantor.tests.json : '{IO, Exception} [Result]
 cantor.tests.json = do
   ok = cantor.test.check
-  parse t = catch do cantor.json.parse t
+  parse t = catch do cantor.internal.json.parse t
   parsed = parse "{\"a\": [1, true, null, \"x\\n\\u00e9\\ud83d\\ude00\"], \"b\": {}, \"c\": 0}"
   structure = match parsed with
     Right (Json.Object [("a", Json.Array [Json.Number "1", Json.Boolean true, Json.Null, Json.Text s]), ("b", Json.Object []), ("c", Json.Number "0")]) ->

@@ -10,7 +10,7 @@ cantor.tests.directExecution = do
   mentions text = cases
     Some p -> Text.contains text p
     None -> false
-  layout modules resources = cantor.python.layoutProblem "app" "bin/python3" modules resources
+  layout modules resources = cantor.internal.python.layoutProblem "app" "bin/python3" modules resources
   providerValue = "{\"entry_point\": \"app\", \"runtime_outputs\": [\"app.runtime\"]}"
   decoded = lib.unison_json_1_4_2.Decoder.tryRun cantor.directExecution.decoder providerValue
   decodedOk = match decoded with
@@ -32,5 +32,5 @@ cantor.tests.directExecution = do
   , cantor.test.check "a destination may not be inside another" (mentions "overlapping" (layout [] ["d", "d/x"]))
   , cantor.test.check "a destination may not leave the runtime tree" (mentions "relative path" (layout ["../x.py"] []))
   , cantor.test.check "a name that would need quoting in the launcher is refused"
-      (mentions "application name" (cantor.python.layoutProblem "a b" "bin/python3" [] []))
+      (mentions "application name" (cantor.internal.python.layoutProblem "a b" "bin/python3" [] []))
   ]

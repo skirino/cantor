@@ -1,9 +1,9 @@
 use lib.base
 
 -- The platform of this machine, from `uname -sm`.
-cantor.platform.host : '{IO, Exception} Text
-cantor.platform.host = do
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/uname" ["-sm"]
+cantor.internal.platform.host : '{IO, Exception} Text
+cantor.internal.platform.host = do
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/uname" ["-sm"]
   match Text.words (Text.trim out) with
     ["Darwin", "arm64"] -> "macos-arm64"
     ["Linux", "x86_64"] -> "linux-x86_64"
@@ -14,29 +14,29 @@ cantor.platform.host = do
 -- the declared inputs. macOS: the major version of the OS. Linux: the digest of the container image,
 -- which comes from CANTOR_BASE_ENVIRONMENT (without it, the environment is not pinned). The variable
 -- overrides the detection everywhere.
-cantor.platform.baseEnvironment : '{IO, Exception} Text
-cantor.platform.baseEnvironment = do
+cantor.internal.platform.baseEnvironment : '{IO, Exception} Text
+cantor.internal.platform.baseEnvironment = do
   given = catch do IO.getEnv "CANTOR_BASE_ENVIRONMENT"
   match given with
     Right v | v != "" -> v
     _ ->
-      host = cantor.platform.host()
+      host = cantor.internal.platform.host()
       if Text.startsWith "macos" host then
-        (_, out, _) = cantor.proc.runInherit "/usr/bin/sw_vers" ["-productVersion"]
+        (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/sw_vers" ["-productVersion"]
         "macos-" ++ Optional.getOrElse "unknown" (List.head (Text.split ?. (Text.trim out)))
       else "unpinned"
 
 -- The id of a platform together with its base environment: what the Action key contains and what
 -- the broker matches workers on.
-cantor.platform.fullId : Text -> Text -> Text
-cantor.platform.fullId platform baseEnvironment = platform ++ "+" ++ baseEnvironment
+cantor.internal.platform.fullId : Text -> Text -> Text
+cantor.internal.platform.fullId platform baseEnvironment = platform ++ "+" ++ baseEnvironment
 
 
 -- The default number of local workers: the CPUs of this machine, at most 8 (each is a sandboxed process
 -- per Action); 1 when the CPU count cannot be read.
-cantor.platform.defaultJobs : '{IO, Exception} Nat
-cantor.platform.defaultJobs = do
-  (code, out, _) = cantor.proc.runInherit "/usr/bin/getconf" ["_NPROCESSORS_ONLN"]
+cantor.internal.platform.defaultJobs : '{IO, Exception} Nat
+cantor.internal.platform.defaultJobs = do
+  (code, out, _) = cantor.internal.proc.runInherit "/usr/bin/getconf" ["_NPROCESSORS_ONLN"]
   match (code, Nat.fromText (Text.trim out)) with
     (0, Some n) -> if n == 0 then 1 else Nat.min n 8
     _ -> 1

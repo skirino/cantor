@@ -3,11 +3,11 @@ use cantor.test
 
 cantor.tests.sandbox : '{IO, Exception} [Result]
 cantor.tests.sandbox = do
-  if not (cantor.sandbox.available()) then [Ok "skipped (no sandbox-exec on this platform)"]
+  if not (cantor.internal.sandbox.available()) then [Ok "skipped (no sandbox-exec on this platform)"]
   else withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     FilePath.writeFileUtf8 (FilePath (root ++ "/secret.txt")) "host secret\n"
-    inD = cantor.cas.put store (Text.toUtf8 "input\n")
+    inD = cantor.internal.cas.put store (Text.toUtf8 "input\n")
     exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
     code = exitOf
     readHost = exec ["/bin/cat", root ++ "/secret.txt"] [] []
@@ -19,7 +19,7 @@ cantor.tests.sandbox = do
     readInput = exec ["/bin/cat", "in.txt"] [("in.txt", cantor.test.artifact inD)] []
     tmpRes = exec ["/bin/sh", "-c", "echo t > \"$TMPDIR/x\" && echo \"$TMPDIR\" > out.txt"] [] ["out.txt"]
     tmpInside = match tmpRes with
-      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> Text.contains "/sandbox-" (textOf store (cantor.ResolvedArtifact.digest d))
+      cantor.internal.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> Text.contains "/sandbox-" (textOf store (cantor.internal.ResolvedArtifact.digest d))
       _ -> false
     loopbackProgram = Text.join "\n" [
       "import http.server",
@@ -39,7 +39,7 @@ cantor.tests.sandbox = do
     ]
     loopback = exec ["/usr/bin/python3", "-c", loopbackProgram] [] ["out.txt"]
     loopbackOk = match loopback with
-      cantor.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> textOf store (cantor.ResolvedArtifact.digest d) == "200"
+      cantor.internal.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> textOf store (cantor.internal.ResolvedArtifact.digest d) == "200"
       _ -> false
     [ check "an undeclared host file cannot be read" (code readHost != 0)
     , check "an undeclared host directory cannot be listed" (code listHost != 0)
@@ -54,11 +54,11 @@ cantor.tests.sandbox = do
 
 cantor.tests.bwrap : '{IO, Exception} [Result]
 cantor.tests.bwrap = do
-  withNet = cantor.bwrap.args "/s/x" ["/s/x/in"] true
-  noNet = cantor.bwrap.args "/s/x" ["/s/x/in"] false
-  atGuest = cantor.bwrap.argsAt "/store/sandbox/Xq3" "/sandbox" ["in", "d/sub"] false
+  withNet = cantor.internal.bwrap.args "/s/x" ["/s/x/in"] true
+  noNet = cantor.internal.bwrap.args "/s/x" ["/s/x/in"] false
+  atGuest = cantor.internal.bwrap.argsAt "/store/sandbox/Xq3" "/sandbox" ["in", "d/sub"] false
   atText = Text.join "|" atGuest
-  action = cantor.bwrap.actionArgsAtWithAccess "/store/sandbox/Xq3/repository" "/store/sandbox/Xq3/private" ["p/in"] ["function/store"] [] [] false
+  action = cantor.internal.bwrap.actionArgsAtWithAccess "/store/sandbox/Xq3/repository" "/store/sandbox/Xq3/private" ["p/in"] ["function/store"] [] [] false
   actionText = Text.join "|" action
   [ check "the sandbox directory is bound at a fixed path and the command starts there" (Text.contains "--bind|/store/sandbox/Xq3|/sandbox" atText && Text.endsWith "--chdir|/sandbox|--" atText)
   , check "inputs are bound read-only below the fixed path, from below the real one" (Text.contains "--ro-bind|/store/sandbox/Xq3/in|/sandbox/in|--ro-bind|/store/sandbox/Xq3/d/sub|/sandbox/d/sub" atText)

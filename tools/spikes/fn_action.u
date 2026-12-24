@@ -41,11 +41,11 @@ spike.publish name = do
   root = match IO.getEnv.impl "SPIKE_STORE" with
     Right r -> r
     Left _ -> cantor.fail "SPIKE_STORE is not set"
-  store = cantor.Store.open root
-  d = if name == "upper" then cantor.fn.publish store spike.upper
-      else if name == "words" then cantor.fn.publish store spike.words
-      else cantor.fn.publish store spike.keys
-  cantor.Digest.toHex d
+  store = cantor.internal.Store.open root
+  d = if name == "upper" then cantor.internal.fn.publish store spike.upper
+      else if name == "words" then cantor.internal.fn.publish store spike.words
+      else cantor.internal.fn.publish store spike.keys
+  cantor.internal.Digest.toHex d
 
 spike.publishUpper : '{IO, Exception} Text
 spike.publishUpper = spike.publish "upper"

@@ -2,16 +2,16 @@ use lib.base
 
 cantor.tests.digest : '{IO, Exception} [Result]
 cantor.tests.digest = do
-  abc = cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 "abc"))
-  empty = cantor.Digest.toHex (cantor.Digest.ofBytes Bytes.empty)
-  exe = cantor.Digest.executable (cantor.Digest.ofBytes (Text.toUtf8 "abc"))
-  plain = cantor.Digest.ofBytes (Text.toUtf8 "abc")
+  abc = cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes (Text.toUtf8 "abc"))
+  empty = cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes Bytes.empty)
+  exe = cantor.internal.Digest.executable (cantor.internal.Digest.ofBytes (Text.toUtf8 "abc"))
+  plain = cantor.internal.Digest.ofBytes (Text.toUtf8 "abc")
   [ cantor.test.check "an executable digest is marked and keeps the content digest"
-      (cantor.Digest.isExecutable exe && not (cantor.Digest.isExecutable plain)
-        && cantor.Digest.toHex (cantor.Digest.content exe) == cantor.Digest.toHex plain
-        && cantor.Digest.toHex exe != cantor.Digest.toHex plain)
+      (cantor.internal.Digest.isExecutable exe && not (cantor.internal.Digest.isExecutable plain)
+        && cantor.internal.Digest.toHex (cantor.internal.Digest.content exe) == cantor.internal.Digest.toHex plain
+        && cantor.internal.Digest.toHex exe != cantor.internal.Digest.toHex plain)
   , cantor.test.check "marking twice is the same as marking once"
-      (cantor.Digest.toHex (cantor.Digest.executable exe) == cantor.Digest.toHex exe)
+      (cantor.internal.Digest.toHex (cantor.internal.Digest.executable exe) == cantor.internal.Digest.toHex exe)
   , cantor.test.check
       "sha256 abc"
       (abc == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")

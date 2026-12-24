@@ -27,6 +27,7 @@ stage() {
 }
 # Run the process-heavy suites serially. Starting every UCM, launchd service and Docker suite at once
 # can exhaust the host's startup capacity and turn Action deadlines into noisy host-load failures.
+stage python3 -I "$ROOT/tools/test/public_names_test.py" "$ROOT"
 stage "$ROOT/tools/dev.sh" reset
 stage "$ROOT/tools/dev.sh" build
 stage "$ROOT/tools/test/package_test.sh"

@@ -5,68 +5,68 @@ use cantor Digest
 -- forms are explicit; timeout and scheduling remain excluded. The versioned input root has its own
 -- domain separator from file and tree manifests.
 
-cantor.canon.nat : Nat -> Bytes
-cantor.canon.nat n = Bytes.encodeNat64be n
+cantor.internal.canon.nat : Nat -> Bytes
+cantor.internal.canon.nat n = Bytes.encodeNat64be n
 
-cantor.canon.text : Text -> Bytes
-cantor.canon.text t =
+cantor.internal.canon.text : Text -> Bytes
+cantor.internal.canon.text t =
   b = Text.toUtf8 t
-  cantor.canon.nat (Bytes.size b) Bytes.++ b
+  cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
 
-cantor.canon.bytes : Bytes -> Bytes
-cantor.canon.bytes b = cantor.canon.nat (Bytes.size b) Bytes.++ b
+cantor.internal.canon.bytes : Bytes -> Bytes
+cantor.internal.canon.bytes b = cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
 
-cantor.canon.bool : Boolean -> Bytes
-cantor.canon.bool b = cantor.canon.nat (if b then 1 else 0)
+cantor.internal.canon.bool : Boolean -> Bytes
+cantor.internal.canon.bool b = cantor.internal.canon.nat (if b then 1 else 0)
 
-cantor.canon.list : (a -> Bytes) -> [a] -> Bytes
-cantor.canon.list f xs =
-  List.foldLeft (acc x -> acc Bytes.++ f x) (cantor.canon.nat (List.size xs)) xs
+cantor.internal.canon.list : (a -> Bytes) -> [a] -> Bytes
+cantor.internal.canon.list f xs =
+  List.foldLeft (acc x -> acc Bytes.++ f x) (cantor.internal.canon.nat (List.size xs)) xs
 
-cantor.canon.digest : cantor.Digest -> Bytes
-cantor.canon.digest = cases Digest.Digest b -> cantor.canon.nat (Bytes.size b) Bytes.++ b
+cantor.internal.canon.digest : cantor.Digest -> Bytes
+cantor.internal.canon.digest = cases Digest.Digest b -> cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
 
-cantor.canon.form : cantor.ArtifactForm -> Bytes
-cantor.canon.form = cases
-  cantor.ArtifactForm.RegularFile -> cantor.canon.nat 0
-  cantor.ArtifactForm.Tree -> cantor.canon.nat 1
+cantor.internal.canon.form : cantor.ArtifactForm -> Bytes
+cantor.internal.canon.form = cases
+  cantor.ArtifactForm.RegularFile -> cantor.internal.canon.nat 0
+  cantor.ArtifactForm.Tree -> cantor.internal.canon.nat 1
 
-cantor.canon.resolvedInput : (Text, cantor.ResolvedArtifact) -> Bytes
-cantor.canon.resolvedInput = cases (path, artifact) -> match artifact with
-  cantor.ResolvedArtifact.ResolvedArtifact digest form ->
-    cantor.canon.text path Bytes.++ cantor.canon.form form Bytes.++ cantor.canon.digest digest
+cantor.internal.canon.resolvedInput : (Text, cantor.internal.ResolvedArtifact) -> Bytes
+cantor.internal.canon.resolvedInput = cases (path, artifact) -> match artifact with
+  cantor.internal.ResolvedArtifact.ResolvedArtifact digest form ->
+    cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form Bytes.++ cantor.internal.canon.digest digest
 
-cantor.ActionKey.inputRootMaterial : [(Text, cantor.ResolvedArtifact)] -> Bytes
-cantor.ActionKey.inputRootMaterial inputs =
-  cantor.canon.text "cantor-action-input-root-v1"
-    Bytes.++ cantor.canon.list cantor.canon.resolvedInput (List.sortBy at1 inputs)
+cantor.internal.ActionKey.inputRootMaterial : [(Text, cantor.internal.ResolvedArtifact)] -> Bytes
+cantor.internal.ActionKey.inputRootMaterial inputs =
+  cantor.internal.canon.text "cantor-action-input-root-v1"
+    Bytes.++ cantor.internal.canon.list cantor.internal.canon.resolvedInput (List.sortBy at1 inputs)
 
-cantor.ActionKey.inputRoot : [(Text, cantor.ResolvedArtifact)] -> cantor.Digest
-cantor.ActionKey.inputRoot inputs = Digest.ofBytes (cantor.ActionKey.inputRootMaterial inputs)
+cantor.internal.ActionKey.inputRoot : [(Text, cantor.internal.ResolvedArtifact)] -> cantor.Digest
+cantor.internal.ActionKey.inputRoot inputs = Digest.ofBytes (cantor.internal.ActionKey.inputRootMaterial inputs)
 
-cantor.ActionKey.material : cantor.ResolvedAction -> Bytes
-cantor.ActionKey.material action =
+cantor.internal.ActionKey.material : cantor.internal.ResolvedAction -> Bytes
+cantor.internal.ActionKey.material action =
   common includeEarly earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot =
     sortedInputs = List.sortBy at1 inputs
-    sortedOutputs = List.sortBy cantor.ResolvedOutput.path outputs
+    sortedOutputs = List.sortBy cantor.internal.ResolvedOutput.path outputs
     sortedEnv = List.sortBy at1 env
-    early = if includeEarly then cantor.canon.list cantor.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
-    encodeOutput = cases cantor.ResolvedOutput.ResolvedOutput path form -> cantor.canon.text path Bytes.++ cantor.canon.form form
-    cantor.canon.nat version
-      Bytes.++ cantor.canon.list cantor.canon.text argv
-      Bytes.++ cantor.canon.digest inputRoot
-      Bytes.++ cantor.canon.list cantor.canon.resolvedInput sortedInputs
-      Bytes.++ cantor.canon.list encodeOutput sortedOutputs
+    early = if includeEarly then cantor.internal.canon.list cantor.internal.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
+    encodeOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form -> cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form
+    cantor.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+      Bytes.++ cantor.internal.canon.digest inputRoot
+      Bytes.++ cantor.internal.canon.list cantor.internal.canon.resolvedInput sortedInputs
+      Bytes.++ cantor.internal.canon.list encodeOutput sortedOutputs
       Bytes.++ early
-      Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) sortedEnv
-      Bytes.++ cantor.canon.text platform
-      Bytes.++ cantor.canon.text declaringPackage
-      Bytes.++ cantor.canon.bool network
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) sortedEnv
+      Bytes.++ cantor.internal.canon.text platform
+      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.internal.canon.bool network
   match action with
-    cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version declaringPackage inputRoot ->
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version declaringPackage inputRoot ->
       common false [] argv inputs outputs env platform network version declaringPackage inputRoot
-    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version declaringPackage inputRoot ->
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version declaringPackage inputRoot ->
       common true earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot
 
-cantor.ActionKey.of : cantor.ResolvedAction -> cantor.Digest
-cantor.ActionKey.of a = Digest.ofBytes (cantor.ActionKey.material a)
+cantor.internal.ActionKey.of : cantor.internal.ResolvedAction -> cantor.Digest
+cantor.internal.ActionKey.of a = Digest.ofBytes (cantor.internal.ActionKey.material a)

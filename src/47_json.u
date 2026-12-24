@@ -9,34 +9,34 @@ use lib.unison_json_1_4_2.core Json
 -- Errors are raised with `cantor.fail`.
 
 -- The checks that the library does not make.
-cantor.json.validate : Json ->{Exception} Json
-cantor.json.validate json = match json with
+cantor.internal.json.validate : Json ->{Exception} Json
+cantor.internal.json.validate json = match json with
   Json.Number t -> match Nat.fromText t with
     Some _ ->
       if Text.size t > 1 && Text.startsWith "0" t then cantor.fail ("invalid JSON: a number may not have a leading zero: " ++ t)
       else json
     None -> cantor.fail ("invalid JSON: only non-negative integers are accepted as numbers, found " ++ t)
   Json.Array xs ->
-    _ = List.map cantor.json.validate xs
+    _ = List.map cantor.internal.json.validate xs
     json
   Json.Object fields ->
     keys = List.map (cases (k, _) -> k) fields
     if List.size (List.sortBy id keys) != List.size (Set.toList (Set.fromList keys)) then
       cantor.fail "invalid JSON: duplicate object key"
     else
-      _ = List.map (cases (_, v) -> cantor.json.validate v) fields
+      _ = List.map (cases (_, v) -> cantor.internal.json.validate v) fields
       json
   _ -> json
 
-cantor.json.parse : Text ->{Exception} Json
-cantor.json.parse text =
+cantor.internal.json.parse : Text ->{Exception} Json
+cantor.internal.json.parse text =
   (json, rest) = Json.unconsText text
   if Text.trim rest != "" then cantor.fail ("invalid JSON: characters after the value: " ++ Text.take 20 (Text.trim rest))
-  else cantor.json.validate json
+  else cantor.internal.json.validate json
 
 -- What a value is, for an error message.
-cantor.json.describe : Json -> Text
-cantor.json.describe = cases
+cantor.internal.json.describe : Json -> Text
+cantor.internal.json.describe = cases
   Json.Null -> "null"
   Json.Boolean _ -> "a boolean"
   Json.Number _ -> "a number"

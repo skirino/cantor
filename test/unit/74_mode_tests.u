@@ -5,30 +5,30 @@ use cantor Digest
 cantor.tests.mode : '{IO, Exception} [Result]
 cantor.tests.mode = do
   withStore cases store ->
-    script = cantor.cas.put store (Text.toUtf8 "#!/bin/sh\necho from-script\n")
+    script = cantor.internal.cas.put store (Text.toUtf8 "#!/bin/sh\necho from-script\n")
     asExe = Digest.executable script
     exec argv inputs outputs = cantor.test.exec store argv inputs outputs [] 30
-    stdoutOf = cases cantor.ActionResult.ActionResult _ _ o _ -> textOf store o
+    stdoutOf = cases cantor.internal.ActionResult.ActionResult _ _ o _ -> textOf store o
     runExe = exec ["./run.sh"] [("run.sh", cantor.test.artifact asExe)] []
     runPlain = exec ["./run.sh"] [("run.sh", cantor.test.artifact script)] []
     made = exec ["/bin/sh", "-c", "printf '#!/bin/sh\\necho built\\n' > tool; chmod +x tool; echo data > data.txt"] [] ["tool", "data.txt"]
     modes = match made with
-      cantor.ActionResult.ActionResult 0 [("tool", t), ("data.txt", d)] _ _ ->
-        Some (Digest.isExecutable (cantor.ResolvedArtifact.digest t), Digest.isExecutable (cantor.ResolvedArtifact.digest d))
+      cantor.internal.ActionResult.ActionResult 0 [("tool", t), ("data.txt", d)] _ _ ->
+        Some (Digest.isExecutable (cantor.internal.ResolvedArtifact.digest t), Digest.isExecutable (cantor.internal.ResolvedArtifact.digest d))
       _ -> None
     modesOk = match modes with
       Some (t, d) -> t && not d
       None -> false
     -- the executable output of one action is executable as the input of the next
     chained = match made with
-      cantor.ActionResult.ActionResult 0 [("tool", t), _] _ _ -> Some (exec ["./tool"] [("tool", t)] [])
+      cantor.internal.ActionResult.ActionResult 0 [("tool", t), _] _ _ -> Some (exec ["./tool"] [("tool", t)] [])
       _ -> None
     chainedOk = match chained with
       Some r -> stdoutOf r == "built\n"
       None -> false
     -- the same content with a different mode is stored once but is a different input
     storedOnce = Digest.toHex (Digest.content asExe) == Digest.toHex script
-    got = cantor.cas.get store asExe
+    got = cantor.internal.cas.get store asExe
     [ check ("an executable input can be executed: code=" ++ Nat.toText (exitOf runExe) ++ " stdout=" ++ stdoutOf runExe) (exitOf runExe == 0 && stdoutOf runExe == "from-script\n")
     , check "a non-executable input cannot be executed" (exitOf runPlain != 0)
     , check "output modes are captured (executable and plain)" modesOk

@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV="$(mktemp -d)"
 export CANTOR_DEV="$DEV" CANTOR_NO_TESTS=1
 "$ROOT/tools/dev.sh" build >/dev/null
-version="$(sed -n 's/^cantor.version = "\(.*\)"/\1/p' "$ROOT/src/00_smoke.u")"
+version="$(sed -n 's/^cantor.internal.version = "\(.*\)"/\1/p' "$ROOT/src/00_smoke.u")"
 # Use the release captured for these exact bundles, not a second execution-time lookup.
 ucm_version="$(cat "$DEV/bin/.ucm-release")"
 case "$ucm_version" in

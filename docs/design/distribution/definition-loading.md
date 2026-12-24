@@ -10,7 +10,7 @@ Nothing for data. A serialized Unison data value has no dependencies, and loads 
 
 ## The store
 
-`unison-objects/<hex[0:2]>/<hex>` uses the same layout, local directory, and remote store as `cas/` (`cantor.uo.put` / `get`: local first, then the bucket, create-only, an optional read-through copy). Readers accept two object forms:
+`unison-objects/<hex[0:2]>/<hex>` uses the same layout, local directory, and remote store as `cas/` (`cantor.internal.uo.put` / `get`: local first, then the bucket, create-only, an optional read-through copy). Readers accept two object forms:
 
 - **Legacy v1 envelope**, under the digest of `text "cantor-unison-object-v1"`, `bytes tag`, `bytes value` (the value serialized with `Value.serialize_v4`). Missing definitions are fetched separately under `SHA256("code:" ++ link text)`. Existing v1 objects remain readable; new Function Actions are not published in this form.
 - **V2 closure pack**, one self-contained object under the SHA-256 digest of its complete encoding: `text "cantor-unison-object-v2"`, `bytes tag`, `bytes value`, then a canonical list of `(definitionRef, codeDigest, serializedCode)`. `definitionRef` is `SHA256("code:" ++ link text)`, `codeDigest` is the SHA-256 of `Code.serialize 4` bytes, and entries have strictly increasing `definitionRef` hex order. Both inner digests are exactly 32 bytes.
@@ -19,9 +19,9 @@ The v2 reader verifies the requested outer digest, magic and expected tag, canon
 
 ## Publishing and loading
 
-- `cantor.uo.publishClosure store tag x` serializes `x`, collects its complete code closure (`cantor.uo.closure`, through `Code.lookup` and `Code.dependencies`), canonically encodes one pack, and creates it if absent. The pack itself is the durable completion record. `cantor.uo.publish` retains the legacy v1 writer for generic values and compatibility fixtures.
-- `cantor.uo.load store tag digest` fetches one object and verifies its outer content digest before loading the value. V1 loading can gather separately stored definitions; v2 loading uses only the pack. A wrong tag fails because `Value.load` does not check types and a wrong type can crash or misread.
-- A pure BUILD declaration precomputes only the v1-style **declaration ID** of its function value. It cannot predict the v2 pack digest without an effectful closure walk. `cantor.fn.publishAction` maps that internal ID to the published pack digest and puts the latter in executable argv; query display labels the former as a declaration rather than an executable object reference.
+- `cantor.internal.uo.publishClosure store tag x` serializes `x`, collects its complete code closure (`cantor.internal.uo.closure`, through `Code.lookup` and `Code.dependencies`), canonically encodes one pack, and creates it if absent. The pack itself is the durable completion record. `cantor.internal.uo.publish` retains the legacy v1 writer for generic values and compatibility fixtures.
+- `cantor.internal.uo.load store tag digest` fetches one object and verifies its outer content digest before loading the value. V1 loading can gather separately stored definitions; v2 loading uses only the pack. A wrong tag fails because `Value.load` does not check types and a wrong type can crash or misread.
+- A pure BUILD declaration precomputes only the v1-style **declaration ID** of its function value. It cannot predict the v2 pack digest without an effectful closure walk. `cantor.internal.fn.publishAction` maps that internal ID to the published pack digest and puts the latter in executable argv; query display labels the former as a declaration rather than an executable object reference.
 - The isolated Function Action loader obtains exactly one v2 object without writing to its source store, installs and validates the closure, and copies the verified bytes unchanged into its Action-local store. The sealed runner reads only that packed object. Legacy v1 Function Actions still require their separately stored definitions and are not mixed with v2 publication during an upgrade.
 - The frontend bundle of `BUILD.u` remains an independent self-contained format. The plan cache must not refer to other stores ([logical stores](../../spec/storage/logical-stores.md)).
 

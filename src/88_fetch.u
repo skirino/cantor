@@ -5,8 +5,8 @@ use lib.base
 -- the output. Staging keeps incomplete or tampered downloads out of subsequent Actions. Once the
 -- result is cached, the source may disappear. The argv is data: [marker, url, sha256].
 
-cantor.fetch.safe : Text -> Boolean
-cantor.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+ || c == ?% || c == ?= || c == ?? || c == ?&) (Text.toCharList t)
+cantor.internal.fetch.safe : Text -> Boolean
+cantor.internal.fetch.safe t = Text.size t > 0 && List.all (c -> isAlphaNum c || c == ?: || c == ?/ || c == ?. || c == ?_ || c == ?- || c == ?+ || c == ?% || c == ?= || c == ?? || c == ?&) (Text.toCharList t)
 
 -- url, sha256 of the file, output file name, platform
 cantor.fetch.spec : Text -> Text -> Text -> Text -> cantor.ActionSpec
@@ -18,8 +18,8 @@ cantor.fetch.specExecutable = cantor.fetch.specWith true
 
 cantor.fetch.specWith : Boolean -> Text -> Text -> Text -> Text -> cantor.ActionSpec
 cantor.fetch.specWith executable url sha256 file platform =
-  if cantor.fetch.safe url && cantor.fetch.safe sha256 && cantor.fetch.safe file && not (Text.contains "/" file) then
-    base = [cantor.fetch.builtinMarker, url, sha256]
+  if cantor.internal.fetch.safe url && cantor.internal.fetch.safe sha256 && cantor.internal.fetch.safe file && not (Text.contains "/" file) then
+    base = [cantor.internal.fetch.builtinMarker, url, sha256]
     cantor.ActionSpec.ActionSpec (if executable then base ++ ["executable"] else base) [] [cantor.OutputDecl.OutputDecl file cantor.ArtifactForm.RegularFile] [] platform true 900
   else
     -- BUILD.u evaluation is pure: an unsafe value yields an Action that fails with a clear message
@@ -32,8 +32,8 @@ cantor.fetch.specWith executable url sha256 file platform =
 -- ---------------------------------------------------------------------------------------------
 
 -- The mise platform name of a cantor platform id (a prefix of it).
-cantor.mise.key : Text -> Text
-cantor.mise.key platform =
+cantor.internal.mise.key : Text -> Text
+cantor.internal.mise.key platform =
   if Text.startsWith "macos-arm64" platform then "macos-arm64"
   else if Text.startsWith "linux-arm64" platform then "linux-arm64"
   else if Text.startsWith "linux-x86_64" platform then "linux-x64"

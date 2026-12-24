@@ -1,4 +1,4 @@
 use lib.base
 
-cantor.version : Text
-cantor.version = "0.1.0"
+cantor.internal.version : Text
+cantor.internal.version = "0.1.0"

@@ -2,64 +2,64 @@ use lib.base
 
 -- Read-only queries and static/package-local validation over loaded targets. No Action is run.
 
-cantor.query.refText : cantor.ArtifactRef -> Text
-cantor.query.refText = cases
+cantor.internal.query.refText : cantor.ArtifactRef -> Text
+cantor.internal.query.refText = cases
   cantor.ArtifactRef.SourceRef p -> "source " ++ p
-  cantor.ArtifactRef.OutputRef l n -> cantor.label.text l ++ " " ++ n
+  cantor.ArtifactRef.OutputRef l n -> cantor.internal.label.text l ++ " " ++ n
   cantor.ArtifactRef.SubpathRef base p kind ->
     suffix = match kind with
       cantor.SubpathKind.FileSubpath -> "file-subpath"
       cantor.SubpathKind.DirectorySubpath -> "directory-subpath"
-    suffix ++ " (" ++ cantor.query.refText base ++ ") " ++ p
+    suffix ++ " (" ++ cantor.internal.query.refText base ++ ") " ++ p
 
-cantor.query.actionOutputs : cantor.ActionSpec -> [Text]
-cantor.query.actionOutputs = cantor.ActionSpec.outputPaths
+cantor.internal.query.actionOutputs : cantor.ActionSpec -> [Text]
+cantor.internal.query.actionOutputs = cantor.ActionSpec.outputPaths
 
-cantor.query.actionArgv : cantor.ActionSpec -> [Text]
-cantor.query.actionArgv = cases
+cantor.internal.query.actionArgv : cantor.ActionSpec -> [Text]
+cantor.internal.query.actionArgv = cases
   cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
   cantor.ActionSpec.EarlyActionSpec argv _ _ _ _ _ _ _ -> argv
-  cantor.ActionSpec.FunctionAction d _ _ _ _ -> ["cantor:fn-declaration", cantor.Digest.toHex d]
+  cantor.ActionSpec.FunctionAction d _ _ _ _ -> ["cantor:fn-declaration", cantor.internal.Digest.toHex d]
 
-cantor.query.sortedLabels : [cantor.TargetSpec] -> [Text]
-cantor.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.label.text (cantor.target.label t)) ts)
+cantor.internal.query.sortedLabels : [cantor.TargetSpec] -> [Text]
+cantor.internal.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.internal.label.text (cantor.internal.target.label t)) ts)
 
 -- Transitive dependencies of a target (not the target itself), in dependency order.
-cantor.query.deps : Map Text cantor.TargetSpec -> cantor.Label ->{Exception} [cantor.TargetSpec]
-cantor.query.deps targets root =
-  all = cantor.engine.closure targets [root]
-  List.filter (t -> cantor.label.text (cantor.target.label t) != cantor.label.text root) all
+cantor.internal.query.deps : Map Text cantor.TargetSpec -> cantor.Label ->{Exception} [cantor.TargetSpec]
+cantor.internal.query.deps targets root =
+  all = cantor.internal.engine.closure targets [root]
+  List.filter (t -> cantor.internal.label.text (cantor.internal.target.label t) != cantor.internal.label.text root) all
 
-cantor.query.rdeps : Map Text cantor.TargetSpec -> cantor.Label -> [cantor.TargetSpec]
-cantor.query.rdeps targets root =
-  dependsOn t = match catch do cantor.query.deps targets (cantor.target.label t) with
-    Right ds -> List.any (d -> cantor.label.text (cantor.target.label d) == cantor.label.text root) ds
+cantor.internal.query.rdeps : Map Text cantor.TargetSpec -> cantor.Label -> [cantor.TargetSpec]
+cantor.internal.query.rdeps targets root =
+  dependsOn t = match catch do cantor.internal.query.deps targets (cantor.internal.target.label t) with
+    Right ds -> List.any (d -> cantor.internal.label.text (cantor.internal.target.label d) == cantor.internal.label.text root) ds
     Left _ -> false
   List.filter dependsOn (Map.values targets)
 
-cantor.query.show : cantor.TargetSpec -> Text
-cantor.query.show t =
-  deps = List.map cantor.label.text (cantor.target.deps t)
-  testLine = match cantor.target.test t with
+cantor.internal.query.show : cantor.TargetSpec -> Text
+cantor.internal.query.show t =
+  deps = List.map cantor.internal.label.text (cantor.internal.target.deps t)
+  testLine = match cantor.internal.target.test t with
     Some _ -> "yes"
     None -> "no"
-  header = [ cantor.label.text (cantor.target.label t), "  deps: " ++ Text.join ", " deps ]
-  match cantor.target.optionalAction t with
-    None -> match cantor.target.aliasBinding t with
+  header = [ cantor.internal.label.text (cantor.internal.target.label t), "  deps: " ++ Text.join ", " deps ]
+  match cantor.internal.target.optionalAction t with
+    None -> match cantor.internal.target.aliasBinding t with
       Some (path, original) -> Text.join "\n" (header ++
-        [ "  alias: " ++ path ++ " <- " ++ cantor.query.refText original
+        [ "  alias: " ++ path ++ " <- " ++ cantor.internal.query.refText original
         , "  default outputs: " ++ path, "  test: no" ])
       None -> Text.join "\n" header
     Some action ->
-      inputs = List.map (r -> "    " ++ cantor.query.refText r ++ " (canonical " ++ cantor.ArtifactRef.canonicalPath r ++ ")") (cantor.query.actionInputs action)
+      inputs = List.map (r -> "    " ++ cantor.internal.query.refText r ++ " (canonical " ++ cantor.ArtifactRef.canonicalPath r ++ ")") (cantor.internal.query.actionInputs action)
       Text.join "\n" (header ++
-        [ "  command: " ++ Text.join " " (cantor.query.actionArgv action), "  inputs:" ] ++ inputs ++
-        [ "  outputs: " ++ Text.join ", " (cantor.query.actionOutputs action)
-        , "  default outputs: " ++ Text.join ", " (cantor.target.defaultOutputs t), "  test: " ++ testLine ])
+        [ "  command: " ++ Text.join " " (cantor.internal.query.actionArgv action), "  inputs:" ] ++ inputs ++
+        [ "  outputs: " ++ Text.join ", " (cantor.internal.query.actionOutputs action)
+        , "  default outputs: " ++ Text.join ", " (cantor.internal.target.defaultOutputs t), "  test: " ++ testLine ])
 
 -- Packages (relative directories, "" for the root) that have a BUILD.u, sorted.
-cantor.repo.packages : Text ->{IO, Exception} [Text]
-cantor.repo.packages root =
+cantor.internal.repo.packages : Text ->{IO, Exception} [Text]
+cantor.internal.repo.packages root =
   walk : Text -> Text ->{IO, Exception} [Text]
   walk dir rel =
     names = List.sortBy id (List.map FilePath.toText (FilePath.directoryContents (FilePath dir)))
@@ -72,24 +72,24 @@ cantor.repo.packages root =
     here ++ List.flatMap visit names
   walk root ""
 
-cantor.frontend.loadAll :
-  cantor.frontend.Config -> cantor.Store -> Text -> cantor.Configuration -> [Text]
-  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.frontend.Status)], [Text])
-cantor.frontend.loadAll config store repo configuration packages =
-  compiledHere = cantor.frontend.precompile config store repo packages
+cantor.internal.frontend.loadAll :
+  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [(Text, cantor.internal.frontend.Status)], [Text])
+cantor.internal.frontend.loadAll config store repo configuration packages =
+  compiledHere = cantor.internal.frontend.precompile config store repo packages
   step acc package =
     (targets, statuses, errors) = acc
-    match catch do cantor.frontend.loadPackage config store repo package configuration with
-      Left f -> (targets, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.failureText f))
+    match catch do cantor.internal.frontend.loadPackage config store repo package configuration with
+      Left f -> (targets, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.internal.failureText f))
       Right (ts, loaded) ->
-        status = if List.contains package compiledHere then cantor.frontend.Status.Compiled else loaded
+        status = if List.contains package compiledHere then cantor.internal.frontend.Status.Compiled else loaded
         addTarget st t =
           (m, errs) = st
-          label = cantor.target.label t
-          if cantor.label.package label != package then
-            (m, errs :+ ("target " ++ cantor.label.text label ++ " is defined in " ++ cantor.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.label.package label))
-          else if Map.contains (cantor.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.label.text label))
-          else (Map.insert (cantor.label.text label) t m, errs)
+          label = cantor.internal.target.label t
+          if cantor.internal.label.package label != package then
+            (m, errs :+ ("target " ++ cantor.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label))
+          else if Map.contains (cantor.internal.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.internal.label.text label))
+          else (Map.insert (cantor.internal.label.text label) t m, errs)
         (targets2, errors2) = List.foldLeft addTarget (targets, errors) ts
         (targets2, statuses :+ (package, status), errors2)
   List.foldLeft step (Map.empty, [], []) packages

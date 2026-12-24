@@ -20,7 +20,7 @@ ability cantor.Build where
   fail : Text -> a
 
 -- One read made by an evaluation: what was asked and what came back (the content digest, or the listing).
-unique type cantor.build.Read
+unique type cantor.internal.build.Read
   = ReadFile Text (Optional cantor.Digest)
   | ListDir Text (Optional [Text])
   | ReadProvider Text Text Nat (Optional Text)

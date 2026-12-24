@@ -8,17 +8,17 @@ use lib.base
 unique type cantor.Target p = Target cantor.TargetSpec p
 
 -- Every original-producing target named by an Artifact reference, recursively through subpaths.
-cantor.ArtifactRef.upstream : cantor.ArtifactRef -> [cantor.Label]
-cantor.ArtifactRef.upstream = cases
+cantor.internal.ArtifactRef.upstream : cantor.ArtifactRef -> [cantor.Label]
+cantor.internal.ArtifactRef.upstream = cases
   cantor.ArtifactRef.SourceRef _ -> []
   cantor.ArtifactRef.OutputRef label _ -> [label]
-  cantor.ArtifactRef.SubpathRef base _ _ -> cantor.ArtifactRef.upstream base
+  cantor.ArtifactRef.SubpathRef base _ _ -> cantor.internal.ArtifactRef.upstream base
 
 -- The targets whose outputs an ActionSpec uses as inputs, each once, in order of first use.
-cantor.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
-cantor.ActionSpec.upstream action =
+cantor.internal.ActionSpec.upstream : cantor.ActionSpec -> [cantor.Label]
+cantor.internal.ActionSpec.upstream action =
   asText = cases cantor.Label.Label t -> t
-  texts = List.distinct (List.map asText (List.flatMap cantor.ArtifactRef.upstream (cantor.ActionSpec.inputs action)))
+  texts = List.distinct (List.map asText (List.flatMap cantor.internal.ArtifactRef.upstream (cantor.ActionSpec.inputs action)))
   List.map cantor.Label.Label texts
 
 -- A target: label, extra dependencies (those not implied by the inputs), the Action, default
@@ -28,11 +28,11 @@ cantor.Target.new :
   cantor.Label -> [cantor.Label] -> cantor.ActionSpec -> [Text] -> Optional cantor.TestInfo -> p -> cantor.Target p
 cantor.Target.new label extraDeps action defaults test info =
   testDeps = match test with
-    Some (cantor.TestInfo.TestInfo a) -> cantor.ActionSpec.upstream a
+    Some (cantor.TestInfo.TestInfo a) -> cantor.internal.ActionSpec.upstream a
     None -> []
   asText = cases cantor.Label.Label t -> t
   self = asText label
-  all = List.distinct (List.map asText (cantor.ActionSpec.upstream action ++ testDeps ++ extraDeps))
+  all = List.distinct (List.map asText (cantor.internal.ActionSpec.upstream action ++ testDeps ++ extraDeps))
   deps = List.map cantor.Label.Label (List.filter (t -> t != self) all)
   -- An explicit/test edge remains a final barrier even when the same target also supplies an input.
   final = List.map cantor.Label.Label (List.distinct (List.filter (t -> t != self) (List.map asText (testDeps ++ extraDeps))))
@@ -47,7 +47,7 @@ cantor.Target.aliasAs : cantor.Label -> Text -> cantor.ArtifactRef -> p -> canto
 cantor.Target.aliasAs label path original info =
   asText = cases cantor.Label.Label t -> t
   self = asText label
-  upstream = List.filter (l -> asText l != self) (List.map cantor.Label.Label (List.distinct (List.map asText (cantor.ArtifactRef.upstream original))))
+  upstream = List.filter (l -> asText l != self) (List.map cantor.Label.Label (List.distinct (List.map asText (cantor.internal.ArtifactRef.upstream original))))
   spec = cantor.TargetSpec.AliasTargetSpec label upstream path original
   cantor.Target.Target spec info
 

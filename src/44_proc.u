@@ -2,44 +2,44 @@ use lib.base
 
 -- Helpers for reading from and running child processes.
 
-cantor.proc.drain : Handle ->{IO, Exception} Bytes
-cantor.proc.drain h =
+cantor.internal.proc.drain : Handle ->{IO, Exception} Bytes
+cantor.internal.proc.drain h =
   go acc =
     if Handle.isEOF h then acc else go (acc Bytes.++ Handle.getBytes h 65536)
   go Bytes.empty
 
-cantor.proc.drainInto : Handle -> IO.concurrent.Promise Bytes ->{IO} ()
-cantor.proc.drainInto h promise =
+cantor.internal.proc.drainInto : Handle -> IO.concurrent.Promise Bytes ->{IO} ()
+cantor.internal.proc.drainInto h promise =
   _ = IO.concurrent.fork do
-    bytes = match catch do cantor.proc.drain h with
+    bytes = match catch do cantor.internal.proc.drain h with
       Right b -> b
       Left _ -> Bytes.empty
     IO.concurrent.Promise.write_ promise bytes
   ()
 
 -- Runs a program with the inherited environment; returns exit code, stdout, stderr.
-cantor.proc.runInherit : Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
-cantor.proc.runInherit exe args =
+cantor.internal.proc.runInherit : Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
+cantor.internal.proc.runInherit exe args =
   (stdin, stdout, stderr, p) = IO.Process.start exe args
   Handle.close stdin
   po = IO.concurrent.Promise.new()
   pe = IO.concurrent.Promise.new()
-  cantor.proc.drainInto stdout po
-  cantor.proc.drainInto stderr pe
+  cantor.internal.proc.drainInto stdout po
+  cantor.internal.proc.drainInto stderr pe
   code = IO.Process.wait p
   (code, Text.fromUtf8 (IO.concurrent.Promise.read po), Text.fromUtf8 (IO.concurrent.Promise.read pe))
 
 -- The real path of an existing file or directory (symbolic links resolved).
-cantor.repo.realpath : Text ->{IO, Exception} Text
-cantor.repo.realpath p =
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" ["-f", p]
+cantor.internal.repo.realpath : Text ->{IO, Exception} Text
+cantor.internal.repo.realpath p =
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/readlink" ["-f", p]
   Text.trim out
 
 -- A symbolic link in the repository may lead anywhere inside it; one that leads outside is an
 -- error (the content would not be part of the repository snapshot). `full` must exist.
-cantor.repo.requireInside : Text -> Text ->{IO, Exception} ()
-cantor.repo.requireInside repo full =
-  real = cantor.repo.realpath full
-  root = cantor.repo.realpath repo
+cantor.internal.repo.requireInside : Text -> Text ->{IO, Exception} ()
+cantor.internal.repo.requireInside repo full =
+  real = cantor.internal.repo.realpath full
+  root = cantor.internal.repo.realpath repo
   if real == root || Text.startsWith (root ++ "/") real then ()
   else cantor.fail ("a symlink leads outside the repository: " ++ full ++ " -> " ++ real)

@@ -31,7 +31,7 @@ snap="$work/snapshot"
 mkdir -p "$snap"
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$snap/codebase"
 tar -C "$snap" -cf - codebase | docker run --rm -i "$BASE" sh -c \
-  'tar -C /tmp -xf - && ucm -C /tmp/codebase bundle cantor/main:cantor.worker.main /tmp/cantor-worker >&2 && cat /tmp/cantor-worker' \
+  'tar -C /tmp -xf - && ucm -C /tmp/codebase bundle cantor/main:cantor.internal.worker.main /tmp/cantor-worker >&2 && cat /tmp/cantor-worker' \
   > "$work/ctx/cantor-worker"
 chmod +x "$work/ctx/cantor-worker"
 printf 'FROM %s\nCOPY cantor-worker /cantor/cantor-worker\n' "$BASE" > "$work/ctx/Dockerfile"

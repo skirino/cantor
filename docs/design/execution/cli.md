@@ -130,7 +130,7 @@ entry-point metadata remains typed rule/adapter information; `query show` expose
 | 3 | Test failure (the build succeeded and a test failed) |
 | 4 | Interruption (terminated by a signal) |
 
-- A user error is represented by a failure of type `cantor.UserError` (`cantor.failUser`). Any other failure is treated as a build failure.
+- A user error is represented by a failure of type `cantor.internal.UserError` (`cantor.internal.failUser`). Any other failure is treated as a build failure.
 
 ## launcher
 

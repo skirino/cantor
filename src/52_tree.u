@@ -9,58 +9,58 @@ use cantor Digest
 -- text); its target must be relative and stay inside the tree (it may dangle). Modification times
 -- and the other mode bits are not recorded; empty directories are dropped.
 
-cantor.fs.setExecutable : Text ->{IO, Exception} ()
-cantor.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
+cantor.internal.fs.setExecutable : Text ->{IO, Exception} ()
+cantor.internal.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
 
 -- The digest of a file: its content, marked when the file is executable.
-cantor.fs.fileDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
-cantor.fs.fileDigest store path =
-  d = cantor.cas.put store (FilePath.readFile (FilePath path))
+cantor.internal.fs.fileDigest : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.fs.fileDigest store path =
+  d = cantor.internal.cas.put store (FilePath.readFile (FilePath path))
   if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
-cantor.fs.fileDigestLocal : cantor.Store -> Text ->{IO, Exception} cantor.Digest
-cantor.fs.fileDigestLocal store path =
-  d = cantor.cas.putLocal store (FilePath.readFile (FilePath path))
+cantor.internal.fs.fileDigestLocal : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.fs.fileDigestLocal store path =
+  d = cantor.internal.cas.putLocal store (FilePath.readFile (FilePath path))
   if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
-cantor.tree.manifestMagic : Text
-cantor.tree.manifestMagic = "cantor-tree-v1"
+cantor.internal.tree.manifestMagic : Text
+cantor.internal.tree.manifestMagic = "cantor-tree-v1"
 
-cantor.tree.encode : [(Text, cantor.Digest)] -> Bytes
-cantor.tree.encode entries =
+cantor.internal.tree.encode : [(Text, cantor.Digest)] -> Bytes
+cantor.internal.tree.encode entries =
   sorted = List.sortBy at1 entries
-  cantor.canon.text cantor.tree.manifestMagic Bytes.++ cantor.canon.list cantor.codec.pathDigest sorted
+  cantor.internal.canon.text cantor.internal.tree.manifestMagic Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathDigest sorted
 
-cantor.tree.decode : Bytes ->{Exception} [(Text, cantor.Digest)]
-cantor.tree.decode b =
-  (magic, r) = cantor.codec.readText b
-  if magic != cantor.tree.manifestMagic then cantor.fail "tree: not a tree manifest"
+cantor.internal.tree.decode : Bytes ->{Exception} [(Text, cantor.Digest)]
+cantor.internal.tree.decode b =
+  (magic, r) = cantor.internal.codec.readText b
+  if magic != cantor.internal.tree.manifestMagic then cantor.fail "tree: not a tree manifest"
   else
-    (entries, _) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readDigest) r
+    (entries, _) = cantor.internal.codec.readList (cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readDigest) r
     entries
 
 -- A relative path inside a tree must stay inside it.
-cantor.tree.checkPath : Text ->{Exception} Text
-cantor.tree.checkPath p =
+cantor.internal.tree.checkPath : Text ->{Exception} Text
+cantor.internal.tree.checkPath p =
   if p == "" || Text.startsWith "/" p || List.contains ".." (Text.split ?/ p) then cantor.fail ("tree: unsafe path " ++ p)
   else p
 
 -- The symbolic links under `dir`, as relative paths.
-cantor.tree.symlinks : Text ->{IO, Exception} [Text]
-cantor.tree.symlinks dir =
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [dir, "-type", "l"]
+cantor.internal.tree.symlinks : Text ->{IO, Exception} [Text]
+cantor.internal.tree.symlinks dir =
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/find" [dir, "-type", "l"]
   prefix = dir ++ "/"
   List.map (l -> Text.drop (Text.size prefix) l) (List.filter (l -> l != "") (Text.split ?\n out))
 
 -- True if `path` itself is a symbolic link.
-cantor.fs.isSymlink : Text ->{IO, Exception} Boolean
-cantor.fs.isSymlink path =
-  (_, out, _) = cantor.proc.runInherit "/usr/bin/find" [path, "-maxdepth", "0", "-type", "l"]
+cantor.internal.fs.isSymlink : Text ->{IO, Exception} Boolean
+cantor.internal.fs.isSymlink path =
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/find" [path, "-maxdepth", "0", "-type", "l"]
   out != ""
 
 -- A link target must be relative and must not leave the tree (`..` may not climb above its root).
-cantor.tree.checkLink : Text -> Text ->{Exception} Text
-cantor.tree.checkLink rel target =
+cantor.internal.tree.checkLink : Text -> Text ->{Exception} Text
+cantor.internal.tree.checkLink rel target =
   depth0 = List.size (dropLast (Text.split ?/ rel))
   step : Optional Int -> Text -> Optional Int
   step acc seg = match acc with
@@ -75,148 +75,148 @@ cantor.tree.checkLink rel target =
   else target
 
 -- Relative paths of the files and symbolic links under `dir`, in order. Links are not followed.
-cantor.tree.walk : Text -> [Text] -> Text ->{IO, Exception} [Text]
-cantor.tree.walk dir links rel =
+cantor.internal.tree.walk : Text -> [Text] -> Text ->{IO, Exception} [Text]
+cantor.internal.tree.walk dir links rel =
   listed = List.map FilePath.toText (FilePath.directoryContents (FilePath (if rel == "" then dir else dir ++ "/" ++ rel)))
   -- the listing includes "." and ".."
   names = List.sortBy id (List.filter (n -> n != "." && n != "..") listed)
   visit name =
     r = if rel == "" then name else rel ++ "/" ++ name
     if List.contains r links then [r]
-    else if FilePath.isDirectory (FilePath (dir ++ "/" ++ r)) then cantor.tree.walk dir links r
+    else if FilePath.isDirectory (FilePath (dir ++ "/" ++ r)) then cantor.internal.tree.walk dir links r
     else [r]
   List.flatMap visit names
 
-cantor.tree.entryDigest : cantor.Store -> Text -> [Text] -> Text ->{IO, Exception} cantor.Digest
-cantor.tree.entryDigest store dir links rel =
+cantor.internal.tree.entryDigest : cantor.internal.Store -> Text -> [Text] -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.tree.entryDigest store dir links rel =
   if List.contains rel links then
-    (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
-    target = cantor.tree.checkLink rel (Text.dropEnd 1 out)
-    Digest.symlink (cantor.cas.put store (Text.toUtf8 target))
-  else cantor.fs.fileDigest store (dir ++ "/" ++ rel)
+    (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
+    target = cantor.internal.tree.checkLink rel (Text.dropEnd 1 out)
+    Digest.symlink (cantor.internal.cas.put store (Text.toUtf8 target))
+  else cantor.internal.fs.fileDigest store (dir ++ "/" ++ rel)
 
-cantor.tree.entryDigestLocal : cantor.Store -> Text -> [Text] -> Text ->{IO, Exception} cantor.Digest
-cantor.tree.entryDigestLocal store dir links rel =
+cantor.internal.tree.entryDigestLocal : cantor.internal.Store -> Text -> [Text] -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.tree.entryDigestLocal store dir links rel =
   if List.contains rel links then
-    (_, out, _) = cantor.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
-    target = cantor.tree.checkLink rel (Text.dropEnd 1 out)
-    Digest.symlink (cantor.cas.putLocal store (Text.toUtf8 target))
-  else cantor.fs.fileDigestLocal store (dir ++ "/" ++ rel)
+    (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
+    target = cantor.internal.tree.checkLink rel (Text.dropEnd 1 out)
+    Digest.symlink (cantor.internal.cas.putLocal store (Text.toUtf8 target))
+  else cantor.internal.fs.fileDigestLocal store (dir ++ "/" ++ rel)
 
-cantor.tree.packThreshold : Nat
-cantor.tree.packThreshold = 31 Nat.+ 1
+cantor.internal.tree.packThreshold : Nat
+cantor.internal.tree.packThreshold = 31 Nat.+ 1
 
-cantor.tree.pack.enabled : cantor.Store -> Nat ->{IO} Boolean
-cantor.tree.pack.enabled store count =
-  if count < cantor.tree.packThreshold then false
-  else match cantor.Store.remote store with
+cantor.internal.tree.pack.enabled : cantor.internal.Store -> Nat ->{IO} Boolean
+cantor.internal.tree.pack.enabled store count =
+  if count < cantor.internal.tree.packThreshold then false
+  else match cantor.internal.Store.remote store with
     None -> false
     Some _ -> match IO.getEnv.impl "CANTOR_TREE_PACKS" with
       Right "0" -> false
       _ -> true
 
-cantor.tree.pack.magic : Text
-cantor.tree.pack.magic = "cantor-tree-pack-v1"
+cantor.internal.tree.pack.magic : Text
+cantor.internal.tree.pack.magic = "cantor-tree-pack-v1"
 
-cantor.tree.pack.indexMagic : Text
-cantor.tree.pack.indexMagic = "cantor-tree-pack-index-v2"
+cantor.internal.tree.pack.indexMagic : Text
+cantor.internal.tree.pack.indexMagic = "cantor-tree-pack-index-v2"
 
-cantor.tree.pack.defaultChunkBytes : Nat
-cantor.tree.pack.defaultChunkBytes = 16 * 1024 * 1024
+cantor.internal.tree.pack.defaultChunkBytes : Nat
+cantor.internal.tree.pack.defaultChunkBytes = 16 * 1024 * 1024
 
-cantor.tree.pack.maxChunkBytes : Nat
-cantor.tree.pack.maxChunkBytes = 64 * 1024 * 1024
+cantor.internal.tree.pack.maxChunkBytes : Nat
+cantor.internal.tree.pack.maxChunkBytes = 64 * 1024 * 1024
 
-cantor.tree.pack.chunkBytes : '{IO, Exception} Nat
-cantor.tree.pack.chunkBytes = do
+cantor.internal.tree.pack.chunkBytes : '{IO, Exception} Nat
+cantor.internal.tree.pack.chunkBytes = do
   match IO.getEnv.impl "CANTOR_TREE_PACK_CHUNK_BYTES" with
-    Left _ -> cantor.tree.pack.defaultChunkBytes
+    Left _ -> cantor.internal.tree.pack.defaultChunkBytes
     Right text -> match Nat.fromText text with
       Some n ->
-        if n > 0 && n <= cantor.tree.pack.maxChunkBytes then n
+        if n > 0 && n <= cantor.internal.tree.pack.maxChunkBytes then n
         else cantor.fail "CANTOR_TREE_PACK_CHUNK_BYTES must be between 1 and 67108864"
       None -> cantor.fail "CANTOR_TREE_PACK_CHUNK_BYTES must be a natural number"
 
 -- Version 2 splits the version 1 logical byte stream without redefining the ArtifactTree manifest.
-cantor.tree.pack.encodeIndex : Nat -> [(cantor.Digest, Nat)] -> Bytes
-cantor.tree.pack.encodeIndex total chunks =
-  cantor.canon.text cantor.tree.pack.indexMagic
-    Bytes.++ cantor.canon.nat total
-    Bytes.++ cantor.canon.list (cases (d, n) -> cantor.canon.digest d Bytes.++ cantor.canon.nat n) chunks
+cantor.internal.tree.pack.encodeIndex : Nat -> [(cantor.Digest, Nat)] -> Bytes
+cantor.internal.tree.pack.encodeIndex total chunks =
+  cantor.internal.canon.text cantor.internal.tree.pack.indexMagic
+    Bytes.++ cantor.internal.canon.nat total
+    Bytes.++ cantor.internal.canon.list (cases (d, n) -> cantor.internal.canon.digest d Bytes.++ cantor.internal.canon.nat n) chunks
 
-cantor.tree.pack.decodeIndex : Bytes ->{Exception} (Nat, [(cantor.Digest, Nat)])
-cantor.tree.pack.decodeIndex bytes =
-  (magic, r0) = cantor.codec.readText bytes
-  if magic != cantor.tree.pack.indexMagic then cantor.fail "tree pack: not a chunk index"
+cantor.internal.tree.pack.decodeIndex : Bytes ->{Exception} (Nat, [(cantor.Digest, Nat)])
+cantor.internal.tree.pack.decodeIndex bytes =
+  (magic, r0) = cantor.internal.codec.readText bytes
+  if magic != cantor.internal.tree.pack.indexMagic then cantor.fail "tree pack: not a chunk index"
   else
-    (total, r1) = cantor.codec.readNat r0
-    (chunks, rest) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readDigest cantor.codec.readNat) r1
-    valid = cases (_, n) -> n > 0 && n <= cantor.tree.pack.maxChunkBytes
+    (total, r1) = cantor.internal.codec.readNat r0
+    (chunks, rest) = cantor.internal.codec.readList (cantor.internal.codec.readPair cantor.internal.codec.readDigest cantor.internal.codec.readNat) r1
+    valid = cases (_, n) -> n > 0 && n <= cantor.internal.tree.pack.maxChunkBytes
     actual = List.foldLeft (acc t -> acc + at2 t) 0 chunks
     if Bytes.size rest != 0 then cantor.fail "tree pack index: trailing bytes"
     else if not (List.all valid chunks) then cantor.fail "tree pack index: invalid chunk length"
     else if total != actual then cantor.fail "tree pack index: chunk lengths do not match total length"
     else (total, chunks)
 
-cantor.tree.pack.legacyWriter : '{IO} Boolean
-cantor.tree.pack.legacyWriter = do
+cantor.internal.tree.pack.legacyWriter : '{IO} Boolean
+cantor.internal.tree.pack.legacyWriter = do
   match IO.getEnv.impl "CANTOR_TREE_PACK_FORMAT" with
     Right "1" -> true
     _ -> false
 
 -- A pack has no second path/mode directory: the manifest defines the entry order and interpretation.
-cantor.tree.pack.encode : cantor.Store -> [(Text, cantor.Digest)] ->{IO, Exception} Bytes
-cantor.tree.pack.encode store entries =
-  read = cases (_, fd) -> FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store fd))
+cantor.internal.tree.pack.encode : cantor.internal.Store -> [(Text, cantor.Digest)] ->{IO, Exception} Bytes
+cantor.internal.tree.pack.encode store entries =
+  read = cases (_, fd) -> FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
   contents = List.map read entries
-  cantor.canon.text cantor.tree.pack.magic Bytes.++ cantor.canon.list cantor.canon.bytes contents
+  cantor.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.internal.canon.list cantor.internal.canon.bytes contents
 
-cantor.tree.pack.decode : [(Text, cantor.Digest)] -> Bytes ->{Exception} [Bytes]
-cantor.tree.pack.decode entries bytes =
-  (magic, r0) = cantor.codec.readText bytes
-  if magic != cantor.tree.pack.magic then cantor.fail "tree pack: not a tree pack"
+cantor.internal.tree.pack.decode : [(Text, cantor.Digest)] -> Bytes ->{Exception} [Bytes]
+cantor.internal.tree.pack.decode entries bytes =
+  (magic, r0) = cantor.internal.codec.readText bytes
+  if magic != cantor.internal.tree.pack.magic then cantor.fail "tree pack: not a tree pack"
   else
-    (contents, rest) = cantor.codec.readList cantor.codec.readBytes r0
+    (contents, rest) = cantor.internal.codec.readList cantor.internal.codec.readBytes r0
     if Bytes.size rest != 0 then cantor.fail "tree pack: trailing bytes"
     else
       go es bs acc = match (es, bs) with
         ([], []) -> List.reverse acc
         ((_, fd) +: moreEntries, b +: moreContents) ->
-          checked = cantor.cas.verified fd b
+          checked = cantor.internal.cas.verified fd b
           go moreEntries moreContents (checked +: acc)
         _ -> cantor.fail "tree pack: entry count does not match manifest"
       go entries contents []
 
 -- A chunk cursor is unconsumed bytes, total bytes still to fetch, and the remaining index entries.
-cantor.tree.pack.takeChunkBytes : cantor.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) -> Nat ->{IO, Exception} (Bytes, (Bytes, Nat, [(cantor.Digest, Nat)]))
-cantor.tree.pack.takeChunkBytes store state wanted = match state with
+cantor.internal.tree.pack.takeChunkBytes : cantor.internal.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) -> Nat ->{IO, Exception} (Bytes, (Bytes, Nat, [(cantor.Digest, Nat)]))
+cantor.internal.tree.pack.takeChunkBytes store state wanted = match state with
   (pending, remaining, chunks) ->
     if wanted <= Bytes.size pending then (Bytes.take wanted pending, (Bytes.drop wanted pending, remaining, chunks))
     else match chunks with
       [] -> cantor.fail "tree pack: truncated chunk stream"
       (d, declared) +: more ->
-        bytes = cantor.pack.chunkGet store d
+        bytes = cantor.internal.pack.chunkGet store d
         if Bytes.size bytes != declared then cantor.fail "tree pack: chunk length does not match its index"
         else if declared > remaining then cantor.fail "tree pack: chunk index exceeds its total length"
-        else cantor.tree.pack.takeChunkBytes store (pending Bytes.++ bytes, remaining - declared, more) wanted
+        else cantor.internal.tree.pack.takeChunkBytes store (pending Bytes.++ bytes, remaining - declared, more) wanted
 
-cantor.tree.pack.readChunkNat : cantor.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Nat, (Bytes, Nat, [(cantor.Digest, Nat)]))
-cantor.tree.pack.readChunkNat store state =
-  (bytes, rest) = cantor.tree.pack.takeChunkBytes store state 8
+cantor.internal.tree.pack.readChunkNat : cantor.internal.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Nat, (Bytes, Nat, [(cantor.Digest, Nat)]))
+cantor.internal.tree.pack.readChunkNat store state =
+  (bytes, rest) = cantor.internal.tree.pack.takeChunkBytes store state 8
   match Bytes.decodeNat64be bytes with
     Some (n, trailing) -> if Bytes.size trailing == 0 then (n, rest) else cantor.fail "tree pack: invalid length"
     None -> cantor.fail "tree pack: truncated length"
 
-cantor.tree.pack.readChunkMagic : cantor.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Text, (Bytes, Nat, [(cantor.Digest, Nat)]))
-cantor.tree.pack.readChunkMagic store state =
-  (size, withLength) = cantor.tree.pack.readChunkNat store state
-  if size != Bytes.size (Text.toUtf8 cantor.tree.pack.magic) then cantor.fail "tree pack: not a tree pack"
+cantor.internal.tree.pack.readChunkMagic : cantor.internal.Store -> (Bytes, Nat, [(cantor.Digest, Nat)]) ->{IO, Exception} (Text, (Bytes, Nat, [(cantor.Digest, Nat)]))
+cantor.internal.tree.pack.readChunkMagic store state =
+  (size, withLength) = cantor.internal.tree.pack.readChunkNat store state
+  if size != Bytes.size (Text.toUtf8 cantor.internal.tree.pack.magic) then cantor.fail "tree pack: not a tree pack"
   else
-    (bytes, rest) = cantor.tree.pack.takeChunkBytes store withLength size
+    (bytes, rest) = cantor.internal.tree.pack.takeChunkBytes store withLength size
     (Text.fromUtf8 bytes, rest)
 
-cantor.fs.fileDigestCommand : Text -> [(Text, [Text])]
-cantor.fs.fileDigestCommand path =
+cantor.internal.fs.fileDigestCommand : Text -> [(Text, [Text])]
+cantor.internal.fs.fileDigestCommand path =
   [ ("/usr/bin/sha256sum", ["-b", path])
   , ("/usr/bin/shasum", ["-a", "256", path])
   , ("/usr/bin/openssl", ["dgst", "-sha256", "-r", path])
@@ -224,50 +224,50 @@ cantor.fs.fileDigestCommand path =
 
 -- Base exposes only whole-byte-string hashing. Incremental files therefore use the SHA-256 tool in
 -- the supported Unix base environments, rather than reloading a potentially large file.
-cantor.fs.fileSha256With : Text -> (Text -> Text) -> Text ->{IO, Exception} Text
-cantor.fs.fileSha256With unavailable failure path =
+cantor.internal.fs.fileSha256With : Text -> (Text -> Text) -> Text ->{IO, Exception} Text
+cantor.internal.fs.fileSha256With unavailable failure path =
   run commands = match commands with
     [] -> cantor.fail unavailable
     (exe, args) +: more ->
       if not (FilePath.exists (FilePath exe)) then run more
       else
-        (code, out, err) = cantor.proc.runInherit exe args
+        (code, out, err) = cantor.internal.proc.runInherit exe args
         actual = Optional.getOrElse "" (List.head (Text.split ?\s (Text.trim out)))
         if code == 0 then actual else cantor.fail (failure (Text.trim err))
-  run (cantor.fs.fileDigestCommand path)
+  run (cantor.internal.fs.fileDigestCommand path)
 
-cantor.fs.fileSha256 : Text ->{IO, Exception} Text
-cantor.fs.fileSha256 path =
+cantor.internal.fs.fileSha256 : Text ->{IO, Exception} Text
+cantor.internal.fs.fileSha256 path =
   unavailable = "cannot compute SHA-256 for " ++ path ++ ": no SHA-256 command is available"
   failure err = "cannot compute SHA-256 for " ++ path ++ ": " ++ err
-  cantor.fs.fileSha256With unavailable failure path
+  cantor.internal.fs.fileSha256With unavailable failure path
 
-cantor.fs.verifyFileDigest : cantor.Digest -> Text ->{IO, Exception} ()
-cantor.fs.verifyFileDigest d path =
+cantor.internal.fs.verifyFileDigest : cantor.Digest -> Text ->{IO, Exception} ()
+cantor.internal.fs.verifyFileDigest d path =
   expected = Digest.toHex (Digest.content d)
   failure err = "cannot verify restored file " ++ path ++ ": " ++ err
-  actual = cantor.fs.fileSha256With "cannot verify a restored file: no SHA-256 command is available" failure path
+  actual = cantor.internal.fs.fileSha256With "cannot verify a restored file: no SHA-256 command is available" failure path
   if actual == expected then () else cantor.fail ("cas: restored content does not match digest " ++ expected)
 
-cantor.fs.rmrf : Text ->{IO, Exception} ()
-cantor.fs.rmrf path =
-  (code, _, err) = cantor.proc.runInherit "/bin/rm" ["-rf", path]
+cantor.internal.fs.rmrf : Text ->{IO, Exception} ()
+cantor.internal.fs.rmrf path =
+  (code, _, err) = cantor.internal.proc.runInherit "/bin/rm" ["-rf", path]
   if code == 0 then () else cantor.fail ("cannot remove " ++ path ++ ": " ++ Text.trim err)
 
-cantor.tree.pack.installChunked : cantor.Store -> [(Text, cantor.Digest)] -> Bytes ->{IO, Exception} ()
-cantor.tree.pack.installChunked store entries index =
-  (total, chunks) = cantor.tree.pack.decodeIndex index
-  stagingRoot = cantor.Store.root store ++ "/pack-staging"
-  cantor.fs.mkdirp stagingRoot
+cantor.internal.tree.pack.installChunked : cantor.internal.Store -> [(Text, cantor.Digest)] -> Bytes ->{IO, Exception} ()
+cantor.internal.tree.pack.installChunked store entries index =
+  (total, chunks) = cantor.internal.tree.pack.decodeIndex index
+  stagingRoot = cantor.internal.Store.root store ++ "/pack-staging"
+  cantor.internal.fs.mkdirp stagingRoot
   stagingDir = FilePath.createTempDirectory (FilePath stagingRoot)
   staging = FilePath.toText stagingDir
   -- Do not let a partially decoded pack become a complete trusted local tree after a later failure.
   result = catch do
     initial = (Bytes.empty, total, chunks)
-    (magic, counted) = cantor.tree.pack.readChunkMagic store initial
-    if magic != cantor.tree.pack.magic then cantor.fail "tree pack: not a tree pack"
+    (magic, counted) = cantor.internal.tree.pack.readChunkMagic store initial
+    if magic != cantor.internal.tree.pack.magic then cantor.fail "tree pack: not a tree pack"
     else
-      (count, body) = cantor.tree.pack.readChunkNat store counted
+      (count, body) = cantor.internal.tree.pack.readChunkNat store counted
       if count != List.size entries then cantor.fail "tree pack: entry count does not match manifest"
       else
         stage n es state staged = match es with
@@ -276,30 +276,30 @@ cantor.tree.pack.installChunked store entries index =
               (pending, remaining, _) ->
                 if Bytes.size pending != 0 || remaining != 0 then cantor.fail "tree pack: trailing bytes" else List.reverse staged
           (_, fd) +: more ->
-            (size, bytesState) = cantor.tree.pack.readChunkNat store state
+            (size, bytesState) = cantor.internal.tree.pack.readChunkNat store state
             tmp = staging ++ "/" ++ Nat.toText n
             write h remaining current =
               if remaining == 0 then current
               else
                 amount = Nat.min remaining 65536
-                (bytes, next) = cantor.tree.pack.takeChunkBytes store current amount
+                (bytes, next) = cantor.internal.tree.pack.takeChunkBytes store current amount
                 Handle.putBytes h bytes
                 write h (remaining - amount) next
             written = Exception.bracket (do FilePath.open (FilePath tmp) FileMode.Write) (h -> Handle.close h) (h -> write h size bytesState)
-            cantor.fs.verifyFileDigest fd tmp
+            cantor.internal.fs.verifyFileDigest fd tmp
             stage (n + 1) more written ((fd, tmp) +: staged)
         staged = stage 0 entries body []
         publish stagedEntries = match stagedEntries with
           [] -> ()
           (fd, tmp) +: more ->
-            path = cantor.Store.objectPath "cas" store fd
+            path = cantor.internal.Store.objectPath "cas" store fd
             dir = Text.join "/" (dropLast (Text.split ?/ path))
-            cantor.fs.mkdirp dir
+            cantor.internal.fs.mkdirp dir
             if FilePath.exists (FilePath path) then FilePath.removeFile (FilePath tmp)
             else FilePath.renameFile (FilePath tmp) (FilePath path)
             publish more
         publish staged
-  cleanup = catch do cantor.fs.rmrf staging
+  cleanup = catch do cantor.internal.fs.rmrf staging
   _ = cleanup
   match result with
     Left f -> Exception.raise f
@@ -309,198 +309,198 @@ cantor.tree.pack.installChunked store entries index =
 
 -- Cache every member locally after verification. False means that this tree has an old, unpacked
 -- representation; its caller can retain the per-file remote fallback.
-cantor.tree.pack.install : cantor.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
-cantor.tree.pack.install store d entries =
-  match cantor.pack.get store d with
+cantor.internal.tree.pack.install : cantor.internal.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
+cantor.internal.tree.pack.install store d entries =
+  match cantor.internal.pack.get store d with
     None -> false
     Some bytes ->
-      (magic, _) = cantor.codec.readText bytes
-      if magic == cantor.tree.pack.indexMagic then cantor.tree.pack.installChunked store entries bytes
+      (magic, _) = cantor.internal.codec.readText bytes
+      if magic == cantor.internal.tree.pack.indexMagic then cantor.internal.tree.pack.installChunked store entries bytes
       else
-        contents = cantor.tree.pack.decode entries bytes
+        contents = cantor.internal.tree.pack.decode entries bytes
         install es bs = match (es, bs) with
           ([], []) -> ()
           ((_, fd) +: moreEntries, b +: moreContents) ->
-            path = cantor.Store.objectPath "cas" store fd
-            if not (FilePath.exists (FilePath path)) then cantor.fs.writeAtomic path b else ()
+            path = cantor.internal.Store.objectPath "cas" store fd
+            if not (FilePath.exists (FilePath path)) then cantor.internal.fs.writeAtomic path b else ()
             install moreEntries moreContents
           _ -> cantor.fail "tree pack: entry count does not match manifest"
         install entries contents
       true
 
 -- Bytes is a rope, so appending each read does not recopy the existing prefix of a chunk.
-cantor.tree.pack.appendChunk : cantor.Store -> Nat -> (Bytes, [(cantor.Digest, Nat)]) -> Bytes ->{IO, Exception} (Bytes, [(cantor.Digest, Nat)])
-cantor.tree.pack.appendChunk store limit state bytes = match state with
+cantor.internal.tree.pack.appendChunk : cantor.internal.Store -> Nat -> (Bytes, [(cantor.Digest, Nat)]) -> Bytes ->{IO, Exception} (Bytes, [(cantor.Digest, Nat)])
+cantor.internal.tree.pack.appendChunk store limit state bytes = match state with
   (buffer, chunks) ->
     room = limit - Bytes.size buffer
     if Bytes.size bytes < room then (buffer Bytes.++ bytes, chunks)
     else
       full = buffer Bytes.++ Bytes.take room bytes
-      d = cantor.pack.chunkPut store full
-      cantor.tree.pack.appendChunk store limit (Bytes.empty, (d, Bytes.size full) +: chunks) (Bytes.drop room bytes)
+      d = cantor.internal.pack.chunkPut store full
+      cantor.internal.tree.pack.appendChunk store limit (Bytes.empty, (d, Bytes.size full) +: chunks) (Bytes.drop room bytes)
 
-cantor.tree.pack.uploadChunked : cantor.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} ()
-cantor.tree.pack.uploadChunked store d entries =
-  limit = cantor.tree.pack.chunkBytes()
+cantor.internal.tree.pack.uploadChunked : cantor.internal.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} ()
+cantor.internal.tree.pack.uploadChunked store d entries =
+  limit = cantor.internal.tree.pack.chunkBytes()
   putFile state fd =
-    path = cantor.Store.objectPath "cas" store fd
+    path = cantor.internal.Store.objectPath "cas" store fd
     size = FilePath.getSize (FilePath path)
-    withPrefix = cantor.tree.pack.appendChunk store limit state (cantor.canon.nat size)
+    withPrefix = cantor.internal.tree.pack.appendChunk store limit state (cantor.internal.canon.nat size)
     read h state2 =
       if Handle.isEOF h then state2
-      else read h (cantor.tree.pack.appendChunk store limit state2 (Handle.getBytes h 65536))
+      else read h (cantor.internal.tree.pack.appendChunk store limit state2 (Handle.getBytes h 65536))
     Exception.bracket (do FilePath.open (FilePath path) FileMode.Read) (h -> Handle.close h) (h -> read h withPrefix)
-  initial = cantor.tree.pack.appendChunk store limit (Bytes.empty, []) (cantor.canon.text cantor.tree.pack.magic Bytes.++ cantor.canon.nat (List.size entries))
+  initial = cantor.internal.tree.pack.appendChunk store limit (Bytes.empty, []) (cantor.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.internal.canon.nat (List.size entries))
   (buffer, chunks) = List.foldLeft (acc pair -> putFile acc (at2 pair)) initial entries
   all =
     if Bytes.size buffer > 0 then
-      cd = cantor.pack.chunkPut store buffer
+      cd = cantor.internal.pack.chunkPut store buffer
       (cd, Bytes.size buffer) +: chunks
     else chunks
   ordered = List.reverse all
   total = List.foldLeft (acc pair -> acc + at2 pair) 0 ordered
-  cantor.pack.put store d (cantor.tree.pack.encodeIndex total ordered)
+  cantor.internal.pack.put store d (cantor.internal.tree.pack.encodeIndex total ordered)
 
-cantor.tree.pack.upload : cantor.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} ()
-cantor.tree.pack.upload store d entries =
-  if cantor.tree.pack.legacyWriter() then cantor.pack.putLegacy store d (cantor.tree.pack.encode store entries)
-  else cantor.tree.pack.uploadChunked store d entries
+cantor.internal.tree.pack.upload : cantor.internal.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} ()
+cantor.internal.tree.pack.upload store d entries =
+  if cantor.internal.tree.pack.legacyWriter() then cantor.internal.pack.putLegacy store d (cantor.internal.tree.pack.encode store entries)
+  else cantor.internal.tree.pack.uploadChunked store d entries
 
 -- Stores the files of a directory and returns the tree digest.
-cantor.tree.put : cantor.Store -> Text ->{IO, Exception} cantor.Digest
-cantor.tree.put store dir =
-  links = cantor.tree.symlinks dir
-  files = cantor.tree.walk dir links ""
-  cantor.path.requireDistinct "a directory (a tree output or a source directory)" files
-  packed = cantor.tree.pack.enabled store (List.size files)
-  digestEntry = if packed then cantor.tree.entryDigestLocal store dir links else cantor.tree.entryDigest store dir links
+cantor.internal.tree.put : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.tree.put store dir =
+  links = cantor.internal.tree.symlinks dir
+  files = cantor.internal.tree.walk dir links ""
+  cantor.internal.path.requireDistinct "a directory (a tree output or a source directory)" files
+  packed = cantor.internal.tree.pack.enabled store (List.size files)
+  digestEntry = if packed then cantor.internal.tree.entryDigestLocal store dir links else cantor.internal.tree.entryDigest store dir links
   -- Pack contents follow this list directly, so it must retain the manifest's global path order rather than the walk order.
-  entries = List.sortBy at1 (cantor.par.map (rel -> (rel, digestEntry rel)) files)
-  bytes = cantor.tree.encode entries
+  entries = List.sortBy at1 (cantor.internal.par.map (rel -> (rel, digestEntry rel)) files)
+  bytes = cantor.internal.tree.encode entries
   if packed then
-    manifest = cantor.cas.putLocal store bytes
+    manifest = cantor.internal.cas.putLocal store bytes
     d = Digest.tree manifest
-    cantor.tree.pack.upload store d entries
-    _ = cantor.cas.put store bytes
+    cantor.internal.tree.pack.upload store d entries
+    _ = cantor.internal.cas.put store bytes
     d
-  else Digest.tree (cantor.cas.put store bytes)
+  else Digest.tree (cantor.internal.cas.put store bytes)
 
-cantor.tree.entries : cantor.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
-cantor.tree.entries store d = match cantor.cas.get store d with
-  Some b -> cantor.tree.decode b
+cantor.internal.tree.entries : cantor.internal.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
+cantor.internal.tree.entries store d = match cantor.internal.cas.get store d with
+  Some b -> cantor.internal.tree.decode b
   None -> cantor.fail ("tree manifest is not in the store: " ++ Digest.toHex d)
 
-cantor.tree.membersLocal : cantor.Store -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
-cantor.tree.membersLocal store entries =
-  present = cases (_, fd) -> FilePath.exists (FilePath (cantor.Store.objectPath "cas" store fd))
+cantor.internal.tree.membersLocal : cantor.internal.Store -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
+cantor.internal.tree.membersLocal store entries =
+  present = cases (_, fd) -> FilePath.exists (FilePath (cantor.internal.Store.objectPath "cas" store fd))
   List.all (b -> b) (List.map present entries)
 
 -- A subpath uses every parent member either for link validation or for the child pack. Avoid fetching
 -- the pack again when those members are already local, but still check which remote representation
 -- owns them so an independent file/child is published when needed.
-cantor.tree.pack.prepareSubpath : cantor.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
-cantor.tree.pack.prepareSubpath store d entries =
-  if cantor.tree.membersLocal store entries then cantor.pack.has store d
-  else cantor.tree.pack.install store d entries
+cantor.internal.tree.pack.prepareSubpath : cantor.internal.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
+cantor.internal.tree.pack.prepareSubpath store d entries =
+  if cantor.internal.tree.membersLocal store entries then cantor.internal.pack.has store d
+  else cantor.internal.tree.pack.install store d entries
 
 -- Writes the files of a tree under `dest`.
-cantor.tree.get : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} ()
-cantor.tree.get store d dest =
-  cantor.fs.mkdirp dest
-  entries = cantor.tree.entries store d
-  packed = cantor.tree.pack.enabled store (List.size entries)
-  local = cantor.tree.membersLocal store entries
-  _ = if packed && not local then cantor.tree.pack.install store d entries else false
+cantor.internal.tree.get : cantor.internal.Store -> cantor.Digest -> Text ->{IO, Exception} ()
+cantor.internal.tree.get store d dest =
+  cantor.internal.fs.mkdirp dest
+  entries = cantor.internal.tree.entries store d
+  packed = cantor.internal.tree.pack.enabled store (List.size entries)
+  local = cantor.internal.tree.membersLocal store entries
+  _ = if packed && not local then cantor.internal.tree.pack.install store d entries else false
   write = cases (rel, fd) ->
-    path = dest ++ "/" ++ cantor.tree.checkPath rel
-    cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+    path = dest ++ "/" ++ cantor.internal.tree.checkPath rel
+    cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
     if Digest.isSymlink fd then
-      bytes = match cantor.cas.get store fd with
+      bytes = match cantor.internal.cas.get store fd with
         Some b -> b
         None -> cantor.fail ("tree file is not in the store: " ++ rel)
-      target = cantor.tree.checkLink rel (Text.fromUtf8 bytes)
-      (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", target, path]
+      target = cantor.internal.tree.checkLink rel (Text.fromUtf8 bytes)
+      (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", target, path]
       ()
     else
-      if cantor.cas.copyTo store fd path then ()
+      if cantor.internal.cas.copyTo store fd path then ()
       else cantor.fail ("tree file is not in the store: " ++ rel)
-      if Digest.isExecutable fd then cantor.fs.setExecutable path else ()
-  cantor.par.foreach write entries
+      if Digest.isExecutable fd then cantor.internal.fs.setExecutable path else ()
+  cantor.internal.par.foreach write entries
 
 -- The references needed for availability checks and local retention. An available remote pack carries
 -- the files, so an incomplete local cache only needs the manifest; a complete local or unpacked tree
 -- retains the ordinary file closure.
-cantor.tree.closure : cantor.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]
-cantor.tree.closure store d =
+cantor.internal.tree.closure : cantor.internal.Store -> cantor.Digest ->{IO, Exception} [cantor.Digest]
+cantor.internal.tree.closure store d =
   if Digest.isTree d then
-    entries = cantor.tree.entries store d
-    packed = cantor.tree.pack.enabled store (List.size entries)
-    local = cantor.tree.membersLocal store entries
-    if packed && not local && cantor.pack.has store d then [d]
+    entries = cantor.internal.tree.entries store d
+    packed = cantor.internal.tree.pack.enabled store (List.size entries)
+    local = cantor.internal.tree.membersLocal store entries
+    if packed && not local && cantor.internal.pack.has store d then [d]
     else d +: List.map at2 entries
   else [d]
 
 -- Once only a file digest survives in ResolvedAction, its old tree can no longer be found. Promote a
 -- packed member before discarding that provenance; an ordinary per-file tree already has this object.
-cantor.tree.pack.promoteFile : cantor.Store -> cantor.Digest ->{IO, Exception} ()
-cantor.tree.pack.promoteFile store fd =
-  bytes = FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store fd))
-  checked = cantor.cas.verified fd bytes
-  _ = cantor.cas.put store checked
+cantor.internal.tree.pack.promoteFile : cantor.internal.Store -> cantor.Digest ->{IO, Exception} ()
+cantor.internal.tree.pack.promoteFile store fd =
+  bytes = FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
+  checked = cantor.internal.cas.verified fd bytes
+  _ = cantor.internal.cas.put store checked
   ()
 
 -- A directory subpath has a new manifest and cannot inherit the parent's pack key. Its members are
 -- already local after pack.install; publish an independent representation before dropping the parent.
-cantor.tree.pack.uploadSubpath : cantor.Store -> [(Text, cantor.Digest)] ->{IO, Exception} cantor.Digest
-cantor.tree.pack.uploadSubpath store entries =
-  bytes = cantor.tree.encode entries
-  packed = cantor.tree.pack.enabled store (List.size entries)
+cantor.internal.tree.pack.uploadSubpath : cantor.internal.Store -> [(Text, cantor.Digest)] ->{IO, Exception} cantor.Digest
+cantor.internal.tree.pack.uploadSubpath store entries =
+  bytes = cantor.internal.tree.encode entries
+  packed = cantor.internal.tree.pack.enabled store (List.size entries)
   if packed then
-    manifest = cantor.cas.putLocal store bytes
+    manifest = cantor.internal.cas.putLocal store bytes
     d = Digest.tree manifest
-    cantor.tree.pack.upload store d entries
-    _ = cantor.cas.put store bytes
+    cantor.internal.tree.pack.upload store d entries
+    _ = cantor.internal.cas.put store bytes
     d
   else
     upload = cases (_, fd) ->
-      contents = FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store fd))
-      checked = cantor.cas.verified fd contents
-      _ = cantor.cas.put store checked
+      contents = FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
+      checked = cantor.internal.cas.verified fd contents
+      _ = cantor.internal.cas.put store checked
       ()
-    cantor.par.foreach upload entries
-    Digest.tree (cantor.cas.put store bytes)
+    cantor.internal.par.foreach upload entries
+    Digest.tree (cantor.internal.cas.put store bytes)
 
 -- A part of a tree, as an input: `sub` is a path inside the tree. A file gives the file's digest; a
 -- directory gives the digest of the tree of the files below it (paths relative to it). The digest
 -- covers only that part, so unrelated changes elsewhere in the tree do not change it. None if there
 -- is nothing at `sub`. A symlink cannot be used by itself, and a link below `sub` must not point
 -- outside of it.
-cantor.tree.subpath : cantor.Store -> cantor.Digest -> Text ->{IO, Exception} Optional cantor.Digest
-cantor.tree.subpath store d sub =
-  entries = cantor.tree.entries store d
+cantor.internal.tree.subpath : cantor.internal.Store -> cantor.Digest -> Text ->{IO, Exception} Optional cantor.Digest
+cantor.internal.tree.subpath store d sub =
+  entries = cantor.internal.tree.entries store d
   match List.find (cases (p, _) -> p == sub) entries with
     Some (_, fd) ->
       if Digest.isSymlink fd then cantor.fail ("a symlink cannot be used as an input by itself: " ++ sub)
       else
-        packed = cantor.tree.pack.enabled store (List.size entries)
-        installed = if packed then cantor.tree.pack.prepareSubpath store d entries else false
-        if installed then cantor.tree.pack.promoteFile store fd else ()
+        packed = cantor.internal.tree.pack.enabled store (List.size entries)
+        installed = if packed then cantor.internal.tree.pack.prepareSubpath store d entries else false
+        if installed then cantor.internal.tree.pack.promoteFile store fd else ()
         Some fd
     None ->
       prefix = sub ++ "/"
       under = List.filter (cases (p, _) -> Text.startsWith prefix p) entries
       if List.isEmpty under then None
       else
-        packed = cantor.tree.pack.enabled store (List.size entries)
-        installed = if packed then cantor.tree.pack.prepareSubpath store d entries else false
+        packed = cantor.internal.tree.pack.enabled store (List.size entries)
+        installed = if packed then cantor.internal.tree.pack.prepareSubpath store d entries else false
         relative = List.map (cases (p, fd) -> (Text.drop (Text.size prefix) p, fd)) under
         checkEntry = cases (rel, fd) ->
           if Digest.isSymlink fd then
-            target = match cantor.cas.get store fd with
+            target = match cantor.internal.cas.get store fd with
               Some b -> Text.fromUtf8 b
               None -> cantor.fail ("tree file is not in the store: " ++ rel)
-            cantor.tree.checkLink rel target
+            cantor.internal.tree.checkLink rel target
           else ""
         _ = List.map checkEntry relative
-        if installed then Some (cantor.tree.pack.uploadSubpath store relative)
-        else Some (Digest.tree (cantor.cas.put store (cantor.tree.encode relative)))
+        if installed then Some (cantor.internal.tree.pack.uploadSubpath store relative)
+        else Some (Digest.tree (cantor.internal.cas.put store (cantor.internal.tree.encode relative)))

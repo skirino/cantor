@@ -3,21 +3,21 @@ use lib.base
 -- Decoders matching the canonical encoders in 30_actionkey.u (length-prefixed fields).
 -- All reads fail with an Exception on truncated or malformed input.
 
-cantor.codec.readNat : Bytes ->{Exception} (Nat, Bytes)
-cantor.codec.readNat b = match Bytes.decodeNat64be b with
+cantor.internal.codec.readNat : Bytes ->{Exception} (Nat, Bytes)
+cantor.internal.codec.readNat b = match Bytes.decodeNat64be b with
   Some r -> r
   None -> cantor.fail "codec: truncated nat"
 
-cantor.codec.readText : Bytes ->{Exception} (Text, Bytes)
-cantor.codec.readText b =
-  (n, rest) = cantor.codec.readNat b
+cantor.internal.codec.readText : Bytes ->{Exception} (Text, Bytes)
+cantor.internal.codec.readText b =
+  (n, rest) = cantor.internal.codec.readNat b
   if Bytes.size rest < n then
     cantor.fail "codec: truncated text"
   else (Text.fromUtf8 (Bytes.take n rest), Bytes.drop n rest)
 
-cantor.codec.readList : (Bytes ->{Exception} (a, Bytes)) -> Bytes ->{Exception} ([a], Bytes)
-cantor.codec.readList f b =
-  (n, rest) = cantor.codec.readNat b
+cantor.internal.codec.readList : (Bytes ->{Exception} (a, Bytes)) -> Bytes ->{Exception} ([a], Bytes)
+cantor.internal.codec.readList f b =
+  (n, rest) = cantor.internal.codec.readNat b
   go i acc bs =
     if i >= n then (List.reverse acc, bs)
     else
@@ -25,172 +25,172 @@ cantor.codec.readList f b =
       go (i + 1) (x +: acc) bs2
   go 0 [] rest
 
-cantor.codec.readBytes : Bytes ->{Exception} (Bytes, Bytes)
-cantor.codec.readBytes b =
-  (n, rest) = cantor.codec.readNat b
+cantor.internal.codec.readBytes : Bytes ->{Exception} (Bytes, Bytes)
+cantor.internal.codec.readBytes b =
+  (n, rest) = cantor.internal.codec.readNat b
   if Bytes.size rest < n then cantor.fail "codec: truncated bytes"
   else (Bytes.take n rest, Bytes.drop n rest)
 
-cantor.codec.readDigest : Bytes ->{Exception} (cantor.Digest, Bytes)
-cantor.codec.readDigest b =
-  (n, rest) = cantor.codec.readNat b
+cantor.internal.codec.readDigest : Bytes ->{Exception} (cantor.Digest, Bytes)
+cantor.internal.codec.readDigest b =
+  (n, rest) = cantor.internal.codec.readNat b
   if Bytes.size rest < n then
     cantor.fail "codec: truncated digest"
   else (cantor.Digest.Digest (Bytes.take n rest), Bytes.drop n rest)
 
-cantor.codec.readPair : (Bytes ->{Exception} (a, Bytes)) -> (Bytes ->{Exception} (b, Bytes)) -> Bytes ->{Exception} ((a, b), Bytes)
-cantor.codec.readPair fa fb bs =
+cantor.internal.codec.readPair : (Bytes ->{Exception} (a, Bytes)) -> (Bytes ->{Exception} (b, Bytes)) -> Bytes ->{Exception} ((a, b), Bytes)
+cantor.internal.codec.readPair fa fb bs =
   (a, r1) = fa bs
   (b, r2) = fb r1
   ((a, b), r2)
 
-cantor.codec.pathDigest : (Text, cantor.Digest) -> Bytes
-cantor.codec.pathDigest = cases (p, d) -> cantor.canon.text p Bytes.++ cantor.canon.digest d
+cantor.internal.codec.pathDigest : (Text, cantor.Digest) -> Bytes
+cantor.internal.codec.pathDigest = cases (p, d) -> cantor.internal.canon.text p Bytes.++ cantor.internal.canon.digest d
 
-cantor.codec.readForm : Bytes ->{Exception} (cantor.ArtifactForm, Bytes)
-cantor.codec.readForm b =
-  (n, rest) = cantor.codec.readNat b
+cantor.internal.codec.readForm : Bytes ->{Exception} (cantor.ArtifactForm, Bytes)
+cantor.internal.codec.readForm b =
+  (n, rest) = cantor.internal.codec.readNat b
   if n == 0 then (cantor.ArtifactForm.RegularFile, rest)
   else if n == 1 then (cantor.ArtifactForm.Tree, rest)
   else cantor.fail "codec: unknown Artifact form"
 
-cantor.codec.readResolvedArtifact : Bytes ->{Exception} (cantor.ResolvedArtifact, Bytes)
-cantor.codec.readResolvedArtifact b =
-  (digest, r0) = cantor.codec.readDigest b
-  (form, r1) = cantor.codec.readForm r0
-  actual = if cantor.Digest.isTree digest then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
-  if cantor.ArtifactForm.equal form actual then (cantor.ResolvedArtifact.ResolvedArtifact digest form, r1)
+cantor.internal.codec.readResolvedArtifact : Bytes ->{Exception} (cantor.internal.ResolvedArtifact, Bytes)
+cantor.internal.codec.readResolvedArtifact b =
+  (digest, r0) = cantor.internal.codec.readDigest b
+  (form, r1) = cantor.internal.codec.readForm r0
+  actual = if cantor.internal.Digest.isTree digest then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+  if cantor.ArtifactForm.equal form actual then (cantor.internal.ResolvedArtifact.ResolvedArtifact digest form, r1)
   else cantor.fail "codec: Artifact form does not match its digest"
 
-cantor.codec.encodeResolvedArtifact : cantor.ResolvedArtifact -> Bytes
-cantor.codec.encodeResolvedArtifact = cases cantor.ResolvedArtifact.ResolvedArtifact digest form ->
-  cantor.canon.digest digest Bytes.++ cantor.canon.form form
+cantor.internal.codec.encodeResolvedArtifact : cantor.internal.ResolvedArtifact -> Bytes
+cantor.internal.codec.encodeResolvedArtifact = cases cantor.internal.ResolvedArtifact.ResolvedArtifact digest form ->
+  cantor.internal.canon.digest digest Bytes.++ cantor.internal.canon.form form
 
-cantor.codec.pathArtifact : (Text, cantor.ResolvedArtifact) -> Bytes
-cantor.codec.pathArtifact = cases (p, a) -> cantor.canon.text p Bytes.++ cantor.codec.encodeResolvedArtifact a
+cantor.internal.codec.pathArtifact : (Text, cantor.internal.ResolvedArtifact) -> Bytes
+cantor.internal.codec.pathArtifact = cases (p, a) -> cantor.internal.canon.text p Bytes.++ cantor.internal.codec.encodeResolvedArtifact a
 
-cantor.codec.readPathArtifact : Bytes ->{Exception} ((Text, cantor.ResolvedArtifact), Bytes)
-cantor.codec.readPathArtifact = cantor.codec.readPair cantor.codec.readText cantor.codec.readResolvedArtifact
+cantor.internal.codec.readPathArtifact : Bytes ->{Exception} ((Text, cantor.internal.ResolvedArtifact), Bytes)
+cantor.internal.codec.readPathArtifact = cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readResolvedArtifact
 
-cantor.codec.encodeResolvedOutput : cantor.ResolvedOutput -> Bytes
-cantor.codec.encodeResolvedOutput = cases cantor.ResolvedOutput.ResolvedOutput path form ->
-  cantor.canon.text path Bytes.++ cantor.canon.form form
+cantor.internal.codec.encodeResolvedOutput : cantor.internal.ResolvedOutput -> Bytes
+cantor.internal.codec.encodeResolvedOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form ->
+  cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form
 
-cantor.codec.readResolvedOutput : Bytes ->{Exception} (cantor.ResolvedOutput, Bytes)
-cantor.codec.readResolvedOutput b =
-  (path, r0) = cantor.codec.readText b
-  (form, r1) = cantor.codec.readForm r0
+cantor.internal.codec.readResolvedOutput : Bytes ->{Exception} (cantor.internal.ResolvedOutput, Bytes)
+cantor.internal.codec.readResolvedOutput b =
+  (path, r0) = cantor.internal.codec.readText b
+  (form, r1) = cantor.internal.codec.readForm r0
   if path == "" || Text.startsWith "/" path || List.contains ".." (Text.split ?/ path) then
     cantor.fail "codec: unsafe canonical output path"
-  else (cantor.ResolvedOutput.ResolvedOutput path form, r1)
+  else (cantor.internal.ResolvedOutput.ResolvedOutput path form, r1)
 
 -- ActionResult v2 stores canonical typed Artifact entries and rejects all earlier records.
-cantor.codec.actionResultMagic : Text
-cantor.codec.actionResultMagic = "cantor-action-result-v2"
+cantor.internal.codec.actionResultMagic : Text
+cantor.internal.codec.actionResultMagic = "cantor-action-result-v2"
 
-cantor.codec.encodeActionResult : cantor.ActionResult -> Bytes
-cantor.codec.encodeActionResult = cases
-  cantor.ActionResult.ActionResult code outputs out err ->
-    cantor.canon.text cantor.codec.actionResultMagic
-      Bytes.++ cantor.canon.nat code
-      Bytes.++ cantor.canon.list cantor.codec.pathArtifact outputs
-      Bytes.++ cantor.canon.digest out
-      Bytes.++ cantor.canon.digest err
+cantor.internal.codec.encodeActionResult : cantor.internal.ActionResult -> Bytes
+cantor.internal.codec.encodeActionResult = cases
+  cantor.internal.ActionResult.ActionResult code outputs out err ->
+    cantor.internal.canon.text cantor.internal.codec.actionResultMagic
+      Bytes.++ cantor.internal.canon.nat code
+      Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact outputs
+      Bytes.++ cantor.internal.canon.digest out
+      Bytes.++ cantor.internal.canon.digest err
 
-cantor.codec.decodeActionResult : Bytes ->{Exception} cantor.ActionResult
-cantor.codec.decodeActionResult b =
-  (magic, r0) = cantor.codec.readText b
-  if magic != cantor.codec.actionResultMagic then
+cantor.internal.codec.decodeActionResult : Bytes ->{Exception} cantor.internal.ActionResult
+cantor.internal.codec.decodeActionResult b =
+  (magic, r0) = cantor.internal.codec.readText b
+  if magic != cantor.internal.codec.actionResultMagic then
     cantor.fail "codec: incompatible Action result (expected canonical v2)"
   else
-    (code, r1) = cantor.codec.readNat r0
-    (outputs, r2) = cantor.codec.readList cantor.codec.readPathArtifact r1
-    (out, r3) = cantor.codec.readDigest r2
-    (err, trailing) = cantor.codec.readDigest r3
+    (code, r1) = cantor.internal.codec.readNat r0
+    (outputs, r2) = cantor.internal.codec.readList cantor.internal.codec.readPathArtifact r1
+    (out, r3) = cantor.internal.codec.readDigest r2
+    (err, trailing) = cantor.internal.codec.readDigest r3
     if Bytes.size trailing != 0 then cantor.fail "codec: trailing Action result data"
-    else cantor.ActionResult.ActionResult code outputs out err
+    else cantor.internal.ActionResult.ActionResult code outputs out err
 
 -- Canonical Action objects are deliberately new records, never a reinterpretation of sandbox names.
-cantor.codec.resolvedMagic : Text
-cantor.codec.resolvedMagic = "cantor-action-object-v3"
-cantor.codec.resolvedEarlyMagic : Text
-cantor.codec.resolvedEarlyMagic = "cantor-action-object-v4"
+cantor.internal.codec.resolvedMagic : Text
+cantor.internal.codec.resolvedMagic = "cantor-action-object-v3"
+cantor.internal.codec.resolvedEarlyMagic : Text
+cantor.internal.codec.resolvedEarlyMagic = "cantor-action-object-v4"
 
-cantor.codec.encodeResolved : cantor.ResolvedAction -> Bytes
-cantor.codec.encodeResolved = cases
-  cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.canon.text cantor.codec.resolvedMagic
-      Bytes.++ cantor.canon.nat version
-      Bytes.++ cantor.canon.list cantor.canon.text argv
-      Bytes.++ cantor.canon.list cantor.codec.pathArtifact (List.sortBy at1 inputs)
-      Bytes.++ cantor.canon.list cantor.codec.encodeResolvedOutput (List.sortBy cantor.ResolvedOutput.path outputs)
-      Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) env
-      Bytes.++ cantor.canon.text platform
-      Bytes.++ cantor.canon.bool network
-      Bytes.++ cantor.canon.nat timeout
-      Bytes.++ cantor.canon.text declaringPackage
-      Bytes.++ cantor.canon.digest inputRoot
-  cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.canon.text cantor.codec.resolvedEarlyMagic
-      Bytes.++ cantor.canon.nat version
-      Bytes.++ cantor.canon.list cantor.canon.text argv
-      Bytes.++ cantor.canon.list cantor.codec.pathArtifact (List.sortBy at1 inputs)
-      Bytes.++ cantor.canon.list cantor.codec.encodeResolvedOutput (List.sortBy cantor.ResolvedOutput.path outputs)
-      Bytes.++ cantor.canon.list cantor.canon.text earlyOutputs
-      Bytes.++ cantor.canon.list (cases (k, v) -> cantor.canon.text k Bytes.++ cantor.canon.text v) env
-      Bytes.++ cantor.canon.text platform
-      Bytes.++ cantor.canon.bool network
-      Bytes.++ cantor.canon.nat timeout
-      Bytes.++ cantor.canon.text declaringPackage
-      Bytes.++ cantor.canon.digest inputRoot
+cantor.internal.codec.encodeResolved : cantor.internal.ResolvedAction -> Bytes
+cantor.internal.codec.encodeResolved = cases
+  cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network timeout version declaringPackage inputRoot ->
+    cantor.internal.canon.text cantor.internal.codec.resolvedMagic
+      Bytes.++ cantor.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+      Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
+      Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
+      Bytes.++ cantor.internal.canon.text platform
+      Bytes.++ cantor.internal.canon.bool network
+      Bytes.++ cantor.internal.canon.nat timeout
+      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.internal.canon.digest inputRoot
+  cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network timeout version declaringPackage inputRoot ->
+    cantor.internal.canon.text cantor.internal.codec.resolvedEarlyMagic
+      Bytes.++ cantor.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+      Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
+      Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
+      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text earlyOutputs
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
+      Bytes.++ cantor.internal.canon.text platform
+      Bytes.++ cantor.internal.canon.bool network
+      Bytes.++ cantor.internal.canon.nat timeout
+      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.internal.canon.digest inputRoot
 
-cantor.codec.decodeResolved : Bytes ->{Exception} cantor.ResolvedAction
-cantor.codec.decodeResolved b =
-  (magic, r0) = cantor.codec.readText b
-  early = magic == cantor.codec.resolvedEarlyMagic
-  if magic != cantor.codec.resolvedMagic && not early then cantor.fail "codec: incompatible Action object (expected canonical v3/v4)"
+cantor.internal.codec.decodeResolved : Bytes ->{Exception} cantor.internal.ResolvedAction
+cantor.internal.codec.decodeResolved b =
+  (magic, r0) = cantor.internal.codec.readText b
+  early = magic == cantor.internal.codec.resolvedEarlyMagic
+  if magic != cantor.internal.codec.resolvedMagic && not early then cantor.fail "codec: incompatible Action object (expected canonical v3/v4)"
   else
-    (version, r1) = cantor.codec.readNat r0
-    (argv, r2) = cantor.codec.readList cantor.codec.readText r1
-    (inputs, r3) = cantor.codec.readList cantor.codec.readPathArtifact r2
-    (outputs, r4) = cantor.codec.readList cantor.codec.readResolvedOutput r3
-    (earlyOutputs, r5) = if early then cantor.codec.readList cantor.codec.readText r4 else ([], r4)
-    (env, r6) = cantor.codec.readList (cantor.codec.readPair cantor.codec.readText cantor.codec.readText) r5
-    (platform, r7) = cantor.codec.readText r6
-    (networkN, r8) = cantor.codec.readNat r7
-    (timeout, r9) = cantor.codec.readNat r8
-    (declaringPackage, r10) = cantor.codec.readText r9
-    (inputRoot, trailing) = cantor.codec.readDigest r10
-    validVersion = if early then version == cantor.actionProtocolVersion else version == cantor.finalActionProtocolVersion
-    paths = List.map cantor.ResolvedOutput.path outputs
+    (version, r1) = cantor.internal.codec.readNat r0
+    (argv, r2) = cantor.internal.codec.readList cantor.internal.codec.readText r1
+    (inputs, r3) = cantor.internal.codec.readList cantor.internal.codec.readPathArtifact r2
+    (outputs, r4) = cantor.internal.codec.readList cantor.internal.codec.readResolvedOutput r3
+    (earlyOutputs, r5) = if early then cantor.internal.codec.readList cantor.internal.codec.readText r4 else ([], r4)
+    (env, r6) = cantor.internal.codec.readList (cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readText) r5
+    (platform, r7) = cantor.internal.codec.readText r6
+    (networkN, r8) = cantor.internal.codec.readNat r7
+    (timeout, r9) = cantor.internal.codec.readNat r8
+    (declaringPackage, r10) = cantor.internal.codec.readText r9
+    (inputRoot, trailing) = cantor.internal.codec.readDigest r10
+    validVersion = if early then version == cantor.internal.actionProtocolVersion else version == cantor.internal.finalActionProtocolVersion
+    paths = List.map cantor.internal.ResolvedOutput.path outputs
     invalidEarly = List.find (path -> not (List.contains path paths)) earlyOutputs
     if Bytes.size trailing != 0 then cantor.fail "codec: trailing Action object data"
     else if not validVersion then cantor.fail ("codec: unsupported Action object version: " ++ Nat.toText version)
-    else if Digest.toHex inputRoot != Digest.toHex (cantor.ActionKey.inputRoot inputs) then cantor.fail "codec: Action input root does not match its entries"
+    else if Digest.toHex inputRoot != Digest.toHex (cantor.internal.ActionKey.inputRoot inputs) then cantor.fail "codec: Action input root does not match its entries"
     else match invalidEarly with
       Some path -> cantor.fail ("codec: early output is not a declared output: " ++ path)
       None ->
         decoded =
-          if early then cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform (networkN != 0) timeout version declaringPackage inputRoot
-          else cantor.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version declaringPackage inputRoot
-        cantor.validation.requireResolved decoded
+          if early then cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform (networkN != 0) timeout version declaringPackage inputRoot
+          else cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version declaringPackage inputRoot
+        cantor.internal.validation.requireResolved decoded
         decoded
 
-cantor.codec.earlyMagic : Text
-cantor.codec.earlyMagic = "cantor-early-output-v2"
+cantor.internal.codec.earlyMagic : Text
+cantor.internal.codec.earlyMagic = "cantor-early-output-v2"
 
-cantor.codec.encodeEarly : cantor.EarlyOutputPublication -> Bytes
-cantor.codec.encodeEarly = cases cantor.EarlyOutputPublication.EarlyOutputPublication path digest ->
-  cantor.canon.text cantor.codec.earlyMagic Bytes.++ cantor.canon.text path Bytes.++ cantor.canon.digest digest
+cantor.internal.codec.encodeEarly : cantor.internal.EarlyOutputPublication -> Bytes
+cantor.internal.codec.encodeEarly = cases cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest ->
+  cantor.internal.canon.text cantor.internal.codec.earlyMagic Bytes.++ cantor.internal.canon.text path Bytes.++ cantor.internal.canon.digest digest
 
-cantor.codec.decodeEarly : Bytes ->{Exception} cantor.EarlyOutputPublication
-cantor.codec.decodeEarly bytes =
-  (magic, r0) = cantor.codec.readText bytes
-  if magic != cantor.codec.earlyMagic then cantor.fail "codec: incompatible early-output event (expected v2)"
+cantor.internal.codec.decodeEarly : Bytes ->{Exception} cantor.internal.EarlyOutputPublication
+cantor.internal.codec.decodeEarly bytes =
+  (magic, r0) = cantor.internal.codec.readText bytes
+  if magic != cantor.internal.codec.earlyMagic then cantor.fail "codec: incompatible early-output event (expected v2)"
   else
-    (path, r1) = cantor.codec.readText r0
-    (digest, trailing) = cantor.codec.readDigest r1
+    (path, r1) = cantor.internal.codec.readText r0
+    (digest, trailing) = cantor.internal.codec.readDigest r1
     if Bytes.size trailing != 0 then cantor.fail "codec: trailing early-output event data"
     else if path == "" || Text.startsWith "/" path || List.contains ".." (Text.split ?/ path) then cantor.fail "codec: unsafe early-output path"
-    else if not (cantor.Digest.isRegular digest) then cantor.fail "codec: early output is not a regular-file digest"
-    else cantor.EarlyOutputPublication.EarlyOutputPublication path digest
+    else if not (cantor.internal.Digest.isRegular digest) then cantor.fail "codec: early output is not a regular-file digest"
+    else cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest

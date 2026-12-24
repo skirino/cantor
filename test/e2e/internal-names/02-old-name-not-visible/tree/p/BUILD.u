@@ -1,0 +1,6 @@
+use lib.base
+
+leaked = cantor.broker.defaultLimit
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = []

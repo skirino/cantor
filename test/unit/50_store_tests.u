@@ -1,43 +1,43 @@
 use lib.base
 use cantor Digest
 
-cantor.test.withStore : (cantor.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
+cantor.test.withStore : (cantor.internal.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
 cantor.test.withStore f =
   tmp = FilePath.createTempDirectory (FilePath.getTempDirectory ())
-  f (cantor.Store.local (FilePath.toText tmp))
+  f (cantor.internal.Store.local (FilePath.toText tmp))
 
 cantor.test.writeText : Text -> Text ->{IO, Exception} ()
 cantor.test.writeText path content =
-  cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+  cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
   FilePath.writeFileUtf8 (FilePath path) content
 
 cantor.tests.store : '{IO, Exception} [Result]
 cantor.tests.store = do
   cantor.test.withStore cases store ->
     b1 = Text.toUtf8 "hello"
-    d1 = cantor.cas.put store b1
-    d1again = cantor.cas.put store b1
-    got = cantor.cas.get store d1
+    d1 = cantor.internal.cas.put store b1
+    d1again = cantor.internal.cas.put store b1
+    got = cantor.internal.cas.get store d1
     gotOk = match got with
       Some b -> b == b1
       None -> false
-    missing = cantor.cas.get store (Digest.ofBytes (Text.toUtf8 "absent"))
+    missing = cantor.internal.cas.get store (Digest.ofBytes (Text.toUtf8 "absent"))
     -- corrupt the stored blob
-    FilePath.writeFile (FilePath (cantor.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
-    corrupted = catch do cantor.cas.get store d1
+    FilePath.writeFile (FilePath (cantor.internal.Store.objectPath "cas" store d1)) (Text.toUtf8 "tampered")
+    corrupted = catch do cantor.internal.cas.get store d1
     -- copyTo: an independent file (writing the copy leaves the object alone); absent object -> False
     b2 = Text.toUtf8 "world"
-    d2 = cantor.cas.put store b2
+    d2 = cantor.internal.cas.put store b2
     dest = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ())) ++ "/copy"
-    copied = cantor.cas.copyTo store d2 dest
+    copied = cantor.internal.cas.copyTo store d2 dest
     copyOk = FilePath.readFile (FilePath dest) == b2
     FilePath.writeFile (FilePath dest) (Text.toUtf8 "changed")
-    objectKept = FilePath.readFile (FilePath (cantor.Store.objectPath "cas" store d2)) == b2
-    copiedAbsent = cantor.cas.copyTo store (Digest.ofBytes (Text.toUtf8 "absent2")) (dest ++ "2")
-    relative = "cantor-mkdirp-test-" ++ Text.take 16 (Digest.toHex d1) ++ "-" ++ Text.take 12 (Text.reverse (cantor.Store.root store |> Text.replaceAll "/" "-"))
-    cantor.fs.mkdirp (relative ++ "/a")
+    objectKept = FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store d2)) == b2
+    copiedAbsent = cantor.internal.cas.copyTo store (Digest.ofBytes (Text.toUtf8 "absent2")) (dest ++ "2")
+    relative = "cantor-mkdirp-test-" ++ Text.take 16 (Digest.toHex d1) ++ "-" ++ Text.take 12 (Text.reverse (cantor.internal.Store.root store |> Text.replaceAll "/" "-"))
+    cantor.internal.fs.mkdirp (relative ++ "/a")
     relativeKept = FilePath.exists (FilePath (FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ relative ++ "/a"))
-    cantor.worker.rmrf relative
+    cantor.internal.worker.rmrf relative
     [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
     , cantor.test.check "mkdirp keeps a relative path relative" relativeKept
     , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)

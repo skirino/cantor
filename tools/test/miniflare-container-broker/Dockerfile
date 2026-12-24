@@ -10,7 +10,7 @@ RUN mkdir -p /opt/ucm && curl -fsSL "$UCM_URL" | tar -xz -C /opt/ucm \
  && ln -s /opt/ucm/ucm /usr/local/bin/ucm \
  && test "$(ucm version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')" = "$UCM_RELEASE"
 COPY codebase /tmp/codebase
-RUN ucm -C /tmp/codebase bundle cantor/main:cantor.broker.main /tmp/cantor-broker
+RUN ucm -C /tmp/codebase bundle cantor/main:cantor.internal.broker.main /tmp/cantor-broker
 
 FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \

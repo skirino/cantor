@@ -5,51 +5,51 @@ use cantor Digest
 cantor.tests.tree : '{IO, Exception} [Result]
 cantor.tests.tree = do
   withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     src = root ++ "/src"
     writeText (src ++ "/a.txt") "alpha\n"
     writeText (src ++ "/sub/deep/b.txt") "beta\n"
     writeText (src ++ "/run.sh") "#!/bin/sh\necho tool\n"
-    cantor.fs.setExecutable (src ++ "/run.sh")
-    d1 = cantor.tree.put store src
-    d1again = cantor.tree.put store src
+    cantor.internal.fs.setExecutable (src ++ "/run.sh")
+    d1 = cantor.internal.tree.put store src
+    d1again = cantor.internal.tree.put store src
     -- restore into another directory
-    cantor.tree.get store d1 (root ++ "/restored")
+    cantor.internal.tree.get store d1 (root ++ "/restored")
     a = FilePath.readFileUtf8 (FilePath (root ++ "/restored/a.txt"))
     b = FilePath.readFileUtf8 (FilePath (root ++ "/restored/sub/deep/b.txt"))
     exeKept = Permissions.executable (FilePath.getPermissions (FilePath (root ++ "/restored/run.sh")))
     plainKept = not (Permissions.executable (FilePath.getPermissions (FilePath (root ++ "/restored/a.txt"))))
     -- the digest follows content and mode
     writeText (src ++ "/a.txt") "changed\n"
-    d2 = cantor.tree.put store src
+    d2 = cantor.internal.tree.put store src
     writeText (src ++ "/a.txt") "alpha\n"
     FilePath.setPermissions (FilePath (src ++ "/run.sh")) (Permissions.Permissions true true false false)
-    d3 = cantor.tree.put store src
+    d3 = cantor.internal.tree.put store src
     -- symlinks: relative ones inside the tree are kept, others are rejected
     link = root ++ "/linked"
     writeText (link ++ "/real.txt") "x\n"
     writeText (link ++ "/d/inner.txt") "y\n"
-    ln target at = cantor.proc.runInherit "/bin/ln" ["-s", target, at]
+    ln target at = cantor.internal.proc.runInherit "/bin/ln" ["-s", target, at]
     (_, _, _) = ln "real.txt" (link ++ "/ok.txt")
     (_, _, _) = ln "../real.txt" (link ++ "/d/up.txt")
     (_, _, _) = ln "d" (link ++ "/dirlink")
     (_, _, _) = ln "missing" (link ++ "/dangling")
-    dl = cantor.tree.put store link
-    cantor.tree.get store dl (root ++ "/linked-out")
+    dl = cantor.internal.tree.put store link
+    cantor.internal.tree.get store dl (root ++ "/linked-out")
     readLink at =
-      (_, o, _) = cantor.proc.runInherit "/usr/bin/readlink" [at]
+      (_, o, _) = cantor.internal.proc.runInherit "/usr/bin/readlink" [at]
       Text.dropEnd 1 o
     keptThroughLink = FilePath.readFileUtf8 (FilePath (root ++ "/linked-out/ok.txt")) == "x\n"
     keptTargets = readLink (root ++ "/linked-out/d/up.txt") == "../real.txt" && readLink (root ++ "/linked-out/dirlink") == "d" && readLink (root ++ "/linked-out/dangling") == "missing"
-    dlAgain = cantor.tree.put store (root ++ "/linked-out")
+    dlAgain = cantor.internal.tree.put store (root ++ "/linked-out")
     writeText (root ++ "/bad1/a.txt") "z\n"
     (_, _, _) = ln (root ++ "/bad1/a.txt") (root ++ "/bad1/abs")
-    absoluteErr = catch do cantor.tree.put store (root ++ "/bad1")
+    absoluteErr = catch do cantor.internal.tree.put store (root ++ "/bad1")
     writeText (root ++ "/bad2/sub/a.txt") "z\n"
     (_, _, _) = ln "../../x" (root ++ "/bad2/sub/out")
-    escapeErr = catch do cantor.tree.put store (root ++ "/bad2")
+    escapeErr = catch do cantor.internal.tree.put store (root ++ "/bad2")
     (_, _, _) = ln "src" (root ++ "/toplink")
-    topErr = catch do cantor.worker.outputDigest store (root ++ "/toplink")
+    topErr = catch do cantor.internal.worker.outputDigest store (root ++ "/toplink")
     hex = Digest.toHex
     [ check "a tree digest is marked as a tree" (Digest.isTree d1)
     , check "the same files give the same tree digest" (hex d1 == hex d1again)
@@ -67,27 +67,27 @@ cantor.tests.tree = do
 cantor.tests.treeSubpath : '{IO, Exception} [Result]
 cantor.tests.treeSubpath = do
   withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     src = root ++ "/src"
     writeText (src ++ "/lib/a.txt") "alpha\n"
     writeText (src ++ "/lib/deep/b.txt") "beta\n"
     writeText (src ++ "/other/c.txt") "gamma\n"
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "b.txt", src ++ "/lib/deep/up"]
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "../other/c.txt", src ++ "/lib/out"]
-    t1 = cantor.tree.put store src
-    file = cantor.tree.subpath store t1 "lib/a.txt"
-    sub1 = cantor.tree.subpath store t1 "lib/deep"
-    missing = cantor.tree.subpath store t1 "lib/nothing"
-    linkAlone = catch do cantor.tree.subpath store t1 "lib/deep/up"
-    escaping = catch do cantor.tree.subpath store t1 "lib"
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "b.txt", src ++ "/lib/deep/up"]
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "../other/c.txt", src ++ "/lib/out"]
+    t1 = cantor.internal.tree.put store src
+    file = cantor.internal.tree.subpath store t1 "lib/a.txt"
+    sub1 = cantor.internal.tree.subpath store t1 "lib/deep"
+    missing = cantor.internal.tree.subpath store t1 "lib/nothing"
+    linkAlone = catch do cantor.internal.tree.subpath store t1 "lib/deep/up"
+    escaping = catch do cantor.internal.tree.subpath store t1 "lib"
     writeText (src ++ "/other/c.txt") "changed\n"
-    t2 = cantor.tree.put store src
-    sub2 = cantor.tree.subpath store t2 "lib/deep"
+    t2 = cantor.internal.tree.put store src
+    sub2 = cantor.internal.tree.subpath store t2 "lib/deep"
     hex = Digest.toHex
     same a b = match (a, b) with
       (Some x, Some y) -> hex x == hex y
       _ -> false
-    plainFile = cantor.fs.fileDigest store (src ++ "/lib/a.txt")
+    plainFile = cantor.internal.fs.fileDigest store (src ++ "/lib/a.txt")
     [ check "the subpath of a file is the file digest" (match file with
         Some fd -> hex fd == hex plainFile
         None -> false)
@@ -104,13 +104,13 @@ cantor.tests.treeAction : '{IO, Exception} [Result]
 cantor.tests.treeAction = do
   withStore cases store ->
     exec argv inputs outputs = cantor.test.execOutputs store argv inputs outputs [] 30
-    stdoutOf = cases cantor.ActionResult.ActionResult _ _ o _ -> textOf store o
-    made = exec ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt && printf '#!/bin/sh\\necho from-tree\\n' > lib/tool && chmod +x lib/tool"] [] [cantor.ResolvedOutput.ResolvedOutput "lib" cantor.ArtifactForm.Tree]
+    stdoutOf = cases cantor.internal.ActionResult.ActionResult _ _ o _ -> textOf store o
+    made = exec ["/bin/sh", "-c", "mkdir -p lib/sub && echo one > lib/a.txt && echo two > lib/sub/b.txt && printf '#!/bin/sh\\necho from-tree\\n' > lib/tool && chmod +x lib/tool"] [] [cantor.internal.ResolvedOutput.ResolvedOutput "lib" cantor.ArtifactForm.Tree]
     treeDigest = match made with
-      cantor.ActionResult.ActionResult 0 [("lib", d)] _ _ -> Some d
+      cantor.internal.ActionResult.ActionResult 0 [("lib", d)] _ _ -> Some d
       _ -> None
     isTree = match treeDigest with
-      Some d -> Digest.isTree (cantor.ResolvedArtifact.digest d) && cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form d)
+      Some d -> Digest.isTree (cantor.internal.ResolvedArtifact.digest d) && cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form d)
       None -> false
     used = match treeDigest with
       Some d -> Some (exec ["/bin/sh", "-c", "cat lib/a.txt lib/sub/b.txt; ./lib/tool"] [("lib", d)] [])
@@ -127,16 +127,16 @@ cantor.tests.treeAction = do
       None -> false
     -- losing a file of the tree turns a cached result into a miss
     key = Digest.ofBytes (Text.toUtf8 "tree-key")
-    cantor.acache.store store key (match made with
-      cantor.ActionResult.ActionResult c o so se -> cantor.ActionResult.ActionResult c o so se)
-    hit = cantor.acache.lookup store key
+    cantor.internal.acache.store store key (match made with
+      cantor.internal.ActionResult.ActionResult c o so se -> cantor.internal.ActionResult.ActionResult c o so se)
+    hit = cantor.internal.acache.lookup store key
     entries = match treeDigest with
-      Some d -> cantor.tree.entries store (cantor.ResolvedArtifact.digest d)
+      Some d -> cantor.internal.tree.entries store (cantor.internal.ResolvedArtifact.digest d)
       None -> []
     lost = match List.head entries with
-      Some (_, fd) -> FilePath.removeFile (FilePath (cantor.Store.objectPath "cas" store fd))
+      Some (_, fd) -> FilePath.removeFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
       None -> ()
-    afterLoss = cantor.acache.lookup store key
+    afterLoss = cantor.internal.acache.lookup store key
     [ check "a declared output directory is a tree" isTree
     , check "a tree is usable as an input (files and executables)" usedOk
     , check "a tree input is read-only" clobberFailed
@@ -150,15 +150,15 @@ cantor.tests.treeAction = do
 cantor.tests.treeGolden : '{IO, Exception} [Result]
 cantor.tests.treeGolden = do
   withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     src = root ++ "/golden"
     writeText (src ++ "/a.txt") "alpha\n"
     writeText (src ++ "/sub/b.txt") "beta\n"
     writeText (src ++ "/run.sh") "#!/bin/sh\necho tool\n"
-    cantor.fs.setExecutable (src ++ "/run.sh")
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "a.txt", src ++ "/link"]
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "../a.txt", src ++ "/sub/up"]
-    hex = Digest.toHex (cantor.tree.put store src)
+    cantor.internal.fs.setExecutable (src ++ "/run.sh")
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "a.txt", src ++ "/link"]
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "../a.txt", src ++ "/sub/up"]
+    hex = Digest.toHex (cantor.internal.tree.put store src)
     golden = "2cc0ed9d51a674421b3ecab2e28826fb1e8b862ca14896bd4c71ef544ffe2b5402"
     [ check ("the tree digest is platform independent: " ++ hex) (hex == golden) ]
 
@@ -167,29 +167,29 @@ cantor.tests.treePack = do
   withStore cases store ->
     a = Text.toUtf8 "alpha\n"
     b = Text.toUtf8 "beta\n"
-    da = Digest.executable (cantor.cas.putLocal store a)
-    db = cantor.cas.putLocal store b
+    da = Digest.executable (cantor.internal.cas.putLocal store a)
+    db = cantor.internal.cas.putLocal store b
     entries = [("a.txt", da), ("sub/b.txt", db)]
-    encoded = cantor.tree.pack.encode store entries
-    decoded = cantor.tree.pack.decode entries encoded
+    encoded = cantor.internal.tree.pack.encode store entries
+    decoded = cantor.internal.tree.pack.decode entries encoded
     roundTrip = match decoded with
       [x, y] -> x Bytes.== a && y Bytes.== b
       _ -> false
-    trailing = catch do cantor.tree.pack.decode entries (encoded Bytes.++ Bytes.fromList [0])
-    wrongCount = catch do cantor.tree.pack.decode (dropLast entries) encoded
-    swapped = catch do cantor.tree.pack.decode (List.reverse entries) encoded
-    wrongMagic = catch do cantor.tree.pack.decode entries (cantor.canon.text "not-a-pack")
+    trailing = catch do cantor.internal.tree.pack.decode entries (encoded Bytes.++ Bytes.fromList [0])
+    wrongCount = catch do cantor.internal.tree.pack.decode (dropLast entries) encoded
+    swapped = catch do cantor.internal.tree.pack.decode (List.reverse entries) encoded
+    wrongMagic = catch do cantor.internal.tree.pack.decode entries (cantor.internal.canon.text "not-a-pack")
     chunkA = Digest.ofBytes a
     chunkB = Digest.ofBytes b
-    index = cantor.tree.pack.encodeIndex 11 [(chunkA, 6), (chunkB, 5)]
-    indexRoundTrip = match cantor.tree.pack.decodeIndex index with
+    index = cantor.internal.tree.pack.encodeIndex 11 [(chunkA, 6), (chunkB, 5)]
+    indexRoundTrip = match cantor.internal.tree.pack.decodeIndex index with
       (total, [(da, na), (db, nb)]) ->
         total == 11 && na == 6 && nb == 5 && Digest.toHex da == Digest.toHex chunkA && Digest.toHex db == Digest.toHex chunkB
       _ -> false
-    indexTrailing = catch do cantor.tree.pack.decodeIndex (index Bytes.++ Bytes.fromList [0])
-    badTotal = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex 12 [(chunkA, 6), (chunkB, 5)])
-    emptyChunk = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex 0 [(chunkA, 0)])
-    oversizedChunk = catch do cantor.tree.pack.decodeIndex (cantor.tree.pack.encodeIndex (cantor.tree.pack.maxChunkBytes + 1) [(chunkA, cantor.tree.pack.maxChunkBytes + 1)])
+    indexTrailing = catch do cantor.internal.tree.pack.decodeIndex (index Bytes.++ Bytes.fromList [0])
+    badTotal = catch do cantor.internal.tree.pack.decodeIndex (cantor.internal.tree.pack.encodeIndex 12 [(chunkA, 6), (chunkB, 5)])
+    emptyChunk = catch do cantor.internal.tree.pack.decodeIndex (cantor.internal.tree.pack.encodeIndex 0 [(chunkA, 0)])
+    oversizedChunk = catch do cantor.internal.tree.pack.decodeIndex (cantor.internal.tree.pack.encodeIndex (cantor.internal.tree.pack.maxChunkBytes + 1) [(chunkA, cantor.internal.tree.pack.maxChunkBytes + 1)])
     [ check "tree pack members round trip in manifest order" roundTrip
     , check "tree pack rejects trailing bytes" (Either.isLeft trailing)
     , check "tree pack rejects a count different from its manifest" (Either.isLeft wrongCount)
@@ -203,14 +203,14 @@ cantor.tests.treePack = do
     ]
 
 -- A store-only driver for tools/bench/tree_pack.sh; it is not a unit-test entry point.
-cantor.bench.treePack : '{IO, Exception} ()
-cantor.bench.treePack = do
+cantor.internal.bench.treePack : '{IO, Exception} ()
+cantor.internal.bench.treePack = do
   match IO.getArgs() with
     ["put", root, source] ->
-      d = cantor.tree.put (cantor.Store.open root) source
+      d = cantor.internal.tree.put (cantor.internal.Store.open root) source
       printLine (Digest.toHex d)
     ["get", root, hex, dest] ->
-      store = cantor.Store.open root
+      store = cantor.internal.Store.open root
       d = cantor.Digest.Digest (Bytes.fromBase16 (Text.toUtf8 hex))
-      cantor.tree.get store d dest
+      cantor.internal.tree.get store d dest
     _ -> cantor.fail "usage: treePack put STORE DIR | get STORE TREE-DIGEST DEST"

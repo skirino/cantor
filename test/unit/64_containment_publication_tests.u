@@ -1,25 +1,25 @@
 use lib.base
 
-cantor.test.containmentPublicationIdentityMatches : cantor.containment.WorkerIdentity
-  -> Optional cantor.containment.WorkerIdentity -> Boolean
+cantor.test.containmentPublicationIdentityMatches : cantor.internal.containment.WorkerIdentity
+  -> Optional cantor.internal.containment.WorkerIdentity -> Boolean
 cantor.test.containmentPublicationIdentityMatches owner actual =
   match (owner, actual) with
-    (cantor.containment.WorkerIdentity.WorkerIdentity ownerPid ownerId,
-      Some (cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId)) -> pid == ownerPid && uniqueId == ownerId
+    (cantor.internal.containment.WorkerIdentity.WorkerIdentity ownerPid ownerId,
+      Some (cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId)) -> pid == ownerPid && uniqueId == ownerId
     _ -> false
 
 cantor.test.containmentPublicationFailAt : Text -> Text ->{Exception} ()
 cantor.test.containmentPublicationFailAt expected actual =
   if expected == actual then cantor.fail ("injected publication failure: " ++ expected) else ()
 
-cantor.test.containmentPublicationFailureCleans : Text -> Text -> Text -> cantor.containment.WorkerIdentity -> Text
+cantor.test.containmentPublicationFailureCleans : Text -> Text -> Text -> cantor.internal.containment.WorkerIdentity -> Text
   ->{IO, Exception} Boolean
 cantor.test.containmentPublicationFailureCleans helper root token owner phase =
   staging = root ++ "/preparing/" ++ token
   directory = root ++ "/jobs/" ++ token
   outputDirectory = root ++ "/output/" ++ token
   attempt = catch do
-    cantor.containment.publishRegistrationWithHook
+    cantor.internal.containment.publishRegistrationWithHook
       (cantor.test.containmentPublicationFailAt phase) helper root token (root ++ "/cleanup") owner true
   Either.isLeft attempt
     && not (FilePath.exists (FilePath staging))
@@ -28,16 +28,16 @@ cantor.test.containmentPublicationFailureCleans helper root token owner phase =
 
 cantor.tests.macosContainmentPublication : '{IO, Exception} [Result]
 cantor.tests.macosContainmentPublication = do
-  if not (cantor.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
+  if not (cantor.internal.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
   else
     cantor.test.withStore cases store ->
-      storeRoot = cantor.Store.root store
-      worker = cantor.fn.workerExecutable()
-      helper = (cantor.containment.executable worker)()
-      owner = cantor.containment.selfIdentity helper
+      storeRoot = cantor.internal.Store.root store
+      worker = cantor.internal.fn.workerExecutable()
+      helper = (cantor.internal.containment.executable worker)()
+      owner = cantor.internal.containment.selfIdentity helper
       deadline = Duration.countMicrosecondsInt (Clock.monotonic()) Int.+ +300000000
 
-      raceRoot = cantor.containment.root (storeRoot ++ "/publication-race")
+      raceRoot = cantor.internal.containment.root (storeRoot ++ "/publication-race")
       raceToken = "10000000000000000000000000000001"
       raceCleanup = storeRoot ++ "/sandbox/publication-race"
       raceStaging = raceRoot ++ "/preparing/" ++ raceToken
@@ -53,18 +53,18 @@ cantor.tests.macosContainmentPublication = do
         else ()
       _ = IO.concurrent.fork do
         result = catch do
-          cantor.containment.publishRegistrationWithHook pauseBeforePublish helper raceRoot raceToken raceCleanup owner true
+          cantor.internal.containment.publishRegistrationWithHook pauseBeforePublish helper raceRoot raceToken raceCleanup owner true
         Promise.write_ finished result
       Promise.read enteredPublish
       stagedIdentityMatches =
-        cantor.test.containmentPublicationIdentityMatches owner (cantor.containment.readIdentity (raceStaging ++ "/worker"))
+        cantor.test.containmentPublicationIdentityMatches owner (cantor.internal.containment.readIdentity (raceStaging ++ "/worker"))
       completelyStaged =
-        Optional.getOrElse "" (cantor.containment.readChecked (raceStaging ++ "/label")) == expectedRaceLabel
-          && Optional.getOrElse "" (cantor.containment.readChecked (raceStaging ++ "/cleanup")) == raceCleanup
+        Optional.getOrElse "" (cantor.internal.containment.readChecked (raceStaging ++ "/label")) == expectedRaceLabel
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (raceStaging ++ "/cleanup")) == raceCleanup
           && stagedIdentityMatches
           && FilePath.exists (FilePath (raceStaging ++ "/environment"))
       absentBeforeRecovery = not (FilePath.exists (FilePath raceDirectory))
-      _ = cantor.containment.recoverOnce raceRoot worker raceDirectory
+      _ = cantor.internal.containment.recoverOnce raceRoot worker raceDirectory
       invisibleToRecovery =
         absentBeforeRecovery
           && not (FilePath.exists (FilePath raceDirectory))
@@ -75,9 +75,9 @@ cantor.tests.macosContainmentPublication = do
         publishedLabel == expectedRaceLabel
           && publishedDirectory == raceDirectory
           && publishedOutput == (raceRoot ++ "/output/" ++ raceToken)
-          && Optional.getOrElse "" (cantor.containment.readChecked (publishedDirectory ++ "/label")) == expectedRaceLabel
-          && Optional.getOrElse "" (cantor.containment.readChecked (publishedDirectory ++ "/cleanup")) == raceCleanup
-          && cantor.test.containmentPublicationIdentityMatches owner (cantor.containment.readIdentity (publishedDirectory ++ "/worker"))
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (publishedDirectory ++ "/label")) == expectedRaceLabel
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (publishedDirectory ++ "/cleanup")) == raceCleanup
+          && cantor.test.containmentPublicationIdentityMatches owner (cantor.internal.containment.readIdentity (publishedDirectory ++ "/worker"))
           && FilePath.exists (FilePath (publishedDirectory ++ "/environment"))
           && not (FilePath.exists (FilePath raceStaging))
       immediatelyComplete = match published with
@@ -85,14 +85,14 @@ cantor.tests.macosContainmentPublication = do
         Left _ -> false
       retainedByRecovery = match published with
         Right (_, publishedDirectory, _) ->
-          _ = cantor.containment.recoverOnce raceRoot worker publishedDirectory
+          _ = cantor.internal.containment.recoverOnce raceRoot worker publishedDirectory
           FilePath.exists (FilePath publishedDirectory)
         Left _ -> false
       _ = match published with
-        Right (_, publishedDirectory, _) -> cantor.containment.discardRegistration publishedDirectory
+        Right (_, publishedDirectory, _) -> cantor.internal.containment.discardRegistration publishedDirectory
         Left _ -> ()
 
-      collisionRoot = cantor.containment.root (storeRoot ++ "/publication-rename-collision")
+      collisionRoot = cantor.internal.containment.root (storeRoot ++ "/publication-rename-collision")
       collisionToken = "20000000000000000000000000000002"
       collisionStaging = collisionRoot ++ "/preparing/" ++ collisionToken
       collisionDirectory = collisionRoot ++ "/jobs/" ++ collisionToken
@@ -100,16 +100,16 @@ cantor.tests.macosContainmentPublication = do
       collisionRecords = ["ready", "exit", "failure", "recovery-required", "environment"]
       createCollision phase =
         if phase == "publish" then
-          cantor.fs.mkdirp collisionDirectory
+          cantor.internal.fs.mkdirp collisionDirectory
           _ = List.map (name ->
             FilePath.writeFileUtf8 (FilePath (collisionDirectory ++ "/" ++ name)) ("stale-" ++ name ++ "\n")) collisionRecords
           ()
         else ()
       collisionAttempt = catch do
-        cantor.containment.publishRegistrationWithHook createCollision helper collisionRoot collisionToken
+        cantor.internal.containment.publishRegistrationWithHook createCollision helper collisionRoot collisionToken
           (storeRoot ++ "/sandbox/rename-collision") owner true
       collisionRecordsPreserved = List.all (name ->
-        Optional.getOrElse "" (cantor.containment.readChecked (collisionDirectory ++ "/" ++ name)) == ("stale-" ++ name)) collisionRecords
+        Optional.getOrElse "" (cantor.internal.containment.readChecked (collisionDirectory ++ "/" ++ name)) == ("stale-" ++ name)) collisionRecords
       exclusiveCollisionSafe =
         Either.isLeft collisionAttempt
           && collisionRecordsPreserved
@@ -117,59 +117,59 @@ cantor.tests.macosContainmentPublication = do
           && not (FilePath.exists (FilePath collisionOutput))
           && not (FilePath.exists (FilePath (collisionDirectory ++ "/" ++ collisionToken)))
 
-      outputRoot = cantor.containment.root (storeRoot ++ "/publication-output-collision")
+      outputRoot = cantor.internal.containment.root (storeRoot ++ "/publication-output-collision")
       outputToken = "30000000000000000000000000000003"
       outputStaging = outputRoot ++ "/preparing/" ++ outputToken
       outputDirectory = outputRoot ++ "/output/" ++ outputToken
-      cantor.fs.mkdirp outputDirectory
+      cantor.internal.fs.mkdirp outputDirectory
       FilePath.writeFileUtf8 (FilePath (outputDirectory ++ "/sentinel")) "foreign-output\n"
       outputAttempt = catch do
-        cantor.containment.publishRegistration helper outputRoot outputToken (storeRoot ++ "/sandbox/output-collision") owner true
+        cantor.internal.containment.publishRegistration helper outputRoot outputToken (storeRoot ++ "/sandbox/output-collision") owner true
       outputCollisionSafe =
         Either.isLeft outputAttempt
-          && Optional.getOrElse "" (cantor.containment.readChecked (outputDirectory ++ "/sentinel")) == "foreign-output"
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (outputDirectory ++ "/sentinel")) == "foreign-output"
           && not (FilePath.exists (FilePath outputStaging))
           && not (FilePath.exists (FilePath (outputRoot ++ "/jobs/" ++ outputToken)))
 
-      stagingRoot = cantor.containment.root (storeRoot ++ "/publication-staging-collision")
+      stagingRoot = cantor.internal.containment.root (storeRoot ++ "/publication-staging-collision")
       stagingToken = "40000000000000000000000000000004"
       stagingDirectory = stagingRoot ++ "/preparing/" ++ stagingToken
-      cantor.fs.mkdirp stagingDirectory
+      cantor.internal.fs.mkdirp stagingDirectory
       FilePath.writeFileUtf8 (FilePath (stagingDirectory ++ "/sentinel")) "foreign-staging\n"
       stagingAttempt = catch do
-        cantor.containment.publishRegistration helper stagingRoot stagingToken (storeRoot ++ "/sandbox/staging-collision") owner true
+        cantor.internal.containment.publishRegistration helper stagingRoot stagingToken (storeRoot ++ "/sandbox/staging-collision") owner true
       stagingCollisionSafe =
         Either.isLeft stagingAttempt
-          && Optional.getOrElse "" (cantor.containment.readChecked (stagingDirectory ++ "/sentinel")) == "foreign-staging"
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (stagingDirectory ++ "/sentinel")) == "foreign-staging"
           && not (FilePath.exists (FilePath (stagingRoot ++ "/output/" ++ stagingToken)))
           && not (FilePath.exists (FilePath (stagingRoot ++ "/jobs/" ++ stagingToken)))
 
       submissionStoreRoot = storeRoot ++ "/submission-collision"
-      submissionRoot = cantor.containment.root submissionStoreRoot
+      submissionRoot = cantor.internal.containment.root submissionStoreRoot
       submissionToken = "50000000000000000000000000000005"
       submissionDirectory = submissionRoot ++ "/jobs/" ++ submissionToken
       submissionOutput = submissionRoot ++ "/output/" ++ submissionToken
-      cantor.fs.mkdirp submissionDirectory
-      cantor.fs.mkdirp submissionOutput
+      cantor.internal.fs.mkdirp submissionDirectory
+      cantor.internal.fs.mkdirp submissionOutput
       staleSubmissionRecords = ["ready", "exit", "failure", "recovery-required", "environment"]
       _ = List.map (name ->
         FilePath.writeFileUtf8 (FilePath (submissionDirectory ++ "/" ++ name)) ("submission-stale-" ++ name ++ "\n")) staleSubmissionRecords
       FilePath.writeFileUtf8 (FilePath (submissionOutput ++ "/sentinel")) "foreign-submission-output\n"
-      submissionAttempt = (cantor.containment.submitWithRegistrationHook submissionToken (_ -> ()) submissionStoreRoot worker owner
+      submissionAttempt = (cantor.internal.containment.submitWithRegistrationHook submissionToken (_ -> ()) submissionStoreRoot worker owner
         "/" (submissionStoreRoot ++ "/sandbox/rejected") true [] deadline (Promise.new()))
       submissionRejected = match submissionAttempt with
-        Left (cantor.containment.SubmissionError.BeforeLaunch _) -> true
+        Left (cantor.internal.containment.SubmissionError.BeforeLaunch _) -> true
         _ -> false
       submissionRecordsPreserved = List.all (name ->
-        Optional.getOrElse "" (cantor.containment.readChecked (submissionDirectory ++ "/" ++ name)) == ("submission-stale-" ++ name)) staleSubmissionRecords
+        Optional.getOrElse "" (cantor.internal.containment.readChecked (submissionDirectory ++ "/" ++ name)) == ("submission-stale-" ++ name)) staleSubmissionRecords
       submissionCollisionSafe =
         submissionRejected
           && submissionRecordsPreserved
-          && Optional.getOrElse "" (cantor.containment.readChecked (submissionOutput ++ "/sentinel")) == "foreign-submission-output"
+          && Optional.getOrElse "" (cantor.internal.containment.readChecked (submissionOutput ++ "/sentinel")) == "foreign-submission-output"
           && not (FilePath.exists (FilePath (submissionRoot ++ "/preparing/" ++ submissionToken)))
           && not (FilePath.exists (FilePath (submissionDirectory ++ "/" ++ submissionToken)))
 
-      failureRoot = cantor.containment.root (storeRoot ++ "/publication-failures")
+      failureRoot = cantor.internal.containment.root (storeRoot ++ "/publication-failures")
       recordLabelClean = (cantor.test.containmentPublicationFailureCleans helper failureRoot
         "60000000000000000000000000000001" owner "record.label")
       recordCleanupClean = (cantor.test.containmentPublicationFailureCleans helper failureRoot

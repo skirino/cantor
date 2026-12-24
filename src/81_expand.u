@@ -9,107 +9,107 @@ use lib.base
 -- added targets are checked like any other (packages, dependencies, cycles are checked when the
 -- closure of the roots is computed). They cannot carry expansion points.
 
-cantor.expansion.maxInputBytes : Nat
-cantor.expansion.maxInputBytes = 100 * 1024 * 1024
+cantor.internal.expansion.maxInputBytes : Nat
+cantor.internal.expansion.maxInputBytes = 100 * 1024 * 1024
 
-cantor.expansion.input : cantor.Store -> Map Text (Map Text cantor.ResolvedArtifact) -> cantor.Expansion ->{IO, Exception} Text
-cantor.expansion.input store outputs expansion =
-  anchor = cantor.label.text (cantor.Expansion.anchor expansion)
+cantor.internal.expansion.input : cantor.internal.Store -> Map Text (Map Text cantor.internal.ResolvedArtifact) -> cantor.Expansion ->{IO, Exception} Text
+cantor.internal.expansion.input store outputs expansion =
+  anchor = cantor.internal.label.text (cantor.Expansion.anchor expansion)
   path = cantor.Expansion.path expansion
   where_ = "expansion of " ++ anchor ++ " (" ++ path ++ ")"
   selected = match Map.get anchor outputs with
-    None -> cantor.failUser (where_ ++ ": the anchor was not built")
+    None -> cantor.internal.failUser (where_ ++ ": the anchor was not built")
     Some m -> match Map.get path m with
-      None -> cantor.failUser (where_ ++ ": the anchor has no declared output " ++ path)
+      None -> cantor.internal.failUser (where_ ++ ": the anchor has no declared output " ++ path)
       Some artifact -> artifact
-  digest = cantor.ResolvedArtifact.digest selected
-  if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form selected) then cantor.failUser (where_ ++ ": the output is a directory, not a file")
-  else match cantor.cas.get store digest with
+  digest = cantor.internal.ResolvedArtifact.digest selected
+  if cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form selected) then cantor.internal.failUser (where_ ++ ": the output is a directory, not a file")
+  else match cantor.internal.cas.get store digest with
     None -> cantor.fail (where_ ++ ": the output is not in the store")
     Some bytes ->
-      if Bytes.size bytes > cantor.expansion.maxInputBytes then cantor.failUser (where_ ++ ": the input is larger than 100 MB")
+      if Bytes.size bytes > cantor.internal.expansion.maxInputBytes then cantor.internal.failUser (where_ ++ ": the input is larger than 100 MB")
       else match catch do Text.fromUtf8 bytes with
         Right t -> t
-        Left _ -> cantor.failUser (where_ ++ ": the input is not valid UTF-8")
+        Left _ -> cantor.internal.failUser (where_ ++ ": the input is not valid UTF-8")
 
 -- Adds the targets of every expansion to `targets`. The anchors are built first (fail-fast);
 -- `progress` reports them. Returns the extended graph and the labels the build of the anchors
 -- reported, so that the main build does not report them again.
-cantor.engine.expandWithEarly :
-  cantor.engine.Config
-  -> (cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult)
+cantor.internal.engine.expandWithEarly :
+  cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
-  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
-cantor.engine.expandWithEarly config run targets expansions progress =
-  store = cantor.engine.Config.store config
+cantor.internal.engine.expandWithEarly config run targets expansions progress =
+  store = cantor.internal.engine.Config.store config
   anchors = List.map cantor.Expansion.anchor expansions
-  report = cantor.engine.buildWithEarly config run targets false progress anchors
+  report = cantor.internal.engine.buildWithEarly config run targets false progress anchors
   (statuses, outputs) = match report with
-    cantor.engine.Report.Report s o _ -> (s, o)
+    cantor.internal.engine.Report.Report s o _ -> (s, o)
   addAll acc expansion =
     anchorLabel = cantor.Expansion.anchor expansion
-    where_ = "expansion of " ++ cantor.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
-    input = cantor.expansion.input store outputs expansion
+    where_ = "expansion of " ++ cantor.internal.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
+    input = cantor.internal.expansion.input store outputs expansion
     added = match catch do cantor.Expansion.expand expansion input with
       Right ts -> ts
-      Left f -> cantor.failUser (where_ ++ ": " ++ cantor.failureText f)
+      Left f -> cantor.internal.failUser (where_ ++ ": " ++ cantor.internal.failureText f)
     addOne m t =
-      label = cantor.target.label t
-      key = cantor.label.text label
-      if cantor.label.package label != cantor.label.package anchorLabel then
-        cantor.failUser (where_ ++ ": added target " ++ key ++ " is not in the package of the anchor")
-      else if Map.contains key m then cantor.failUser (where_ ++ ": added target " ++ key ++ " already exists")
+      label = cantor.internal.target.label t
+      key = cantor.internal.label.text label
+      if cantor.internal.label.package label != cantor.internal.label.package anchorLabel then
+        cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " is not in the package of the anchor")
+      else if Map.contains key m then cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " already exists")
       else Map.insert key t m
     List.foldLeft addOne acc added
   merged = List.foldLeft addAll targets expansions
   -- Additions become visible only as one fully validated package-local batch. Unrelated packages and
   -- their repository trees are not evaluated merely because they are present in the outer target map.
-  addedTargets = List.filter (t -> not (Map.contains (cantor.label.text (cantor.target.label t)) targets)) (Map.values merged)
-  scope = cantor.query.validationScope merged addedTargets
-  cantor.query.validateRepoScope (cantor.engine.Config.repo config) scope
-  (merged, List.map (cases (l, _) -> cantor.label.text l) statuses)
+  addedTargets = List.filter (t -> not (Map.contains (cantor.internal.label.text (cantor.internal.target.label t)) targets)) (Map.values merged)
+  scope = cantor.internal.query.validationScope merged addedTargets
+  cantor.internal.query.validateRepoScope (cantor.internal.engine.Config.repo config) scope
+  (merged, List.map (cases (l, _) -> cantor.internal.label.text l) statuses)
 
 -- Builds the closure of the roots. If a root is not defined, the expansions are evaluated first.
-cantor.engine.buildExpandingWithEarly :
-  cantor.engine.Config
-  -> (cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult)
+cantor.internal.engine.buildExpandingWithEarly :
+  cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
   -> Boolean
-  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   -> [cantor.Label]
-  ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
-cantor.engine.buildExpandingWithEarly config run targets expansions keepGoing progress roots =
-  allDefined = List.all (l -> Map.contains (cantor.label.text l) targets) roots
+  ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
+cantor.internal.engine.buildExpandingWithEarly config run targets expansions keepGoing progress roots =
+  allDefined = List.all (l -> Map.contains (cantor.internal.label.text l) targets) roots
   if allDefined || List.isEmpty expansions then
-    (cantor.engine.buildWithEarly config run targets keepGoing progress roots, targets)
+    (cantor.internal.engine.buildWithEarly config run targets keepGoing progress roots, targets)
   else
-    (merged, reported) = cantor.engine.expandWithEarly config run targets expansions progress
-    quiet l s = if List.contains (cantor.label.text l) reported then () else progress l s
-    (cantor.engine.buildWithEarly config run merged keepGoing quiet roots, merged)
+    (merged, reported) = cantor.internal.engine.expandWithEarly config run targets expansions progress
+    quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
+    (cantor.internal.engine.buildWithEarly config run merged keepGoing quiet roots, merged)
 
-cantor.engine.expand :
-  cantor.engine.Config
-  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+cantor.internal.engine.expand :
+  cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
-  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
-cantor.engine.expand config run targets expansions progress =
+cantor.internal.engine.expand config run targets expansions progress =
   runFinal action _publish = run action
-  cantor.engine.expandWithEarly config runFinal targets expansions progress
+  cantor.internal.engine.expandWithEarly config runFinal targets expansions progress
 
-cantor.engine.buildExpanding :
-  cantor.engine.Config
-  -> (cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult)
+cantor.internal.engine.buildExpanding :
+  cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec
   -> [cantor.Expansion]
   -> Boolean
-  -> (cantor.Label -> cantor.engine.Status ->{IO, Exception} ())
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   -> [cantor.Label]
-  ->{IO, Exception} (cantor.engine.Report, Map Text cantor.TargetSpec)
-cantor.engine.buildExpanding config run targets expansions keepGoing progress roots =
+  ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
+cantor.internal.engine.buildExpanding config run targets expansions keepGoing progress roots =
   runFinal action _publish = run action
-  cantor.engine.buildExpandingWithEarly config runFinal targets expansions keepGoing progress roots
+  cantor.internal.engine.buildExpandingWithEarly config runFinal targets expansions keepGoing progress roots

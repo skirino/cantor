@@ -5,41 +5,41 @@ use cantor.test
 cantor.tests.broker : '{IO, Exception} [Result]
 cantor.tests.broker = do
   withStore cases store ->
-    state = cantor.broker.State.new()
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    state = cantor.internal.broker.State.new()
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 1 listening
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 1 listening
     startWorker platform =
       _ = IO.concurrent.fork do
-        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        _ = catch do cantor.internal.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
     startWorker cantor.platform
     startWorker cantor.platform
-    workersReady = cantor.pool.awaitWorkers "127.0.0.1" port "" cantor.platform 2
-    client = cantor.broker.Client.connect "127.0.0.1" port
+    workersReady = cantor.internal.pool.awaitWorkers "127.0.0.1" port "" cantor.platform 2
+    client = cantor.internal.broker.Client.connect "127.0.0.1" port
     actionOn platform argv inputs outputs =
-      cantor.ResolvedAction.ResolvedAction argv inputs (cantor.test.fileOutputs outputs) [] platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot inputs)
+      cantor.internal.ResolvedAction.ResolvedAction argv inputs (cantor.test.fileOutputs outputs) [] platform false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
     action = actionOn cantor.platform
-    inD = cantor.cas.put store (Text.toUtf8 "via the broker")
-    copied = cantor.broker.Client.run client store (action ["/bin/cp", "in", "out"] [("in", cantor.test.artifact inD)] ["out"])
+    inD = cantor.internal.cas.put store (Text.toUtf8 "via the broker")
+    copied = cantor.internal.broker.Client.run client store (action ["/bin/cp", "in", "out"] [("in", cantor.test.artifact inD)] ["out"])
     copiedOk = match copied with
-      cantor.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.Digest.toHex (cantor.ResolvedArtifact.digest d) == cantor.Digest.toHex inD
+      cantor.internal.ActionResult.ActionResult 0 [("out", d)] _ _ -> cantor.internal.Digest.toHex (cantor.internal.ResolvedArtifact.digest d) == cantor.internal.Digest.toHex inD
       _ -> false
-    failed = cantor.broker.Client.run client store (action ["/bin/sh", "-c", "exit 3"] [] [])
+    failed = cantor.internal.broker.Client.run client store (action ["/bin/sh", "-c", "exit 3"] [] [])
     failedOk = exitOf failed == 3
     -- two 2-second actions: with two workers they overlap in time
     timed = action ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'; sleep 0.5; /usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'"] [] []
     runTimed =
       promise = Promise.new()
       _ = IO.concurrent.fork do
-        r = catch do cantor.broker.Client.run client store timed
+        r = catch do cantor.internal.broker.Client.run client store timed
         Promise.write_ promise r
       promise
     pa = runTimed
     pb = runTimed
     span p = match Promise.read p with
-      Right (cantor.ActionResult.ActionResult 0 _ out _) ->
+      Right (cantor.internal.ActionResult.ActionResult 0 _ out _) ->
         nums = List.filterMap Nat.fromText (Text.split ?\n (textOf store out))
         match nums with
           [s, e] -> Some (s, e)
@@ -49,21 +49,21 @@ cantor.tests.broker = do
       (Some (s1, e1), Some (s2, e2)) -> Nat.max s1 s2 < Nat.min e1 e2
       _ -> false
     -- no worker for the platform: the job fails after the wait time
-    noWorker = catch do cantor.broker.Client.run client store (actionOn "linux-x86_64" ["/usr/bin/true"] [] [])
+    noWorker = catch do cantor.internal.broker.Client.run client store (actionOn "linux-x86_64" ["/usr/bin/true"] [] [])
     noWorkerOk = match noWorker with
-      Left f -> Text.contains "no worker is registered for platform linux-x86_64" (cantor.failureText f)
+      Left f -> Text.contains "no worker is registered for platform linux-x86_64" (cantor.internal.failureText f)
       Right _ -> false
     -- a worker is matched on platform and base environment together
     startWorker "plat+envA"
-    sameEnv = catch do cantor.broker.Client.run client store (actionOn "plat+envA" ["/usr/bin/true"] [] [])
-    backToHost = catch do cantor.broker.Client.run client store (action ["/usr/bin/true"] [] [])
-    otherEnv = catch do cantor.broker.Client.run client store (actionOn "plat+envB" ["/usr/bin/true"] [] [])
+    sameEnv = catch do cantor.internal.broker.Client.run client store (actionOn "plat+envA" ["/usr/bin/true"] [] [])
+    backToHost = catch do cantor.internal.broker.Client.run client store (action ["/usr/bin/true"] [] [])
+    otherEnv = catch do cantor.internal.broker.Client.run client store (actionOn "plat+envB" ["/usr/bin/true"] [] [])
     otherEnvOk = match otherEnv with
-      Left f -> Text.contains "no worker is registered for platform plat+envB" (cantor.failureText f)
+      Left f -> Text.contains "no worker is registered for platform plat+envB" (cantor.internal.failureText f)
       Right _ -> false
-    wrongVersion = catch do cantor.worker.connectLoopAs store "127.0.0.1" port "plat+envC" 999
+    wrongVersion = catch do cantor.internal.worker.connectLoopAs store "127.0.0.1" port "plat+envC" 999
     rejectedOk = match wrongVersion with
-      Left f -> Text.contains "rejected this worker" (cantor.failureText f) && Text.contains "protocol version 999" (cantor.failureText f)
+      Left f -> Text.contains "rejected this worker" (cantor.internal.failureText f) && Text.contains "protocol version 999" (cantor.internal.failureText f)
       Right _ -> false
     [ check "the readiness client observes registered workers" workersReady
     , check "an Action runs through the broker on a worker" copiedOk
@@ -81,14 +81,14 @@ cantor.tests.broker = do
 cantor.tests.brokerFailures : '{IO, Exception} [Result]
 cantor.tests.brokerFailures = do
   withStore cases store ->
-    state = cantor.broker.State.new()
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    state = cantor.internal.broker.State.new()
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 2 listening
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 2 listening
     pause ms = IO.concurrent.sleepMicroseconds (ms * 1000)
     goodWorker platform =
       _ = IO.concurrent.fork do
-        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        _ = catch do cantor.internal.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
     -- connects, takes one job (and tells so through `taken`), then crashes (closes) or hangs (answers nothing)
@@ -96,8 +96,8 @@ cantor.tests.brokerFailures = do
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
-          _ = cantor.net.readFrame socket
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
+          _ = cantor.internal.net.readFrame socket
           Promise.write_ taken ()
           if hang then pause 20000 else ()
           Socket.close socket
@@ -112,37 +112,37 @@ cantor.tests.brokerFailures = do
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
-          emptyD = cantor.cas.put store Bytes.empty
-          answer = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [] emptyD emptyD))
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
+          emptyD = cantor.internal.cas.put store Bytes.empty
+          answer = cantor.internal.wire.encodeResponse (Right (cantor.internal.ActionResult.ActionResult 0 [] emptyD emptyD))
           serve = do
-            match cantor.net.readFrame socket with
+            match cantor.internal.net.readFrame socket with
               Some m ->
-                (_, r0) = cantor.codec.readText m
-                (id, _) = cantor.codec.readNat r0
+                (_, r0) = cantor.internal.codec.readText m
+                (id, _) = cantor.internal.codec.readNat r0
                 STM.atomically do TVar.modify served (n -> n + 1)
-                cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+                cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id answer)
                 serve()
               None -> ()
           serve()
         ()
       ()
-    action argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
+    action argv = cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
     submit platform lease argv =
       p = Promise.new()
       attempt = do
-        client = cantor.broker.Client.connect "127.0.0.1" port
-        ref = cantor.cas.put store (cantor.codec.encodeResolved (action argv))
-        cantor.broker.Client.call client platform lease (cantor.wire.encodeRequest ref)
+        client = cantor.internal.broker.Client.connect "127.0.0.1" port
+        ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action argv))
+        cantor.internal.broker.Client.call client platform lease (cantor.internal.wire.encodeRequest ref)
       _ = IO.concurrent.fork do Promise.write_ p (catch attempt)
       p
     okResult = cases
-      Right response -> match cantor.wire.decodeResponse response with
-        Right (cantor.ActionResult.ActionResult 0 _ _ _) -> true
+      Right response -> match cantor.internal.wire.decodeResponse response with
+        Right (cantor.internal.ActionResult.ActionResult 0 _ _ _) -> true
         _ -> false
       _ -> false
     failureText = cases
-      Right response -> match cantor.wire.decodeResponse response with
+      Right response -> match cantor.internal.wire.decodeResponse response with
         Left msg -> msg
         Right _ -> ""
       _ -> ""
@@ -183,8 +183,8 @@ cantor.tests.brokerFailures = do
     goodWorker "fail+e"
     failing = submit "fail+e" 30 ["/bin/sh", "-c", "exit 4"]
     failedAsResult = match Promise.read failing with
-      Right response -> match cantor.wire.decodeResponse response with
-        Right (cantor.ActionResult.ActionResult 4 _ _ _) -> true
+      Right response -> match cantor.internal.wire.decodeResponse response with
+        Right (cantor.internal.ActionResult.ActionResult 4 _ _ _) -> true
         _ -> false
       _ -> false
 
@@ -192,22 +192,22 @@ cantor.tests.brokerFailures = do
     goodWorker "miss+e"
     missing = Promise.new()
     askMissing = do
-      client = cantor.broker.Client.connect "127.0.0.1" port
-      absent = cantor.Digest.ofBytes (Text.toUtf8 "no such action object")
-      cantor.broker.Client.call client "miss+e" 30 (cantor.wire.encodeRequest absent)
+      client = cantor.internal.broker.Client.connect "127.0.0.1" port
+      absent = cantor.internal.Digest.ofBytes (Text.toUtf8 "no such action object")
+      cantor.internal.broker.Client.call client "miss+e" 30 (cantor.internal.wire.encodeRequest absent)
     _ = IO.concurrent.fork do Promise.write_ missing (catch askMissing)
     missingText = failureText (Promise.read missing)
 
     -- 6. the connection closes while a command runs: the worker kills it and returns
-    (fakeListening, fakePort) = cantor.broker.listen "127.0.0.1" "0"
+    (fakeListening, fakePort) = cantor.internal.broker.listen "127.0.0.1" "0"
     workerDone = Promise.new()
     _ = IO.concurrent.fork do
-      _ = catch do cantor.worker.connectLoop store "127.0.0.1" (Nat.toText fakePort) "cancel+e"
+      _ = catch do cantor.internal.worker.connectLoop store "127.0.0.1" (Nat.toText fakePort) "cancel+e"
       Promise.write_ workerDone ()
     fakeSocket = Socket.accept fakeListening
-    _ = cantor.net.readFrame fakeSocket
-    ref = cantor.cas.put store (cantor.codec.encodeResolved (action ["/bin/sleep", "20"]))
-    cantor.net.writeFrame fakeSocket (cantor.broker.run 1 (cantor.wire.encodeRequest ref))
+    _ = cantor.internal.net.readFrame fakeSocket
+    ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action ["/bin/sleep", "20"]))
+    cantor.internal.net.writeFrame fakeSocket (cantor.internal.broker.run 1 (cantor.internal.wire.encodeRequest ref))
     pause 1000
     Socket.close fakeSocket
     waitDone n = if n == 0 then false else
@@ -222,15 +222,15 @@ cantor.tests.brokerFailures = do
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
-          msg = cantor.net.readFrame socket
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
+          msg = cantor.internal.net.readFrame socket
           match msg with
             Some m ->
-              (_, r0) = cantor.codec.readText m
-              (id, r1) = cantor.codec.readNat r0
-              (request, _) = cantor.codec.readBytes r1
-              answer = cantor.worker.serve store request
-              cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+              (_, r0) = cantor.internal.codec.readText m
+              (id, r1) = cantor.internal.codec.readNat r0
+              (request, _) = cantor.internal.codec.readBytes r1
+              answer = cantor.internal.worker.serve store request
+              cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id answer)
               pause 300
               Socket.close socket
             None -> ()
@@ -251,12 +251,12 @@ cantor.tests.brokerFailures = do
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
-          match cantor.net.readFrame socket with
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
+          match cantor.internal.net.readFrame socket with
             Some m ->
-              (_, r0) = cantor.codec.readText m
-              (id, _) = cantor.codec.readNat r0
-              cantor.net.writeFrame socket (cantor.canon.text "done" Bytes.++ cantor.canon.nat id)
+              (_, r0) = cantor.internal.codec.readText m
+              (id, _) = cantor.internal.codec.readNat r0
+              cantor.internal.net.writeFrame socket (cantor.internal.canon.text "done" Bytes.++ cantor.internal.canon.nat id)
               Promise.write_ taken ()
               pause 20000
             None -> ()
@@ -278,7 +278,7 @@ cantor.tests.brokerFailures = do
     pause 300
     exhausted = submit "malonly+e" 30 ["/usr/bin/true"]
     exhaustedText = failureText (Promise.read exhausted)
-    nothingInFlight = Map.size (TVar.readIO (cantor.broker.State.running state)) == 0
+    nothingInFlight = Map.size (TVar.readIO (cantor.internal.broker.State.running state)) == 0
 
     -- 9. the client of a running job goes away, then its worker is lost (the lease runs out): the job is finished,
     --    it is not queued again and no other worker runs it
@@ -286,10 +286,10 @@ cantor.tests.brokerFailures = do
     badWorkerNotify "orphan+e" true orphanTaken
     pause 300
     orphanClient = Socket.client (HostName "127.0.0.1") (Port port)
-    cantor.net.writeFrame orphanClient cantor.broker.helloClient
-    _ = cantor.net.readFrame orphanClient
-    orphanRef = cantor.cas.put store (cantor.codec.encodeResolved (action ["/usr/bin/true"]))
-    cantor.net.writeFrame orphanClient (cantor.broker.submit 0 "orphan+e" 2 (cantor.wire.encodeRequest orphanRef))
+    cantor.internal.net.writeFrame orphanClient cantor.internal.broker.helloClient
+    _ = cantor.internal.net.readFrame orphanClient
+    orphanRef = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action ["/usr/bin/true"]))
+    cantor.internal.net.writeFrame orphanClient (cantor.internal.broker.submit 0 "orphan+e" 2 (cantor.internal.wire.encodeRequest orphanRef))
     Promise.read orphanTaken
     Socket.close orphanClient
     orphanServed = TVar.newIO 0
@@ -297,8 +297,8 @@ cantor.tests.brokerFailures = do
     -- the lease (2 s) runs out and the broker loses the worker; the replacement must get nothing
     pause 4500
     orphanNotRun = TVar.readIO orphanServed == 0
-    orphanQueueEmpty = List.isEmpty (Optional.getOrElse [] (Map.get "orphan+e" (TVar.readIO (cantor.broker.State.jobs state))))
-    orphanNotRunning = Map.size (TVar.readIO (cantor.broker.State.running state)) == 0
+    orphanQueueEmpty = List.isEmpty (Optional.getOrElse [] (Map.get "orphan+e" (TVar.readIO (cantor.internal.broker.State.jobs state))))
+    orphanNotRunning = Map.size (TVar.readIO (cantor.internal.broker.State.running state)) == 0
 
     [ check "a job whose worker crashed is run again by another worker" crashedOk
     , check "a job whose worker hangs is run again when the lease runs out" hungOk
@@ -319,14 +319,14 @@ cantor.tests.brokerEarlyAdmission = do
   finished = TVar.newIO false
   expired = TVar.newIO false
   visible = TVar.newIO false
-  first = cantor.broker.admitEarly finished expired visible
-  later = cantor.broker.admitEarly finished expired visible
+  first = cantor.internal.broker.admitEarly finished expired visible
+  later = cantor.internal.broker.admitEarly finished expired visible
   STM.atomically do TVar.write expired true
-  afterExpiry = cantor.broker.admitEarly finished expired visible
+  afterExpiry = cantor.internal.broker.admitEarly finished expired visible
   STM.atomically do TVar.write finished true
-  afterFinish = cantor.broker.admitEarly finished expired visible
+  afterFinish = cantor.internal.broker.admitEarly finished expired visible
   otherVisible = TVar.newIO false
-  expiredBefore = cantor.broker.admitEarly (TVar.newIO false) (TVar.newIO true) otherVisible
+  expiredBefore = cantor.internal.broker.admitEarly (TVar.newIO false) (TVar.newIO true) otherVisible
   [ check "early events remain ordered and deliverable before the terminal result or lease expiry"
       (first && later && TVar.readIO visible)
   , check "lease expiry and final completion both reject subsequent buffered early frames"
@@ -338,31 +338,31 @@ cantor.tests.brokerEarlyAdmission = do
 cantor.tests.brokerEarly : '{IO, Exception} [Result]
 cantor.tests.brokerEarly = do
   withStore cases store ->
-    state = cantor.broker.State.new()
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    state = cantor.internal.broker.State.new()
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 30 listening
-    client = cantor.broker.Client.connect "127.0.0.1" port
-    empty = cantor.cas.put store Bytes.empty
-    digest = cantor.cas.put store (Text.toUtf8 "early metadata")
-    result = cantor.ActionResult.ActionResult 0 [("a", cantor.test.artifact digest)] empty empty
-    answer = cantor.wire.encodeResponse (Right result)
-    earlyAction platform = cantor.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] (cantor.test.fileOutputs ["a"]) ["a"] [] platform false 30 cantor.actionProtocolVersion "" (cantor.ActionKey.inputRoot [])
-    event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "a" digest)
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 30 listening
+    client = cantor.internal.broker.Client.connect "127.0.0.1" port
+    empty = cantor.internal.cas.put store Bytes.empty
+    digest = cantor.internal.cas.put store (Text.toUtf8 "early metadata")
+    result = cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact digest)] empty empty
+    answer = cantor.internal.wire.encodeResponse (Right result)
+    earlyAction platform = cantor.internal.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] (cantor.test.fileOutputs ["a"]) ["a"] [] platform false 30 cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    event = cantor.internal.codec.encodeEarly (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "a" digest)
     receiveRun socket =
-      match cantor.net.readFrame socket with
+      match cantor.internal.net.readFrame socket with
         None -> cantor.fail "the worker did not receive a job"
         Some msg ->
-          (_, r0) = cantor.codec.readText msg
-          (id, r1) = cantor.codec.readNat r0
-          (request, _) = cantor.codec.readBytes r1
+          (_, r0) = cantor.internal.codec.readText msg
+          (id, r1) = cantor.internal.codec.readNat r0
+          (request, _) = cantor.internal.codec.readBytes r1
           (id, request)
     spawnWorker : Text -> (Socket -> Nat -> Bytes ->{IO, Exception} ()) ->{IO} ()
     spawnWorker platform behavior =
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
           (id, request) = receiveRun socket
           behavior socket id request
           Socket.close socket
@@ -370,19 +370,19 @@ cantor.tests.brokerEarly = do
       ()
     orderedPlatform = "ordered+e"
     orderedBehavior socket id _request =
-      earlyFrame = cantor.broker.done "early" id event
-      doneFrame = cantor.broker.done "done" id answer
-      cantor.net.writeFrame socket earlyFrame
-      cantor.net.writeFrame socket doneFrame
+      earlyFrame = cantor.internal.broker.done "early" id event
+      doneFrame = cantor.internal.broker.done "done" id answer
+      cantor.internal.net.writeFrame socket earlyFrame
+      cantor.internal.net.writeFrame socket doneFrame
     _ = spawnWorker orderedPlatform orderedBehavior
     orderedEvents = TVar.newIO ([] : [Text])
-    ordered = cantor.broker.Client.runWithEarly client store (earlyAction orderedPlatform) (cases
-      cantor.EarlyOutputPublication.EarlyOutputPublication path d ->
-        if cantor.Digest.toHex d == cantor.Digest.toHex digest then cantor.tvar.modify orderedEvents (xs -> xs :+ path)
+    ordered = cantor.internal.broker.Client.runWithEarly client store (earlyAction orderedPlatform) (cases
+      cantor.internal.EarlyOutputPublication.EarlyOutputPublication path d ->
+        if cantor.internal.Digest.toHex d == cantor.internal.Digest.toHex digest then cantor.internal.tvar.modify orderedEvents (xs -> xs :+ path)
         else cantor.fail "the broker changed the early digest")
     visibleAtFinal = TVar.readIO orderedEvents
     orderedOk = match ordered with
-      cantor.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.Digest.toHex (cantor.ResolvedArtifact.digest d) == cantor.Digest.toHex digest && Text.join "," visibleAtFinal == "a" && cantor.ArtifactForm.isRegularFile (cantor.ResolvedArtifact.form d)
+      cantor.internal.ActionResult.ActionResult 0 [("a", d)] _ _ -> cantor.internal.Digest.toHex (cantor.internal.ResolvedArtifact.digest d) == cantor.internal.Digest.toHex digest && Text.join "," visibleAtFinal == "a" && cantor.ArtifactForm.isRegularFile (cantor.internal.ResolvedArtifact.form d)
       _ -> false
 
     -- Before visibility, a lost worker is replaced and only the replacement returns a final result.
@@ -391,13 +391,13 @@ cantor.tests.brokerEarly = do
     beforeLost _socket _id _request = Promise.write_ beforeTaken ()
     _ = spawnWorker beforePlatform beforeLost
     beforeRun = Promise.new()
-    _ = IO.concurrent.fork do Promise.write_ beforeRun (catch do cantor.broker.Client.run client store (earlyAction beforePlatform))
+    _ = IO.concurrent.fork do Promise.write_ beforeRun (catch do cantor.internal.broker.Client.run client store (earlyAction beforePlatform))
     Promise.read beforeTaken
     beforeRuns = TVar.newIO 0
     beforeHealthy socket id _request =
-      doneFrame = cantor.broker.done "done" id answer
-      cantor.tvar.modify beforeRuns (n -> n + 1)
-      cantor.net.writeFrame socket doneFrame
+      doneFrame = cantor.internal.broker.done "done" id answer
+      cantor.internal.tvar.modify beforeRuns (n -> n + 1)
+      cantor.internal.net.writeFrame socket doneFrame
     _ = spawnWorker beforePlatform beforeHealthy
     beforeResult = Promise.read beforeRun
     beforeOk = Either.isRight beforeResult && TVar.readIO beforeRuns == 1
@@ -407,17 +407,17 @@ cantor.tests.brokerEarly = do
     truncatedPlatform = "truncated+e"
     truncatedSent = Promise.new()
     truncatedWorker socket _id _request =
-      Socket.send socket (cantor.canon.nat 1000 Bytes.++ Text.toUtf8 "partial")
+      Socket.send socket (cantor.internal.canon.nat 1000 Bytes.++ Text.toUtf8 "partial")
       Promise.write_ truncatedSent ()
     _ = spawnWorker truncatedPlatform truncatedWorker
     truncatedRun = Promise.new()
     _ = IO.concurrent.fork do Promise.write_ truncatedRun (catch do
-      cantor.broker.Client.runWithEarly client store (earlyAction truncatedPlatform) (_event -> ()))
+      cantor.internal.broker.Client.runWithEarly client store (earlyAction truncatedPlatform) (_event -> ()))
     Promise.read truncatedSent
     truncatedReplacementRuns = TVar.newIO 0
     truncatedHealthy socket id _request =
-      cantor.tvar.modify truncatedReplacementRuns (n -> n + 1)
-      cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+      cantor.internal.tvar.modify truncatedReplacementRuns (n -> n + 1)
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id answer)
     _ = spawnWorker truncatedPlatform truncatedHealthy
     truncatedResult = Promise.read truncatedRun
     truncatedOk = Either.isRight truncatedResult && TVar.readIO truncatedReplacementRuns == 1
@@ -426,24 +426,24 @@ cantor.tests.brokerEarly = do
     afterPlatform = "after+e"
     afterTaken = Promise.new()
     afterLost socket id _request =
-      earlyFrame = cantor.broker.done "early" id event
-      cantor.net.writeFrame socket earlyFrame
+      earlyFrame = cantor.internal.broker.done "early" id event
+      cantor.internal.net.writeFrame socket earlyFrame
       Promise.write_ afterTaken ()
     _ = spawnWorker afterPlatform afterLost
     afterEvents = TVar.newIO 0
     afterRun = Promise.new()
     _ = IO.concurrent.fork do Promise.write_ afterRun (catch do
-      cantor.broker.Client.runWithEarly client store (earlyAction afterPlatform) (_event -> cantor.tvar.modify afterEvents (n -> n + 1)))
+      cantor.internal.broker.Client.runWithEarly client store (earlyAction afterPlatform) (_event -> cantor.internal.tvar.modify afterEvents (n -> n + 1)))
     Promise.read afterTaken
     afterRuns = TVar.newIO 0
     afterHealthy socket id _request =
-      doneFrame = cantor.broker.done "done" id answer
-      cantor.tvar.modify afterRuns (n -> n + 1)
-      cantor.net.writeFrame socket doneFrame
+      doneFrame = cantor.internal.broker.done "done" id answer
+      cantor.internal.tvar.modify afterRuns (n -> n + 1)
+      cantor.internal.net.writeFrame socket doneFrame
     _ = spawnWorker afterPlatform afterHealthy
     afterResult = Promise.read afterRun
     afterOk = match afterResult with
-      Left failure -> Text.contains "after an early output became visible" (cantor.failureText failure) && TVar.readIO afterRuns == 0 && TVar.readIO afterEvents == 1
+      Left failure -> Text.contains "after an early output became visible" (cantor.internal.failureText failure) && TVar.readIO afterRuns == 0 && TVar.readIO afterEvents == 1
       Right _ -> false
     [ check "ordered early delivery precedes the final result without releasing the job" orderedOk
     , check "worker loss before an early event retains ordinary bounded retry" beforeOk
@@ -454,59 +454,59 @@ cantor.tests.brokerEarly = do
 cantor.tests.brokerEarlyOverlap : '{IO, Exception} [Result]
 cantor.tests.brokerEarlyOverlap = do
   withStore cases store ->
-    platform = cantor.platform.fullId "early-overlap" "test-base"
-    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off "early-overlap" "test-base"
+    platform = cantor.internal.platform.fullId "early-overlap" "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off "early-overlap" "test-base"
     pl = cantor.Label.Label "//broker:producer"
     cl = cantor.Label.Label "//broker:consumer"
     producerSpec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30
     consumerSpec = cantor.ActionSpec.ActionSpec ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] "early-overlap" false 30
     targets = Map.fromList [
-        (cantor.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerSpec [] None)
-      , (cantor.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerSpec [] None) ]
-    producerRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (cantor.engine.resolveFor config pl Map.empty producerSpec)))
-    earlyDigest = cantor.cas.put store (Text.toUtf8 "metadata")
-    dependentDigest = cantor.cas.put store (Text.toUtf8 "dependent")
-    empty = cantor.cas.put store Bytes.empty
+        (cantor.internal.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerSpec [] None)
+      , (cantor.internal.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerSpec [] None) ]
+    producerRequest = cantor.internal.wire.encodeRequest (cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (cantor.internal.engine.resolveFor config pl Map.empty producerSpec)))
+    earlyDigest = cantor.internal.cas.put store (Text.toUtf8 "metadata")
+    dependentDigest = cantor.internal.cas.put store (Text.toUtf8 "dependent")
+    empty = cantor.internal.cas.put store Bytes.empty
     releaseProducer = Promise.new()
     consumerStarted = Promise.new()
-    state = cantor.broker.State.new()
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    state = cantor.internal.broker.State.new()
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 30 listening
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 30 listening
     worker _ =
       _ = IO.concurrent.fork do
         _ = catch do
           socket = Socket.client (HostName "127.0.0.1") (Port port)
-          cantor.net.writeFrame socket (cantor.broker.helloWorker platform cantor.broker.protocolVersion)
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker platform cantor.internal.broker.protocolVersion)
           serve recurse =
-            match cantor.net.readFrame socket with
+            match cantor.internal.net.readFrame socket with
               None -> ()
               Some msg ->
-                (_, r0) = cantor.codec.readText msg
-                (id, r1) = cantor.codec.readNat r0
-                (request, _) = cantor.codec.readBytes r1
+                (_, r0) = cantor.internal.codec.readText msg
+                (id, r1) = cantor.internal.codec.readNat r0
+                (request, _) = cantor.internal.codec.readBytes r1
                 if request == producerRequest then
-                  event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "broker/a" earlyDigest)
-                  cantor.net.writeFrame socket (cantor.broker.done "early" id event)
+                  event = cantor.internal.codec.encodeEarly (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "broker/a" earlyDigest)
+                  cantor.internal.net.writeFrame socket (cantor.internal.broker.done "early" id event)
                   Promise.read releaseProducer
-                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("broker/a", cantor.test.artifact earlyDigest)] empty empty))
-                  cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+                  response = cantor.internal.wire.encodeResponse (Right (cantor.internal.ActionResult.ActionResult 0 [("broker/a", cantor.test.artifact earlyDigest)] empty empty))
+                  cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id response)
                 else
                   Promise.write_ consumerStarted ()
-                  response = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [("broker/out", cantor.test.artifact dependentDigest)] empty empty))
-                  cantor.net.writeFrame socket (cantor.broker.done "done" id response)
+                  response = cantor.internal.wire.encodeResponse (Right (cantor.internal.ActionResult.ActionResult 0 [("broker/out", cantor.test.artifact dependentDigest)] empty empty))
+                  cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id response)
                 serve()
           serve()
         ()
       ()
     worker()
     worker()
-    client = cantor.broker.Client.connect "127.0.0.1" port
+    client = cantor.internal.broker.Client.connect "127.0.0.1" port
     built = Promise.new()
     progress = TVar.newIO []
     _ = IO.concurrent.fork do Promise.write_ built (catch do
-      engine.buildWithEarly config (cantor.broker.Client.runWithEarly client store) targets true
-        (label _status -> cantor.tvar.modify progress (xs -> xs :+ cantor.label.text label)) [cl])
+      engine.buildWithEarly config (cantor.internal.broker.Client.runWithEarly client store) targets true
+        (label _status -> cantor.internal.tvar.modify progress (xs -> xs :+ cantor.internal.label.text label)) [cl])
     Promise.read consumerStarted
     overlapOk = List.isEmpty (TVar.readIO progress)
     Promise.write_ releaseProducer ()
@@ -515,7 +515,7 @@ cantor.tests.brokerEarlyOverlap = do
       Right r -> r
     finalOk = match report with
       engine.Report.Report [(lp, engine.Status.Ran), (lc, engine.Status.Ran)] _ _ ->
-        cantor.label.text lp == cantor.label.text pl && cantor.label.text lc == cantor.label.text cl
+        cantor.internal.label.text lp == cantor.internal.label.text pl && cantor.internal.label.text lc == cantor.internal.label.text cl
       _ -> false
     [ check "two Unison-broker workers overlap a dependent with the incomplete early producer" overlapOk
     , check "broker overlap still gates every final target on producer success" finalOk
@@ -529,21 +529,21 @@ cantor.tests.brokerSharing = do
   withStore cases store ->
     pause ms = IO.concurrent.sleepMicroseconds (ms * 1000)
     startBroker limit reportSeconds waitSeconds =
-      state = cantor.broker.State.newWith limit reportSeconds
-      (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
-      _ = IO.concurrent.fork do cantor.broker.acceptLoop state waitSeconds listening
+      state = cantor.internal.broker.State.newWith limit reportSeconds
+      (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+      _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state waitSeconds listening
       Nat.toText portNumber
     startWorker port platform =
       _ = IO.concurrent.fork do
-        _ = catch do cantor.worker.connectLoop store "127.0.0.1" port platform
+        _ = catch do cantor.internal.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
-    action platform argv = cantor.ResolvedAction.ResolvedAction argv [] [] [] platform false 60 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
+    action platform argv = cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] platform false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
     -- runs an Action in a thread of its own; the promise holds when it finished and whether it succeeded
     runIn client platform argv =
       p = Promise.new()
       _ = IO.concurrent.fork do
-        r = catch do cantor.broker.Client.run client store (action platform argv)
+        r = catch do cantor.internal.broker.Client.run client store (action platform argv)
         Promise.write_ p (Either.isRight r)
       p
     waitFor : Nat -> '{IO, Exception} Boolean ->{IO, Exception} Boolean
@@ -555,27 +555,27 @@ cantor.tests.brokerSharing = do
 
     -- 1. fairness: the controlled worker holds A's first job while the other four jobs queue. Dispatch
     --    order, rather than completion-callback timing, must then be A, B, and the remaining A jobs.
-    state1 = cantor.broker.State.newWith 100 3
-    (listening1, portNumber1) = cantor.broker.listen "127.0.0.1" "0"
+    state1 = cantor.internal.broker.State.newWith 100 3
+    (listening1, portNumber1) = cantor.internal.broker.listen "127.0.0.1" "0"
     port1 = Nat.toText portNumber1
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state1 30 listening1
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state1 30 listening1
     order = TVar.newIO ([] : [Text])
     firstTaken = Promise.new()
     releaseFirst = Promise.new()
-    bRequest = cantor.wire.encodeRequest (cantor.cas.put store (cantor.codec.encodeResolved (action "fair+e" ["/usr/bin/true"])))
-    emptyD = cantor.cas.put store Bytes.empty
-    answer = cantor.wire.encodeResponse (Right (cantor.ActionResult.ActionResult 0 [] emptyD emptyD))
+    bRequest = cantor.internal.wire.encodeRequest (cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action "fair+e" ["/usr/bin/true"])))
+    emptyD = cantor.internal.cas.put store Bytes.empty
+    answer = cantor.internal.wire.encodeResponse (Right (cantor.internal.ActionResult.ActionResult 0 [] emptyD emptyD))
     _ = IO.concurrent.fork do
       _ = catch do
         socket = Socket.client (HostName "127.0.0.1") (Port port1)
-        cantor.net.writeFrame socket (cantor.broker.helloWorker "fair+e" cantor.broker.protocolVersion)
+        cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker "fair+e" cantor.internal.broker.protocolVersion)
         serve = do
-          match cantor.net.readFrame socket with
+          match cantor.internal.net.readFrame socket with
             None -> ()
             Some m ->
-              (_, r0) = cantor.codec.readText m
-              (id, r1) = cantor.codec.readNat r0
-              (request, _) = cantor.codec.readBytes r1
+              (_, r0) = cantor.internal.codec.readText m
+              (id, r1) = cantor.internal.codec.readNat r0
+              (request, _) = cantor.internal.codec.readBytes r1
               previous = List.size (TVar.readIO order)
               name = if request == bRequest then "b1" else "a"
               STM.atomically do TVar.modify order (xs -> xs :+ name)
@@ -583,12 +583,12 @@ cantor.tests.brokerSharing = do
                 Promise.write_ firstTaken ()
                 Promise.read releaseFirst
               else ()
-              cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+              cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id answer)
               serve()
         serve()
       ()
-    clientA = cantor.broker.Client.connect "127.0.0.1" port1
-    clientB = cantor.broker.Client.connect "127.0.0.1" port1
+    clientA = cantor.internal.broker.Client.connect "127.0.0.1" port1
+    clientB = cantor.internal.broker.Client.connect "127.0.0.1" port1
     a1 = runIn clientA "fair+e" ["/bin/sleep", "1"]
     tookFirst = waitFor 300 do (Optional.isSome (Promise.tryRead firstTaken))
     a2 = runIn clientA "fair+e" ["/bin/sleep", "1"]
@@ -596,7 +596,7 @@ cantor.tests.brokerSharing = do
     a4 = runIn clientA "fair+e" ["/bin/sleep", "1"]
     b1 = runIn clientB "fair+e" ["/usr/bin/true"]
     allQueued = waitFor 300 do
-      queue = Optional.getOrElse [] (Map.get "fair+e" (TVar.readIO (cantor.broker.State.jobs state1)))
+      queue = Optional.getOrElse [] (Map.get "fair+e" (TVar.readIO (cantor.internal.broker.State.jobs state1)))
       List.size queue == 4
     Promise.write_ releaseFirst ()
     jobs = [a1, a2, a3, a4, b1]
@@ -609,25 +609,25 @@ cantor.tests.brokerSharing = do
     -- 2. the limit on jobs in flight: told at connect, the lower of the two is in force; a submission
     --    beyond the broker's limit is refused with an error that names it
     port2 = startBroker 2 3 30
-    limited = cantor.broker.Client.connectWith "127.0.0.1" port2 100 (line -> ()) 5
-    ownLower = cantor.broker.Client.connectWith "127.0.0.1" port2 1 (line -> ()) 5
-    limitsOk = cantor.broker.Client.limit limited == 2 && cantor.broker.Client.brokerLimit limited == 2 && cantor.broker.Client.limit ownLower == 1
+    limited = cantor.internal.broker.Client.connectWith "127.0.0.1" port2 100 (line -> ()) 5
+    ownLower = cantor.internal.broker.Client.connectWith "127.0.0.1" port2 1 (line -> ()) 5
+    limitsOk = cantor.internal.broker.Client.limit limited == 2 && cantor.internal.broker.Client.brokerLimit limited == 2 && cantor.internal.broker.Client.limit ownLower == 1
     rawSocket = Socket.client (HostName "127.0.0.1") (Port port2)
-    cantor.net.writeFrame rawSocket cantor.broker.helloClient
-    welcomed = match cantor.net.readFrame rawSocket with
+    cantor.internal.net.writeFrame rawSocket cantor.internal.broker.helloClient
+    welcomed = match cantor.internal.net.readFrame rawSocket with
       Some m ->
-        (tag, r0) = cantor.codec.readText m
-        (n, _) = cantor.codec.readNat r0
+        (tag, r0) = cantor.internal.codec.readText m
+        (n, _) = cantor.internal.codec.readNat r0
         tag == "welcome" && n == 2
       None -> false
-    ref = cantor.cas.put store (cantor.codec.encodeResolved (action "limit+e" ["/usr/bin/true"]))
-    List.foreach (i -> cantor.net.writeFrame rawSocket (cantor.broker.submit i "limit+e" 60 (cantor.wire.encodeRequest ref))) [0, 1, 2]
-    refusal = match cantor.net.readFrame rawSocket with
+    ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action "limit+e" ["/usr/bin/true"]))
+    List.foreach (i -> cantor.internal.net.writeFrame rawSocket (cantor.internal.broker.submit i "limit+e" 60 (cantor.internal.wire.encodeRequest ref))) [0, 1, 2]
+    refusal = match cantor.internal.net.readFrame rawSocket with
       Some m ->
-        (_, r0) = cantor.codec.readText m
-        (id, r1) = cantor.codec.readNat r0
-        (response, _) = cantor.codec.readBytes r1
-        match catch do cantor.wire.decodeResponse response with
+        (_, r0) = cantor.internal.codec.readText m
+        (id, r1) = cantor.internal.codec.readNat r0
+        (response, _) = cantor.internal.codec.readBytes r1
+        match catch do cantor.internal.wire.decodeResponse response with
           Right (Left msg) -> id == 2 && Text.contains "allows 2 jobs in flight" msg
           _ -> false
       None -> false
@@ -641,19 +641,19 @@ cantor.tests.brokerSharing = do
     pause 300
     -- the store's recovery service takes about a second to start: without a first Action the sleep below
     -- is still waiting for it when the connection closes, and no running job is stopped
-    warm = cantor.broker.Client.connect "127.0.0.1" port3
+    warm = cantor.internal.broker.Client.connect "127.0.0.1" port3
     _ = Promise.read (runIn warm "drop+e" ["/usr/bin/true"])
-    refSleep = cantor.cas.put store (cantor.codec.encodeResolved (action "drop+e" ["/bin/sleep", "50"]))
+    refSleep = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (action "drop+e" ["/bin/sleep", "50"]))
     quitter = Socket.client (HostName "127.0.0.1") (Port port3)
-    cantor.net.writeFrame quitter cantor.broker.helloClient
-    _ = cantor.net.readFrame quitter
-    cantor.net.writeFrame quitter (cantor.broker.submit 0 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
-    cantor.net.writeFrame quitter (cantor.broker.submit 1 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
-    cantor.net.writeFrame quitter (cantor.broker.submit 2 "drop+e" 60 (cantor.wire.encodeRequest refSleep))
+    cantor.internal.net.writeFrame quitter cantor.internal.broker.helloClient
+    _ = cantor.internal.net.readFrame quitter
+    cantor.internal.net.writeFrame quitter (cantor.internal.broker.submit 0 "drop+e" 60 (cantor.internal.wire.encodeRequest refSleep))
+    cantor.internal.net.writeFrame quitter (cantor.internal.broker.submit 1 "drop+e" 60 (cantor.internal.wire.encodeRequest refSleep))
+    cantor.internal.net.writeFrame quitter (cantor.internal.broker.submit 2 "drop+e" 60 (cantor.internal.wire.encodeRequest refSleep))
     pause 800
     Socket.close quitter
     pause 300
-    next = cantor.broker.Client.connect "127.0.0.1" port3
+    next = cantor.internal.broker.Client.connect "127.0.0.1" port3
     nextRun = runIn next "drop+e" ["/usr/bin/true"]
     droppedOk = waitFor 300 do (Optional.isSome (Promise.tryRead nextRun))
 
@@ -662,8 +662,8 @@ cantor.tests.brokerSharing = do
     startWorker port4 "why+e"
     pause 300
     lines = TVar.newIO ([] : [Text])
-    holder = cantor.broker.Client.connect "127.0.0.1" port4
-    waiter = cantor.broker.Client.connectWith "127.0.0.1" port4 100 (line -> STM.atomically do TVar.modify lines (xs -> xs :+ line)) 5
+    holder = cantor.internal.broker.Client.connect "127.0.0.1" port4
+    waiter = cantor.internal.broker.Client.connectWith "127.0.0.1" port4 100 (line -> STM.atomically do TVar.modify lines (xs -> xs :+ line)) 5
     h = runIn holder "why+e" ["/bin/sleep", "2"]
     pause 500
     w = runIn waiter "why+e" ["/usr/bin/true"]
@@ -679,23 +679,23 @@ cantor.tests.brokerSharing = do
     _ = IO.concurrent.fork do
       _ = catch do
         socket = Socket.client (HostName "127.0.0.1") (Port port5)
-        cantor.net.writeFrame socket (cantor.broker.helloWorker "held+e" cantor.broker.protocolVersion)
+        cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker "held+e" cantor.internal.broker.protocolVersion)
         serve = do
-          match cantor.net.readFrame socket with
+          match cantor.internal.net.readFrame socket with
             None -> ()
             Some m ->
-              (_, r0) = cantor.codec.readText m
-              (id, _) = cantor.codec.readNat r0
+              (_, r0) = cantor.internal.codec.readText m
+              (id, _) = cantor.internal.codec.readNat r0
               if Optional.isNone (Promise.tryRead heldTaken) then
                 Promise.write_ heldTaken ()
                 Promise.read releaseHeld
               else ()
-              cantor.net.writeFrame socket (cantor.broker.done "done" id answer)
+              cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id answer)
               serve()
         serve()
       ()
     heldLines = TVar.newIO ([] : [Text])
-    narrow = cantor.broker.Client.connectWith "127.0.0.1" port5 1 (line -> STM.atomically do TVar.modify heldLines (xs -> xs :+ line)) 1
+    narrow = cantor.internal.broker.Client.connectWith "127.0.0.1" port5 1 (line -> STM.atomically do TVar.modify heldLines (xs -> xs :+ line)) 1
     h1 = runIn narrow "held+e" ["/usr/bin/true"]
     heldStarted = waitFor 300 do (Optional.isSome (Promise.tryRead heldTaken))
     h2 = runIn narrow "held+e" ["/usr/bin/true"]
@@ -716,27 +716,27 @@ cantor.tests.brokerSharing = do
 cantor.tests.brokerAuth : '{IO, Exception} [Result]
 cantor.tests.brokerAuth = do
   withStore cases store ->
-    state = cantor.broker.State.withTokens ["client-secret", "ci-secret"] ["worker-secret"] (cantor.broker.State.new())
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    state = cantor.internal.broker.State.withTokens ["client-secret", "ci-secret"] ["worker-secret"] (cantor.internal.broker.State.new())
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    _ = IO.concurrent.fork do cantor.broker.acceptLoop state 2 listening
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 2 listening
     quiet = line -> ()
-    connect token = catch do cantor.broker.Client.connectAs "127.0.0.1" port 8 quiet 5 token
+    connect token = catch do cantor.internal.broker.Client.connectAs "127.0.0.1" port 8 quiet 5 token
     rejectedWith token = match connect token with
-      Left f -> Text.contains "rejected this client" (cantor.failureText f) && Text.contains "unauthorized" (cantor.failureText f)
+      Left f -> Text.contains "rejected this client" (cantor.internal.failureText f) && Text.contains "unauthorized" (cantor.internal.failureText f)
       Right _ -> false
-    workerRejected token = match catch do cantor.worker.connectLoopWith store "127.0.0.1" port cantor.platform cantor.broker.protocolVersion token with
-      Left f -> Text.contains "rejected this worker" (cantor.failureText f) && Text.contains "unauthorized" (cantor.failureText f)
+    workerRejected token = match catch do cantor.internal.worker.connectLoopWith store "127.0.0.1" port cantor.platform cantor.internal.broker.protocolVersion token with
+      Left f -> Text.contains "rejected this worker" (cantor.internal.failureText f) && Text.contains "unauthorized" (cantor.internal.failureText f)
       Right _ -> false
     -- a worker with the right token serves a job of a client with the right token
     _ = IO.concurrent.fork do
-      _ = catch do cantor.worker.connectLoopWith store "127.0.0.1" port cantor.platform cantor.broker.protocolVersion "worker-secret"
+      _ = catch do cantor.internal.worker.connectLoopWith store "127.0.0.1" port cantor.platform cantor.internal.broker.protocolVersion "worker-secret"
       ()
-    workerReady = cantor.pool.awaitWorkers "127.0.0.1" port "ci-secret" cantor.platform 1
+    workerReady = cantor.internal.pool.awaitWorkers "127.0.0.1" port "ci-secret" cantor.platform 1
     served = match connect "ci-secret" with
       Right client ->
-        action = cantor.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform false 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
-        Either.isRight (catch do cantor.broker.Client.run client store action)
+        action = cantor.internal.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+        Either.isRight (catch do cantor.internal.broker.Client.run client store action)
       Left _ -> false
     [ check "a client with a token of the broker is welcomed and its job is served by a worker with a token" (workerReady && served)
     , check "a client without a token is rejected" (rejectedWith "")
@@ -751,22 +751,22 @@ cantor.tests.brokerAuth = do
 cantor.tests.websocket : '{IO, Exception} [Result]
 cantor.tests.websocket = do
   check = cantor.test.check
-  accept = cantor.ws.expectedAccept "dGhlIHNhbXBsZSBub25jZQ=="
-  (host, port) = cantor.net.splitEndpoint "wss://broker.example.org"
-  (host2, port2) = cantor.net.splitEndpoint "wss://broker.example.org:8443"
-  (host3, port3) = cantor.net.splitEndpoint "ws://127.0.0.1:9000"
-  plainBad = Either.isLeft (catch do cantor.net.splitEndpoint "broker.example.org")
-  header = cantor.ws.headerOf "sec-websocket-accept" "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: abc=\r\n\r\n"
+  accept = cantor.internal.ws.expectedAccept "dGhlIHNhbXBsZSBub25jZQ=="
+  (host, port) = cantor.internal.net.splitEndpoint "wss://broker.example.org"
+  (host2, port2) = cantor.internal.net.splitEndpoint "wss://broker.example.org:8443"
+  (host3, port3) = cantor.internal.net.splitEndpoint "ws://127.0.0.1:9000"
+  plainBad = Either.isLeft (catch do cantor.internal.net.splitEndpoint "broker.example.org")
+  header = cantor.internal.ws.headerOf "sec-websocket-accept" "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: abc=\r\n\r\n"
   headerOk = match header with
     Some v -> v == "abc="
     None -> false
   -- wss against a public echo server (it greets with a text message, then echoes)
   echoed = catch do
-    conn = cantor.ws.connect true "echo.websocket.org" "443"
-    first = cantor.ws.read conn
-    cantor.ws.write conn (Text.toUtf8 "ping-pong")
-    second = cantor.ws.read conn
-    cantor.net.Conn.close conn
+    conn = cantor.internal.ws.connect true "echo.websocket.org" "443"
+    first = cantor.internal.ws.read conn
+    cantor.internal.ws.write conn (Text.toUtf8 "ping-pong")
+    second = cantor.internal.ws.read conn
+    cantor.internal.net.Conn.close conn
     (first, second)
   wssOk = match echoed with
     Left _ -> true
@@ -779,14 +779,14 @@ cantor.tests.websocket = do
   , check "a message goes through wss and comes back (skipped without network)" wssOk
   ]
 
--- The secrets of a local pool come from the operating system's random source (cantor.pool.newToken)
+-- The secrets of a local pool come from the operating system's random source (cantor.internal.pool.newToken)
 cantor.tests.poolTokens : '{IO, Exception} [Result]
 cantor.tests.poolTokens = do
-  tokens = List.map (_ -> cantor.pool.newToken()) (List.range 0 200)
+  tokens = List.map (_ -> cantor.internal.pool.newToken()) (List.range 0 200)
   allHex = List.all (t -> Text.size t == 64 && List.all (c -> (Char.toNat c >= 48 && Char.toNat c <= 57) || (Char.toNat c >= 97 && Char.toNat c <= 102)) (Text.toCharList t)) tokens
   distinct = Set.size (Set.fromList tokens) == List.size tokens
   -- the helper of the masking keys is deterministic for a given instant and salt: a token must not be built from it
-  maskingKey = cantor.ws.randomBytes 11 16
+  maskingKey = cantor.internal.ws.randomBytes 11 16
   notMasking = not (List.any (t -> Text.contains (Text.fromUtf8 (Bytes.toBase16 maskingKey)) t) tokens)
   [ cantor.test.check "a token has 256 bits written as 64 hexadecimal digits" allHex
   , cantor.test.check "200 tokens are all different (the pool makes two per build)" distinct
@@ -797,68 +797,68 @@ cantor.tests.poolTokens = do
 -- registration inspection and removal are the atomic operation used by the watchdog.
 cantor.tests.brokerNoWorkerWatchdog : '{IO, Exception} [Result]
 cantor.tests.brokerNoWorkerWatchdog = do
-  state = cantor.broker.State.newWith 100 3
+  state = cantor.internal.broker.State.newWith 100 3
   platform = "watchdog+p"
-  job key = cantor.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0
-  key1 = cantor.broker.State.newKey state
-  cantor.broker.enqueue state platform (job key1)
-  cantor.broker.addWorkers state platform +1
-  registeredTimedOut = cantor.broker.timeoutNoWorker state platform key1
-  served = cantor.broker.dequeue state platform
-  key2 = cantor.broker.State.newKey state
-  cantor.broker.addWorkers state platform (-1)
-  cantor.broker.enqueue state platform (job key2)
-  absentTimedOut = cantor.broker.timeoutNoWorker state platform key2
-  queue = Optional.getOrElse [] (Map.get platform (TVar.readIO (cantor.broker.State.jobs state)))
-  [ cantor.test.check "a registered worker keeps a queued job when the no-worker watchdog expires" (not registeredTimedOut && cantor.broker.Job.key served == key1)
+  job key = cantor.internal.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0
+  key1 = cantor.internal.broker.State.newKey state
+  cantor.internal.broker.enqueue state platform (job key1)
+  cantor.internal.broker.addWorkers state platform +1
+  registeredTimedOut = cantor.internal.broker.timeoutNoWorker state platform key1
+  served = cantor.internal.broker.dequeue state platform
+  key2 = cantor.internal.broker.State.newKey state
+  cantor.internal.broker.addWorkers state platform (-1)
+  cantor.internal.broker.enqueue state platform (job key2)
+  absentTimedOut = cantor.internal.broker.timeoutNoWorker state platform key2
+  queue = Optional.getOrElse [] (Map.get platform (TVar.readIO (cantor.internal.broker.State.jobs state)))
+  [ cantor.test.check "a registered worker keeps a queued job when the no-worker watchdog expires" (not registeredTimedOut && cantor.internal.broker.Job.key served == key1)
   , cantor.test.check "an expired queue entry is atomically removed only when no worker is registered" (absentTimedOut && List.isEmpty queue)
   ]
 
 -- The first readiness answer is not a cached answer: registration can appear after it.
 cantor.tests.poolReadiness : '{IO, Exception} [Result]
 cantor.tests.poolReadiness = do
-  (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
   port = Nat.toText portNumber
   queries = TVar.newIO 0
   requested = TVar.newIO ([] : [Text])
   _ = IO.concurrent.fork do
     _ = catch do
       socket = Socket.accept listening
-      match cantor.net.readFrame socket with
+      match cantor.internal.net.readFrame socket with
         None -> ()
         Some _ ->
-          cantor.net.writeFrame socket (cantor.broker.welcome 100)
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 100)
           respond _ =
-            match cantor.net.readFrame socket with
+            match cantor.internal.net.readFrame socket with
               None -> ()
               Some msg ->
-                (tag, r0) = cantor.codec.readText msg
-                (platform, _) = cantor.codec.readText r0
+                (tag, r0) = cantor.internal.codec.readText msg
+                (platform, _) = cantor.internal.codec.readText r0
                 if tag == "workers" then
                   n = TVar.readIO queries
                   STM.atomically do TVar.modify requested (ps -> ps :+ platform)
-                  cantor.net.writeFrame socket (cantor.broker.workerCountReply n)
+                  cantor.internal.net.writeFrame socket (cantor.internal.broker.workerCountReply n)
                   STM.atomically do TVar.write queries (n + 1)
                   respond()
                 else ()
           respond()
     ()
-  ready = cantor.pool.awaitWorkersWithLimit "127.0.0.1" port "" "ready+p" 1 20
-  (slowListening, slowPortNumber) = cantor.broker.listen "127.0.0.1" "0"
+  ready = cantor.internal.pool.awaitWorkersWithLimit "127.0.0.1" port "" "ready+p" 1 20
+  (slowListening, slowPortNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
   slowPort = Nat.toText slowPortNumber
   slowQueries = TVar.newIO 0
   _ = IO.concurrent.fork do
     _ = catch do
       socket = Socket.accept slowListening
-      _ = cantor.net.readFrame socket
-      cantor.net.writeFrame socket (cantor.broker.welcome 100)
-      _ = cantor.net.readFrame socket
+      _ = cantor.internal.net.readFrame socket
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 100)
+      _ = cantor.internal.net.readFrame socket
       STM.atomically do TVar.write slowQueries 1
       IO.concurrent.sleepMicroseconds 200000
-      cantor.net.writeFrame socket (cantor.broker.workerCountReply 0)
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.workerCountReply 0)
     ()
-  slowReady = cantor.pool.awaitWorkersWithLimit "127.0.0.1" slowPort "" "ready+p" 1 2
-  (welcomeListening, welcomePortNumber) = cantor.broker.listen "127.0.0.1" "0"
+  slowReady = cantor.internal.pool.awaitWorkersWithLimit "127.0.0.1" slowPort "" "ready+p" 1 2
+  (welcomeListening, welcomePortNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
   welcomePort = Nat.toText welcomePortNumber
   welcomeAccepted = TVar.newIO false
   _ = IO.concurrent.fork do
@@ -866,9 +866,9 @@ cantor.tests.poolReadiness = do
       socket = Socket.accept welcomeListening
       STM.atomically do TVar.write welcomeAccepted true
       IO.concurrent.sleepMicroseconds 200000
-      cantor.net.writeFrame socket (cantor.broker.welcome 100)
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 100)
     ()
-  welcomeReady = cantor.pool.awaitWorkersWithLimit "127.0.0.1" welcomePort "" "ready+p" 1 2
+  welcomeReady = cantor.internal.pool.awaitWorkersWithLimit "127.0.0.1" welcomePort "" "ready+p" 1 2
   [ cantor.test.check "readiness queries again after the first answer has no registered worker" (ready && TVar.readIO queries >= 2)
   , cantor.test.check "readiness asks for exactly the configured platform id" (List.all (p -> p == "ready+p") (TVar.readIO requested))
   , cantor.test.check "an unanswered readiness query reaches its failure bound" (not slowReady && TVar.readIO slowQueries == 1)
@@ -880,21 +880,21 @@ cantor.tests.poolReadiness = do
 cantor.tests.brokerReplacement : '{IO, Exception} [Result]
 cantor.tests.brokerReplacement = do
   withStore cases store ->
-    (listening, portNumber) = cantor.broker.listen "127.0.0.1" "0"
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     port = Nat.toText portNumber
-    readSubmit socket = match cantor.net.readFrame socket with
+    readSubmit socket = match cantor.internal.net.readFrame socket with
       Some msg ->
-        (_, r0) = cantor.codec.readText msg
-        (id, r1) = cantor.codec.readNat r0
-        (_, r2) = cantor.codec.readText r1
-        (_, r3) = cantor.codec.readNat r2
-        (request, _) = cantor.codec.readBytes r3
+        (_, r0) = cantor.internal.codec.readText msg
+        (id, r1) = cantor.internal.codec.readNat r0
+        (_, r2) = cantor.internal.codec.readText r1
+        (_, r3) = cantor.internal.codec.readNat r2
+        (request, _) = cantor.internal.codec.readBytes r3
         (id, Text.fromUtf8 request)
       None -> cantor.fail "the client closed the connection"
     accept _ =
       socket = Socket.accept listening
-      _ = cantor.net.readFrame socket
-      cantor.net.writeFrame socket (cantor.broker.welcome 8)
+      _ = cantor.internal.net.readFrame socket
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.welcome 8)
       socket
     resubmitted = Promise.new()
     workerSessions = TVar.newIO 0
@@ -903,33 +903,33 @@ cantor.tests.brokerReplacement = do
         first = accept ()
         jobs = List.map (_ -> readSubmit first) [1, 2, 3]
         answer = cases (id, name) ->
-          if name == "answered" then cantor.net.writeFrame first (cantor.broker.done "result" id (Text.toUtf8 "first"))
+          if name == "answered" then cantor.internal.net.writeFrame first (cantor.internal.broker.done "result" id (Text.toUtf8 "first"))
           else if name == "early" then
-            digest = cantor.cas.put store (Text.toUtf8 "metadata")
-            event = cantor.codec.encodeEarly (cantor.EarlyOutputPublication.EarlyOutputPublication "out" digest)
-            cantor.net.writeFrame first (cantor.broker.done "early" id event)
+            digest = cantor.internal.cas.put store (Text.toUtf8 "metadata")
+            event = cantor.internal.codec.encodeEarly (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "out" digest)
+            cantor.internal.net.writeFrame first (cantor.internal.broker.done "early" id event)
           else ()
         List.foreach answer jobs
         Socket.close first
         second = accept ()
         (id, name) = readSubmit second
-        cantor.net.writeFrame second (cantor.broker.done "result" id (Text.toUtf8 "second"))
+        cantor.internal.net.writeFrame second (cantor.internal.broker.done "result" id (Text.toUtf8 "second"))
         Promise.write_ resubmitted name
         -- a marker job: had more been resubmitted, it would be read before this one
         (nextId, nextName) = readSubmit second
-        cantor.net.writeFrame second (cantor.broker.done "result" nextId (Text.toUtf8 nextName))
+        cantor.internal.net.writeFrame second (cantor.internal.broker.done "result" nextId (Text.toUtf8 nextName))
         Socket.close second
         Socket.close (accept ())
         Socket.close (accept ())
       ()
-    client = cantor.broker.Client.connectResilient 2 10 "127.0.0.1" port 8 (line -> ()) 5 ""
+    client = cantor.internal.broker.Client.connectResilient 2 10 "127.0.0.1" port 8 (line -> ()) 5 ""
     call name =
       p = Promise.new()
       _ = IO.concurrent.fork do
-        r = catch do Text.fromUtf8 (cantor.broker.Client.call client "replaced+e" 30 (Text.toUtf8 name))
+        r = catch do Text.fromUtf8 (cantor.internal.broker.Client.call client "replaced+e" 30 (Text.toUtf8 name))
         Promise.write_ p (match r with
           Right response -> Right response
-          Left f -> Left (cantor.failureText f))
+          Left f -> Left (cantor.internal.failureText f))
       p
     answered = call "answered"
     early = call "early"
@@ -941,16 +941,16 @@ cantor.tests.brokerReplacement = do
     marker = Promise.read (call "marker")
     -- the broker drops every later session: after the second reconnection the client gives up
     exhausted = Promise.read (call "never")
-    refused = catch do cantor.broker.Client.call client "replaced+e" 30 (Text.toUtf8 "after")
+    refused = catch do cantor.internal.broker.Client.call client "replaced+e" 30 (Text.toUtf8 "after")
 
     -- a worker whose connection is dropped opens a new session
-    (workerListening, workerPortNumber) = cantor.broker.listen "127.0.0.1" "0"
+    (workerListening, workerPortNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
     _ = IO.concurrent.fork do
-      _ = catch do cantor.worker.stayConnected 2 store "127.0.0.1" (Nat.toText workerPortNumber) "replaced+e" cantor.broker.protocolVersion ""
+      _ = catch do cantor.internal.worker.stayConnected 2 store "127.0.0.1" (Nat.toText workerPortNumber) "replaced+e" cantor.internal.broker.protocolVersion ""
       ()
     session _ =
       socket = Socket.accept workerListening
-      hello = cantor.net.readFrame socket
+      hello = cantor.internal.net.readFrame socket
       Socket.close socket
       Optional.isSome hello
     twice = session () && session ()

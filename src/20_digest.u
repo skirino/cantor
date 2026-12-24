@@ -1,58 +1,58 @@
 use lib.base
 
-cantor.Digest.ofBytes : Bytes -> cantor.Digest
-cantor.Digest.ofBytes b = cantor.Digest.Digest (crypto.hashBytes HashAlgorithm.Sha2_256 b)
+cantor.internal.Digest.ofBytes : Bytes -> cantor.Digest
+cantor.internal.Digest.ofBytes b = cantor.Digest.Digest (crypto.hashBytes HashAlgorithm.Sha2_256 b)
 
-cantor.Digest.toHex : cantor.Digest -> Text
-cantor.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
+cantor.internal.Digest.toHex : cantor.Digest -> Text
+cantor.internal.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
 
 -- A file digest is the content digest, plus one marker byte when the file is executable. The CAS is
 -- keyed by content only, so the same content with a different mode is stored once; the mode travels
 -- with the digest (inputs, outputs, Action keys), so a mode change changes every key that uses it.
-cantor.Digest.contentSize : Nat
-cantor.Digest.contentSize = 32
+cantor.internal.Digest.contentSize : Nat
+cantor.internal.Digest.contentSize = 32
 
 -- 0: a plain file digest; 1: an executable file; 2: a tree (a directory; the content digest is the
 -- digest of its manifest, see src/52_tree.u); 3: a symbolic link inside a tree (the content is the
 -- link target text)
-cantor.Digest.marker : cantor.Digest -> Nat
-cantor.Digest.marker = cases cantor.Digest.Digest b -> match Bytes.toList (Bytes.drop cantor.Digest.contentSize b) with
+cantor.internal.Digest.marker : cantor.Digest -> Nat
+cantor.internal.Digest.marker = cases cantor.Digest.Digest b -> match Bytes.toList (Bytes.drop cantor.internal.Digest.contentSize b) with
   [m] -> m
   _ -> 0
 
-cantor.Digest.isExecutable : cantor.Digest -> Boolean
-cantor.Digest.isExecutable d = cantor.Digest.marker d == 1
+cantor.internal.Digest.isExecutable : cantor.Digest -> Boolean
+cantor.internal.Digest.isExecutable d = cantor.internal.Digest.marker d == 1
 
-cantor.Digest.isTree : cantor.Digest -> Boolean
-cantor.Digest.isTree d = cantor.Digest.marker d == 2
+cantor.internal.Digest.isTree : cantor.Digest -> Boolean
+cantor.internal.Digest.isTree d = cantor.internal.Digest.marker d == 2
 
-cantor.Digest.isSymlink : cantor.Digest -> Boolean
-cantor.Digest.isSymlink d = cantor.Digest.marker d == 3
+cantor.internal.Digest.isSymlink : cantor.Digest -> Boolean
+cantor.internal.Digest.isSymlink d = cantor.internal.Digest.marker d == 3
 
 -- A digest produced for a stand-alone regular file: a bare content hash, optionally with a plain or
 -- executable marker. Short, overlong, tree and symlink representations are not regular files.
-cantor.Digest.isRegular : cantor.Digest -> Boolean
-cantor.Digest.isRegular = cases cantor.Digest.Digest b ->
-  Bytes.size b >= cantor.Digest.contentSize && (match Bytes.toList (Bytes.drop cantor.Digest.contentSize b) with
-    [] -> Bytes.size b == cantor.Digest.contentSize
+cantor.internal.Digest.isRegular : cantor.Digest -> Boolean
+cantor.internal.Digest.isRegular = cases cantor.Digest.Digest b ->
+  Bytes.size b >= cantor.internal.Digest.contentSize && (match Bytes.toList (Bytes.drop cantor.internal.Digest.contentSize b) with
+    [] -> Bytes.size b == cantor.internal.Digest.contentSize
     [m] -> m == 0 || m == 1
     _ -> false)
 
-cantor.Digest.content : cantor.Digest -> cantor.Digest
-cantor.Digest.content = cases cantor.Digest.Digest b -> cantor.Digest.Digest (Bytes.take cantor.Digest.contentSize b)
+cantor.internal.Digest.content : cantor.Digest -> cantor.Digest
+cantor.internal.Digest.content = cases cantor.Digest.Digest b -> cantor.Digest.Digest (Bytes.take cantor.internal.Digest.contentSize b)
 
-cantor.Digest.withMarker : Nat -> cantor.Digest -> cantor.Digest
-cantor.Digest.withMarker m d = match cantor.Digest.content d with
+cantor.internal.Digest.withMarker : Nat -> cantor.Digest -> cantor.Digest
+cantor.internal.Digest.withMarker m d = match cantor.internal.Digest.content d with
   cantor.Digest.Digest b -> cantor.Digest.Digest (b Bytes.++ Bytes.fromList [m])
 
-cantor.Digest.executable : cantor.Digest -> cantor.Digest
-cantor.Digest.executable = cantor.Digest.withMarker 1
+cantor.internal.Digest.executable : cantor.Digest -> cantor.Digest
+cantor.internal.Digest.executable = cantor.internal.Digest.withMarker 1
 
-cantor.Digest.tree : cantor.Digest -> cantor.Digest
-cantor.Digest.tree = cantor.Digest.withMarker 2
+cantor.internal.Digest.tree : cantor.Digest -> cantor.Digest
+cantor.internal.Digest.tree = cantor.internal.Digest.withMarker 2
 
-cantor.Digest.symlink : cantor.Digest -> cantor.Digest
-cantor.Digest.symlink = cantor.Digest.withMarker 3
+cantor.internal.Digest.symlink : cantor.Digest -> cantor.Digest
+cantor.internal.Digest.symlink = cantor.internal.Digest.withMarker 3
 
-cantor.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
-cantor.Digest.ofFile path = cantor.Digest.ofBytes (FilePath.readFile path)
+cantor.internal.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
+cantor.internal.Digest.ofFile path = cantor.internal.Digest.ofBytes (FilePath.readFile path)

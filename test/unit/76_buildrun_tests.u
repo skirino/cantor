@@ -4,7 +4,7 @@ use cantor.test
 cantor.tests.buildrun : '{IO, Exception} [Result]
 cantor.tests.buildrun = do
   withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     writeText (repo ++ "/d/a.txt") "alpha"
     writeText (repo ++ "/d/b.txt") "beta"
     writeText (repo ++ "/.hidden") "x"
@@ -15,17 +15,17 @@ cantor.tests.buildrun = do
       none = Optional.getOrElse "missing" (cantor.Build.readFile "d/none.txt")
       root = Optional.getOrElse [] (cantor.Build.listDir "")
       Text.join "," names ++ "|" ++ a ++ "|" ++ none ++ "|" ++ Text.join "," root
-    (out, reads) = cantor.build.eval repo (_ _ _ -> None) program ""
-    holdsNow = cantor.build.holds repo (_ _ _ -> None) reads
-    roundTrip = cantor.build.decodeReads (cantor.build.encodeReads reads)
-    holdsRoundTrip = cantor.build.holds repo (_ _ _ -> None) roundTrip
+    (out, reads) = cantor.internal.build.eval repo (_ _ _ -> None) program ""
+    holdsNow = cantor.internal.build.holds repo (_ _ _ -> None) reads
+    roundTrip = cantor.internal.build.decodeReads (cantor.internal.build.encodeReads reads)
+    holdsRoundTrip = cantor.internal.build.holds repo (_ _ _ -> None) roundTrip
     writeText (repo ++ "/d/a.txt") "changed"
-    afterEdit = cantor.build.holds repo (_ _ _ -> None) reads
+    afterEdit = cantor.internal.build.holds repo (_ _ _ -> None) reads
     writeText (repo ++ "/d/a.txt") "alpha"
     writeText (repo ++ "/d/c.txt") "new"
-    afterAdd = cantor.build.holds repo (_ _ _ -> None) reads
-    escape = catch do cantor.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "../x")) ""
-    absolute = catch do cantor.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "/etc/hosts")) ""
+    afterAdd = cantor.internal.build.holds repo (_ _ _ -> None) reads
+    escape = catch do cantor.internal.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "../x")) ""
+    absolute = catch do cantor.internal.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "/etc/hosts")) ""
     [ check "the handler returns files, sorted listings, and None for a missing file"
         (out == "a.txt,b.txt|alpha|missing|d")
     , check "hidden entries are not listed" (not (Text.contains ".hidden" out))

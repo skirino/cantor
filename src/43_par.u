@@ -7,24 +7,24 @@ use lib.base
 
 -- Mutable state shared between threads is a TVar, never an IO.ref changed with IO.ref.modify: that is a
 -- compare-and-swap loop which has been seen to fail for ever after a Ref.write (CPU-bound, never returns).
-cantor.tvar.modify : TVar a -> (a -> a) ->{IO} ()
-cantor.tvar.modify var f = STM.atomically do TVar.modify var f
+cantor.internal.tvar.modify : TVar a -> (a -> a) ->{IO} ()
+cantor.internal.tvar.modify var f = STM.atomically do TVar.modify var f
 
-cantor.tvar.write : TVar a -> a ->{IO} ()
-cantor.tvar.write var value = STM.atomically do TVar.write var value
+cantor.internal.tvar.write : TVar a -> a ->{IO} ()
+cantor.internal.tvar.write var value = STM.atomically do TVar.write var value
 
-cantor.par.jobs : '{IO} Nat
-cantor.par.jobs = do
+cantor.internal.par.jobs : '{IO} Nat
+cantor.internal.par.jobs = do
   match IO.getEnv.impl "CANTOR_IO_JOBS" with
     Right t -> match Nat.fromText t with
       Some n -> if n == 0 then 1 else n
       None -> 8
     Left _ -> 8
 
-cantor.par.map : (a ->{IO, Exception} b) -> [a] ->{IO, Exception} [b]
-cantor.par.map f items =
+cantor.internal.par.map : (a ->{IO, Exception} b) -> [a] ->{IO, Exception} [b]
+cantor.internal.par.map f items =
   size = List.size items
-  jobs = Nat.min (cantor.par.jobs()) size
+  jobs = Nat.min (cantor.internal.par.jobs()) size
   if jobs <= 1 then List.map f items
   else
     indexed = List.indexed items
@@ -59,7 +59,7 @@ cantor.par.map f items =
       Some (Left f) -> Exception.raise f
       None -> cantor.fail "internal error: a parallel item has no result") indexed
 
-cantor.par.foreach : (a ->{IO, Exception} ()) -> [a] ->{IO, Exception} ()
-cantor.par.foreach f items =
-  _ = cantor.par.map f items
+cantor.internal.par.foreach : (a ->{IO, Exception} ()) -> [a] ->{IO, Exception} ()
+cantor.internal.par.foreach f items =
+  _ = cantor.internal.par.map f items
   ()

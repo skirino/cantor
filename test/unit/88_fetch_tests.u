@@ -8,18 +8,18 @@ cantor.test.decodeHttp fragments failAtEof =
   receive _ = match TVar.readIO remaining with
     [] -> if failAtEof then cantor.fail "injected receive failure" else Bytes.empty
     bytes +: more ->
-      cantor.tvar.write remaining more
+      cantor.internal.tvar.write remaining more
       bytes
-  input0 = cantor.http.Input.Input receive Bytes.empty
-  (head, input1) = cantor.http.Head.read input0
+  input0 = cantor.internal.http.Input.Input receive Bytes.empty
+  (head, input1) = cantor.internal.http.Head.read input0
   decoded = TVar.newIO Bytes.empty
-  cantor.http.Body.consume (bytes -> cantor.tvar.write decoded (TVar.readIO decoded Bytes.++ bytes)) (cantor.http.Body.forHead head) input1
+  cantor.internal.http.Body.consume (bytes -> cantor.internal.tvar.write decoded (TVar.readIO decoded Bytes.++ bytes)) (cantor.internal.http.Body.forHead head) input1
   TVar.readIO decoded
 
 cantor.test.httpFailure : ('{IO, Exception} a) ->{IO} Text
 cantor.test.httpFailure action =
   match catch action with
-    Left failure -> cantor.failureText failure
+    Left failure -> cantor.internal.failureText failure
     Right _ -> ""
 
 cantor.test.readHttpRequest : Socket -> Bytes ->{IO, Exception} Bytes
@@ -69,12 +69,12 @@ cantor.test.localFetch responses sha256 executable existing =
   match existing with
     Some bytes -> FilePath.writeFile (FilePath path) bytes
     None -> ()
-  (code, _, stderr) = cantor.fetch.run (base ++ "/first/old") sha256 path executable
+  (code, _, stderr) = cantor.internal.fetch.run (base ++ "/first/old") sha256 path executable
   body = if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
   staged = FilePath.exists (FilePath (path ++ ".cantor-fetch.part"))
   mode = if FilePath.exists (FilePath path) then Some (Permissions.executable (FilePath.getPermissions (FilePath path))) else None
   server = Promise.read done
-  _ = catch do cantor.fs.rmrf root
+  _ = catch do cantor.internal.fs.rmrf root
   (code, Text.fromUtf8 stderr, body, staged, mode, server)
 
 cantor.tests.fetch : '{IO, Exception} [Result]
@@ -136,7 +136,7 @@ cantor.tests.fetchStream = do
 cantor.tests.fetchHttp : '{IO, Exception} [Result]
 cantor.tests.fetchHttp = do
   large = Bytes.fromList (List.map (n -> Nat.mod n 251) (List.range 0 65538))
-  sha256 = cantor.s3.sha256Hex large
+  sha256 = cantor.internal.s3.sha256Hex large
   largeHead = "HTTP/1.1 200 OK\r\nContent-Length: 65538\r\n\r\n"
   largePieces = List.map (n -> Bytes.take 16384 (Bytes.drop (n * 16384) large)) (List.range 0 5)
   successResponses _ = [[Text.toUtf8 (Text.take 25 largeHead), Text.toUtf8 (Text.drop 25 largeHead)] ++ largePieces]
@@ -147,13 +147,13 @@ cantor.tests.fetchHttp = do
   truncatedResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\nshort"]]
   (truncatedCode, truncatedError, truncatedBody, truncatedPart, _, truncatedServer) = cantor.test.localFetch truncatedResponses (Text.repeat 64 "0") false None
   closeResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nclosed cleanly"]]
-  (closeCode, _, closeBody, closePart, _, closeServer) = cantor.test.localFetch closeResponses (cantor.s3.sha256Hex (Text.toUtf8 "closed cleanly")) false None
+  (closeCode, _, closeBody, closePart, _, closeServer) = cantor.test.localFetch closeResponses (cantor.internal.s3.sha256Hex (Text.toUtf8 "closed cleanly")) false None
   redirectResponses _ =
     [ [Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: next\r\nContent-Length: 0\r\n\r\n"]
     , [Text.toUtf8 "HTTP/1.1 307 Temporary Redirect\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n"]
     , [Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nredirected"]
     ]
-  (redirectCode, _, redirectBody, redirectPart, _, redirectServer) = cantor.test.localFetch redirectResponses (cantor.s3.sha256Hex (Text.toUtf8 "redirected")) false None
+  (redirectCode, _, redirectBody, redirectPart, _, redirectServer) = cantor.test.localFetch redirectResponses (cantor.internal.s3.sha256Hex (Text.toUtf8 "redirected")) false None
   loopResponses _ = List.map (_ -> [Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: /again\r\nContent-Length: 0\r\n\r\n"]) (List.range 0 6)
   (loopCode, loopError, _, loopPart, _, loopServer) = cantor.test.localFetch loopResponses (Text.repeat 64 "0") false None
   bodyIs expected actual = match actual with
@@ -172,10 +172,10 @@ cantor.tests.fetchHttp = do
 
 cantor.tests.http : '{IO, Exception} [Result]
 cantor.tests.http = do
-  (s1, h1, p1, path1) = cantor.http.parseUrl "https://static.rust-lang.org/dist/a.tar.xz"
-  (s2, h2, p2, path2) = cantor.http.parseUrl "http://127.0.0.1:8080"
-  loc = cantor.http.location (Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: https://x.example/b?c=1\r\nContent-Length: 0\r\n\r\n")
-  none = cantor.http.location (Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nLocation: not a header")
+  (s1, h1, p1, path1) = cantor.internal.http.parseUrl "https://static.rust-lang.org/dist/a.tar.xz"
+  (s2, h2, p2, path2) = cantor.internal.http.parseUrl "http://127.0.0.1:8080"
+  loc = cantor.internal.http.location (Text.toUtf8 "HTTP/1.1 302 Found\r\nLocation: https://x.example/b?c=1\r\nContent-Length: 0\r\n\r\n")
+  none = cantor.internal.http.location (Text.toUtf8 "HTTP/1.1 200 OK\r\n\r\nLocation: not a header")
   locOk = match loc with
     Some l -> l == "https://x.example/b?c=1"
     None -> false
@@ -205,7 +205,7 @@ cantor.tests.mise = do
   , cantor.test.check "the last section is read up to its end, the first one up to the next header" lin
   , cantor.test.check "a platform without a checksum is not locked" (isNone (pair "aqua:x/y" "linux-arm64"))
   , cantor.test.check "an unknown tool or platform is not locked" (isNone (pair "aqua:z/z" "macos-arm64") && isNone (pair "aqua:x/y" "linux-riscv"))
-  , cantor.test.check "cantor platform ids map to mise platform names" (cantor.mise.key "linux-x86_64" == "linux-x64" && cantor.mise.key "macos-arm64:abc" == "macos-arm64")
+  , cantor.test.check "cantor platform ids map to mise platform names" (cantor.internal.mise.key "linux-x86_64" == "linux-x64" && cantor.internal.mise.key "macos-arm64:abc" == "macos-arm64")
   ]
 
 -- Hold the response open until the fetch child dies. The request/head signal makes each terminal
@@ -228,7 +228,7 @@ cantor.test.awaitFetchSignal started remaining =
     IO.concurrent.sleepMicroseconds 50000
     cantor.test.awaitFetchSignal started (remaining - 1)
 
-cantor.test.awaitFetchAction : IO.concurrent.Promise (Either Failure cantor.ActionResult) -> Nat ->{IO, Exception} Optional cantor.ActionResult
+cantor.test.awaitFetchAction : IO.concurrent.Promise (Either Failure cantor.internal.ActionResult) -> Nat ->{IO, Exception} Optional cantor.internal.ActionResult
 cantor.test.awaitFetchAction answer remaining =
   match Promise.tryRead answer with
     Some (Right result) -> Some result
@@ -239,7 +239,7 @@ cantor.test.awaitFetchAction answer remaining =
         IO.concurrent.sleepMicroseconds 50000
         cantor.test.awaitFetchAction answer (remaining - 1)
 
-cantor.test.stalledFetchAction : Boolean -> Boolean ->{IO, Exception} (cantor.ActionResult, Optional (Either Failure ()), Boolean)
+cantor.test.stalledFetchAction : Boolean -> Boolean ->{IO, Exception} (cantor.internal.ActionResult, Optional (Either Failure ()), Boolean)
 cantor.test.stalledFetchAction body cancel =
   bound = Socket.server (Some (HostName "127.0.0.1")) (Port "0")
   portNumber = match bound with BoundServerSocket.BoundServerSocket socket -> Socket.portNumber socket
@@ -261,22 +261,22 @@ cantor.test.stalledFetchAction body cancel =
           ()
     Promise.write_ serverDone result
   root = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
-  store = cantor.Store.local root
+  store = cantor.internal.Store.local root
   -- Process startup can be slow when every CI stage is running; the blocked-I/O assertion starts at
   -- the server's signal, and all test waits remain bounded so a regression fails instead of hanging.
   timeout = if cancel then 300 else 5
-  action = cantor.ResolvedAction.ResolvedAction [cantor.fetch.builtinMarker, url, Text.repeat 64 "0"] [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true timeout cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot [])
+  action = cantor.internal.ResolvedAction.ResolvedAction [cantor.internal.fetch.builtinMarker, url, Text.repeat 64 "0"] [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
   cancelled = Promise.new()
   answer = Promise.new()
-  _ = IO.concurrent.fork do Promise.write_ answer (catch do cantor.worker.executeCancellable store cancelled action)
+  _ = IO.concurrent.fork do Promise.write_ answer (catch do cantor.internal.worker.executeCancellable store cancelled action)
   startedOk = cantor.test.awaitFetchSignal started 200
   if cancel then Promise.write_ cancelled () else ()
   outcome = cantor.test.awaitFetchAction answer 400
   if Optional.isNone outcome then Promise.write_ cancelled () else ()
-  failedDigest = cantor.Digest.ofBytes Bytes.empty
-  result = Optional.getOrElse (cantor.ActionResult.ActionResult 127 [] failedDigest failedDigest) outcome
+  failedDigest = cantor.internal.Digest.ofBytes Bytes.empty
+  result = Optional.getOrElse (cantor.internal.ActionResult.ActionResult 127 [] failedDigest failedDigest) outcome
   server = cantor.test.awaitFetchServer serverDone 200
-  _ = catch do cantor.fs.rmrf root
+  _ = catch do cantor.internal.fs.rmrf root
   (result, server, startedOk)
 
 cantor.tests.fetchCancellation : '{IO, Exception} [Result]
@@ -286,25 +286,25 @@ cantor.tests.fetchCancellation = do
   successResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
   (base, done) = cantor.test.serveHttp successResponses
   successRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
-  successStore = cantor.Store.local successRoot
-  argv = [cantor.fetch.builtinMarker, base ++ "/artifact", cantor.s3.sha256Hex (Text.toUtf8 "hello")]
-  successful = cantor.worker.execute successStore (cantor.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot []))
+  successStore = cantor.internal.Store.local successRoot
+  argv = [cantor.internal.fetch.builtinMarker, base ++ "/artifact", cantor.internal.s3.sha256Hex (Text.toUtf8 "hello")]
+  successful = cantor.internal.worker.execute successStore (cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
   successOk = match successful with
-    cantor.ActionResult.ActionResult 0 [("artifact", digest)] _ _ ->
-      Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get successStore (cantor.ResolvedArtifact.digest digest))) == "hello"
+    cantor.internal.ActionResult.ActionResult 0 [("artifact", digest)] _ _ ->
+      Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.internal.cas.get successStore (cantor.internal.ResolvedArtifact.digest digest))) == "hello"
     _ -> false
-  _ = catch do cantor.fs.rmrf successRoot
+  _ = catch do cantor.internal.fs.rmrf successRoot
   mismatchResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
   (mismatchBase, mismatchDone) = cantor.test.serveHttp mismatchResponses
   mismatchRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
-  mismatchStore = cantor.Store.local mismatchRoot
-  mismatchArgv = [cantor.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
-  mismatch = cantor.worker.execute mismatchStore (cantor.ResolvedAction.ResolvedAction mismatchArgv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.finalActionProtocolVersion "" (cantor.ActionKey.inputRoot []))
+  mismatchStore = cantor.internal.Store.local mismatchRoot
+  mismatchArgv = [cantor.internal.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
+  mismatch = cantor.internal.worker.execute mismatchStore (cantor.internal.ResolvedAction.ResolvedAction mismatchArgv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
   mismatchOk = match mismatch with
-    cantor.ActionResult.ActionResult 1 [] _ err -> Text.contains "cantor fetch: checksum mismatch" (Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.cas.get mismatchStore err)))
+    cantor.internal.ActionResult.ActionResult 1 [] _ err -> Text.contains "cantor fetch: checksum mismatch" (Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.internal.cas.get mismatchStore err)))
     _ -> false
-  _ = catch do cantor.fs.rmrf mismatchRoot
-  noOutputs = cases cantor.ActionResult.ActionResult _ outputs _ _ -> List.isEmpty outputs
+  _ = catch do cantor.internal.fs.rmrf mismatchRoot
+  noOutputs = cases cantor.internal.ActionResult.ActionResult _ outputs _ _ -> List.isEmpty outputs
   serverClosed = cases
     Some (Right ()) -> true
     _ -> false
@@ -321,7 +321,7 @@ cantor.tests.fetchExecutable = do
   argvOf = cases
     cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
     cantor.ActionSpec.EarlyActionSpec argv _ _ _ _ _ _ _ -> argv
-    cantor.ActionSpec.FunctionAction d _ _ _ _ -> [cantor.fn.marker, cantor.Digest.toHex d]
+    cantor.ActionSpec.FunctionAction d _ _ _ _ -> [cantor.internal.fn.marker, cantor.internal.Digest.toHex d]
   plain = argvOf (cantor.fetch.spec "https://h/a" "ab" "a" "p")
   exe = argvOf (cantor.fetch.specExecutable "https://h/a" "ab" "a" "p")
   [ cantor.test.check "a tool is fetched with the executable marker, a plain file without" (List.size plain == 3 && List.size exe == 4)

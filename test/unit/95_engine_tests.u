@@ -5,7 +5,7 @@ cantor.test.statusText : engine.Report -> [Text]
 cantor.test.statusText = cases engine.Report.Report statuses _ _ ->
   List.map
     (cases (l, s) ->
-      cantor.label.text l ++ " " ++ (match s with
+      cantor.internal.label.text l ++ " " ++ (match s with
         engine.Status.Ran -> "ran"
         engine.Status.Cached -> "cached"
         engine.Status.Aliased -> "aliased"
@@ -23,17 +23,17 @@ cantor.test.listEq a b = Text.join "|" a == Text.join "|" b
 cantor.tests.engine : '{IO, Exception} [Result]
 cantor.tests.engine = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     cantor.test.writeText (repo ++ "/hello/other_input.txt") "other\n"
     config = engine.Config.default store repo
-    run = cantor.worker.execute store
+    run = cantor.internal.worker.execute store
     shout = cantor.Label.Label "//hello:shout"
     other = cantor.Label.Label "//hello:other"
-    targets = cantor.fixture.targets
+    targets = cantor.internal.fixture.targets
     build l = engine.build config run targets false cantor.test.noProgress [l]
     b1 = build shout
-    materialized = engine.materialize config cantor.fixture.shout b1
+    materialized = engine.materialize config cantor.internal.fixture.shout b1
     shoutText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/shout/shout.txt"))
     b2 = build shout
     -- edit the source: both actions rerun
@@ -44,7 +44,7 @@ cantor.tests.engine = do
     b4 = build shout
     bOther = build other
     -- change the unrelated target's definition: the shout chain stays cached
-    targets2 = Map.insert "//hello:other" (cantor.fixture.other "v2") targets
+    targets2 = Map.insert "//hello:other" (cantor.internal.fixture.other "v2") targets
     b5 = engine.build config run targets2 false cantor.test.noProgress [shout]
     [ cantor.test.check "first build runs both actions in dependency order"
         (cantor.test.listEq (cantor.test.statusText b1) ["//hello:greeting ran", "//hello:shout ran"])
@@ -64,13 +64,13 @@ cantor.tests.engine = do
 cantor.tests.engineErrors : '{IO, Exception} [Result]
 cantor.tests.engineErrors = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     config = engine.Config.default store repo
     calls = TVar.newIO 0
     run action =
-      cantor.tvar.modify calls (n -> n + 1)
-      cantor.worker.execute store action
+      cantor.internal.tvar.modify calls (n -> n + 1)
+      cantor.internal.worker.execute store action
     failing =
       cantor.TargetSpec.TargetSpec
         (cantor.Label.Label "//x:fail") []
@@ -85,9 +85,9 @@ cantor.tests.engineErrors = do
     callsAfter = TVar.readIO calls
     cyc = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:a"]
     undef = catch do engine.build config run t false cantor.test.noProgress [cantor.Label.Label "//x:nope"]
-    badLabel = catch do cantor.label.parse "hello"
+    badLabel = catch do cantor.internal.label.parse "hello"
     msgHas needle = cases
-      Left f -> Text.contains needle (cantor.failureText f)
+      Left f -> Text.contains needle (cantor.internal.failureText f)
       Right _ -> false
     [ cantor.test.check "failed action fails the build with its stderr" (msgHas "boom" f1)
     , cantor.test.check "failed actions are not cached (executed again)" (callsAfter == 2 && Either.isLeft f2)
@@ -99,27 +99,27 @@ cantor.tests.engineErrors = do
 cantor.tests.engineInvalidOutputRef : '{IO, Exception} [Result]
 cantor.tests.engineInvalidOutputRef = do
   cantor.test.withStore cases store ->
-    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    config = engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     pl = cantor.Label.Label "//invalid-ref:producer"
     cl = cantor.Label.Label "//invalid-ref:consumer"
     producerAction = cantor.ActionSpec.ActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30
     consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [cantor.ArtifactRef.OutputRef pl "missing"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30
     targets = Map.fromList [
-        (cantor.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerAction [] None)
-      , (cantor.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerAction [] None) ]
+        (cantor.internal.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerAction [] None)
+      , (cantor.internal.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerAction [] None) ]
     consumerRuns = TVar.newIO 0
-    empty = cantor.cas.put store Bytes.empty
+    empty = cantor.internal.cas.put store Bytes.empty
     runner action _publish =
       argv = match action with
-        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
-      if Text.join "|" argv == "consumer" then cantor.tvar.modify consumerRuns (n -> n + 1) else ()
-      digest = cantor.cas.put store (Text.toUtf8 "artifact")
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+      if Text.join "|" argv == "consumer" then cantor.internal.tvar.modify consumerRuns (n -> n + 1) else ()
+      digest = cantor.internal.cas.put store (Text.toUtf8 "artifact")
       cantor.test.resultFor action [digest] empty empty
     failFast = catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [cl]
     kept = catch do engine.buildWithEarly config runner targets true cantor.test.noProgress [cl]
     invalid = match failFast with
-      Left failure -> Text.contains "has no complete declared output missing" (cantor.failureText failure)
+      Left failure -> Text.contains "has no complete declared output missing" (cantor.internal.failureText failure)
       Right _ -> false
     [ check "an invalid local output reference is rejected by graph freezing rather than becoming an upstream skip" invalid
     , check "graph freezing rejects an invalid local output reference in keep-going mode too" (Either.isLeft kept)
@@ -129,9 +129,9 @@ cantor.tests.engineInvalidOutputRef = do
 cantor.tests.engineKeepGoing : '{IO, Exception} [Result]
 cantor.tests.engineKeepGoing = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     config = engine.Config.default store repo
-    run = cantor.worker.execute store
+    run = cantor.internal.worker.execute store
     mk label deps argv =
       cantor.TargetSpec.TargetSpec
         (cantor.Label.Label label) (List.map cantor.Label.Label deps)
@@ -144,17 +144,17 @@ cantor.tests.engineKeepGoing = do
     t = Map.fromList [("//x:bad", bad), ("//x:dep", dep), ("//x:ok", ok)]
     roots = [cantor.Label.Label "//x:dep", cantor.Label.Label "//x:ok"]
     seen = TVar.newIO []
-    progress l s = STM.atomically do TVar.modify seen (xs -> xs :+ cantor.label.text l)
+    progress l s = STM.atomically do TVar.modify seen (xs -> xs :+ cantor.internal.label.text l)
     kept = engine.build config run t true progress roots
     seenKept = TVar.readIO seen
     STM.atomically do TVar.write seen []
     failFast = catch do engine.build config run t false progress roots
     seenFast = TVar.readIO seen
-    userErr = catch do cantor.label.parse "not-a-label"
+    userErr = catch do cantor.internal.label.parse "not-a-label"
     undefinedErr = catch do engine.build config run t false progress [cantor.Label.Label "//x:nope"]
     actionErr = failFast
     isUser = cases
-      Left f -> cantor.isUserError f
+      Left f -> cantor.internal.isUserError f
       Right _ -> false
     [ cantor.test.check "keep-going: failed, dependent skipped, independent target still runs"
         (cantor.test.listEq (cantor.test.statusText kept) ["//x:bad failed", "//x:dep skipped", "//x:ok ran"])
@@ -169,12 +169,12 @@ cantor.tests.engineKeepGoing = do
 cantor.tests.engineParallel : '{IO, Exception} [Result]
 cantor.tests.engineParallel = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     config = engine.Config.default store repo
     calls = TVar.newIO 0
     run action =
-      cantor.tvar.modify calls (n -> n + 1)
-      cantor.worker.execute store action
+      cantor.internal.tvar.modify calls (n -> n + 1)
+      cantor.internal.worker.execute store action
     mk label deps argv =
       cantor.TargetSpec.TargetSpec
         (cantor.Label.Label label) (List.map cantor.Label.Label deps)
@@ -198,7 +198,7 @@ cantor.tests.engineParallel = do
     par = engine.build config run all false quiet [lbl "//p:a", lbl "//p:b"]
     span report label = match report with
       engine.Report.Report _ _ results -> match Map.get label results with
-        Some (cantor.ActionResult.ActionResult _ _ out _) ->
+        Some (cantor.internal.ActionResult.ActionResult _ _ out _) ->
           nums = List.filterMap Nat.fromText (Text.split ?\n (cantor.test.textOf store out))
           match nums with
             [s, e] -> Some (s, e)
@@ -208,16 +208,16 @@ cantor.tests.engineParallel = do
       (Some (s1, e1), Some (s2, e2)) -> Nat.max s1 s2 < Nat.min e1 e2
       _ -> false
     -- identical Actions in one build run once
-    cantor.tvar.write calls 0
+    cantor.internal.tvar.write calls 0
     dedup = engine.build config run all false quiet [lbl "//p:same1", lbl "//p:same2"]
     dedupCalls = TVar.readIO calls
     -- progress is reported in dependency order, once per target
     seen = TVar.newIO []
-    progress l s = cantor.tvar.modify seen (xs -> xs :+ cantor.label.text l)
+    progress l s = cantor.internal.tvar.modify seen (xs -> xs :+ cantor.internal.label.text l)
     _ = engine.build config run all false progress [lbl "//p:second", lbl "//p:a"]
     order = TVar.readIO seen
     -- fail-fast: after the first failure no new Action starts
-    cantor.tvar.write calls 0
+    cantor.internal.tvar.write calls 0
     stoppedRun = catch do engine.build config run all false quiet [lbl "//p:bad", lbl "//p:after"]
     startedAfterStop = TVar.readIO calls
     [ cantor.test.check "independent targets run concurrently" overlap
@@ -233,7 +233,7 @@ cantor.tests.engineParallel = do
 cantor.tests.engineEarlyOverlap : '{IO, Exception} [Result]
 cantor.tests.engineEarlyOverlap = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     config = engine.Config.default store repo
     producerLabel = cantor.Label.Label "//early:producer"
     consumerLabel = cantor.Label.Label "//early:consumer"
@@ -247,26 +247,26 @@ cantor.tests.engineEarlyOverlap = do
     consumerStarted = Promise.new()
     producerKey = TVar.newIO (None : Optional cantor.Digest)
     consumerKey = TVar.newIO (None : Optional cantor.Digest)
-    earlyDigest = TVar.newIO (cantor.Digest.ofBytes Bytes.empty)
+    earlyDigest = TVar.newIO (cantor.internal.Digest.ofBytes Bytes.empty)
     progressSeen = TVar.newIO []
-    progress label _status = cantor.tvar.modify progressSeen (xs -> xs :+ cantor.label.text label)
+    progress label _status = cantor.internal.tvar.modify progressSeen (xs -> xs :+ cantor.internal.label.text label)
     runner action publish =
       argv = match action with
-        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
-      empty = cantor.cas.put store Bytes.empty
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+      empty = cantor.internal.cas.put store Bytes.empty
       if Text.join "|" argv == "producer" then
-        cantor.tvar.write producerKey (Some (cantor.ActionKey.of action))
-        a = cantor.cas.put store (Text.toUtf8 "metadata")
-        cantor.tvar.write earlyDigest a
-        b = cantor.cas.put store (Text.toUtf8 "library")
-        publish (cantor.EarlyOutputPublication.EarlyOutputPublication "early/a" a)
+        cantor.internal.tvar.write producerKey (Some (cantor.internal.ActionKey.of action))
+        a = cantor.internal.cas.put store (Text.toUtf8 "metadata")
+        cantor.internal.tvar.write earlyDigest a
+        b = cantor.internal.cas.put store (Text.toUtf8 "library")
+        publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "early/a" a)
         Promise.write_ earlyPublished ()
         Promise.read releaseProducer
         cantor.test.resultFor action [a, b] empty empty
       else
-        cantor.tvar.write consumerKey (Some (cantor.ActionKey.of action))
-        out = cantor.cas.put store (Text.toUtf8 "dependent")
+        cantor.internal.tvar.write consumerKey (Some (cantor.internal.ActionKey.of action))
+        out = cantor.internal.cas.put store (Text.toUtf8 "dependent")
         Promise.write_ consumerStarted ()
         cantor.test.resultFor action [out] empty empty
     done = Promise.new()
@@ -274,21 +274,21 @@ cantor.tests.engineEarlyOverlap = do
       Promise.write_ done (catch do engine.buildWithEarly config runner targets true progress [consumerLabel])
     Promise.read earlyPublished
     Promise.read consumerStarted
-    pk = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (TVar.readIO producerKey)
-    producerCached = Optional.isSome (cantor.engine.cacheLookup config pk)
+    pk = Optional.getOrElse (cantor.internal.Digest.ofBytes Bytes.empty) (TVar.readIO producerKey)
+    producerCached = Optional.isSome (cantor.internal.engine.cacheLookup config pk)
     -- The consumer can finish, but neither target can report final success while its producer is held.
     progressBeforeRelease = TVar.readIO progressSeen
-    earlyPath = cantor.Store.objectPath "cas" store (TVar.readIO earlyDigest)
+    earlyPath = cantor.internal.Store.objectPath "cas" store (TVar.readIO earlyDigest)
     cantor.test.makeOld earlyPath
-    _ = cantor.gc.run (cantor.Store.root store) 0 0 false
+    _ = cantor.internal.gc.run (cantor.internal.Store.root store) 0 0 false
     retainedWhileRunning = FilePath.exists (FilePath earlyPath)
     Promise.write_ releaseProducer ()
     report = match Promise.read done with
       Left failure -> Exception.raise failure
       Right r -> r
-    ck = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (TVar.readIO consumerKey)
-    consumerCached = Optional.isSome (cantor.engine.cacheLookup config ck)
-    retentionReleased = List.isEmpty (cantor.gc.twoLevel (cantor.Store.root store ++ "/inflight"))
+    ck = Optional.getOrElse (cantor.internal.Digest.ofBytes Bytes.empty) (TVar.readIO consumerKey)
+    consumerCached = Optional.isSome (cantor.internal.engine.cacheLookup config ck)
+    retentionReleased = List.isEmpty (cantor.internal.gc.twoLevel (cantor.internal.Store.root store ++ "/inflight"))
     [ cantor.test.check "a dependent starts from an early immutable input before the producer exits" true
     , cantor.test.check "an early event creates no partial Action Cache entry or final progress"
         (not producerCached && List.isEmpty progressBeforeRelease)
@@ -302,32 +302,32 @@ cantor.tests.engineEarlyOverlap = do
 cantor.tests.engineEarlyLocalWorkers : '{IO, Exception} [Result]
 cantor.tests.engineEarlyLocalWorkers = do
   cantor.test.withStore cases store ->
-    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
     pl = cantor.Label.Label "//local-early:producer"
     cl = cantor.Label.Label "//local-early:consumer"
     producerAction = cantor.ActionSpec.EarlyActionSpec ["/bin/sh", "-c", "printf immutable > local-early/a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" local-early/a; printf final > local-early/b"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "b" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     consumerAction = cantor.ActionSpec.ActionSpec ["/bin/cp", "local-early/a", "local-early/out"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30
     producer = cantor.TargetSpec.TargetSpec pl [] producerAction [] None
     consumer = cantor.TargetSpec.TargetSpec cl [pl] consumerAction [] None
-    targets = Map.fromList [(cantor.label.text pl, producer), (cantor.label.text cl, consumer)]
+    targets = Map.fromList [(cantor.internal.label.text pl, producer), (cantor.internal.label.text cl, consumer)]
     release = Promise.new()
     published = Promise.new()
     consumerStarted = Promise.new()
     producerExited = TVar.newIO false
-    runner : cantor.ResolvedAction -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult
+    runner : cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
     runner action publish = match action with
-      cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
-        hold : cantor.EarlyOutputPublication ->{IO, Exception} ()
+      cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
+        hold : cantor.internal.EarlyOutputPublication ->{IO, Exception} ()
         hold event =
           publish event
           Promise.write_ published ()
           Promise.read release
-        result = cantor.worker.executeWithEarly store (Promise.new()) action hold
-        cantor.tvar.write producerExited true
+        result = cantor.internal.worker.executeWithEarly store (Promise.new()) action hold
+        cantor.internal.tvar.write producerExited true
         result
       _ ->
         Promise.write_ consumerStarted ()
-        cantor.worker.executeWithEarly store (Promise.new()) action publish
+        cantor.internal.worker.executeWithEarly store (Promise.new()) action publish
     built = Promise.new()
     _ = IO.concurrent.fork do
       Promise.write_ built (catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [cl])
@@ -346,24 +346,24 @@ cantor.tests.engineEarlyLocalWorkers = do
 cantor.tests.engineEarlyFinalBarrier : '{IO, Exception} [Result]
 cantor.tests.engineEarlyFinalBarrier = do
   cantor.test.withStore cases store ->
-    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    config = engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     pl = cantor.Label.Label "//barrier:producer"
     cl = cantor.Label.Label "//barrier:consumer"
     producerAction = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     producer = cantor.TargetSpec.TargetSpec pl [] producerAction [] None
     consumerAction = cantor.ActionSpec.ActionSpec ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30
     consumer = cantor.TargetSpec.TargetSpecWithFinalDeps cl [] [pl] consumerAction [] None
-    targets = Map.fromList [(cantor.label.text pl, producer), (cantor.label.text cl, consumer)]
+    targets = Map.fromList [(cantor.internal.label.text pl, producer), (cantor.internal.label.text cl, consumer)]
     release = Promise.new()
     published = Promise.new()
     runs = TVar.newIO 0
     runner action publish =
-      cantor.tvar.modify runs (n -> n + 1)
-      empty = cantor.cas.put store Bytes.empty
-      digest = cantor.cas.put store (Text.toUtf8 "artifact")
+      cantor.internal.tvar.modify runs (n -> n + 1)
+      empty = cantor.internal.cas.put store Bytes.empty
+      digest = cantor.internal.cas.put store (Text.toUtf8 "artifact")
       match action with
-        cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
-          publish (cantor.EarlyOutputPublication.EarlyOutputPublication "barrier/a" digest)
+        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
+          publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "barrier/a" digest)
           Promise.write_ published ()
           Promise.read release
           cantor.test.resultFor action [digest] empty empty
@@ -383,7 +383,7 @@ cantor.tests.engineEarlyFinalBarrier = do
 cantor.tests.engineEarlyLateFailure : '{IO, Exception} [Result]
 cantor.tests.engineEarlyLateFailure = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     config = engine.Config.default store repo
     pl = cantor.Label.Label "//late:producer"
     cl = cantor.Label.Label "//late:consumer"
@@ -397,28 +397,28 @@ cantor.tests.engineEarlyLateFailure = do
     consumerKey = TVar.newIO (None : Optional cantor.Digest)
     runner action publish =
       argv = match action with
-        cantor.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
-      empty = cantor.cas.put store Bytes.empty
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+      empty = cantor.internal.cas.put store Bytes.empty
       if Text.join "|" argv == "producer" then
-        a = cantor.cas.put store (Text.toUtf8 "metadata")
-        publish (cantor.EarlyOutputPublication.EarlyOutputPublication "late/a" a)
+        a = cantor.internal.cas.put store (Text.toUtf8 "metadata")
+        publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "late/a" a)
         Promise.write_ earlyPublished ()
         Promise.read consumerStarted
-        cantor.ActionResult.ActionResult 7 [] empty empty
+        cantor.internal.ActionResult.ActionResult 7 [] empty empty
       else
-        cantor.tvar.write consumerKey (Some (cantor.ActionKey.of action))
-        out = cantor.cas.put store (Text.toUtf8 "dependent")
+        cantor.internal.tvar.write consumerKey (Some (cantor.internal.ActionKey.of action))
+        out = cantor.internal.cas.put store (Text.toUtf8 "dependent")
         Promise.write_ consumerStarted ()
         cantor.test.resultFor action [out] empty empty
     report = engine.buildWithEarly config runner targets true cantor.test.noProgress [cl]
-    ck = Optional.getOrElse (cantor.Digest.ofBytes Bytes.empty) (TVar.readIO consumerKey)
-    dependentCached = Optional.isSome (cantor.engine.cacheLookup config ck)
+    ck = Optional.getOrElse (cantor.internal.Digest.ofBytes Bytes.empty) (TVar.readIO consumerKey)
+    dependentCached = Optional.isSome (cantor.internal.engine.cacheLookup config ck)
     _ = Promise.read earlyPublished
     testRuns = TVar.newIO 0
     testRunner _action =
-      cantor.tvar.modify testRuns (n -> n + 1)
-      cantor.ActionResult.ActionResult 0 [] (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+      cantor.internal.tvar.modify testRuns (n -> n + 1)
+      cantor.internal.ActionResult.ActionResult 0 [] (cantor.internal.cas.put store Bytes.empty) (cantor.internal.cas.put store Bytes.empty)
     testResults = engine.runTests config testRunner targets report [cl]
     testNotRun = match testResults with
       [(_, engine.TestStatus.TestNotRun, None)] -> TVar.readIO testRuns == 0
@@ -436,34 +436,34 @@ cantor.tests.engineEarlyLateFailure = do
 cantor.tests.engineEarlyValidation : '{IO, Exception} [Result]
 cantor.tests.engineEarlyValidation = do
   cantor.test.withStore cases store ->
-    config = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
-    a = cantor.cas.put store (Text.toUtf8 "first")
-    b = cantor.cas.put store (Text.toUtf8 "second")
-    empty = cantor.cas.put store Bytes.empty
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    a = cantor.internal.cas.put store (Text.toUtf8 "first")
+    b = cantor.internal.cas.put store (Text.toUtf8 "second")
+    empty = cantor.internal.cas.put store Bytes.empty
     runCase name runner =
       label = cantor.Label.Label ("//validation:" ++ name)
       action = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "b" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
       target = cantor.TargetSpec.TargetSpec label [] action [] None
-      report = engine.buildWithEarly config runner (Map.fromList [(cantor.label.text label, target)]) true cantor.test.noProgress [label]
+      report = engine.buildWithEarly config runner (Map.fromList [(cantor.internal.label.text label, target)]) true cantor.test.noProgress [label]
       match report with
         engine.Report.Report [(_, engine.Status.Failed message)] _ _ -> message
         _ -> ""
     runMutated resolved publish =
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
       cantor.test.resultFor resolved [b, b] empty empty
     runDuplicate resolved publish =
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "validation/a" a)
       cantor.test.resultFor resolved [a, b] empty empty
     runNonEarly resolved publish =
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "validation/b" b)
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "validation/b" b)
       cantor.test.resultFor resolved [a, b] empty empty
     runWrongKind resolved publish =
-      publish (cantor.EarlyOutputPublication.EarlyOutputPublication "validation/a" (cantor.Digest.withMarker 2 a))
+      publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "validation/a" (cantor.internal.Digest.withMarker 2 a))
       cantor.test.resultFor resolved [a, b] empty empty
     runMissing resolved _publish =
-      path = Optional.getOrElse "validation/a" (List.head (cantor.ResolvedAction.outputPaths resolved))
-      cantor.ActionResult.ActionResult 0 [(path, cantor.test.artifact a)] empty empty
+      path = Optional.getOrElse "validation/a" (List.head (cantor.internal.ResolvedAction.outputPaths resolved))
+      cantor.internal.ActionResult.ActionResult 0 [(path, cantor.test.artifact a)] empty empty
     mutated = runCase "mutated" runMutated
     duplicate = runCase "duplicate" runDuplicate
     nonEarly = runCase "non-early" runNonEarly
@@ -482,30 +482,30 @@ cantor.tests.engineEarlyCacheModes = do
     label = cantor.Label.Label "//cache:producer"
     spec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     target = cantor.TargetSpec.TargetSpec label [] spec [] None
-    targets = Map.fromList [(cantor.label.text label, target)]
-    result = cantor.ActionResult.ActionResult 0 [("cache/a", cantor.test.artifact (cantor.cas.put store (Text.toUtf8 "immutable")))] (cantor.cas.put store Bytes.empty) (cantor.cas.put store Bytes.empty)
+    targets = Map.fromList [(cantor.internal.label.text label, target)]
+    result = cantor.internal.ActionResult.ActionResult 0 [("cache/a", cantor.test.artifact (cantor.internal.cas.put store (Text.toUtf8 "immutable")))] (cantor.internal.cas.put store Bytes.empty) (cantor.internal.cas.put store Bytes.empty)
     runUncached mode =
-      config = engine.Config.Config store (cantor.Store.root store ++ "/repo") mode cantor.platform "test-base"
+      config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") mode cantor.platform "test-base"
       published = TVar.newIO 0
       ran = TVar.newIO 0
       runner action publish =
-        cantor.tvar.modify ran (n -> n + 1)
-        match result with cantor.ActionResult.ActionResult _ outputs _ _ ->
-          List.foreach (cases (path, artifact) -> publish (cantor.EarlyOutputPublication.EarlyOutputPublication path (cantor.ResolvedArtifact.digest artifact))) outputs
-        cantor.tvar.modify published (n -> n + 1)
+        cantor.internal.tvar.modify ran (n -> n + 1)
+        match result with cantor.internal.ActionResult.ActionResult _ outputs _ _ ->
+          List.foreach (cases (path, artifact) -> publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication path (cantor.internal.ResolvedArtifact.digest artifact))) outputs
+        cantor.internal.tvar.modify published (n -> n + 1)
         result
       report = engine.buildWithEarly config runner targets true cantor.test.noProgress [label]
-      key = cantor.ActionKey.of (cantor.engine.resolveFor config label Map.empty spec)
-      cached = Optional.isSome (cantor.engine.cacheLookup config key)
+      key = cantor.internal.ActionKey.of (cantor.internal.engine.resolveFor config label Map.empty spec)
+      cached = Optional.isSome (cantor.internal.engine.cacheLookup config key)
       (cantor.test.statusText report, TVar.readIO ran, TVar.readIO published, cached)
     readOnly = runUncached engine.CacheMode.ReadOnly
     off = runUncached engine.CacheMode.Off
-    hitConfig = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.ReadOnly cantor.platform "test-base"
-    hitResolved = cantor.engine.resolveFor hitConfig label Map.empty spec
-    cantor.acache.store store (cantor.ActionKey.of hitResolved) result
+    hitConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.ReadOnly cantor.platform "test-base"
+    hitResolved = cantor.internal.engine.resolveFor hitConfig label Map.empty spec
+    cantor.internal.acache.store store (cantor.internal.ActionKey.of hitResolved) result
     cacheCalls = TVar.newIO 0
     cacheRunner _action _publish =
-      cantor.tvar.modify cacheCalls (n -> n + 1)
+      cantor.internal.tvar.modify cacheCalls (n -> n + 1)
       result
     hit = engine.buildWithEarly hitConfig cacheRunner targets true cantor.test.noProgress [label]
     uncachedOk = cases
@@ -519,7 +519,7 @@ cantor.tests.engineEarlyCacheModes = do
 cantor.tests.engineEarlySameKey : '{IO, Exception} [Result]
 cantor.tests.engineEarlySameKey = do
   cantor.test.withStore cases store ->
-    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    config = engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     p1 = cantor.Label.Label "//shared:p1"
     p2 = cantor.Label.Label "//shared:p2"
     action = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
@@ -528,25 +528,25 @@ cantor.tests.engineEarlySameKey = do
       , ("//shared:p2", cantor.TargetSpec.TargetSpec p2 [] action [] None) ]
     runs = TVar.newIO 0
     runner _resolved _publish =
-      cantor.tvar.modify runs (n -> n + 1)
-      empty = cantor.cas.put store Bytes.empty
-      cantor.ActionResult.ActionResult 0 [] empty empty
+      cantor.internal.tvar.modify runs (n -> n + 1)
+      empty = cantor.internal.cas.put store Bytes.empty
+      cantor.internal.ActionResult.ActionResult 0 [] empty empty
     built = catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [p1, p2]
     [ cantor.test.check "equal old-style Action keys do not permit duplicate canonical output identity"
-        (Either.isLeft built && TVar.readIO runs == 0 && Text.contains "output roots overlap" (Text.join "\n" (cantor.query.validate targets)))
+        (Either.isLeft built && TVar.readIO runs == 0 && Text.contains "output roots overlap" (Text.join "\n" (cantor.internal.query.validate targets)))
     ]
 
 cantor.tests.engineAliases : '{IO, Exception} [Result]
 cantor.tests.engineAliases = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "through-alias\n"
     config = engine.Config.default store repo
     producerLabel = cantor.Label.Label "//hello:producer"
     aliasLabel = cantor.Label.Label "//hello:forwarded"
     secondAliasLabel = cantor.Label.Label "//hello:forwarded-again"
     consumerLabel = cantor.Label.Label "//hello:consumer"
-    producer = cantor.fixture.copy "//hello:producer" "hello/input.txt" "produced.txt" [] "alias-test"
+    producer = cantor.internal.fixture.copy "//hello:producer" "hello/input.txt" "produced.txt" [] "alias-test"
     original = cantor.ArtifactRef.OutputRef producerLabel "produced.txt"
     forwarded = cantor.Target.erase (cantor.Target.aliasAs aliasLabel "alias.txt" original ())
     forwardedAgain = cantor.Target.erase (cantor.Target.aliasAs secondAliasLabel "nested/alias.txt" (cantor.ArtifactRef.OutputRef aliasLabel "alias.txt") ())
@@ -554,12 +554,12 @@ cantor.tests.engineAliases = do
     consumer = cantor.TargetSpec.TargetSpec consumerLabel [secondAliasLabel] consumerAction ["final.txt"] None
     targets =
       Map.fromList
-        [ (cantor.label.text producerLabel, producer), (cantor.label.text aliasLabel, forwarded)
-      , (cantor.label.text secondAliasLabel, forwardedAgain), (cantor.label.text consumerLabel, consumer) ]
+        [ (cantor.internal.label.text producerLabel, producer), (cantor.internal.label.text aliasLabel, forwarded)
+      , (cantor.internal.label.text secondAliasLabel, forwardedAgain), (cantor.internal.label.text consumerLabel, consumer) ]
     calls = TVar.newIO 0
     runner action =
-      cantor.tvar.modify calls (n -> n + 1)
-      cantor.worker.execute store action
+      cantor.internal.tvar.modify calls (n -> n + 1)
+      cantor.internal.worker.execute store action
     report = engine.build config runner targets false cantor.test.noProgress [consumerLabel]
     callsAfterAliases = TVar.readIO calls
     linked = engine.materialize config forwardedAgain report
@@ -568,18 +568,18 @@ cantor.tests.engineAliases = do
     finalText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/consumer/final.txt"))
     failingAction = cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo intentional > hello/produced.txt; exit 7"] [] [cantor.test.fileDeclaration "produced.txt"] [] cantor.platform false 30
     failingProducer = cantor.TargetSpec.TargetSpec producerLabel [] failingAction ["produced.txt"] None
-    failingTargets = Map.insert (cantor.label.text producerLabel) failingProducer targets
+    failingTargets = Map.insert (cantor.internal.label.text producerLabel) failingProducer targets
     failed = engine.build config runner failingTargets true cantor.test.noProgress [consumerLabel]
     failedStatuses = cantor.test.statusText failed
     missingAliasLabel = cantor.Label.Label "//missing:alias"
     missingAlias = cantor.Target.erase (cantor.Target.aliasAs missingAliasLabel "alias.txt" (cantor.ArtifactRef.SourceRef "missing/absent.txt") ())
-    missingTargets = Map.fromList [(cantor.label.text missingAliasLabel, missingAlias)]
+    missingTargets = Map.fromList [(cantor.internal.label.text missingAliasLabel, missingAlias)]
     missingFast = catch do engine.build config runner missingTargets false cantor.test.noProgress [missingAliasLabel]
     missingKept = engine.build config runner missingTargets true cantor.test.noProgress [missingAliasLabel]
     wrongSubpathLabel = cantor.Label.Label "//wrong-subpath:alias"
     wrongSubpath = cantor.Target.erase (cantor.Target.aliasAs wrongSubpathLabel "alias.txt"
       (cantor.ArtifactRef.SubpathRef (cantor.ArtifactRef.SourceRef "hello/input.txt") "child" cantor.SubpathKind.DirectorySubpath) ())
-    wrongTargets = Map.fromList [(cantor.label.text wrongSubpathLabel, wrongSubpath)]
+    wrongTargets = Map.fromList [(cantor.internal.label.text wrongSubpathLabel, wrongSubpath)]
     wrongFast = catch do engine.build config runner wrongTargets false cantor.test.noProgress [wrongSubpathLabel]
     wrongKept = engine.build config runner wrongTargets true cantor.test.noProgress [wrongSubpathLabel]
     [ cantor.test.check "a pure alias chain has no Action and forwards to the consumer at its canonical path"
@@ -602,24 +602,24 @@ cantor.tests.engineAliases = do
 cantor.tests.engineTypedResults : '{IO, Exception} [Result]
 cantor.tests.engineTypedResults = do
   cantor.test.withStore cases store ->
-    config = engine.Config.default store (cantor.Store.root store ++ "/repo")
+    config = engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     label = cantor.Label.Label "//typed:tree"
     spec = cantor.ActionSpec.ActionSpec ["remote-runner"] [] [cantor.OutputDecl.OutputDecl "tree" cantor.ArtifactForm.Tree] [] cantor.platform false 30
     target = cantor.TargetSpec.TargetSpec label [] spec ["tree"] None
-    targets = Map.fromList [(cantor.label.text label, target)]
+    targets = Map.fromList [(cantor.internal.label.text label, target)]
     resolved = engine.resolveFor config label Map.empty spec
-    key = cantor.ActionKey.of resolved
-    regular = cantor.cas.put store (Text.toUtf8 "not a tree")
-    empty = cantor.cas.put store Bytes.empty
-    malformed = cantor.ActionResult.ActionResult 0 [("typed/tree", cantor.ResolvedArtifact.ResolvedArtifact regular cantor.ArtifactForm.RegularFile)] empty empty
+    key = cantor.internal.ActionKey.of resolved
+    regular = cantor.internal.cas.put store (Text.toUtf8 "not a tree")
+    empty = cantor.internal.cas.put store Bytes.empty
+    malformed = cantor.internal.ActionResult.ActionResult 0 [("typed/tree", cantor.internal.ResolvedArtifact.ResolvedArtifact regular cantor.ArtifactForm.RegularFile)] empty empty
     engine.cacheStore config key malformed
     calls = TVar.newIO 0
     runner _ =
-      cantor.tvar.modify calls (n -> n + 1)
+      cantor.internal.tvar.modify calls (n -> n + 1)
       malformed
     cached = catch do engine.build config runner targets false cantor.test.noProgress [label]
     afterCached = TVar.readIO calls
-    offConfig = engine.Config.Config store (cantor.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
+    offConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off cantor.platform "test-base"
     executed = catch do engine.build offConfig runner targets false cantor.test.noProgress [label]
     [ cantor.test.check "cache and shared-worker results must have exactly the declared typed outputs"
         (Either.isLeft cached && afterCached == 0 && Either.isLeft executed && TVar.readIO calls == 1)
@@ -627,14 +627,14 @@ cantor.tests.engineTypedResults = do
 
 cantor.tests.labels : '{IO, Exception} [Result]
 cantor.tests.labels = do
-  ok t = Either.isRight (catch do cantor.label.parse t)
-  bad t = Either.isLeft (catch do cantor.label.parse t)
-  rootLabel = cantor.label.parse "//:tool"
-  nested = cantor.label.parse "//a/b-c/d_e:x.y+z"
+  ok t = Either.isRight (catch do cantor.internal.label.parse t)
+  bad t = Either.isLeft (catch do cantor.internal.label.parse t)
+  rootLabel = cantor.internal.label.parse "//:tool"
+  nested = cantor.internal.label.parse "//a/b-c/d_e:x.y+z"
   [ cantor.test.check "package and name" (ok "//app:test")
   , cantor.test.check "nested packages, dots, dashes and plus" (ok "//a/b-c/d_e:x.y+z")
-  , cantor.test.check "the root package" (ok "//:tool" && cantor.label.package rootLabel == "" && cantor.label.name rootLabel == "tool")
-  , cantor.test.check "package and name of a nested label" (cantor.label.package nested == "a/b-c/d_e" && cantor.label.name nested == "x.y+z")
+  , cantor.test.check "the root package" (ok "//:tool" && cantor.internal.label.package rootLabel == "" && cantor.internal.label.name rootLabel == "tool")
+  , cantor.test.check "package and name of a nested label" (cantor.internal.label.package nested == "a/b-c/d_e" && cantor.internal.label.name nested == "x.y+z")
   , cantor.test.check "no leading //" (bad "app:test")
   , cantor.test.check "no name" (bad "//app" && bad "//app:")
   , cantor.test.check "two colons" (bad "//app:a:b")
@@ -648,11 +648,11 @@ cantor.tests.labels = do
 cantor.tests.patterns : '{IO, Exception} [Result]
 cantor.tests.patterns = do
   pkgs = ["a", "a/b", "ab", "c"]
-  cover t = match cantor.pattern.parse t with
-    Some p -> cantor.pattern.packages pkgs p
+  cover t = match cantor.internal.pattern.parse t with
+    Some p -> cantor.internal.pattern.packages pkgs p
     None -> ["not a pattern"]
-  bad t = Either.isLeft (catch do cantor.pattern.parse t)
-  reserved = catch do cantor.label.parse "//a:all"
+  bad t = Either.isLeft (catch do cantor.internal.pattern.parse t)
+  reserved = catch do cantor.internal.label.parse "//a:all"
   [ cantor.test.check "//... covers every package" (cantor.test.listEq (cover "//...") pkgs)
   , cantor.test.check "//a/... covers a and below, not ab" (cantor.test.listEq (cover "//a/...") ["a", "a/b"])
   , cantor.test.check "//a:all is the package a" (cantor.test.listEq (cover "//a:all") ["a"])
@@ -665,20 +665,20 @@ cantor.tests.patterns = do
 cantor.tests.baseEnvironment : '{IO, Exception} [Result]
 cantor.tests.baseEnvironment = do
   cantor.test.withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     configFor env = engine.Config.Config store repo engine.CacheMode.ReadWrite cantor.platform env
     keyFor env =
-      resolved = engine.resolve (configFor env) Map.empty (cantor.target.action cantor.fixture.greeting)
-      cantor.Digest.toHex (cantor.ActionKey.of resolved)
+      resolved = engine.resolve (configFor env) Map.empty (cantor.internal.target.action cantor.internal.fixture.greeting)
+      cantor.internal.Digest.toHex (cantor.internal.ActionKey.of resolved)
     crossConfig = engine.Config.Config store repo engine.CacheMode.ReadWrite "linux-arm64" "linux-base"
     platformOf selector =
       action = cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] selector false 60
       match engine.resolve crossConfig Map.empty action with
-        cantor.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ _ _ -> platform
-        cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ _ _ -> platform
-    host = cantor.platform.host()
-    hostBase = cantor.platform.baseEnvironment()
+        cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ _ _ -> platform
+        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ _ _ -> platform
+    host = cantor.internal.platform.host()
+    hostBase = cantor.internal.platform.baseEnvironment()
     dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
       cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform
       cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ platform _ _ -> platform
@@ -686,40 +686,40 @@ cantor.tests.baseEnvironment = do
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")
     , cantor.test.check "the platform id joins platform and base environment"
-        (cantor.platform.fullId "macos-arm64" "macos-15" == "macos-arm64+macos-15")
+        (cantor.internal.platform.fullId "macos-arm64" "macos-15" == "macos-arm64+macos-15")
     , cantor.test.check "an ordinary Action uses the target platform" (platformOf cantor.platform == "linux-arm64+linux-base")
     , cantor.test.check "an Action can select the host platform and its base environment"
-        (platformOf "host" == cantor.platform.fullId host hostBase)
+        (platformOf "host" == cantor.internal.platform.fullId host hostBase)
     , cantor.test.check "the command DSL can select the host platform" (dslPlatform == "host")
     ]
 
 cantor.tests.snapshot : '{IO, Exception} [Result]
 cantor.tests.snapshot = do
   cantor.test.withStore cases store ->
-    root = cantor.Store.root store
+    root = cantor.internal.Store.root store
     repo = root ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
     cantor.test.writeText (root ++ "/outside.txt") "secret\n"
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", "input.txt", repo ++ "/hello/inside-link.txt"]
-    (_, _, _) = cantor.proc.runInherit "/bin/ln" ["-s", root ++ "/outside.txt", repo ++ "/hello/outside-link.txt"]
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "input.txt", repo ++ "/hello/inside-link.txt"]
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", root ++ "/outside.txt", repo ++ "/hello/outside-link.txt"]
     config = engine.Config.default store repo
     greeting = cantor.Label.Label "//hello:greeting"
-    targetsOf srcPath = Map.fromList [("//hello:greeting", cantor.fixture.copy "//hello:greeting" srcPath "greeting.txt" [] "v1")]
+    targetsOf srcPath = Map.fromList [("//hello:greeting", cantor.internal.fixture.copy "//hello:greeting" srcPath "greeting.txt" [] "v1")]
     -- an edit while the build runs: the Action starts, then the source changes
     editing action =
       cantor.test.writeText (repo ++ "/hello/input.txt") "edited\n"
-      cantor.worker.execute store action
-    quiet = cantor.worker.execute store
+      cantor.internal.worker.execute store action
+    quiet = cantor.internal.worker.execute store
     -- (first: a cache hit would not run the Action, so nothing would edit the source)
     edited = catch do engine.build config editing (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
     unchanged = catch do engine.build config quiet (targetsOf "hello/input.txt") false cantor.test.noProgress [greeting]
     viaInsideLink = catch do engine.build config quiet (targetsOf "hello/inside-link.txt") false cantor.test.noProgress [greeting]
     viaOutsideLink = catch do engine.build config quiet (targetsOf "hello/outside-link.txt") false cantor.test.noProgress [greeting]
     msgHas needle = cases
-      Left f -> Text.contains needle (cantor.failureText f)
+      Left f -> Text.contains needle (cantor.internal.failureText f)
       Right _ -> false
     readThrough path = catch do
-      (_, _) = cantor.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile path)) ""
+      (_, _) = cantor.internal.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile path)) ""
       ()
     [ cantor.test.check "a build without edits passes the snapshot check" (Either.isRight unchanged)
     , cantor.test.check "a source edited during the build fails the build" (msgHas "source changed during the build: hello/input.txt" edited)

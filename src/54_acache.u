@@ -4,55 +4,55 @@ use lib.base
 
 -- The references an ActionResult needs. tree.closure checks an available remote pack instead of listing
 -- all of its members; stdout and stderr remain ordinary CAS references.
-cantor.actionResult.referenced : cantor.Store -> cantor.ActionResult ->{IO, Exception} [cantor.Digest]
-cantor.actionResult.referenced store = cases cantor.ActionResult.ActionResult _ outputs out err ->
-  perOutput = List.flatMap (cases (_, artifact) -> cantor.tree.closure store (cantor.ResolvedArtifact.digest artifact)) outputs
+cantor.internal.actionResult.referenced : cantor.internal.Store -> cantor.internal.ActionResult ->{IO, Exception} [cantor.Digest]
+cantor.internal.actionResult.referenced store = cases cantor.internal.ActionResult.ActionResult _ outputs out err ->
+  perOutput = List.flatMap (cases (_, artifact) -> cantor.internal.tree.closure store (cantor.internal.ResolvedArtifact.digest artifact)) outputs
   perOutput ++ [out, err]
 
-cantor.cas.hasAll : cantor.Store -> [cantor.Digest] ->{IO, Exception} Boolean
-cantor.cas.hasAll store ds = List.all (b -> b) (cantor.par.map (d -> cantor.cas.has store d) ds)
+cantor.internal.cas.hasAll : cantor.internal.Store -> [cantor.Digest] ->{IO, Exception} Boolean
+cantor.internal.cas.hasAll store ds = List.all (b -> b) (cantor.internal.par.map (d -> cantor.internal.cas.has store d) ds)
 
 -- A hit requires every output (and stdout/stderr) to be retrievable from the CAS;
 -- otherwise the entry is treated as a miss.
-cantor.acache.lookup : cantor.Store -> cantor.Digest ->{IO, Exception} Optional cantor.ActionResult
-cantor.acache.lookup store key =
-  path = cantor.Store.objectPath "action-cache" store key
+cantor.internal.acache.lookup : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional cantor.internal.ActionResult
+cantor.internal.acache.lookup store key =
+  path = cantor.internal.Store.objectPath "action-cache" store key
   local = if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
   -- an entry that is used is rewritten now and then so that its age says when it was last used (retention,
   -- docs/design/storage/local-store.md)
   refresh = do
-    if cantor.fs.ageSeconds path > 86400 then cantor.fs.writeAtomic path (Optional.getOrElse Bytes.empty local) else ()
+    if cantor.internal.fs.ageSeconds path > 86400 then cantor.internal.fs.writeAtomic path (Optional.getOrElse Bytes.empty local) else ()
   entry = match local with
     Some b -> Some b
-    None -> match cantor.Store.remote store with
+    None -> match cantor.internal.Store.remote store with
       None -> None
-      Some r -> match cantor.s3.get r (cantor.Store.objectKey "action-cache" key) with
+      Some r -> match cantor.internal.s3.get r (cantor.internal.Store.objectKey "action-cache" key) with
         Some b ->
-          cantor.fs.writeAtomic path b
+          cantor.internal.fs.writeAtomic path b
           Some b
         None -> None
   match entry with
     None -> None
     Some bytes ->
-      result = cantor.codec.decodeActionResult bytes
-      needed = catch do cantor.actionResult.referenced store result
+      result = cantor.internal.codec.decodeActionResult bytes
+      needed = catch do cantor.internal.actionResult.referenced store result
       match needed with
         Right ds ->
-          if cantor.cas.hasAll store ds then
+          if cantor.internal.cas.hasAll store ds then
             if Optional.isSome local then refresh() else ()
             Some result
           else None
         Left _ -> None
 
 -- First write wins, unless the existing entry is incomplete (an output was lost): then replace it.
-cantor.acache.store : cantor.Store -> cantor.Digest -> cantor.ActionResult ->{IO, Exception} ()
-cantor.acache.store store key result =
-  path = cantor.Store.objectPath "action-cache" store key
-  complete = Optional.isSome (cantor.acache.lookup store key)
+cantor.internal.acache.store : cantor.internal.Store -> cantor.Digest -> cantor.internal.ActionResult ->{IO, Exception} ()
+cantor.internal.acache.store store key result =
+  path = cantor.internal.Store.objectPath "action-cache" store key
+  complete = Optional.isSome (cantor.internal.acache.lookup store key)
   if complete then ()
   else
-    bytes = cantor.codec.encodeActionResult result
-    cantor.fs.writeAtomic path bytes
-    match cantor.Store.remote store with
+    bytes = cantor.internal.codec.encodeActionResult result
+    cantor.internal.fs.writeAtomic path bytes
+    match cantor.internal.Store.remote store with
       None -> ()
-      Some r -> cantor.s3.put r (cantor.Store.objectKey "action-cache" key) false bytes
+      Some r -> cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes

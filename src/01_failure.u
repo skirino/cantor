@@ -5,12 +5,12 @@ cantor.fail msg = Exception.raiseGeneric msg ()
 
 -- Errors caused by what the user asked for (unknown target, invalid label, bad arguments).
 -- They map to their own exit status, distinct from build failures.
-unique type cantor.UserError = UserError
+unique type cantor.internal.UserError = UserError
 
-cantor.failUser : Text ->{Exception} a
-cantor.failUser msg = Exception.raiseFailure (typeLink cantor.UserError) msg ()
+cantor.internal.failUser : Text ->{Exception} a
+cantor.internal.failUser msg = Exception.raiseFailure (typeLink cantor.internal.UserError) msg ()
 
-cantor.isUserError : Failure -> Boolean
-cantor.isUserError f =
+cantor.internal.isUserError : Failure -> Boolean
+cantor.internal.isUserError f =
   reflection.Value.serialize_v4 (Value.value (Failure.failureType f))
-    == reflection.Value.serialize_v4 (Value.value (typeLink cantor.UserError))
+    == reflection.Value.serialize_v4 (Value.value (typeLink cantor.internal.UserError))

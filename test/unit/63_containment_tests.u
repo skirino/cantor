@@ -14,40 +14,40 @@ cantor.test.containmentCid record = List.head (cantor.test.containmentField "coa
 
 cantor.test.containmentCensus : Text -> Text ->{IO, Exception} Nat
 cantor.test.containmentCensus helper cid =
-  (code, out, _) = cantor.proc.runInherit helper ["count", cid]
+  (code, out, _) = cantor.internal.proc.runInherit helper ["count", cid]
   if code == 0 then Optional.getOrElse 999999 (Nat.fromText (Text.trim out)) else 999999
 
 cantor.test.containmentIdentity : Text -> Text ->{IO, Exception} Text
 cantor.test.containmentIdentity helper pid =
-  (code, out, _) = cantor.proc.runInherit helper ["identity", pid]
+  (code, out, _) = cantor.internal.proc.runInherit helper ["identity", pid]
   if code == 0 then Text.trim out else "absent"
 
 cantor.test.containmentRunIn : Text -> Text -> Text -> Boolean -> Nat -> IO.concurrent.Promise () -> Text
-  ->{IO, Exception} (cantor.ProcOutcome, Text, Text)
+  ->{IO, Exception} (cantor.internal.ProcOutcome, Text, Text)
 cantor.test.containmentRunIn storeRoot fixture mode wait timeout cancel sandbox =
-  real = cantor.fs.realpath sandbox
+  real = cantor.internal.fs.realpath sandbox
   record = sandbox ++ "/record"
   argv =
     if wait then [fixture, mode, record]
     else
       command = "\"$1\" \"$2\" \"$3\"; while ! /usr/bin/grep -q '^idle ' \"$3\"; do /bin/sleep 0.01; done"
       ["/bin/sh", "-c", command, "sh", fixture, mode, record]
-  worker = cantor.fn.workerExecutable()
+  worker = cantor.internal.fn.workerExecutable()
   profileFile = sandbox ++ ".sb"
-  FilePath.writeFileUtf8 (FilePath profileFile) (cantor.sandbox.profileWithAccess real [] [] [fixture] false)
-  deadline = cantor.proc.deadlineAfter timeout
-  outcome = cantor.proc.runCancellableContainedUntilEnv storeRoot worker false [cantor.sandbox.exe, "-f", profileFile] argv [("PATH", "/usr/bin:/bin")] sandbox sandbox deadline cancel (do ())
+  FilePath.writeFileUtf8 (FilePath profileFile) (cantor.internal.sandbox.profileWithAccess real [] [] [fixture] false)
+  deadline = cantor.internal.proc.deadlineAfter timeout
+  outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot worker false [cantor.internal.sandbox.exe, "-f", profileFile] argv [("PATH", "/usr/bin:/bin")] sandbox sandbox deadline cancel (do ())
   (outcome, sandbox, record)
 
 cantor.test.containmentRun : Text -> Text -> Text -> Boolean -> Nat -> IO.concurrent.Promise ()
-  ->{IO, Exception} (cantor.ProcOutcome, Text, Text)
+  ->{IO, Exception} (cantor.internal.ProcOutcome, Text, Text)
 cantor.test.containmentRun storeRoot fixture mode wait timeout cancel =
   sandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
   cantor.test.containmentRunIn storeRoot fixture mode wait timeout cancel sandbox
 
 cantor.test.containmentStarted : Text -> Nat ->{IO, Exception} Boolean
 cantor.test.containmentStarted record remaining =
-  have = match cantor.containment.read record with
+  have = match cantor.internal.containment.read record with
     Some text -> Optional.isSome (cantor.test.containmentCid text) && not (List.isEmpty (cantor.test.containmentField "idle" text))
     None -> false
   if have then true
@@ -58,7 +58,7 @@ cantor.test.containmentStarted record remaining =
 
 cantor.test.containmentWaitCid : Text -> Nat ->{IO, Exception} Optional Text
 cantor.test.containmentWaitCid record remaining =
-  cid = match cantor.containment.read record with
+  cid = match cantor.internal.containment.read record with
     Some text -> cantor.test.containmentCid text
     None -> None
   if Optional.isSome cid || remaining == 0 then cid
@@ -83,7 +83,7 @@ cantor.test.containmentTicks text pids =
 
 cantor.test.containmentCanaryProgress : Text -> [(Text, Nat)] -> Nat ->{IO, Exception} Boolean
 cantor.test.containmentCanaryProgress record baselines remaining =
-  text = Optional.getOrElse "" (cantor.containment.read record)
+  text = Optional.getOrElse "" (cantor.internal.containment.read record)
   progress pair = match pair with
     (pid, baseline) -> cantor.test.containmentTicks text [pid] >= baseline + 2
   progressed = List.all progress baselines
@@ -94,28 +94,28 @@ cantor.test.containmentCanaryProgress record baselines remaining =
     IO.concurrent.sleepMicroseconds 50000
     cantor.test.containmentCanaryProgress record baselines (remaining - 1)
 
-cantor.test.containmentAssessRecord : Text -> Text -> cantor.ProcOutcome -> Nat ->{IO, Exception} Boolean
+cantor.test.containmentAssessRecord : Text -> Text -> cantor.internal.ProcOutcome -> Nat ->{IO, Exception} Boolean
 cantor.test.containmentAssessRecord helper record outcome expected =
-  text = Optional.getOrElse "" (cantor.containment.read record)
+  text = Optional.getOrElse "" (cantor.internal.containment.read record)
   cid = cantor.test.containmentCid text
   launched = not (List.isEmpty (cantor.test.containmentField "idle" text))
   empty = match cid with
     Some value -> cantor.test.containmentCensus helper value == 0
     None -> false
-  code = match outcome with cantor.ProcOutcome.ProcOutcome c _ _ -> c
+  code = match outcome with cantor.internal.ProcOutcome.ProcOutcome c _ _ -> c
   code == expected && launched && empty
 
-cantor.test.containmentAssess : Text -> Nat -> (cantor.ProcOutcome, Text, Text) ->{IO, Exception} Boolean
+cantor.test.containmentAssess : Text -> Nat -> (cantor.internal.ProcOutcome, Text, Text) ->{IO, Exception} Boolean
 cantor.test.containmentAssess helper expected result =
-  (outcome@(cantor.ProcOutcome.ProcOutcome code out err), sandbox, record) = result
+  (outcome@(cantor.internal.ProcOutcome.ProcOutcome code out err), sandbox, record) = result
   assessed = cantor.test.containmentAssessRecord helper record outcome expected
-  text = Optional.getOrElse "<missing>" (cantor.containment.read record)
+  text = Optional.getOrElse "<missing>" (cantor.internal.containment.read record)
   remaining = match cantor.test.containmentCid text with
     Some cid -> cantor.test.containmentCensus helper cid
     None -> 999999
-  cantor.worker.rmrf sandbox
-  cantor.worker.rmrf (sandbox ++ ".sb")
-  cantor.worker.rmrf (cantor.containment.quarantine sandbox)
+  cantor.internal.worker.rmrf sandbox
+  cantor.internal.worker.rmrf (sandbox ++ ".sb")
+  cantor.internal.worker.rmrf (cantor.internal.containment.quarantine sandbox)
   if assessed then true
   else cantor.fail ("unexpected containment result: expected=" ++ Nat.toText expected ++ " code=" ++ Nat.toText code ++ " remaining=" ++ Nat.toText remaining ++ "\nrecord=" ++ text ++ "\nstdout=" ++ Text.fromUtf8 out ++ "\nstderr=" ++ Text.fromUtf8 err)
 
@@ -143,37 +143,37 @@ cantor.test.containmentDeathDriver = do
   sandbox = IO.getEnv "CANTOR_TEST_CONTAINMENT_SANDBOX"
   result = cantor.test.containmentRunIn storeRoot fixture "double-wait" true 300 (Promise.new()) sandbox
   (outcome, _, _) = result
-  code = match outcome with cantor.ProcOutcome.ProcOutcome c _ _ -> c
+  code = match outcome with cantor.internal.ProcOutcome.ProcOutcome c _ _ -> c
   FilePath.writeFileUtf8 (FilePath (storeRoot ++ "/result")) (Nat.toText code ++ "\n")
   [cantor.test.check "the death test coordinator observes its driver result" true]
 
 cantor.test.containmentFunctionOutcome : Text -> Text -> Text -> Text -> cantor.Digest -> [(Text, Text)] -> Nat
-  -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
+  -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
 cantor.test.containmentFunctionOutcome storeRoot sandbox fixture worker digest env timeout cancel =
-  (code, out, err) = cantor.worker.executeFunctionUsing (cantor.Store.local storeRoot) (cantor.fn.runtimeId()) (cantor.Digest.toHex digest) [] [] "" env sandbox timeout cancel fixture worker
-  cantor.ProcOutcome.ProcOutcome code out err
+  (code, out, err) = cantor.internal.worker.executeFunctionUsing (cantor.internal.Store.local storeRoot) (cantor.internal.fn.runtimeId()) (cantor.internal.Digest.toHex digest) [] [] "" env sandbox timeout cancel fixture worker
+  cantor.internal.ProcOutcome.ProcOutcome code out err
 
 cantor.tests.macosFunctionContainment : '{IO, Exception} [Result]
 cantor.tests.macosFunctionContainment = do
-  if not (cantor.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
+  if not (cantor.internal.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
   else
     cantor.test.withStore cases store ->
-      storeRoot = cantor.Store.root store
+      storeRoot = cantor.internal.Store.root store
       fixture = IO.getEnv "CANTOR_TEST_FUNCTION_FIXTURE"
-      worker = cantor.fn.workerExecutable()
-      helper = (cantor.containment.executable worker)()
+      worker = cantor.internal.fn.workerExecutable()
+      helper = (cantor.internal.containment.executable worker)()
       emptyFunction : Map Text Bytes -> Either Text (Map Text Bytes)
       emptyFunction _ = Right Map.empty
-      digest = cantor.fn.publish store emptyFunction
+      digest = cantor.internal.fn.publish store emptyFunction
       newSandbox _ =
-        cantor.fs.mkdirp (storeRoot ++ "/sandbox")
+        cantor.internal.fs.mkdirp (storeRoot ++ "/sandbox")
         FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
       cleanup sandbox =
-        cantor.worker.rmrf sandbox
-        cantor.worker.rmrf (sandbox ++ ".sb")
-        cantor.worker.rmrf (sandbox ++ "/.fn-stage.sb")
-        cantor.worker.rmrf (sandbox ++ "/.fn-run.sb")
-        cantor.worker.rmrf (cantor.containment.quarantine sandbox)
+        cantor.internal.worker.rmrf sandbox
+        cantor.internal.worker.rmrf (sandbox ++ ".sb")
+        cantor.internal.worker.rmrf (sandbox ++ "/.fn-stage.sb")
+        cantor.internal.worker.rmrf (sandbox ++ "/.fn-run.sb")
+        cantor.internal.worker.rmrf (cantor.internal.containment.quarantine sandbox)
       -- the deadline costs nothing when the Function succeeds; under load stage and run took over 30 s
       normalSandbox = newSandbox()
       normal = cantor.test.containmentFunctionOutcome storeRoot normalSandbox fixture worker digest [] 300 (Promise.new())
@@ -181,8 +181,8 @@ cantor.tests.macosFunctionContainment = do
       normalRun = cantor.test.containmentAssessRecord helper (normalSandbox ++ "/repository/run-record") normal 0
       if normalStage && normalRun then cleanup normalSandbox
       else
-        (cantor.ProcOutcome.ProcOutcome code _ err) = normal
-        recordOf name = Optional.getOrElse "<missing>" (cantor.containment.read (normalSandbox ++ "/repository/" ++ name))
+        (cantor.internal.ProcOutcome.ProcOutcome code _ err) = normal
+        recordOf name = Optional.getOrElse "<missing>" (cantor.internal.containment.read (normalSandbox ++ "/repository/" ++ name))
         cantor.fail ("normal Function containment: code=" ++ Nat.toText code ++ "\nstage-record=" ++ recordOf "stage-record" ++ "\nrun-record=" ++ recordOf "run-record" ++ "\nstderr=" ++ Text.fromUtf8 err)
       terminal stage cancel =
         variable = if stage then "CANTOR_TEST_CONTAINMENT_STAGE_WAIT" else "CANTOR_TEST_CONTAINMENT_RUN_WAIT"
@@ -212,11 +212,11 @@ cantor.tests.macosFunctionContainment = do
             attempt (seconds * 2)
           else
             assessed = match result with
-              Left failure -> cantor.fail ("Function " ++ phase ++ " containment raised: " ++ cantor.failureText failure ++ "\nsandbox=" ++ sandbox)
-              Right outcome@(cantor.ProcOutcome.ProcOutcome code out err) ->
+              Left failure -> cantor.fail ("Function " ++ phase ++ " containment raised: " ++ cantor.internal.failureText failure ++ "\nsandbox=" ++ sandbox)
+              Right outcome@(cantor.internal.ProcOutcome.ProcOutcome code out err) ->
                 passed = cantor.test.containmentAssessRecord helper record outcome (if cancel then 143 else 124)
                 if passed then true
-                else cantor.fail ("Function " ++ phase ++ " containment did not finish as expected: code=" ++ Nat.toText code ++ "\nrecord=" ++ Optional.getOrElse "<missing>" (cantor.containment.read record) ++ "\nstdout=" ++ Text.fromUtf8 out ++ "\nstderr=" ++ Text.fromUtf8 err ++ "\nsandbox=" ++ sandbox)
+                else cantor.fail ("Function " ++ phase ++ " containment did not finish as expected: code=" ++ Nat.toText code ++ "\nrecord=" ++ Optional.getOrElse "<missing>" (cantor.internal.containment.read record) ++ "\nstdout=" ++ Text.fromUtf8 out ++ "\nstderr=" ++ Text.fromUtf8 err ++ "\nsandbox=" ++ sandbox)
             cleanup sandbox
             started && assessed
         attempt (if cancel then 300 else if stage then 2 else 8)
@@ -248,28 +248,28 @@ cantor.test.containmentLargeScale storeRoot fixture helper =
   Promise.write_ largeCancel ()
   largeResult = Promise.read largeCompleted
   largeCode = match largeResult with
-    Right (cantor.ProcOutcome.ProcOutcome code _ _, _, _) -> code
+    Right (cantor.internal.ProcOutcome.ProcOutcome code _ _, _, _) -> code
     _ -> 1
   largeAfter = match largeCid with
     Some cid -> cantor.test.containmentCensus helper cid
     None -> 999999
   largePassed = Optional.isSome largeCid && largeObserved > 512 && largeCode == 143 && largeAfter == 0
   if largeAfter == 0 then
-    cantor.worker.rmrf largeSandbox
-    cantor.worker.rmrf (largeSandbox ++ ".sb")
-    cantor.worker.rmrf (cantor.containment.quarantine largeSandbox)
+    cantor.internal.worker.rmrf largeSandbox
+    cantor.internal.worker.rmrf (largeSandbox ++ ".sb")
+    cantor.internal.worker.rmrf (cantor.internal.containment.quarantine largeSandbox)
     largePassed
   else largePassed
 
 cantor.tests.macosContainment : '{IO, Exception} [Result]
 cantor.tests.macosContainment = do
-  if not (cantor.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
+  if not (cantor.internal.sandbox.available()) then [Ok "skipped (macOS containment is unavailable on this platform)"]
   else
     cantor.test.withStore cases store ->
-      storeRoot = cantor.Store.root store
+      storeRoot = cantor.internal.Store.root store
       fixture = IO.getEnv "CANTOR_TEST_CONTAINMENT_FIXTURE"
-      worker = cantor.fn.workerExecutable()
-      helper = (cantor.containment.executable worker)()
+      worker = cantor.internal.fn.workerExecutable()
+      helper = (cantor.internal.containment.executable worker)()
       normal mode =
         result = cantor.test.containmentRun storeRoot fixture mode false 30 (Promise.new())
         cantor.test.containmentAssess helper 0 result
@@ -302,8 +302,8 @@ cantor.tests.macosContainment = do
         Promise.write_ resultB result
       startedA = cantor.test.containmentStarted (sandboxA ++ "/record") 200
       startedB = cantor.test.containmentStarted (sandboxB ++ "/record") 200
-      recordA = Optional.getOrElse "" (cantor.containment.read (sandboxA ++ "/record"))
-      recordB = Optional.getOrElse "" (cantor.containment.read (sandboxB ++ "/record"))
+      recordA = Optional.getOrElse "" (cantor.internal.containment.read (sandboxA ++ "/record"))
+      recordB = Optional.getOrElse "" (cantor.internal.containment.read (sandboxB ++ "/record"))
       pidsB = cantor.test.containmentField "main" recordB ++ cantor.test.containmentField "idle" recordB
       identityB = List.map (pid -> cantor.test.containmentIdentity helper pid) pidsB
       cidA = Optional.getOrElse "" (cantor.test.containmentCid recordA)
@@ -324,14 +324,14 @@ cantor.tests.macosContainment = do
         Left _ -> false
         Right result -> cantor.test.containmentAssess helper 143 result
       repo = storeRoot ++ "/discovery-repo"
-      cantor.fs.mkdirp repo
+      cantor.internal.fs.mkdirp repo
       copiedTool = IO.Process.call "/bin/cp" [fixture, repo ++ "/tool"]
-      discovered = cantor.discovery.run repo storeRoot "macos-arm64" (cantor.discovery.Decl.Decl ["./tool", "discovery", ""] 30)
+      discovered = cantor.internal.discovery.run repo storeRoot "macos-arm64" (cantor.internal.discovery.Decl.Decl ["./tool", "discovery", ""] 30)
       discoveryClean =
         if copiedTool != 0 then false
-        else match catch do cantor.discovery.adapt "p" "macos-arm64" (cantor.json.parse discovered) with
+        else match catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse discovered) with
           Right ([target], _, _) ->
-            label = cantor.label.text (cantor.target.label target)
+            label = cantor.internal.label.text (cantor.internal.target.label target)
             if Text.startsWith "//p:c" label then cantor.test.containmentCensus helper (Text.drop 5 label) == 0 else false
           _ -> false
       identityAbsent = storeRoot ++ "/identity-absent"
@@ -340,9 +340,9 @@ cantor.tests.macosContainment = do
       FilePath.writeFileUtf8 (FilePath identityFailed) "#!/bin/sh\nexit 69\n"
       chmodAbsent = IO.Process.call "/bin/chmod" ["755", identityAbsent]
       chmodFailed = IO.Process.call "/bin/chmod" ["755", identityFailed]
-      expectedIdentity = cantor.containment.WorkerIdentity.WorkerIdentity "1" "1"
-      absentIdentity = cantor.containment.matches identityAbsent expectedIdentity
-      failedIdentity = catch do cantor.containment.matches identityFailed expectedIdentity
+      expectedIdentity = cantor.internal.containment.WorkerIdentity.WorkerIdentity "1" "1"
+      absentIdentity = cantor.internal.containment.matches identityAbsent expectedIdentity
+      failedIdentity = catch do cantor.internal.containment.matches identityFailed expectedIdentity
       identityErrorsDistinct = chmodAbsent == 0 && chmodFailed == 0 && not absentIdentity && Either.isLeft failedIdentity
       cancelledBeforeLaunch = Promise.new()
       Promise.write_ cancelledBeforeLaunch ()
@@ -353,32 +353,32 @@ cantor.tests.macosContainment = do
         Some code -> code == expected
         None -> false
       prelaunchTerminal =
-        (codeIs 143 (cantor.containment.prelaunchCode later cancelledBeforeLaunch)
-          && codeIs 124 (cantor.containment.prelaunchCode earlier (Promise.new()))
-          && Optional.isNone (cantor.containment.prelaunchCode later (Promise.new())))
+        (codeIs 143 (cantor.internal.containment.prelaunchCode later cancelledBeforeLaunch)
+          && codeIs 124 (cantor.internal.containment.prelaunchCode earlier (Promise.new()))
+          && Optional.isNone (cantor.internal.containment.prelaunchCode later (Promise.new())))
       recoveryStoreRoot = storeRoot ++ "/recovery-test"
-      recoveryRoot = cantor.containment.root recoveryStoreRoot
+      recoveryRoot = cantor.internal.containment.root recoveryStoreRoot
       recoveryDirectory = recoveryRoot ++ "/jobs/0123456789abcdef0123456789abcdef"
       recoveryLabel = "local.cantor.action.0123456789abcdef0123456789abcdef"
       recoverySandbox = recoveryStoreRoot ++ "/sandbox/recovery-required"
       failingReaper = storeRoot ++ "/failing-reaper"
-      cantor.fs.mkdirp recoveryDirectory
-      cantor.fs.mkdirp recoverySandbox
+      cantor.internal.fs.mkdirp recoveryDirectory
+      cantor.internal.fs.mkdirp recoverySandbox
       FilePath.writeFileUtf8 (FilePath (recoveryDirectory ++ "/label")) (recoveryLabel ++ "\n")
       FilePath.writeFileUtf8 (FilePath (recoveryDirectory ++ "/cleanup")) (recoverySandbox ++ "\n")
-      owner = cantor.containment.selfIdentity helper
-      cantor.containment.recordIdentity (recoveryDirectory ++ "/worker") owner
+      owner = cantor.internal.containment.selfIdentity helper
+      cantor.internal.containment.recordIdentity (recoveryDirectory ++ "/worker") owner
       readyText = match owner with
-        cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+        cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
           "pid=" ++ pid ++ "\nunique_id=" ++ uniqueId ++ "\npid_version=1\ncoalition_id=999999999\n"
       FilePath.writeFileUtf8 (FilePath (recoveryDirectory ++ "/ready")) readyText
       FilePath.writeFileUtf8 (FilePath failingReaper) "#!/bin/sh\nexit 75\n"
       _ = IO.Process.call "/bin/chmod" ["755", failingReaper]
-      failedTeardown = catch do cantor.containment.finishJob failingReaper recoveryLabel recoveryDirectory recoverySandbox (Some readyText) 0
+      failedTeardown = catch do cantor.internal.containment.finishJob failingReaper recoveryLabel recoveryDirectory recoverySandbox (Some readyText) 0
       markedForRecovery = (Either.isLeft failedTeardown
         && FilePath.exists (FilePath (recoveryDirectory ++ "/recovery-required"))
-        && FilePath.exists (FilePath (cantor.containment.quarantine recoverySandbox)))
-      _ = cantor.containment.recoverOnce recoveryRoot worker recoveryDirectory
+        && FilePath.exists (FilePath (cantor.internal.containment.quarantine recoverySandbox)))
+      _ = cantor.internal.containment.recoverOnce recoveryRoot worker recoveryDirectory
       recoveryRetried = (markedForRecovery && not (FilePath.exists (FilePath recoveryDirectory))
         && not (FilePath.exists (FilePath recoverySandbox)))
       scaleRequested = match catch do IO.getEnv "CANTOR_TEST_CONTAINMENT_SCALE" with
@@ -391,25 +391,25 @@ cantor.tests.macosContainment = do
         else Ok "skipped >512-member census (set CANTOR_TEST_CONTAINMENT_SCALE=1 to run in isolation)"
       -- Idle withdrawal must leave an atomically readable draining record, then permit readmission.
       IO.concurrent.sleepMicroseconds 3000000
-      idleRecord = cantor.containment.readChecked (cantor.containment.servicePath (cantor.containment.root storeRoot) helper "ready")
-      idleDraining = (match Optional.flatMap (text -> cantor.containment.field "state" text) idleRecord with
-        Some "draining" -> not (cantor.containment.serviceReady (cantor.containment.root storeRoot) helper)
+      idleRecord = cantor.internal.containment.readChecked (cantor.internal.containment.servicePath (cantor.internal.containment.root storeRoot) helper "ready")
+      idleDraining = (match Optional.flatMap (text -> cantor.internal.containment.field "state" text) idleRecord with
+        Some "draining" -> not (cantor.internal.containment.serviceReady (cantor.internal.containment.root storeRoot) helper)
         _ -> false)
-      uid = cantor.containment.uid()
-      serviceTarget = "gui/" ++ uid ++ "/" ++ cantor.containment.serviceLabel (cantor.containment.root storeRoot) helper
+      uid = cantor.internal.containment.uid()
+      serviceTarget = "gui/" ++ uid ++ "/" ++ cantor.internal.containment.serviceLabel (cantor.internal.containment.root storeRoot) helper
       awaitRemoval remaining =
-        absent = cantor.containment.launchdAbsent (cantor.containment.launchd ["print", serviceTarget])
+        absent = cantor.internal.containment.launchdAbsent (cantor.internal.containment.launchd ["print", serviceTarget])
         if absent || remaining == 0 then absent
         else
           IO.concurrent.sleepMicroseconds 50000
           awaitRemoval (remaining - 1)
       idleRemoved = awaitRemoval 200
-      abandonedWait = catch do cantor.containment.ensureServiceUnless (do true) storeRoot worker
+      abandonedWait = catch do cantor.internal.containment.ensureServiceUnless (do true) storeRoot worker
       waitAbandoned = match abandonedWait with
-        Left _ -> cantor.containment.launchdAbsent (cantor.containment.launchd ["print", serviceTarget])
+        Left _ -> cantor.internal.containment.launchdAbsent (cantor.internal.containment.launchd ["print", serviceTarget])
         Right _ -> false
-      cantor.containment.ensureService storeRoot worker
-      idleReadmitted = cantor.containment.serviceReady (cantor.containment.root storeRoot) helper
+      cantor.internal.containment.ensureService storeRoot worker
+      idleReadmitted = cantor.internal.containment.serviceReady (cantor.internal.containment.root storeRoot) helper
       [ cantor.test.check "normal direct fork and setsid descendants are reaped" normalDirect
       , cantor.test.check "normal double-fork and setsid descendants are reaped" normalDouble
       , cantor.test.check "normal POSIX_SPAWN_SETSID descendants are reaped" normalSpawnSid

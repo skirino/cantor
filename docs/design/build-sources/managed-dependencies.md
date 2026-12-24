@@ -4,7 +4,7 @@ Corresponding spec: [managed dependencies and release closure](../../spec/build-
 
 Requirements satisfied: the repository's version selects one complete closure; that closure is verified against something the repository vouches for; each repository resolves source names only from its managed surface and its own pins.
 
-Implemented so far (stage 1, part): the environment branches, in the configured frontend codebase with `cantor/main` as the release branch (`cantor.frontend.ensureEnvironment`). The environment digest is the fingerprint of the library sources and pins, markers are in `<codebase>/cantor-env/`, the managed libraries are the list `cantor.frontend.managedLibs`, and compiles run as `transcript.fork` (a throwaway copy of the codebase) because `run.file` takes no branch and uses the branch used last, and a transcript in place locks the codebase against every other one. Copying races with other processes on SQLite's shared-memory file (3 of 48 concurrent runs), which is retried. Pins are complete hashes, read from `debug.dump-namespace`, and `version` and `[libs]` follow the precedence below. Not yet: removal of internal `cantor.*` names (cantor-so3o), consulted-pin records, the closure record, and collection of old branches. `base` is the library `project.create` adds, whose version nothing pins (cantor-m5ds).
+Implemented so far (stage 1, part): the environment branches, in the configured frontend codebase with `cantor/main` as the release branch (`cantor.internal.frontend.ensureEnvironment`). The environment digest is the fingerprint of the library sources and pins, markers are in `<codebase>/cantor-env/`, the managed libraries are the list `cantor.internal.frontend.managedLibs`, and compiles run as `transcript.fork` (a throwaway copy of the codebase) because `run.file` takes no branch and uses the branch used last, and a transcript in place locks the codebase against every other one. Copying races with other processes on SQLite's shared-memory file (3 of 48 concurrent runs), which is retried. Pins are complete hashes, read from `debug.dump-namespace`, and `version` and `[libs]` follow the precedence below. Not yet: consulted-pin records, the closure record, and collection of old branches. `base` is the library `project.create` adds, whose version nothing pins (cantor-m5ds).
 
 ## Decisions at a glance
 
@@ -98,6 +98,10 @@ Today the pin is the abbreviated hash that `history` prints (`#ismsd94j65`), whi
 
 [Package exports](../language-rules/package-exports.md) are names within one repository and do not change with this design.
 
+## Public names of cantor
+
+`BUILD.u` can name what is listed in `api/cantor.txt` (with constructors and record accessors of those types): the types and helpers of the rule vocabulary, and the two names the appended driver needs (`cantor.frontend.write`, `cantor.frontend.Package`). Every other definition is under `cantor.internal`, which the environment branch deletes; the unit tests (`cantor.test`, `cantor.tests`) are deleted too. A new definition outside `cantor.internal` is public, so `tools/test/public_names_test.py` fails when the definitions and the list differ.
+
 ## Verified with UCM 2.0.2
 
 Run with the network denied, on a copy of the development codebase (macOS arm64):
@@ -119,6 +123,5 @@ Not verified: ambiguity errors between two user libraries, concurrent creation o
 
 ## Open questions
 
-- Which of cantor's own `cantor.*` namespaces form the public rule API. Today `BUILD.u` can name all of them, including the broker and worker internals. Step 2 above needs that boundary.
 - Where archives and records are published.
 - Credentials for private Share projects.

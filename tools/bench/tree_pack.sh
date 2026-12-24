@@ -21,7 +21,7 @@ case "$(uname -s)" in
   *) echo "unsupported benchmark host: $(uname -s)" >&2; exit 2 ;;
 esac
 work="$(mktemp -d)"
-"${UCM[@]}" -C "$DEV/codebase" bundle cantor/main:cantor.bench.treePack "$work/tree-pack-bench" >/dev/null
+"${UCM[@]}" -C "$DEV/codebase" bundle cantor/main:cantor.internal.bench.treePack "$work/tree-pack-bench" >/dev/null
 pids=()
 cleanup() {
   for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done

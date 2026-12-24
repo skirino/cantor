@@ -5,71 +5,71 @@ use lib.base
 -- ---------------------------------------------------------------------------------------------
 
 -- The repository root is the nearest ancestor directory (or the directory itself) with a cantor.toml.
-cantor.root.find : Text ->{IO, Exception} Optional Text
-cantor.root.find dir =
+cantor.internal.root.find : Text ->{IO, Exception} Optional Text
+cantor.internal.root.find dir =
   if FilePath.exists (FilePath (dir ++ "/cantor.toml")) then Some dir
   else
     parts = dropLast (Text.split ?/ dir)
     if List.isEmpty parts || dir == "" || dir == "/" then None
-    else cantor.root.find (Text.join "/" parts)
+    else cantor.internal.root.find (Text.join "/" parts)
 
-cantor.platform.supported : [Text]
-cantor.platform.supported = ["macos-arm64", "linux-arm64", "linux-x86_64"]
+cantor.internal.platform.supported : [Text]
+cantor.internal.platform.supported = ["macos-arm64", "linux-arm64", "linux-x86_64"]
 
 -- Linux workers on an Apple silicon macOS host run in a container (colima/docker): the platform is
 -- linux-arm64, natively (docs/spec/execution/platform.md). Two images: the base (the base
 -- environment: its image id is part of the platform id) and the worker (the base plus the worker
 -- program).
-cantor.container.route : Text -> Text -> Boolean
-cantor.container.route platform host = platform == "linux-arm64" && Text.startsWith "macos-arm64" host
+cantor.internal.container.route : Text -> Text -> Boolean
+cantor.internal.container.route platform host = platform == "linux-arm64" && Text.startsWith "macos-arm64" host
 
-cantor.container.envOr : Text -> Text ->{IO} Text
-cantor.container.envOr name default =
+cantor.internal.container.envOr : Text -> Text ->{IO} Text
+cantor.internal.container.envOr name default =
   v = catch do IO.getEnv name
   match v with
     Right t | t != "" -> t
     _ -> default
 
-cantor.container.workerImage : '{IO} Text
-cantor.container.workerImage = do cantor.container.envOr "CANTOR_LINUX_WORKER_IMAGE" "cantor-linux-worker:current"
+cantor.internal.container.workerImage : '{IO} Text
+cantor.internal.container.workerImage = do cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" "cantor-linux-worker:current"
 
-cantor.container.baseImage : '{IO} Text
-cantor.container.baseImage = do cantor.container.envOr "CANTOR_LINUX_BASE_IMAGE" "cantor-linux-base:current"
+cantor.internal.container.baseImage : '{IO} Text
+cantor.internal.container.baseImage = do cantor.internal.container.envOr "CANTOR_LINUX_BASE_IMAGE" "cantor-linux-base:current"
 
 -- The id of a local image, None if there is none (or docker is missing).
-cantor.container.imageId : Text ->{IO, Exception} Optional Text
-cantor.container.imageId image =
-  r = catch do cantor.proc.runInherit "/usr/bin/env" ["docker", "image", "inspect", "--format", "{{.Id}}", image]
+cantor.internal.container.imageId : Text ->{IO, Exception} Optional Text
+cantor.internal.container.imageId image =
+  r = catch do cantor.internal.proc.runInherit "/usr/bin/env" ["docker", "image", "inspect", "--format", "{{.Id}}", image]
   match r with
     Right (0, out, _) -> Some (Text.trim out)
     _ -> None
 
 -- Like require, and for a platform a container runs: the images must exist.
-cantor.platform.requireRunnable : Text -> Text ->{IO, Exception} ()
-cantor.platform.requireRunnable requested host =
-  if cantor.container.route requested host then
-    missing = List.filter (img -> Optional.isNone (cantor.container.imageId img)) [cantor.container.baseImage(), cantor.container.workerImage()]
+cantor.internal.platform.requireRunnable : Text -> Text ->{IO, Exception} ()
+cantor.internal.platform.requireRunnable requested host =
+  if cantor.internal.container.route requested host then
+    missing = List.filter (img -> Optional.isNone (cantor.internal.container.imageId img)) [cantor.internal.container.baseImage(), cantor.internal.container.workerImage()]
     match missing with
       [] -> ()
       img +: _ ->
-        cantor.failUser ("no worker can run actions for platform " ++ requested ++ ": the image " ++ img ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")
-  else cantor.platform.require requested host
+        cantor.internal.failUser ("no worker can run actions for platform " ++ requested ++ ": the image " ++ img ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")
+  else cantor.internal.platform.require requested host
 
 -- The base environment of the workers for `platform` as seen from this host.
-cantor.platform.baseEnvironmentFor : Text -> Text ->{IO, Exception} Text
-cantor.platform.baseEnvironmentFor platform host =
-  if cantor.container.route platform host then
-    match cantor.container.imageId (cantor.container.baseImage()) with
+cantor.internal.platform.baseEnvironmentFor : Text -> Text ->{IO, Exception} Text
+cantor.internal.platform.baseEnvironmentFor platform host =
+  if cantor.internal.container.route platform host then
+    match cantor.internal.container.imageId (cantor.internal.container.baseImage()) with
       Some id -> id
-      None -> cantor.failUser "the Linux base image is missing (build the Linux worker with tools/linux-worker/build.sh)"
-  else cantor.platform.baseEnvironment()
+      None -> cantor.internal.failUser "the Linux base image is missing (build the Linux worker with tools/linux-worker/build.sh)"
+  else cantor.internal.platform.baseEnvironment()
 
 -- The requested platform must be supported and runnable by a worker. Only a local worker of the
 -- host platform exists for now.
-cantor.platform.require : Text -> Text ->{Exception} ()
-cantor.platform.require requested host =
-  if not (List.contains requested cantor.platform.supported) then
-    cantor.failUser ("unsupported platform: " ++ requested ++ " (supported: " ++ Text.join ", " cantor.platform.supported ++ ")")
+cantor.internal.platform.require : Text -> Text ->{Exception} ()
+cantor.internal.platform.require requested host =
+  if not (List.contains requested cantor.internal.platform.supported) then
+    cantor.internal.failUser ("unsupported platform: " ++ requested ++ " (supported: " ++ Text.join ", " cantor.internal.platform.supported ++ ")")
   else if requested != host then
-    cantor.failUser ("no worker can run actions for platform " ++ requested ++ " (this machine is " ++ host ++ ")")
+    cantor.internal.failUser ("no worker can run actions for platform " ++ requested ++ " (this machine is " ++ host ++ ")")
   else ()

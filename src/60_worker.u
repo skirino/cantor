@@ -4,12 +4,12 @@ use lib.base
 -- Wire framing between the build tool and a worker process: 8-byte big-endian length + payload.
 -- ---------------------------------------------------------------------------------------------
 
-cantor.wire.writeFrame : Handle -> Bytes ->{IO, Exception} ()
-cantor.wire.writeFrame h payload =
-  Handle.putBytes h (cantor.canon.nat (Bytes.size payload) Bytes.++ payload)
+cantor.internal.wire.writeFrame : Handle -> Bytes ->{IO, Exception} ()
+cantor.internal.wire.writeFrame h payload =
+  Handle.putBytes h (cantor.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
 
-cantor.wire.readExactly : Handle -> Nat ->{IO, Exception} Optional Bytes
-cantor.wire.readExactly h n =
+cantor.internal.wire.readExactly : Handle -> Nat ->{IO, Exception} Optional Bytes
+cantor.internal.wire.readExactly h n =
   go acc =
     remaining = n - Bytes.size acc
     if remaining == 0 then Some acc
@@ -18,14 +18,14 @@ cantor.wire.readExactly h n =
   go Bytes.empty
 
 -- None if the peer closed the stream before a new frame started.
-cantor.wire.readFrame : Handle ->{IO, Exception} Optional Bytes
-cantor.wire.readFrame h =
-  match cantor.wire.readExactly h 8 with
+cantor.internal.wire.readFrame : Handle ->{IO, Exception} Optional Bytes
+cantor.internal.wire.readFrame h =
+  match cantor.internal.wire.readExactly h 8 with
     None -> None
     Some lenBytes ->
       match Bytes.decodeNat64be lenBytes with
         None -> cantor.fail "wire: bad length"
-        Some (n, _) -> match cantor.wire.readExactly h n with
+        Some (n, _) -> match cantor.internal.wire.readExactly h n with
           None -> cantor.fail "wire: truncated frame"
           Some payload -> Some payload
 
@@ -34,47 +34,47 @@ cantor.wire.readFrame h =
 -- directory with only the declared environment. argv[0] must be an absolute path.
 -- ---------------------------------------------------------------------------------------------
 
-structural type cantor.ProcOutcome = ProcOutcome Nat Bytes Bytes
+structural type cantor.internal.ProcOutcome = ProcOutcome Nat Bytes Bytes
 
 -- exit code 124 on timeout, like timeout(1)
-cantor.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.run wrapper argv env cwd timeoutSeconds =
-  cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds (IO.concurrent.Promise.new())
+cantor.internal.proc.run : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.run wrapper argv env cwd timeoutSeconds =
+  cantor.internal.proc.runCancellable wrapper argv env cwd timeoutSeconds (IO.concurrent.Promise.new())
 
-cantor.proc.deadlineAfter : Nat ->{IO, Exception} Int
-cantor.proc.deadlineAfter timeoutSeconds =
+cantor.internal.proc.deadlineAfter : Nat ->{IO, Exception} Int
+cantor.internal.proc.deadlineAfter timeoutSeconds =
   now = Duration.countMicrosecondsInt (Clock.monotonic())
   now Int.+ Nat.toInt (timeoutSeconds * 1000000)
 
 -- Like run; the command is killed when `cancel` is written (exit code 143).
-cantor.proc.runCancellable : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
-  deadline = cantor.proc.deadlineAfter timeoutSeconds
-  cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel
+cantor.internal.proc.runCancellable : [Text] -> [Text] -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellable wrapper argv env cwd timeoutSeconds cancel =
+  deadline = cantor.internal.proc.deadlineAfter timeoutSeconds
+  cantor.internal.proc.runCancellableUntil wrapper argv env cwd deadline cancel
 
 -- `deadline` is a monotonic-clock microsecond reading. Function Actions use this form for both their
 -- children, so loader setup and execution cannot each receive a fresh timeout or exceed it by rounding.
-cantor.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
-  cantor.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel (do ())
+cantor.internal.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
+  cantor.internal.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel (do ())
 
 -- `onTerminal` synchronizes process completion, cancellation, and timeout with early-output admission.
-cantor.proc.runCancellableUntilTerminal : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellableUntilTerminal wrapper argv env cwd deadline cancel onTerminal =
-  cantor.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel onTerminal
+cantor.internal.proc.runCancellableUntilTerminal : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableUntilTerminal wrapper argv env cwd deadline cancel onTerminal =
+  cantor.internal.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel onTerminal
 
 -- Privileged worker helpers may need the worker's proxy and CA settings rather than an Action's
 -- declared environment. Ordinary Actions always use the isolated-environment form above.
-cantor.proc.runCancellableInheritedEnvUntil : [Text] -> [Text] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellableInheritedEnvUntil wrapper argv cwd deadline cancel =
-  cantor.proc.runCancellableUntilEnv true wrapper argv [] cwd deadline cancel (do ())
+cantor.internal.proc.runCancellableInheritedEnvUntil : [Text] -> [Text] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableInheritedEnvUntil wrapper argv cwd deadline cancel =
+  cantor.internal.proc.runCancellableUntilEnv true wrapper argv [] cwd deadline cancel (do ())
 
-cantor.proc.runCancellableUntilEnv : Boolean -> [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal =
+cantor.internal.proc.runCancellableUntilEnv : Boolean -> [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal =
   cancelledBeforeStart = Optional.isSome (IO.concurrent.Promise.tryRead cancel)
   expiredBeforeStart = Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline
-  if cancelledBeforeStart then cantor.ProcOutcome.ProcOutcome 143 Bytes.empty Bytes.empty
-  else if expiredBeforeStart then cantor.ProcOutcome.ProcOutcome 124 Bytes.empty Bytes.empty
+  if cancelledBeforeStart then cantor.internal.ProcOutcome.ProcOutcome 143 Bytes.empty Bytes.empty
+  else if expiredBeforeStart then cantor.internal.ProcOutcome.ProcOutcome 124 Bytes.empty Bytes.empty
   else
     -- setsid gives Linux commands a process group; job control does the same on macOS shells without
     -- setsid. A group includes already-reparented descendants and remains killable after the direct
@@ -93,8 +93,8 @@ cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadl
     finished = IO.concurrent.Promise.new()
     timedOut = IO.concurrent.Promise.new()
     cancelled = IO.concurrent.Promise.new()
-    cantor.proc.drainInto stdout po
-    cantor.proc.drainInto stderr pe
+    cantor.internal.proc.drainInto stdout po
+    cantor.internal.proc.drainInto stderr pe
     _ = IO.concurrent.fork do
       stop outcome =
         _ = catch do onTerminal()
@@ -131,57 +131,57 @@ cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadl
       if Optional.isSome (IO.concurrent.Promise.tryRead cancelled) then 143
       else if Optional.isSome (IO.concurrent.Promise.tryRead timedOut) then 124
       else code
-    cantor.ProcOutcome.ProcOutcome exitCode out err
+    cantor.internal.ProcOutcome.ProcOutcome exitCode out err
 
 -- ---------------------------------------------------------------------------------------------
 -- Executing an Action object against the store.
 -- ---------------------------------------------------------------------------------------------
 
 -- Canonical repository paths are normalized relative paths, never consumer-selected mount names.
-cantor.worker.checkPath : Text ->{Exception} Text
-cantor.worker.checkPath p =
-  if cantor.validation.pathProblem p then cantor.fail ("path escapes the sandbox: " ++ p) else p
+cantor.internal.worker.checkPath : Text ->{Exception} Text
+cantor.internal.worker.checkPath p =
+  if cantor.internal.validation.pathProblem p then cantor.fail ("path escapes the sandbox: " ++ p) else p
 
-cantor.worker.requirePath : Text ->{Exception} ()
-cantor.worker.requirePath p =
-  _ = cantor.worker.checkPath p
+cantor.internal.worker.requirePath : Text ->{Exception} ()
+cantor.internal.worker.requirePath p =
+  _ = cantor.internal.worker.checkPath p
   ()
 
-cantor.worker.rmrf : Text ->{IO, Exception} ()
-cantor.worker.rmrf path =
+cantor.internal.worker.rmrf : Text ->{IO, Exception} ()
+cantor.internal.worker.rmrf path =
   (_, out, err, p) = IO.Process.start "/bin/rm" ["-rf", path]
-  _ = cantor.proc.drain out
-  _ = cantor.proc.drain err
+  _ = cantor.internal.proc.drain out
+  _ = cantor.internal.proc.drain err
   _ = IO.Process.wait p
   ()
 
 -- A declared output is a file or, if it is a directory, a tree.
-cantor.worker.outputDigest : cantor.Store -> Text ->{IO, Exception} cantor.Digest
-cantor.worker.outputDigest store path =
-  if cantor.fs.isSymlink path then cantor.fail ("a declared output may not be a symlink: " ++ path)
-  else if FilePath.isDirectory (FilePath path) then cantor.tree.put store path else cantor.fs.fileDigest store path
+cantor.internal.worker.outputDigest : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.worker.outputDigest store path =
+  if cantor.internal.fs.isSymlink path then cantor.fail ("a declared output may not be a symlink: " ++ path)
+  else if FilePath.isDirectory (FilePath path) then cantor.internal.tree.put store path else cantor.internal.fs.fileDigest store path
 
-cantor.worker.materialize : cantor.Store -> Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} ()
-cantor.worker.materialize store repository inputs =
+cantor.internal.worker.materialize : cantor.internal.Store -> Text -> [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} ()
+cantor.internal.worker.materialize store repository inputs =
   paths = List.map (cases (p, _) -> p) inputs
-  cantor.path.requireDistinct "the canonical inputs of an Action" paths
-  List.foreach cantor.worker.requirePath paths
-  match cantor.path.collision paths with
+  cantor.internal.path.requireDistinct "the canonical inputs of an Action" paths
+  List.foreach cantor.internal.worker.requirePath paths
+  match cantor.internal.path.collision paths with
     Some (a, b) -> cantor.fail ("folded canonical input paths collide: " ++ a ++ " and " ++ b)
     None -> ()
-  cantor.par.foreach (cases (path, artifact) ->
-    d = cantor.ResolvedArtifact.digest artifact
-    rel = cantor.worker.checkPath path
+  cantor.internal.par.foreach (cases (path, artifact) ->
+    d = cantor.internal.ResolvedArtifact.digest artifact
+    rel = cantor.internal.worker.checkPath path
     full = repository ++ "/" ++ rel
-    cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-    if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
-      if cantor.Digest.isTree d then cantor.tree.get store d full
+    cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+    if cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact) then
+      if cantor.internal.Digest.isTree d then cantor.internal.tree.get store d full
       else cantor.fail ("tree input has a regular-file digest: " ++ path)
     else
-      if cantor.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
-      else if cantor.cas.copyTo store d full then ()
-      else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.Digest.toHex d)
-      if cantor.Digest.isExecutable d then cantor.fs.setExecutable full else ()) inputs
+      if cantor.internal.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
+      else if cantor.internal.cas.copyTo store d full then ()
+      else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.internal.Digest.toHex d)
+      if cantor.internal.Digest.isExecutable d then cantor.internal.fs.setExecutable full else ()) inputs
 
 -- ---------------------------------------------------------------------------------------------
 -- Sandbox (macOS: sandbox-exec). Without sandbox-exec the command runs without isolation.
@@ -190,56 +190,56 @@ cantor.worker.materialize store repository inputs =
 --   - no external network unless the Action's network policy allows it; loopback always works
 -- ---------------------------------------------------------------------------------------------
 
-cantor.sandbox.exe : Text
-cantor.sandbox.exe = "/usr/bin/sandbox-exec"
+cantor.internal.sandbox.exe : Text
+cantor.internal.sandbox.exe = "/usr/bin/sandbox-exec"
 
-cantor.sandbox.available : '{IO, Exception} Boolean
-cantor.sandbox.available = do FilePath.exists (FilePath cantor.sandbox.exe)
+cantor.internal.sandbox.available : '{IO, Exception} Boolean
+cantor.internal.sandbox.available = do FilePath.exists (FilePath cantor.internal.sandbox.exe)
 
 -- Linux: bubblewrap (docs/design/hermeticity/sandbox.md). The Action sees a fresh root with the
 -- OS directories read-only (/usr, /etc), its own sandbox directory writable, its inputs read-only,
 -- a private /tmp, /dev and /proc, and no network unless its policy allows it. Nothing else of the
 -- worker's machine is visible (not the store, not other sandboxes).
-cantor.bwrap.exe : Text
-cantor.bwrap.exe = "/usr/bin/bwrap"
+cantor.internal.bwrap.exe : Text
+cantor.internal.bwrap.exe = "/usr/bin/bwrap"
 
-cantor.bwrap.available : '{IO, Exception} Boolean
-cantor.bwrap.available = do FilePath.exists (FilePath cantor.bwrap.exe)
+cantor.internal.bwrap.available : '{IO, Exception} Boolean
+cantor.internal.bwrap.available = do FilePath.exists (FilePath cantor.internal.bwrap.exe)
 
 -- Where an Action sees its directory on Linux: the same path on every worker and in every store (the host
 -- directory is a random path inside the store), so that TMPDIR, HOME and the working directory do not leak
 -- the store into outputs (docs/spec/hermeticity/input-isolation.md). Not "/cantor": that is where the
 -- container worker lives, and the Action must not see it.
-cantor.bwrap.guestDir : Text
-cantor.bwrap.guestDir = "/sandbox"
+cantor.internal.bwrap.guestDir : Text
+cantor.internal.bwrap.guestDir = "/sandbox"
 
-cantor.bwrap.privateGuestDir : Text
-cantor.bwrap.privateGuestDir = "/cantor-action"
+cantor.internal.bwrap.privateGuestDir : Text
+cantor.internal.bwrap.privateGuestDir = "/cantor-action"
 
 -- One canonical Action layout for ordinary commands and both Function children. The repository and
 -- private directories have separate fixed mounts; only declared inputs receive read-only bindings.
-cantor.bwrap.actionArgsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
-cantor.bwrap.actionArgsAtWithAccess repository private inputs privateReadOnly readPaths executables network =
+cantor.internal.bwrap.actionArgsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
+cantor.internal.bwrap.actionArgsAtWithAccess repository private inputs privateReadOnly readPaths executables network =
   base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
     [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
     , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
-  mounts = ["--bind", repository, cantor.bwrap.guestDir, "--bind", private, cantor.bwrap.privateGuestDir]
-  readOnly = List.flatMap (p -> ["--ro-bind", repository ++ "/" ++ p, cantor.bwrap.guestDir ++ "/" ++ p]) inputs
+  mounts = ["--bind", repository, cantor.internal.bwrap.guestDir, "--bind", private, cantor.internal.bwrap.privateGuestDir]
+  readOnly = List.flatMap (p -> ["--ro-bind", repository ++ "/" ++ p, cantor.internal.bwrap.guestDir ++ "/" ++ p]) inputs
   privateProtected = List.flatMap (p ->
-    ["--ro-bind", private ++ "/" ++ p, cantor.bwrap.privateGuestDir ++ "/" ++ p]) privateReadOnly
+    ["--ro-bind", private ++ "/" ++ p, cantor.internal.bwrap.privateGuestDir ++ "/" ++ p]) privateReadOnly
   bind p = ["--ro-bind", p, p]
-  base ++ net ++ system ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.bwrap.guestDir, "--"]
+  base ++ net ++ system ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.internal.bwrap.guestDir, "--"]
 
 -- The sandbox directory `host` is bound at `guest`; `inputs` are paths relative to it that are bound read-only.
-cantor.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
-cantor.bwrap.argsAt host guest inputs network = cantor.bwrap.argsAtWithAccess host guest inputs [] [] network
+cantor.internal.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
+cantor.internal.bwrap.argsAt host guest inputs network = cantor.internal.bwrap.argsAtWithAccess host guest inputs [] [] network
 
 -- Extra read-only host paths used by the isolated Function Action loader and its executable. The
 -- paths are deliberately explicit: granting a store or executable must not make the whole host visible.
-cantor.bwrap.argsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
-cantor.bwrap.argsAtWithAccess host guest inputs readPaths executables network =
+cantor.internal.bwrap.argsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
+cantor.internal.bwrap.argsAtWithAccess host guest inputs readPaths executables network =
   base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
@@ -250,8 +250,8 @@ cantor.bwrap.argsAtWithAccess host guest inputs readPaths executables network =
   bind p = ["--ro-bind", p, p]
   base ++ net ++ system ++ writable ++ readOnly ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", guest, "--"]
 
-cantor.bwrap.args : Text -> [Text] -> Boolean -> [Text]
-cantor.bwrap.args dir inputPaths network =
+cantor.internal.bwrap.args : Text -> [Text] -> Boolean -> [Text]
+cantor.internal.bwrap.args dir inputPaths network =
   base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
@@ -263,26 +263,26 @@ cantor.bwrap.args dir inputPaths network =
 
 -- The canonical path of a directory (macOS temp dirs are reached through symlinks, and the sandbox
 -- matches canonical paths).
-cantor.fs.realpath : Text ->{IO, Exception} Text
-cantor.fs.realpath dir =
+cantor.internal.fs.realpath : Text ->{IO, Exception} Text
+cantor.internal.fs.realpath dir =
   (stdin, stdout, stderr, p) = IO.Process.start "/bin/sh" ["-c", "cd \"$1\" && pwd -P", "sh", dir]
   Handle.close stdin
-  out = Text.trim (Text.fromUtf8 (cantor.proc.drain stdout))
-  _ = cantor.proc.drain stderr
+  out = Text.trim (Text.fromUtf8 (cantor.internal.proc.drain stdout))
+  _ = cantor.internal.proc.drain stderr
   code = IO.Process.wait p
   if code == 0 && out != "" then out else dir
 
-cantor.sandbox.quote : Text ->{Exception} Text
-cantor.sandbox.quote p =
+cantor.internal.sandbox.quote : Text ->{Exception} Text
+cantor.internal.sandbox.quote p =
   if Text.contains "\"" p || Text.contains "\\" p then cantor.fail ("unsupported character in a sandbox path: " ++ p)
   else "\"" ++ p ++ "\""
 
-cantor.sandbox.profile : Text -> [Text] -> Boolean ->{Exception} Text
-cantor.sandbox.profile dir inputPaths network = cantor.sandbox.profileWithAccess dir inputPaths [] [] network
+cantor.internal.sandbox.profile : Text -> [Text] -> Boolean ->{Exception} Text
+cantor.internal.sandbox.profile dir inputPaths network = cantor.internal.sandbox.profileWithAccess dir inputPaths [] [] network
 
-cantor.sandbox.profileWithAccess : Text -> [Text] -> [Text] -> [Text] -> Boolean ->{Exception} Text
-cantor.sandbox.profileWithAccess dir inputPaths readPaths executables network =
-  q = cantor.sandbox.quote
+cantor.internal.sandbox.profileWithAccess : Text -> [Text] -> [Text] -> [Text] -> Boolean ->{Exception} Text
+cantor.internal.sandbox.profileWithAccess dir inputPaths readPaths executables network =
+  q = cantor.internal.sandbox.quote
   base =
     [ "(version 1)"
     , "(allow default)"
@@ -296,59 +296,59 @@ cantor.sandbox.profileWithAccess dir inputPaths readPaths executables network =
   net = if network then [] else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
   Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ net) ++ "\n"
 
-cantor.worker.functionReservedEnv : [Text]
-cantor.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION"]
+cantor.internal.worker.functionReservedEnv : [Text]
+cantor.internal.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION"]
 
 -- Store settings, rather than user-authored Action environment variables, for the loader child only.
 -- The final Function Action child receives no remote configuration or credentials.
-cantor.worker.functionTransportEnv : '{IO} [(Text, Text)]
-cantor.worker.functionTransportEnv = do
+cantor.internal.worker.functionTransportEnv : '{IO} [(Text, Text)]
+cantor.internal.worker.functionTransportEnv = do
   value name = match catch do IO.getEnv name with
     Right v -> [(name, v)]
     Left _ -> []
-  List.flatMap value (List.drop 1 cantor.worker.functionReservedEnv)
+  List.flatMap value (List.drop 1 cantor.internal.worker.functionReservedEnv)
 
-cantor.worker.functionWrapperWithExtra : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
-cantor.worker.functionWrapperWithExtra attempt repository private executable extraExecutables readOnlyRelative privateReadOnly readPaths network =
-  if cantor.sandbox.available() then
-    real = cantor.fs.realpath attempt
-    realRepository = cantor.fs.realpath repository
-    realPrivate = cantor.fs.realpath private
+cantor.internal.worker.functionWrapperWithExtra : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.internal.worker.functionWrapperWithExtra attempt repository private executable extraExecutables readOnlyRelative privateReadOnly readPaths network =
+  if cantor.internal.sandbox.available() then
+    real = cantor.internal.fs.realpath attempt
+    realRepository = cantor.internal.fs.realpath repository
+    realPrivate = cantor.internal.fs.realpath private
     inputPaths = List.map (p -> realRepository ++ "/" ++ p) readOnlyRelative ++ List.map (p -> realPrivate ++ "/" ++ p) privateReadOnly
     profileFile = private ++ "/function/" ++ (if List.isEmpty readPaths then "run.sb" else "stage.sb")
-    profile = cantor.sandbox.profileWithAccess real inputPaths readPaths (executable +: extraExecutables) network
+    profile = cantor.internal.sandbox.profileWithAccess real inputPaths readPaths (executable +: extraExecutables) network
     FilePath.writeFileUtf8 (FilePath profileFile) profile
-    [cantor.sandbox.exe, "-f", profileFile]
-  else if cantor.bwrap.available() then
-    args = cantor.bwrap.actionArgsAtWithAccess repository private readOnlyRelative privateReadOnly readPaths extraExecutables network
-    cantor.bwrap.exe +: args
+    [cantor.internal.sandbox.exe, "-f", profileFile]
+  else if cantor.internal.bwrap.available() then
+    args = cantor.internal.bwrap.actionArgsAtWithAccess repository private readOnlyRelative privateReadOnly readPaths extraExecutables network
+    cantor.internal.bwrap.exe +: args
   else []
 
-cantor.worker.functionWrapper : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
-cantor.worker.functionWrapper attempt repository private executable readOnlyRelative privateReadOnly readPaths =
-  cantor.worker.functionWrapperWithExtra attempt repository private executable [] readOnlyRelative privateReadOnly readPaths
+cantor.internal.worker.functionWrapper : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.internal.worker.functionWrapper attempt repository private executable readOnlyRelative privateReadOnly readPaths =
+  cantor.internal.worker.functionWrapperWithExtra attempt repository private executable [] readOnlyRelative privateReadOnly readPaths
 
 -- Prepare exact regular-file input bytes in the parent; the child never supplies a decoder or value to
 -- this process, so a failing function cannot take it down. Tree inputs need their own ABI and are
 -- rejected rather than flattened.
-cantor.worker.functionInputMap : Text -> [(Text, cantor.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
-cantor.worker.functionInputMap sandbox inputs =
+cantor.internal.worker.functionInputMap : Text -> [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
+cantor.internal.worker.functionInputMap sandbox inputs =
   go remaining acc = match remaining with
     [] -> acc
     (path, artifact) +: rest ->
-      digest = cantor.ResolvedArtifact.digest artifact
-      if cantor.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
+      digest = cantor.internal.ResolvedArtifact.digest artifact
+      if cantor.internal.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
       else
-        rel = cantor.worker.checkPath path
+        rel = cantor.internal.worker.checkPath path
         bytes = FilePath.readFile (FilePath (sandbox ++ "/" ++ rel))
         go rest (Map.insert path bytes acc)
   go inputs Map.empty
 
 -- Only an exact declared-path match can reach the filesystem. In particular an undeclared absolute
 -- path or one containing .. is discarded without ever being passed to checkPath or a file operation.
-cantor.worker.functionOutputs : Text -> Text -> [cantor.ResolvedOutput] -> Map Text Bytes ->{IO, Exception} ()
-cantor.worker.functionOutputs sandbox declaringPackage outputs returned =
-  write = cases cantor.ResolvedOutput.ResolvedOutput canonical form ->
+cantor.internal.worker.functionOutputs : Text -> Text -> [cantor.internal.ResolvedOutput] -> Map Text Bytes ->{IO, Exception} ()
+cantor.internal.worker.functionOutputs sandbox declaringPackage outputs returned =
+  write = cases cantor.internal.ResolvedOutput.ResolvedOutput canonical form ->
     if not (cantor.ArtifactForm.isRegularFile form) then cantor.fail ("Function Actions may declare only regular files: " ++ canonical)
     else
       -- Function ABI keys stay package-relative; only the resolved owner maps them to canonical paths.
@@ -357,120 +357,120 @@ cantor.worker.functionOutputs sandbox declaringPackage outputs returned =
       match Map.get local returned with
         None -> ()
         Some bytes ->
-          full = sandbox ++ "/" ++ cantor.worker.checkPath canonical
-          cantor.worker.rmrf full
-          cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+          full = sandbox ++ "/" ++ cantor.internal.worker.checkPath canonical
+          cantor.internal.worker.rmrf full
+          cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
           FilePath.writeFile (FilePath full) bytes
   List.foreach write outputs
 
-cantor.worker.copyFunctionExecutable : Text -> Text -> Text ->{IO, Exception} Text
-cantor.worker.copyFunctionExecutable functionDir source name =
+cantor.internal.worker.copyFunctionExecutable : Text -> Text -> Text ->{IO, Exception} Text
+cantor.internal.worker.copyFunctionExecutable functionDir source name =
   destination = functionDir ++ "/" ++ name
-  (code, _, err) = cantor.proc.runInherit "/bin/cp" [source, destination]
+  (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" [source, destination]
   if code != 0 then cantor.fail ("cannot stage Function executable " ++ source ++ ": " ++ err)
   else
-    cantor.fs.setExecutable destination
+    cantor.internal.fs.setExecutable destination
     destination
 
 -- Loads a closure into an Action-local private store, then applies it without the original store or
 -- network. Protocol streams and the child executables never enter the sparse repository. Both
 -- children have a 1 GiB runtime heap and share one timeout/cancellation scope.
-cantor.worker.executeFunction :
-  cantor.Store -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunction store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel =
-  executable = cantor.fn.workerExecutable()
-  cantor.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel executable executable
+cantor.internal.worker.executeFunction :
+  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.internal.worker.executeFunction store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel =
+  executable = cantor.internal.fn.workerExecutable()
+  cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel executable executable
 
 -- The test-only Function containment fixture separates its child entry point from the infrastructure
 -- bundle, while retaining this exact staging/execution and shared-deadline path.
-cantor.worker.executeFunctionUsing :
-  cantor.Store -> Text -> Text -> [(Text, cantor.ResolvedArtifact)] -> [cantor.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
+cantor.internal.worker.executeFunctionUsing :
+  cantor.internal.Store -> Text -> Text -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> Text -> [(Text, Text)] -> Text -> Nat -> IO.concurrent.Promise () -> Text -> Text
   ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel childExecutable infrastructureExecutable =
-  actualRuntime = cantor.fn.runtimeId()
+cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs outputs declaringPackage env attempt timeout cancel childExecutable infrastructureExecutable =
+  actualRuntime = cantor.internal.fn.runtimeId()
   if actualRuntime != requestedRuntime then
     (1, Bytes.empty, Text.toUtf8 ("Function Action runtime mismatch: requested " ++ requestedRuntime ++ ", worker provides " ++ actualRuntime ++ "\n"))
   else
     repository = attempt ++ "/repository"
     private = attempt ++ "/private"
     functionDir = private ++ "/function"
-    cantor.fs.mkdirp repository
-    cantor.fs.mkdirp functionDir
-    prepared = catch do cantor.worker.functionInputMap repository inputs
+    cantor.internal.fs.mkdirp repository
+    cantor.internal.fs.mkdirp functionDir
+    prepared = catch do cantor.internal.worker.functionInputMap repository inputs
     match prepared with
-      Left f -> (1, Bytes.empty, Text.toUtf8 (cantor.failureText f ++ "\n"))
+      Left f -> (1, Bytes.empty, Text.toUtf8 (cantor.internal.failureText f ++ "\n"))
       Right inputMap ->
-        linux = not (cantor.sandbox.available()) && cantor.bwrap.available()
-        visiblePrivate = if linux then cantor.bwrap.privateGuestDir else private
+        linux = not (cantor.internal.sandbox.available()) && cantor.internal.bwrap.available()
+        visiblePrivate = if linux then cantor.internal.bwrap.privateGuestDir else private
         visibleFunction = visiblePrivate ++ "/function"
-        sourceRoot = cantor.fs.realpath (cantor.Store.root store)
+        sourceRoot = cantor.internal.fs.realpath (cantor.internal.Store.root store)
         stagedRoot = visibleFunction ++ "/store"
         inputPath = visibleFunction ++ "/inputs"
         resultPath = visibleFunction ++ "/result"
         hostResultPath = functionDir ++ "/result"
         sameExecutable = childExecutable == infrastructureExecutable
-        _ = cantor.worker.copyFunctionExecutable functionDir infrastructureExecutable "cantor-worker"
+        _ = cantor.internal.worker.copyFunctionExecutable functionDir infrastructureExecutable "cantor-worker"
         childName = if sameExecutable then "cantor-worker" else Optional.getOrElse "cantor-function-child" (List.head (List.reverse (Text.split ?/ childExecutable)))
         _ = if sameExecutable then () else
-          _ = cantor.worker.copyFunctionExecutable functionDir childExecutable childName
+          _ = cantor.internal.worker.copyFunctionExecutable functionDir childExecutable childName
           ()
         stagedChild = visibleFunction ++ "/" ++ childName
         executableReads = if sameExecutable then ["function/cantor-worker"] else ["function/cantor-worker", "function/" ++ childName]
-        FilePath.writeFile (FilePath (functionDir ++ "/inputs")) (cantor.fn.encodeInputs inputMap)
+        FilePath.writeFile (FilePath (functionDir ++ "/inputs")) (cantor.internal.fn.encodeInputs inputMap)
         -- GHCRTS, unlike +RTS ... -RTS arguments, does not leak into the worker's IO.getArgs CLI parser.
         -- Reserved Action variables cannot replace the runtime limit or the source store's loader settings.
-        limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
-        remote = Optional.isSome (cantor.Store.remote store)
-        transport = if remote then cantor.worker.functionTransportEnv() else []
-        deadline = cantor.proc.deadlineAfter timeout
-        stageWrapper = cantor.worker.functionWrapperWithExtra attempt repository private stagedChild [] [] executableReads [sourceRoot] remote
+        limitedEnv = List.filter (cases (name, _) -> not (List.contains name cantor.internal.worker.functionReservedEnv)) env ++ [("GHCRTS", "-M1g")]
+        remote = Optional.isSome (cantor.internal.Store.remote store)
+        transport = if remote then cantor.internal.worker.functionTransportEnv() else []
+        deadline = cantor.internal.proc.deadlineAfter timeout
+        stageWrapper = cantor.internal.worker.functionWrapperWithExtra attempt repository private stagedChild [] [] executableReads [sourceRoot] remote
         stageArgv = [stagedChild, "--stage-fn", sourceRoot, stagedRoot, hex]
-        staged = cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
+        staged = cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
         outcome = match staged with
-          cantor.ProcOutcome.ProcOutcome 0 out err ->
+          cantor.internal.ProcOutcome.ProcOutcome 0 out err ->
             protectedInputs = List.map (cases (p, _) -> p) inputs
             privateReadOnly = ["function/store", "function/inputs"] ++ executableReads
-            runWrapper = cantor.worker.functionWrapperWithExtra attempt repository private stagedChild [] protectedInputs privateReadOnly [] false
+            runWrapper = cantor.internal.worker.functionWrapperWithExtra attempt repository private stagedChild [] protectedInputs privateReadOnly [] false
             runArgv = [stagedChild, "--run-fn", stagedRoot, hex, inputPath, resultPath]
-            cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv repository attempt deadline cancel (do ())
+            cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv repository attempt deadline cancel (do ())
           other -> other
         match outcome with
-          cantor.ProcOutcome.ProcOutcome code out err ->
+          cantor.internal.ProcOutcome.ProcOutcome code out err ->
             if code != 0 then (code, out, err)
             else
-              decoded = catch do cantor.fn.decodeResult (FilePath.readFile (FilePath hostResultPath))
+              decoded = catch do cantor.internal.fn.decodeResult (FilePath.readFile (FilePath hostResultPath))
               match decoded with
-                Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.failureText f ++ "\n"))
+                Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.internal.failureText f ++ "\n"))
                 Right (Left message) -> (1, out, err Bytes.++ Text.toUtf8 (message ++ "\n"))
                 Right (Right returned) ->
-                  cantor.worker.functionOutputs repository declaringPackage outputs returned
+                  cantor.internal.worker.functionOutputs repository declaringPackage outputs returned
                   (0, out, err)
 
 -- A built-in fetch is privileged worker code, but runs in its own process group so cancellation and
 -- the Action deadline also interrupt blocking DNS, socket/TLS I/O, teardown, and hashing. The child
 -- reports ordinary fetch failures in-band; only an uninterrupted zero exit uses that private status.
-cantor.worker.executeFetch :
+cantor.internal.worker.executeFetch :
   Text -> Text -> Text -> Text -> Text -> Text -> Text -> Boolean -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.worker.executeFetch storeRoot executable repository attempt url sha256 path exec deadline cancel =
+cantor.internal.worker.executeFetch storeRoot executable repository attempt url sha256 path exec deadline cancel =
   mode = if exec then "executable" else "plain"
-  outcome = cantor.proc.runCancellableContainedUntilEnv storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] repository attempt deadline cancel (do ())
+  outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] repository attempt deadline cancel (do ())
   match outcome with
-    cantor.ProcOutcome.ProcOutcome 0 out err ->
+    cantor.internal.ProcOutcome.ProcOutcome 0 out err ->
       match Nat.fromText (Text.fromUtf8 out) with
         Some code -> (code, Bytes.empty, err)
         None -> (1, Bytes.empty, err Bytes.++ Text.toUtf8 "cantor fetch: invalid response from the fetch child\n")
-    cantor.ProcOutcome.ProcOutcome code _ err -> (code, Bytes.empty, err)
+    cantor.internal.ProcOutcome.ProcOutcome code _ err -> (code, Bytes.empty, err)
 
-unique type cantor.worker.EarlyState =
+unique type cantor.internal.worker.EarlyState =
   EarlyState (TVar Boolean) (TVar (Map Text cantor.Digest)) (TVar (Optional Text))
 
 -- Requests are atomic files in one sandbox-private control directory. This works in a network-disabled
 -- Linux namespace as well as on macOS; polling concerns control messages, never output-file stability.
-unique type cantor.worker.PublicationServer = PublicationServer (TVar Boolean) (Promise ())
+unique type cantor.internal.worker.PublicationServer = PublicationServer (TVar Boolean) (Promise ())
 
-cantor.worker.recordEarlyError : cantor.worker.EarlyState -> Text ->{IO} ()
-cantor.worker.recordEarlyError state message = match state with
-  cantor.worker.EarlyState.EarlyState _ _ errors ->
+cantor.internal.worker.recordEarlyError : cantor.internal.worker.EarlyState -> Text ->{IO} ()
+cantor.internal.worker.recordEarlyError state message = match state with
+  cantor.internal.worker.EarlyState.EarlyState _ _ errors ->
     STM.atomically do TVar.modify errors (previous -> match previous with
       Some existing -> Some existing
       None -> Some message)
@@ -479,20 +479,20 @@ cantor.worker.recordEarlyError state message = match state with
 -- transaction, so a helper cannot install a new publication after final collection has begun.
 -- The child helper has already copied the regular file into its control directory, so this thread
 -- never opens an Action-owned FIFO or follows an Action-owned symbolic link.
-cantor.worker.publishEarlySnapshot :
-  cantor.Store -> [Text] -> cantor.worker.EarlyState
-  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) -> Text -> Bytes -> Boolean ->{IO, Exception} ()
-cantor.worker.publishEarlySnapshot store earlyOutputs state publish path bytes executable = match state with
-  cantor.worker.EarlyState.EarlyState terminal published _ ->
+cantor.internal.worker.publishEarlySnapshot :
+  cantor.internal.Store -> [Text] -> cantor.internal.worker.EarlyState
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Text -> Bytes -> Boolean ->{IO, Exception} ()
+cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish path bytes executable = match state with
+  cantor.internal.worker.EarlyState.EarlyState terminal published _ ->
     reject message =
-      cantor.worker.recordEarlyError state message
+      cantor.internal.worker.recordEarlyError state message
       cantor.fail message
     if not (List.contains path earlyOutputs) then reject ("early output is not eligible for early publication: " ++ path)
     else
-      _ = cantor.worker.checkPath path
+      _ = cantor.internal.worker.checkPath path
       attempt = catch do
-        contentDigest = cantor.cas.put store bytes
-        digest = if executable then cantor.Digest.executable contentDigest else contentDigest
+        contentDigest = cantor.internal.cas.put store bytes
+        digest = if executable then cantor.internal.Digest.executable contentDigest else contentDigest
         accepted = STM.atomically do
           done = TVar.read terminal
           previous = TVar.read published
@@ -502,19 +502,19 @@ cantor.worker.publishEarlySnapshot store earlyOutputs state publish path bytes e
             true
         if not accepted then cantor.fail ("invalid duplicate or post-final early output: " ++ path)
         else
-          match cantor.cas.get store digest with
+          match cantor.internal.cas.get store digest with
             None -> cantor.fail ("early output is not retrievable from the store: " ++ path)
-            Some _ -> publish (cantor.EarlyOutputPublication.EarlyOutputPublication path digest)
+            Some _ -> publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest)
       match attempt with
         Right () -> ()
         Left failure ->
-          cantor.worker.recordEarlyError state (cantor.failureText failure)
+          cantor.internal.worker.recordEarlyError state (cantor.internal.failureText failure)
           Exception.raise failure
 
-cantor.worker.servePublication : Text -> cantor.Store -> [Text] -> cantor.worker.EarlyState
-  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.worker.PublicationServer
-cantor.worker.servePublication control store earlyOutputs state publish =
-  terminal = match state with cantor.worker.EarlyState.EarlyState done _ _ -> done
+cantor.internal.worker.servePublication : Text -> cantor.internal.Store -> [Text] -> cantor.internal.worker.EarlyState
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.worker.PublicationServer
+cantor.internal.worker.servePublication control store earlyOutputs state publish =
+  terminal = match state with cantor.internal.worker.EarlyState.EarlyState done _ _ -> done
   finished = Promise.new()
   serve dir =
     ready = dir ++ "/ready"
@@ -525,10 +525,10 @@ cantor.worker.servePublication control store earlyOutputs state publish =
       response = catch do
         bytes = FilePath.readFile snapshot
         executable = Permissions.executable (FilePath.getPermissions snapshot)
-        cantor.worker.publishEarlySnapshot store earlyOutputs state publish message bytes executable
+        cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish message bytes executable
       text = match response with
         Right () -> "ok"
-        Left failure -> cantor.failureText failure
+        Left failure -> cantor.internal.failureText failure
       staging = dir ++ "/.reply"
       FilePath.writeFileUtf8 (FilePath staging) text
       FilePath.renameFile (FilePath staging) (FilePath reply)
@@ -545,29 +545,29 @@ cantor.worker.servePublication control store earlyOutputs state publish =
   _ = IO.concurrent.fork do
     _ = catch do loop()
     Promise.write_ finished ()
-  cantor.worker.PublicationServer.PublicationServer terminal finished
+  cantor.internal.worker.PublicationServer.PublicationServer terminal finished
 
-cantor.worker.stopPublication : cantor.worker.PublicationServer ->{IO} ()
-cantor.worker.stopPublication server = match server with
-  cantor.worker.PublicationServer.PublicationServer terminal finished ->
+cantor.internal.worker.stopPublication : cantor.internal.worker.PublicationServer ->{IO} ()
+cantor.internal.worker.stopPublication server = match server with
+  cantor.internal.worker.PublicationServer.PublicationServer terminal finished ->
     STM.atomically do TVar.write terminal true
     Promise.read finished
 
 -- The child side of the file protocol. It snapshots an existing non-symlink regular file at its
 -- canonical repository path before sending that path to the private early-publication control area.
 -- Doing the file-type probe here also prevents a FIFO from blocking the worker's polling thread.
-cantor.worker.checkEarlyRepository : Text ->{Exception} Text
-cantor.worker.checkEarlyRepository repository =
+cantor.internal.worker.checkEarlyRepository : Text ->{Exception} Text
+cantor.internal.worker.checkEarlyRepository repository =
   parts = Text.split ?/ repository
   invalidSegment segment = segment == "" || segment == "." || segment == ".."
   if not (Text.startsWith "/" repository) || List.any invalidSegment (List.drop 1 parts) then
     cantor.fail ("early output repository must be a normalized absolute path: " ++ repository)
   else repository
 
-cantor.worker.publishEarlyChildAt : Text -> Text -> Text ->{IO, Exception} ()
-cantor.worker.publishEarlyChildAt repository control path =
-  _ = cantor.worker.checkEarlyRepository repository
-  _ = cantor.worker.checkPath path
+cantor.internal.worker.publishEarlyChildAt : Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.worker.publishEarlyChildAt repository control path =
+  _ = cantor.internal.worker.checkEarlyRepository repository
+  _ = cantor.internal.worker.checkPath path
   requestDir = FilePath.createTempDirectory (FilePath (control ++ "/request"))
   dir = FilePath.toText requestDir
   snapshot = dir ++ "/.snapshot"
@@ -583,42 +583,42 @@ cantor.worker.publishEarlyChildAt repository control path =
       IO.concurrent.sleepMicroseconds 5000
       wait()
   if copied != 0 then
-    cantor.worker.rmrf dir
+    cantor.internal.worker.rmrf dir
     cantor.fail ("early output must be an existing regular file and not a symbolic link: " ++ path)
   else
     FilePath.renameFile (FilePath snapshot) (FilePath (dir ++ "/snapshot"))
     FilePath.writeFileUtf8 (FilePath (dir ++ "/.request")) path
     FilePath.renameFile (FilePath (dir ++ "/.request")) (FilePath (dir ++ "/ready"))
     result = catch do wait()
-    cantor.worker.rmrf dir
+    cantor.internal.worker.rmrf dir
     match result with
       Right () -> ()
       Left failure -> Exception.raise failure
 
-cantor.worker.publishEarlyChild : Text -> Text ->{IO, Exception} ()
-cantor.worker.publishEarlyChild control path =
+cantor.internal.worker.publishEarlyChild : Text -> Text ->{IO, Exception} ()
+cantor.internal.worker.publishEarlyChild control path =
   repository = match catch do IO.getEnv "CANTOR_EARLY_OUTPUT_REPOSITORY" with
     Right value -> value
     Left _ -> cantor.fail "CANTOR_EARLY_OUTPUT_REPOSITORY is required for early output publication"
-  cantor.worker.publishEarlyChildAt repository control path
+  cantor.internal.worker.publishEarlyChildAt repository control path
 
-cantor.worker.execute : cantor.Store -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-cantor.worker.execute store = cantor.worker.executeCancellable store (IO.concurrent.Promise.new())
+cantor.internal.worker.execute : cantor.internal.Store -> cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult
+cantor.internal.worker.execute store = cantor.internal.worker.executeCancellable store (IO.concurrent.Promise.new())
 
 -- Writing `cancel` kills the running command (the result is then discarded by the caller).
-cantor.worker.executeCancellable : cantor.Store -> IO.concurrent.Promise () -> cantor.ResolvedAction ->{IO, Exception} cantor.ActionResult
-cantor.worker.executeCancellable store cancel action = cantor.worker.executeWithEarly store cancel action (_ -> ())
+cantor.internal.worker.executeCancellable : cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult
+cantor.internal.worker.executeCancellable store cancel action = cantor.internal.worker.executeWithEarly store cancel action (_ -> ())
 
-cantor.worker.executeWithEarly : cantor.Store -> IO.concurrent.Promise () -> cantor.ResolvedAction
-  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.ActionResult
-cantor.worker.executeWithEarly store cancel action publish =
-  cantor.validation.requireResolved action
-  earlyOutputs = cantor.ResolvedAction.earlyOutputs action
-  deadline = cantor.proc.deadlineAfter (match action with
-    cantor.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ _ _ -> timeout
-    cantor.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ timeout _ _ _ -> timeout)
-  earlyState = cantor.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
-  terminal = match earlyState with cantor.worker.EarlyState.EarlyState done _ _ -> done
+cantor.internal.worker.executeWithEarly : cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
+cantor.internal.worker.executeWithEarly store cancel action publish =
+  cantor.internal.validation.requireResolved action
+  earlyOutputs = cantor.internal.ResolvedAction.earlyOutputs action
+  deadline = cantor.internal.proc.deadlineAfter (match action with
+    cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ timeout _ _ _ -> timeout
+    cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ timeout _ _ _ -> timeout)
+  earlyState = cantor.internal.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
+  terminal = match earlyState with cantor.internal.worker.EarlyState.EarlyState done _ _ -> done
   earlyGate = MVar.new ()
   closeEarly u =
     STM.atomically do TVar.write terminal true
@@ -633,126 +633,126 @@ cantor.worker.executeWithEarly store cancel action publish =
   publishUnlessTerminal event = MVar.modify earlyGate (publishHeld event)
   stopEarly server =
     observeTerminal ()
-    cantor.worker.stopPublication server
+    cantor.internal.worker.stopPublication server
   (argv, inputs, outputs, env, network, timeout) = match action with
-    cantor.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version _ _ ->
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
-    cantor.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform network timeout _version _ _ ->
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
-  declaringPackage = cantor.ResolvedAction.declaringPackage action
-  outputPaths = List.map cantor.ResolvedOutput.path outputs
-  List.foreach cantor.worker.requirePath outputPaths
+  declaringPackage = cantor.internal.ResolvedAction.declaringPackage action
+  outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
+  List.foreach cantor.internal.worker.requirePath outputPaths
   List.foreach (o -> match o with
-    cantor.ResolvedOutput.ResolvedOutput path _ ->
+    cantor.internal.ResolvedOutput.ResolvedOutput path _ ->
       owned = declaringPackage == "" || Text.startsWith (declaringPackage ++ "/") path
       if not owned then cantor.fail ("canonical output is outside its declaring package: " ++ path) else ()) outputs
-  cantor.path.requireDistinct "the early outputs of an Action" earlyOutputs
-  List.foreach cantor.worker.requirePath earlyOutputs
-  List.foreach (path -> match List.find (o -> cantor.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.ResolvedOutput.form o)) outputs with
+  cantor.internal.path.requireDistinct "the early outputs of an Action" earlyOutputs
+  List.foreach cantor.internal.worker.requirePath earlyOutputs
+  List.foreach (path -> match List.find (o -> cantor.internal.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.internal.ResolvedOutput.form o)) outputs with
     Some _ -> ()
     None -> cantor.fail ("early output is not a declared regular-file output: " ++ path)) earlyOutputs
-  cantor.fs.mkdirp (cantor.Store.root store ++ "/sandbox")
-  attemptPath = FilePath.createTempDirectory (FilePath (cantor.Store.root store ++ "/sandbox"))
+  cantor.internal.fs.mkdirp (cantor.internal.Store.root store ++ "/sandbox")
+  attemptPath = FilePath.createTempDirectory (FilePath (cantor.internal.Store.root store ++ "/sandbox"))
   attempt = FilePath.toText attemptPath
   repository = attempt ++ "/repository"
   private = attempt ++ "/private"
-  serverRef = TVar.newIO (None : Optional cantor.worker.PublicationServer)
+  serverRef = TVar.newIO (None : Optional cantor.internal.worker.PublicationServer)
   result = catch do
-    cantor.fs.mkdirp repository
-    cantor.fs.mkdirp (private ++ "/tmp")
-    cantor.fs.mkdirp (private ++ "/home")
-    cantor.fs.mkdirp (private ++ "/early")
-    cantor.fs.mkdirp (private ++ "/function")
-    cantor.worker.materialize store repository inputs
+    cantor.internal.fs.mkdirp repository
+    cantor.internal.fs.mkdirp (private ++ "/tmp")
+    cantor.internal.fs.mkdirp (private ++ "/home")
+    cantor.internal.fs.mkdirp (private ++ "/early")
+    cantor.internal.fs.mkdirp (private ++ "/function")
+    cantor.internal.worker.materialize store repository inputs
     makeOutputParent path =
       full = repository ++ "/" ++ path
-      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
+      cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     List.foreach makeOutputParent outputPaths
     -- Linux exposes fixed repository and private paths; macOS uses their attempt-local real paths.
-    linux = not (cantor.sandbox.available()) && cantor.bwrap.available()
-    visibleRepository = if linux then cantor.bwrap.guestDir else repository
-    visiblePrivate = if linux then cantor.bwrap.privateGuestDir else private
-    publisher = cantor.fn.workerExecutable()
+    linux = not (cantor.internal.sandbox.available()) && cantor.internal.bwrap.available()
+    visibleRepository = if linux then cantor.internal.bwrap.guestDir else repository
+    visiblePrivate = if linux then cantor.internal.bwrap.privateGuestDir else private
+    publisher = cantor.internal.fn.workerExecutable()
     fixedEnv = [("TMPDIR", visiblePrivate ++ "/tmp"), ("HOME", visiblePrivate ++ "/home")]
     (fullEnv, readExecutables) =
       if List.isEmpty earlyOutputs then (fixedEnv ++ env, [])
       else
         control = private ++ "/early"
         visibleControl = visiblePrivate ++ "/early"
-        server = cantor.worker.servePublication control store earlyOutputs earlyState publishUnlessTerminal
+        server = cantor.internal.worker.servePublication control store earlyOutputs earlyState publishUnlessTerminal
         STM.atomically do TVar.write serverRef (Some server)
         (fixedEnv ++ [("CANTOR_EARLY_OUTPUT_REPOSITORY", visibleRepository), ("CANTOR_EARLY_OUTPUT_PUBLISHER", publisher), ("CANTOR_EARLY_OUTPUT_CONTROL", visibleControl)] ++ env, [publisher])
-    wrapper = if cantor.sandbox.available() then
-      real = cantor.fs.realpath attempt
-      realRepository = cantor.fs.realpath repository
+    wrapper = if cantor.internal.sandbox.available() then
+      real = cantor.internal.fs.realpath attempt
+      realRepository = cantor.internal.fs.realpath repository
       inputPaths = List.map (cases (p, _) -> realRepository ++ "/" ++ p) inputs
       profileFile = private ++ "/sandbox.sb"
-      profile = cantor.sandbox.profileWithAccess real inputPaths [] readExecutables network
+      profile = cantor.internal.sandbox.profileWithAccess real inputPaths [] readExecutables network
       FilePath.writeFileUtf8 (FilePath profileFile) profile
-      [cantor.sandbox.exe, "-f", profileFile]
-    else if cantor.bwrap.available() then
+      [cantor.internal.sandbox.exe, "-f", profileFile]
+    else if cantor.internal.bwrap.available() then
       inputPaths = List.map (cases (p, _) -> p) inputs
-      cantor.bwrap.exe +: cantor.bwrap.actionArgsAtWithAccess repository private inputPaths [] [] readExecutables network
+      cantor.internal.bwrap.exe +: cantor.internal.bwrap.actionArgsAtWithAccess repository private inputPaths [] [] readExecutables network
     else []
     fetchTo = Optional.getOrElse "" (List.head outputPaths)
     fetched url sha256 executable =
       if network then
-        fetchExecutable = cantor.fn.workerExecutable()
-        deadline = cantor.proc.deadlineAfter timeout
-        cantor.worker.executeFetch (cantor.Store.root store) fetchExecutable repository attempt url sha256 (repository ++ "/" ++ fetchTo) executable deadline cancel
+        fetchExecutable = cantor.internal.fn.workerExecutable()
+        deadline = cantor.internal.proc.deadlineAfter timeout
+        cantor.internal.worker.executeFetch (cantor.internal.Store.root store) fetchExecutable repository attempt url sha256 (repository ++ "/" ++ fetchTo) executable deadline cancel
       else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
-    earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.fn.marker)
+    earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.internal.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.internal.fn.marker)
     (code, out, err) =
       if earlyUnsupported then (1, Bytes.empty, Text.toUtf8 "early outputs are supported only for ordinary command Actions\n")
       else match argv with
-        [marker, url, sha256] | marker == cantor.fetch.builtinMarker -> fetched url sha256 false
-        [marker, url, sha256, "executable"] | marker == cantor.fetch.builtinMarker -> fetched url sha256 true
-        [marker, runtime, hex] | marker == cantor.fn.marker ->
-          cantor.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt timeout cancel
-        marker +: _ | marker == cantor.fn.marker ->
+        [marker, url, sha256] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 false
+        [marker, url, sha256, "executable"] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 true
+        [marker, runtime, hex] | marker == cantor.internal.fn.marker ->
+          cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt timeout cancel
+        marker +: _ | marker == cantor.internal.fn.marker ->
           (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
-        _ -> match cantor.proc.runCancellableContainedUntilEnv (cantor.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
-          cantor.ProcOutcome.ProcOutcome c o e -> (c, o, e)
+        _ -> match cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
+          cantor.internal.ProcOutcome.ProcOutcome c o e -> (c, o, e)
     match TVar.readIO serverRef with
       Some server -> stopEarly server
       None -> ()
-    outD = cantor.cas.put store out
-    errD = cantor.cas.put store err
-    protocolError = match earlyState with cantor.worker.EarlyState.EarlyState _ _ errors -> TVar.readIO errors
-    if code != 0 then cantor.ActionResult.ActionResult code [] outD errD
+    outD = cantor.internal.cas.put store out
+    errD = cantor.internal.cas.put store err
+    protocolError = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ _ errors -> TVar.readIO errors
+    if code != 0 then cantor.internal.ActionResult.ActionResult code [] outD errD
     else match protocolError with
       Some message ->
-        errD2 = cantor.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
-        cantor.ActionResult.ActionResult 1 [] outD errD2
+        errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 ("cantor: " ++ message ++ "\n"))
+        cantor.internal.ActionResult.ActionResult 1 [] outD errD2
       None ->
         missing = List.filter (o -> not (FilePath.exists (FilePath (repository ++ "/" ++ o)))) outputPaths
         match missing with
           m +: _ ->
             msg = Text.toUtf8 ("cantor: declared output is missing: " ++ m ++ "\n")
-            errD2 = cantor.cas.put store (err Bytes.++ msg)
-            cantor.ActionResult.ActionResult 1 [] outD errD2
+            errD2 = cantor.internal.cas.put store (err Bytes.++ msg)
+            cantor.internal.ActionResult.ActionResult 1 [] outD errD2
           [] ->
-            outDigests = cantor.par.map (o -> match o with
-              cantor.ResolvedOutput.ResolvedOutput path form ->
-                d = cantor.worker.outputDigest store (repository ++ "/" ++ path)
+            outDigests = cantor.internal.par.map (o -> match o with
+              cantor.internal.ResolvedOutput.ResolvedOutput path form ->
+                d = cantor.internal.worker.outputDigest store (repository ++ "/" ++ path)
                 actual = if Digest.isTree d then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
                 if not (cantor.ArtifactForm.equal actual form) then cantor.fail ("declared output has the wrong Artifact form: " ++ path)
-                else (path, cantor.ResolvedArtifact.ResolvedArtifact d form)) outputs
-            finalOutputs = Map.fromList (List.map (cases (path, artifact) -> (path, cantor.ResolvedArtifact.digest artifact)) outDigests)
-            published = match earlyState with cantor.worker.EarlyState.EarlyState _ bindings _ -> TVar.readIO bindings
+                else (path, cantor.internal.ResolvedArtifact.ResolvedArtifact d form)) outputs
+            finalOutputs = Map.fromList (List.map (cases (path, artifact) -> (path, cantor.internal.ResolvedArtifact.digest artifact)) outDigests)
+            published = match earlyState with cantor.internal.worker.EarlyState.EarlyState _ bindings _ -> TVar.readIO bindings
             changed = List.filterMap (cases (path, digest) -> match Map.get path finalOutputs with
-              Some finalDigest | cantor.Digest.toHex finalDigest == cantor.Digest.toHex digest -> None
+              Some finalDigest | cantor.internal.Digest.toHex finalDigest == cantor.internal.Digest.toHex digest -> None
               _ -> Some path) (Map.toList published)
-            if List.isEmpty changed then cantor.ActionResult.ActionResult 0 outDigests outD errD
+            if List.isEmpty changed then cantor.internal.ActionResult.ActionResult 0 outDigests outD errD
             else
               msg = "cantor: early output changed or disappeared before final collection: " ++ Text.join ", " changed ++ "\n"
-              errD2 = cantor.cas.put store (err Bytes.++ Text.toUtf8 msg)
-              cantor.ActionResult.ActionResult 1 [] outD errD2
+              errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 msg)
+              cantor.internal.ActionResult.ActionResult 1 [] outD errD2
   match TVar.readIO serverRef with
     Some server -> stopEarly server
     None -> ()
-  if Either.isLeft result || FilePath.exists (FilePath (cantor.containment.quarantine attempt)) then ()
-  else cantor.worker.rmrf attempt
+  if Either.isLeft result || FilePath.exists (FilePath (cantor.internal.containment.quarantine attempt)) then ()
+  else cantor.internal.worker.rmrf attempt
   match result with
     Right r -> r
     Left f -> Exception.raise f
@@ -762,79 +762,79 @@ cantor.worker.executeWithEarly store cancel action publish =
 -- response = "ok" + ActionResult | "error" + message.
 -- ---------------------------------------------------------------------------------------------
 
-cantor.wire.encodeRequest : cantor.Digest -> Bytes
-cantor.wire.encodeRequest d = cantor.canon.text "cantor-run-v1" Bytes.++ cantor.canon.digest d
+cantor.internal.wire.encodeRequest : cantor.Digest -> Bytes
+cantor.internal.wire.encodeRequest d = cantor.internal.canon.text "cantor-run-v1" Bytes.++ cantor.internal.canon.digest d
 
-cantor.wire.decodeRequest : Bytes ->{Exception} cantor.Digest
-cantor.wire.decodeRequest b =
-  (tag, r) = cantor.codec.readText b
+cantor.internal.wire.decodeRequest : Bytes ->{Exception} cantor.Digest
+cantor.internal.wire.decodeRequest b =
+  (tag, r) = cantor.internal.codec.readText b
   if tag != "cantor-run-v1" then cantor.fail "wire: unknown request"
   else
-    (d, _) = cantor.codec.readDigest r
+    (d, _) = cantor.internal.codec.readDigest r
     d
 
-cantor.wire.encodeResponse : Either Text cantor.ActionResult -> Bytes
-cantor.wire.encodeResponse = cases
-  Right r -> cantor.canon.text "ok" Bytes.++ cantor.codec.encodeActionResult r
-  Left msg -> cantor.canon.text "error" Bytes.++ cantor.canon.text msg
+cantor.internal.wire.encodeResponse : Either Text cantor.internal.ActionResult -> Bytes
+cantor.internal.wire.encodeResponse = cases
+  Right r -> cantor.internal.canon.text "ok" Bytes.++ cantor.internal.codec.encodeActionResult r
+  Left msg -> cantor.internal.canon.text "error" Bytes.++ cantor.internal.canon.text msg
 
-cantor.wire.decodeResponse : Bytes ->{Exception} Either Text cantor.ActionResult
-cantor.wire.decodeResponse b =
-  (tag, r) = cantor.codec.readText b
-  if tag == "ok" then Right (cantor.codec.decodeActionResult r)
+cantor.internal.wire.decodeResponse : Bytes ->{Exception} Either Text cantor.internal.ActionResult
+cantor.internal.wire.decodeResponse b =
+  (tag, r) = cantor.internal.codec.readText b
+  if tag == "ok" then Right (cantor.internal.codec.decodeActionResult r)
   else
-    (msg, _) = cantor.codec.readText r
+    (msg, _) = cantor.internal.codec.readText r
     Left msg
 
-cantor.failureText : Failure -> Text
-cantor.failureText = cases Failure _ msg _ -> msg
+cantor.internal.failureText : Failure -> Text
+cantor.internal.failureText = cases Failure _ msg _ -> msg
 
-cantor.worker.serve : cantor.Store -> Bytes ->{IO} Bytes
-cantor.worker.serve store request = cantor.worker.serveCancellable store (IO.concurrent.Promise.new()) request
+cantor.internal.worker.serve : cantor.internal.Store -> Bytes ->{IO} Bytes
+cantor.internal.worker.serve store request = cantor.internal.worker.serveCancellable store (IO.concurrent.Promise.new()) request
 
-cantor.worker.serveCancellable : cantor.Store -> IO.concurrent.Promise () -> Bytes ->{IO} Bytes
-cantor.worker.serveCancellable store cancel request = cantor.worker.serveWithEarly store cancel request (_ -> ())
+cantor.internal.worker.serveCancellable : cantor.internal.Store -> IO.concurrent.Promise () -> Bytes ->{IO} Bytes
+cantor.internal.worker.serveCancellable store cancel request = cantor.internal.worker.serveWithEarly store cancel request (_ -> ())
 
-cantor.worker.serveWithEarly : cantor.Store -> IO.concurrent.Promise () -> Bytes
-  -> (cantor.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
-cantor.worker.serveWithEarly store cancel request publish =
+cantor.internal.worker.serveWithEarly : cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
+cantor.internal.worker.serveWithEarly store cancel request publish =
   r = catch do
-    ref = cantor.wire.decodeRequest request
-    actionBytes = match cantor.cas.get store ref with
+    ref = cantor.internal.wire.decodeRequest request
+    actionBytes = match cantor.internal.cas.get store ref with
       Some b -> b
       None -> cantor.fail "action object not in the store"
-    cantor.worker.executeWithEarly store cancel (cantor.codec.decodeResolved actionBytes) publish
-  cantor.wire.encodeResponse (Either.mapLeft cantor.failureText r)
+    cantor.internal.worker.executeWithEarly store cancel (cantor.internal.codec.decodeResolved actionBytes) publish
+  cantor.internal.wire.encodeResponse (Either.mapLeft cantor.internal.failureText r)
 
 -- macOS containment is deliberately a separate runner. The coalition/identity ABI is a private XNU
 -- contract, so every launch requires an executable preflight and a live independent recovery owner.
-structural type cantor.containment.WorkerIdentity = WorkerIdentity Text Text
+structural type cantor.internal.containment.WorkerIdentity = WorkerIdentity Text Text
 
-structural type cantor.containment.SubmissionError = BeforeLaunch Failure | AmbiguousLaunch Failure
+structural type cantor.internal.containment.SubmissionError = BeforeLaunch Failure | AmbiguousLaunch Failure
 
-cantor.containment.executable : Text -> '{IO, Exception} Text
-cantor.containment.executable sibling = do
+cantor.internal.containment.executable : Text -> '{IO, Exception} Text
+cantor.internal.containment.executable sibling = do
   found = match catch do IO.getEnv "CANTOR_CONTAINMENT_BIN" with
     Right path | path != "" -> path
     _ -> Text.join "/" (dropLast (Text.split ?/ sibling)) ++ "/cantor-containment"
-  if FilePath.exists (FilePath found) then cantor.repo.realpath found
+  if FilePath.exists (FilePath found) then cantor.internal.repo.realpath found
   else cantor.fail ("cantor containment: native containment helper is missing: " ++ found)
 
-cantor.containment.supervisor : Text -> '{IO, Exception} Text
-cantor.containment.supervisor sibling = do
+cantor.internal.containment.supervisor : Text -> '{IO, Exception} Text
+cantor.internal.containment.supervisor sibling = do
   found = match catch do IO.getEnv "CANTOR_SUPERVISOR_BIN" with
     Right path | path != "" -> path
     _ -> Text.join "/" (dropLast (Text.split ?/ sibling)) ++ "/cantor-supervisor"
-  if FilePath.exists (FilePath found) then cantor.repo.realpath found
+  if FilePath.exists (FilePath found) then cantor.internal.repo.realpath found
   else cantor.fail ("cantor containment: native supervisor is missing: " ++ found)
 
-cantor.containment.read : Text ->{IO} Optional Text
-cantor.containment.read path = match catch do Text.trim (FilePath.readFileUtf8 (FilePath path)) with
+cantor.internal.containment.read : Text ->{IO} Optional Text
+cantor.internal.containment.read path = match catch do Text.trim (FilePath.readFileUtf8 (FilePath path)) with
   Right text -> Some text
   Left _ -> None
 
-cantor.containment.readChecked : Text ->{IO, Exception} Optional Text
-cantor.containment.readChecked path =
+cantor.internal.containment.readChecked : Text ->{IO, Exception} Optional Text
+cantor.internal.containment.readChecked path =
   read = do Some (Text.trim (FilePath.readFileUtf8 (FilePath path)))
   -- A record can be atomically published between the first open and the existence check. Read it
   -- again rather than turning that ordinary readiness race into a persistent-file read failure.
@@ -846,40 +846,40 @@ cantor.containment.readChecked path =
         Left later -> if FilePath.exists (FilePath path) then Exception.raise later else None
     else None
 
-cantor.containment.field : Text -> Text -> Optional Text
-cantor.containment.field name text =
+cantor.internal.containment.field : Text -> Text -> Optional Text
+cantor.internal.containment.field name text =
   prefix = name ++ "="
   Optional.map (line -> Text.drop (Text.size prefix) line)
     (List.head (List.filter (line -> Text.startsWith prefix line) (Text.split ?\n text)))
 
 -- A direct child of the runtime reports its parent's pid without exposing a runtime-specific FFI.
-cantor.containment.pid : '{IO, Exception} Text
-cantor.containment.pid = do
-  (code, out, err) = cantor.proc.runInherit "/bin/sh" ["-c", "printf %s \"$PPID\""]
+cantor.internal.containment.pid : '{IO, Exception} Text
+cantor.internal.containment.pid = do
+  (code, out, err) = cantor.internal.proc.runInherit "/bin/sh" ["-c", "printf %s \"$PPID\""]
   if code == 0 && Optional.isSome (Nat.fromText (Text.trim out)) then Text.trim out
   else cantor.fail ("cantor containment: cannot identify worker process: " ++ err)
 
-cantor.containment.identity : Text -> Text ->{IO, Exception} cantor.containment.WorkerIdentity
-cantor.containment.identity helper pid =
-  (code, out, err) = cantor.proc.runInherit helper ["identity", pid]
-  uniqueId = cantor.containment.field "unique_id" out
-  version = cantor.containment.field "pid_version" out
+cantor.internal.containment.identity : Text -> Text ->{IO, Exception} cantor.internal.containment.WorkerIdentity
+cantor.internal.containment.identity helper pid =
+  (code, out, err) = cantor.internal.proc.runInherit helper ["identity", pid]
+  uniqueId = cantor.internal.containment.field "unique_id" out
+  version = cantor.internal.containment.field "pid_version" out
   match (code, uniqueId, version) with
     (0, Some actual, Some v) | Optional.isSome (Nat.fromText actual) && Optional.isSome (Nat.fromText v) ->
-      cantor.containment.WorkerIdentity.WorkerIdentity pid actual
+      cantor.internal.containment.WorkerIdentity.WorkerIdentity pid actual
     (3, _, _) -> cantor.fail ("cantor containment: process is absent: " ++ pid)
     _ -> cantor.fail ("cantor containment: cannot obtain process identity for " ++ pid ++ ": " ++ err ++ out)
 
-cantor.containment.selfIdentity : Text ->{IO, Exception} cantor.containment.WorkerIdentity
-cantor.containment.selfIdentity helper =
-  pid = cantor.containment.pid()
-  cantor.containment.identity helper pid
+cantor.internal.containment.selfIdentity : Text ->{IO, Exception} cantor.internal.containment.WorkerIdentity
+cantor.internal.containment.selfIdentity helper =
+  pid = cantor.internal.containment.pid()
+  cantor.internal.containment.identity helper pid
 
-cantor.containment.matches : Text -> cantor.containment.WorkerIdentity ->{IO, Exception} Boolean
-cantor.containment.matches helper expected = match expected with
-  cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
-    (code, out, err) = cantor.proc.runInherit helper ["identity", pid]
-    found = cantor.containment.field "unique_id" out
+cantor.internal.containment.matches : Text -> cantor.internal.containment.WorkerIdentity ->{IO, Exception} Boolean
+cantor.internal.containment.matches helper expected = match expected with
+  cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+    (code, out, err) = cantor.internal.proc.runInherit helper ["identity", pid]
+    found = cantor.internal.containment.field "unique_id" out
     matchesUnique = match found with
       Some actual -> actual == uniqueId
       None -> false
@@ -887,55 +887,55 @@ cantor.containment.matches helper expected = match expected with
     else if code == 0 || code == 3 then false
     else cantor.fail ("cantor containment: identity probe failed for " ++ pid ++ ": " ++ err ++ out)
 
-cantor.containment.recordIdentity : Text -> cantor.containment.WorkerIdentity ->{IO, Exception} ()
-cantor.containment.recordIdentity path identity = match identity with
-  cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
-    cantor.fs.writeAtomic path (Text.toUtf8 ("pid=" ++ pid ++ "\nunique_id=" ++ uniqueId ++ "\n"))
+cantor.internal.containment.recordIdentity : Text -> cantor.internal.containment.WorkerIdentity ->{IO, Exception} ()
+cantor.internal.containment.recordIdentity path identity = match identity with
+  cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+    cantor.internal.fs.writeAtomic path (Text.toUtf8 ("pid=" ++ pid ++ "\nunique_id=" ++ uniqueId ++ "\n"))
 
-cantor.containment.readIdentity : Text ->{IO, Exception} Optional cantor.containment.WorkerIdentity
-cantor.containment.readIdentity path = match cantor.containment.readChecked path with
+cantor.internal.containment.readIdentity : Text ->{IO, Exception} Optional cantor.internal.containment.WorkerIdentity
+cantor.internal.containment.readIdentity path = match cantor.internal.containment.readChecked path with
   None -> None
-  Some text -> match (cantor.containment.field "pid" text, cantor.containment.field "unique_id" text) with
+  Some text -> match (cantor.internal.containment.field "pid" text, cantor.internal.containment.field "unique_id" text) with
     (Some pid, Some uniqueId) | Optional.isSome (Nat.fromText pid) && Optional.isSome (Nat.fromText uniqueId) ->
-      Some (cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId)
+      Some (cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId)
     _ -> cantor.fail ("cantor containment: malformed process identity record: " ++ path)
 
 -- Service presence and admission change in one atomic record. The record remains after idle exit so
 -- readers never race an unlink; its identity rejects the stale record until a replacement is ready.
-cantor.containment.recordService : Text -> cantor.containment.WorkerIdentity -> Text ->{IO, Exception} ()
-cantor.containment.recordService path identity state = match identity with
-  cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
-    cantor.fs.writeAtomic path (Text.toUtf8 ("pid=" ++ pid ++ "\nunique_id=" ++ uniqueId ++ "\nstate=" ++ state ++ "\n"))
+cantor.internal.containment.recordService : Text -> cantor.internal.containment.WorkerIdentity -> Text ->{IO, Exception} ()
+cantor.internal.containment.recordService path identity state = match identity with
+  cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+    cantor.internal.fs.writeAtomic path (Text.toUtf8 ("pid=" ++ pid ++ "\nunique_id=" ++ uniqueId ++ "\nstate=" ++ state ++ "\n"))
 
-cantor.containment.serviceReady : Text -> Text ->{IO, Exception} Boolean
-cantor.containment.serviceReady root helper =
-  record = cantor.containment.servicePath root helper "ready"
-  state = cantor.containment.readChecked record
+cantor.internal.containment.serviceReady : Text -> Text ->{IO, Exception} Boolean
+cantor.internal.containment.serviceReady root helper =
+  record = cantor.internal.containment.servicePath root helper "ready"
+  state = cantor.internal.containment.readChecked record
   match state with
     None -> false
-    Some text -> match (cantor.containment.field "pid" text, cantor.containment.field "unique_id" text, cantor.containment.field "state" text) with
+    Some text -> match (cantor.internal.containment.field "pid" text, cantor.internal.containment.field "unique_id" text, cantor.internal.containment.field "state" text) with
       (Some pid, Some uniqueId, Some "admitting")
         | Optional.isSome (Nat.fromText pid) && Optional.isSome (Nat.fromText uniqueId) ->
-          cantor.containment.matches helper (cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId)
+          cantor.internal.containment.matches helper (cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId)
       (Some _, Some _, Some "draining") -> false
       _ -> cantor.fail ("cantor containment: malformed recovery service record: " ++ record)
 
-cantor.containment.root : Text -> Text
-cantor.containment.root storeRoot = storeRoot ++ "/containment-v1"
+cantor.internal.containment.root : Text -> Text
+cantor.internal.containment.root storeRoot = storeRoot ++ "/containment-v1"
 
-cantor.containment.serviceLabel : Text -> Text -> Text
-cantor.containment.serviceLabel root helper =
-  hash = cantor.Digest.toHex (cantor.Digest.ofBytes (Text.toUtf8 (root ++ "\n" ++ helper)))
+cantor.internal.containment.serviceLabel : Text -> Text -> Text
+cantor.internal.containment.serviceLabel root helper =
+  hash = cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes (Text.toUtf8 (root ++ "\n" ++ helper)))
   "local.cantor.recovery." ++ Text.take 24 hash
 
 -- Workers of different installations can share a store, each with a service of its own: their
 -- readiness records and job files must not be the same files.
-cantor.containment.servicePath : Text -> Text -> Text -> Text
-cantor.containment.servicePath root helper kind =
-  root ++ "/" ++ cantor.containment.serviceLabel root helper ++ "." ++ kind
+cantor.internal.containment.servicePath : Text -> Text -> Text -> Text
+cantor.internal.containment.servicePath root helper kind =
+  root ++ "/" ++ cantor.internal.containment.serviceLabel root helper ++ "." ++ kind
 
-cantor.containment.xml : Text -> Text
-cantor.containment.xml text =
+cantor.internal.containment.xml : Text -> Text
+cantor.internal.containment.xml text =
   escapedAmp = Text.replaceAll "&" "&amp;" text
   escapedLt = Text.replaceAll "<" "&lt;" escapedAmp
   escapedGt = Text.replaceAll ">" "&gt;" escapedLt
@@ -943,9 +943,9 @@ cantor.containment.xml text =
 
 -- ProcessType: launchd limits the CPU and I/O of a job without a type, which slows every Action on a
 -- loaded machine. No KeepAlive: an Action must never be run a second time.
-cantor.containment.actionPlist : Text -> [Text] -> Text -> Text -> Text
-cantor.containment.actionPlist label arguments out err =
-  string text = "<string>" ++ cantor.containment.xml text ++ "</string>"
+cantor.internal.containment.actionPlist : Text -> [Text] -> Text -> Text -> Text
+cantor.internal.containment.actionPlist label arguments out err =
+  string text = "<string>" ++ cantor.internal.containment.xml text ++ "</string>"
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     ++ "<plist version=\"1.0\"><dict>\n"
     ++ "  <key>Label</key>" ++ string label ++ "\n"
@@ -956,9 +956,9 @@ cantor.containment.actionPlist label arguments out err =
     ++ "  <key>ProcessType</key><string>Interactive</string>\n"
     ++ "</dict></plist>\n"
 
-cantor.containment.servicePlist : Text -> Text -> Text -> Text -> Text
-cantor.containment.servicePlist label worker storeRoot log =
-  argument text = "    <string>" ++ cantor.containment.xml text ++ "</string>\n"
+cantor.internal.containment.servicePlist : Text -> Text -> Text -> Text -> Text
+cantor.internal.containment.servicePlist label worker storeRoot log =
+  argument text = "    <string>" ++ cantor.internal.containment.xml text ++ "</string>\n"
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     ++ "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
     ++ "<plist version=\"1.0\"><dict>\n"
@@ -969,194 +969,194 @@ cantor.containment.servicePlist label worker storeRoot log =
     -- launchd throttles a job without a type: on a loaded machine the service then misses its
     -- readiness bound (measured 11 s median to start, against 1.4 s as Interactive)
     ++ "  <key>ProcessType</key><string>Interactive</string>\n"
-    ++ "  <key>StandardOutPath</key><string>" ++ cantor.containment.xml (log ++ ".out") ++ "</string>\n"
-    ++ "  <key>StandardErrorPath</key><string>" ++ cantor.containment.xml (log ++ ".err") ++ "</string>\n"
+    ++ "  <key>StandardOutPath</key><string>" ++ cantor.internal.containment.xml (log ++ ".out") ++ "</string>\n"
+    ++ "  <key>StandardErrorPath</key><string>" ++ cantor.internal.containment.xml (log ++ ".err") ++ "</string>\n"
     ++ "</dict></plist>\n"
 
-cantor.containment.uid : '{IO, Exception} Text
-cantor.containment.uid = do
-  (code, out, err) = cantor.proc.runInherit "/usr/bin/id" ["-u"]
+cantor.internal.containment.uid : '{IO, Exception} Text
+cantor.internal.containment.uid = do
+  (code, out, err) = cantor.internal.proc.runInherit "/usr/bin/id" ["-u"]
   if code == 0 && Optional.isSome (Nat.fromText (Text.trim out)) then Text.trim out
   else cantor.fail ("cantor containment: cannot obtain real UID: " ++ err)
 
-cantor.containment.call : Text -> [Text] ->{IO, Exception} Nat
-cantor.containment.call executable args =
-  (code, _, _) = cantor.proc.runInherit executable args
+cantor.internal.containment.call : Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.containment.call executable args =
+  (code, _, _) = cantor.internal.proc.runInherit executable args
   code
 
-cantor.containment.launchd : [Text] ->{IO, Exception} (Nat, Text)
-cantor.containment.launchd args =
-  (code, out, err) = cantor.proc.runInherit "/bin/launchctl" args
+cantor.internal.containment.launchd : [Text] ->{IO, Exception} (Nat, Text)
+cantor.internal.containment.launchd args =
+  (code, out, err) = cantor.internal.proc.runInherit "/bin/launchctl" args
   (code, out ++ err)
 
-cantor.containment.launchdAbsent : (Nat, Text) -> Boolean
-cantor.containment.launchdAbsent result = match result with
+cantor.internal.containment.launchdAbsent : (Nat, Text) -> Boolean
+cantor.internal.containment.launchdAbsent result = match result with
   (code, message) -> code == 113 || Text.contains "Could not find service" message
 
-cantor.containment.removeJob : Text -> Text ->{IO, Exception} ()
-cantor.containment.removeJob uid label =
-  removed = cantor.containment.launchd ["remove", label]
+cantor.internal.containment.removeJob : Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.removeJob uid label =
+  removed = cantor.internal.containment.launchd ["remove", label]
   (removedCode, removalMessage) = removed
   if removedCode == 0 then ()
   else
-    inspected = cantor.containment.launchd ["print", "gui/" ++ uid ++ "/" ++ label]
+    inspected = cantor.internal.containment.launchd ["print", "gui/" ++ uid ++ "/" ++ label]
     (_, inspectedMessage) = inspected
-    if cantor.containment.launchdAbsent inspected then ()
+    if cantor.internal.containment.launchdAbsent inspected then ()
     else cantor.fail ("cantor containment: could not remove launchd job " ++ label ++ ": " ++ removalMessage ++ inspectedMessage)
 
 -- Kicking without -k leaves a starting service alone (concurrent waiters must not kill each other's
 -- startup). The job is bootstrapped when it is absent: an idle service removes it, possibly while a
 -- worker is already waiting for it.
-cantor.containment.startService : Text -> Text -> Text ->{IO, Exception} ()
-cantor.containment.startService storeRoot worker target =
-  root = cantor.containment.root storeRoot
-  helper = (cantor.containment.executable worker)()
-  kicked = cantor.containment.launchd ["kickstart", target]
-  if cantor.containment.launchdAbsent kicked then
-    label = cantor.containment.serviceLabel root helper
-    plist = cantor.containment.servicePath root helper "plist"
-    cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.servicePlist label worker storeRoot (cantor.containment.servicePath root helper "log")))
-    uid = cantor.containment.uid()
-    _ = cantor.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
+cantor.internal.containment.startService : Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.startService storeRoot worker target =
+  root = cantor.internal.containment.root storeRoot
+  helper = (cantor.internal.containment.executable worker)()
+  kicked = cantor.internal.containment.launchd ["kickstart", target]
+  if cantor.internal.containment.launchdAbsent kicked then
+    label = cantor.internal.containment.serviceLabel root helper
+    plist = cantor.internal.containment.servicePath root helper "plist"
+    cantor.internal.fs.writeAtomic plist (Text.toUtf8 (cantor.internal.containment.servicePlist label worker storeRoot (cantor.internal.containment.servicePath root helper "log")))
+    uid = cantor.internal.containment.uid()
+    _ = cantor.internal.containment.launchd ["bootstrap", "gui/" ++ uid, plist]
     ()
   else ()
 
 -- Only a service that used up the whole bound is replaced (-k), for the next attempt.
-cantor.containment.waitService : '{IO, Exception} Boolean -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.waitService abandoned storeRoot worker target remaining =
-  root = cantor.containment.root storeRoot
-  helper = (cantor.containment.executable worker)()
-  live = cantor.containment.serviceReady root helper
+cantor.internal.containment.waitService : '{IO, Exception} Boolean -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.waitService abandoned storeRoot worker target remaining =
+  root = cantor.internal.containment.root storeRoot
+  helper = (cantor.internal.containment.executable worker)()
+  live = cantor.internal.containment.serviceReady root helper
   if live then ()
   else if abandoned() then cantor.fail "cantor containment: stopped waiting for the recovery service"
   else if remaining == 0 then
-    _ = cantor.containment.launchd ["kickstart", "-k", target]
+    _ = cantor.internal.containment.launchd ["kickstart", "-k", target]
     cantor.fail "cantor containment: recovery service is not ready; refusing to start an Action"
   else
-    if Nat.mod remaining 20 == 0 then cantor.containment.startService storeRoot worker target else ()
+    if Nat.mod remaining 20 == 0 then cantor.internal.containment.startService storeRoot worker target else ()
     IO.concurrent.sleepMicroseconds 50000
-    cantor.containment.waitService abandoned storeRoot worker target (remaining - 1)
+    cantor.internal.containment.waitService abandoned storeRoot worker target (remaining - 1)
 
 -- Starts or repairs one store-scoped recovery owner. Readiness is withdrawn before idle shutdown;
 -- abnormal exit is restarted by launchd and replays all registrations.
-cantor.containment.ensureService : Text -> Text ->{IO, Exception} ()
-cantor.containment.ensureService storeRoot worker =
-  cantor.containment.ensureServiceUnless (do false) storeRoot worker
+cantor.internal.containment.ensureService : Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.ensureService storeRoot worker =
+  cantor.internal.containment.ensureServiceUnless (do false) storeRoot worker
 
 -- `abandoned` ends the wait for a service that is still starting: a cancelled or expired Action must
 -- not hold its worker for the rest of the readiness bound.
-cantor.containment.ensureServiceUnless : '{IO, Exception} Boolean -> Text -> Text ->{IO, Exception} ()
-cantor.containment.ensureServiceUnless abandoned storeRoot worker =
-  root = cantor.containment.root storeRoot
-  helper = (cantor.containment.executable worker)()
-  (checked, probeOut, probeErr) = cantor.proc.runInherit helper ["check"]
+cantor.internal.containment.ensureServiceUnless : '{IO, Exception} Boolean -> Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.ensureServiceUnless abandoned storeRoot worker =
+  root = cantor.internal.containment.root storeRoot
+  helper = (cantor.internal.containment.executable worker)()
+  (checked, probeOut, probeErr) = cantor.internal.proc.runInherit helper ["check"]
   if checked != 0 then cantor.fail ("cantor containment: unsupported macOS containment ABI: " ++ probeErr ++ probeOut)
   else
-    cantor.fs.mkdirp (root ++ "/jobs")
+    cantor.internal.fs.mkdirp (root ++ "/jobs")
     chmodRoot = IO.Process.call "/bin/chmod" ["700", root]
     chmodJobs = IO.Process.call "/bin/chmod" ["700", root ++ "/jobs"]
     if chmodRoot != 0 || chmodJobs != 0 then cantor.fail "cantor containment: cannot protect the registry directory"
     else
-      uid = cantor.containment.uid()
-      label = cantor.containment.serviceLabel root helper
+      uid = cantor.internal.containment.uid()
+      label = cantor.internal.containment.serviceLabel root helper
       target = "gui/" ++ uid ++ "/" ++ label
-      inspected = cantor.containment.launchd ["print", target]
+      inspected = cantor.internal.containment.launchd ["print", target]
       (inspectedCode, inspectedMessage) = inspected
-      if inspectedCode != 0 && not (cantor.containment.launchdAbsent inspected) then
+      if inspectedCode != 0 && not (cantor.internal.containment.launchdAbsent inspected) then
         cantor.fail ("cantor containment: could not inspect recovery service " ++ target ++ ": " ++ inspectedMessage)
       else
-        healthy = inspectedCode == 0 && cantor.containment.serviceReady root helper
-        if healthy then () else cantor.containment.waitService abandoned storeRoot worker target 400
+        healthy = inspectedCode == 0 && cantor.internal.containment.serviceReady root helper
+        if healthy then () else cantor.internal.containment.waitService abandoned storeRoot worker target 400
 
-cantor.containment.parseReady : Text ->{Exception} (cantor.containment.WorkerIdentity, Text)
-cantor.containment.parseReady text =
-  identity = match (cantor.containment.field "pid" text, cantor.containment.field "unique_id" text, cantor.containment.field "pid_version" text) with
+cantor.internal.containment.parseReady : Text ->{Exception} (cantor.internal.containment.WorkerIdentity, Text)
+cantor.internal.containment.parseReady text =
+  identity = match (cantor.internal.containment.field "pid" text, cantor.internal.containment.field "unique_id" text, cantor.internal.containment.field "pid_version" text) with
     (Some pid, Some uniqueId, Some version)
       | Optional.isSome (Nat.fromText pid) && Optional.isSome (Nat.fromText uniqueId) && Optional.isSome (Nat.fromText version) ->
-        cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId
+        cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId
     _ -> cantor.fail "cantor containment: malformed supervisor identity"
-  cid = match cantor.containment.field "coalition_id" text with
+  cid = match cantor.internal.containment.field "coalition_id" text with
     Some value | Optional.isSome (Nat.fromText value) -> value
     _ -> cantor.fail "cantor containment: missing supervisor coalition"
   (identity, cid)
 
-cantor.containment.reap : Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.reap helper readyText label graceMicroseconds =
-  (supervisor, cid) = cantor.containment.parseReady readyText
+cantor.internal.containment.reap : Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.reap helper readyText label graceMicroseconds =
+  (supervisor, cid) = cantor.internal.containment.parseReady readyText
   match supervisor with
-    cantor.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
+    cantor.internal.containment.WorkerIdentity.WorkerIdentity pid uniqueId ->
       arguments = ["reap", cid, "--grace-nanoseconds", Nat.toText (graceMicroseconds * 1000), "--idle-member", pid, uniqueId]
-      (code, out, err) = cantor.proc.runInherit helper arguments
+      (code, out, err) = cantor.internal.proc.runInherit helper arguments
       if code != 0 then cantor.fail ("cantor containment: teardown failed for " ++ label ++ ": " ++ err ++ out)
       else ()
 
-cantor.containment.reapJob : Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.containment.reapJob helper label readyText grace =
-  cantor.containment.reap helper readyText label grace
+cantor.internal.containment.reapJob : Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.reapJob helper label readyText grace =
+  cantor.internal.containment.reap helper readyText label grace
   -- Empty membership, rather than service exit or bootout, authorizes job removal.
-  uid = cantor.containment.uid()
-  cantor.containment.removeJob uid label
+  uid = cantor.internal.containment.uid()
+  cantor.internal.containment.removeJob uid label
 
 -- The supervisor publishes ready before it forks. Once launchd has stopped a job, absence of ready
 -- therefore proves that no Action child was created; presence supplies the coalition to reap.
-cantor.containment.stopWithoutReady : Text -> Text -> Text ->{IO, Exception} ()
-cantor.containment.stopWithoutReady helper directory label =
-  uid = cantor.containment.uid()
+cantor.internal.containment.stopWithoutReady : Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.stopWithoutReady helper directory label =
+  uid = cantor.internal.containment.uid()
   target = "gui/" ++ uid ++ "/" ++ label
-  killed = cantor.containment.launchd ["kill", "KILL", target]
+  killed = cantor.internal.containment.launchd ["kill", "KILL", target]
   (killedCode, killedMessage) = killed
-  stopped = killedCode == 0 || cantor.containment.launchdAbsent killed || Text.contains "No process to signal" killedMessage
+  stopped = killedCode == 0 || cantor.internal.containment.launchdAbsent killed || Text.contains "No process to signal" killedMessage
   if stopped then ()
   else cantor.fail ("cantor containment: could not signal pre-launch job " ++ label ++ ": " ++ killedMessage)
-  cantor.containment.removeJob uid label
-  match cantor.containment.readChecked (directory ++ "/ready") with
-    Some ready -> cantor.containment.reap helper ready label 0
+  cantor.internal.containment.removeJob uid label
+  match cantor.internal.containment.readChecked (directory ++ "/ready") with
+    Some ready -> cantor.internal.containment.reap helper ready label 0
     None -> ()
 
-cantor.containment.quarantine : Text -> Text
-cantor.containment.quarantine cleanupPath = cleanupPath ++ ".cantor-containment-quarantine"
+cantor.internal.containment.quarantine : Text -> Text
+cantor.internal.containment.quarantine cleanupPath = cleanupPath ++ ".cantor-containment-quarantine"
 
-cantor.containment.prelaunchCode : Int -> IO.concurrent.Promise () ->{IO, Exception} Optional Nat
-cantor.containment.prelaunchCode deadline cancel =
+cantor.internal.containment.prelaunchCode : Int -> IO.concurrent.Promise () ->{IO, Exception} Optional Nat
+cantor.internal.containment.prelaunchCode deadline cancel =
   if Optional.isSome (Promise.tryRead cancel) then Some 143
   else if Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline then Some 124
   else None
 
 -- Neither recovery marker is allowed to replace the original failure. Callers also retain the
 -- sandbox for every exceptional execution, so a failed marker write cannot authorize its deletion.
-cantor.containment.retainForRecovery : Text -> Text -> Text ->{IO} ()
-cantor.containment.retainForRecovery directory cleanupPath label =
+cantor.internal.containment.retainForRecovery : Text -> Text -> Text ->{IO} ()
+cantor.internal.containment.retainForRecovery directory cleanupPath label =
   _ = catch do FilePath.writeFileUtf8 (FilePath (directory ++ "/recovery-required")) (label ++ "\n")
-  _ = catch do FilePath.writeFileUtf8 (FilePath (cantor.containment.quarantine cleanupPath)) (label ++ "\n")
+  _ = catch do FilePath.writeFileUtf8 (FilePath (cantor.internal.containment.quarantine cleanupPath)) (label ++ "\n")
   ()
 
-cantor.containment.outputDirectory : Text -> Text
-cantor.containment.outputDirectory directory =
+cantor.internal.containment.outputDirectory : Text -> Text
+cantor.internal.containment.outputDirectory directory =
   parts = Text.split ?/ directory
   token = Optional.getOrElse "" (List.head (List.reverse parts))
   Text.join "/" (dropLast (dropLast parts)) ++ "/output/" ++ token
 
-cantor.containment.discardRegistration : Text ->{IO, Exception} ()
-cantor.containment.discardRegistration directory =
-  cantor.worker.rmrf directory
-  cantor.worker.rmrf (cantor.containment.outputDirectory directory)
+cantor.internal.containment.discardRegistration : Text ->{IO, Exception} ()
+cantor.internal.containment.discardRegistration directory =
+  cantor.internal.worker.rmrf directory
+  cantor.internal.worker.rmrf (cantor.internal.containment.outputDirectory directory)
 
 -- Publish the complete registration in one exclusive rename. A recovery scan must never observe the
 -- directory without its owner and cleanup records, or it can mistake an in-progress submission for an
 -- abandoned worker and remove the job before launch. The hook is for deterministic tests; production
 -- supplies no-op callbacks and every real freshness, permission, record, and publication step still runs.
-cantor.containment.publishRegistrationWithHook : (Text ->{IO, Exception} ()) -> Text -> Text -> Text -> Text
-  -> cantor.containment.WorkerIdentity -> Boolean ->{IO, Exception} (Text, Text, Text)
-cantor.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment =
+cantor.internal.containment.publishRegistrationWithHook : (Text ->{IO, Exception} ()) -> Text -> Text -> Text -> Text
+  -> cantor.internal.containment.WorkerIdentity -> Boolean ->{IO, Exception} (Text, Text, Text)
+cantor.internal.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment =
   label = "local.cantor.action." ++ token
   jobs = root ++ "/jobs"
   staging = root ++ "/preparing/" ++ token
   directory = jobs ++ "/" ++ token
   outputDirectory = root ++ "/output/" ++ token
   prepared = catch do
-    cantor.fs.mkdirp (root ++ "/preparing")
-    cantor.fs.mkdirp jobs
-    cantor.fs.mkdirp (root ++ "/output")
+    cantor.internal.fs.mkdirp (root ++ "/preparing")
+    cantor.internal.fs.mkdirp jobs
+    cantor.internal.fs.mkdirp (root ++ "/output")
     fresh = (not (FilePath.exists (FilePath staging))
       && not (FilePath.exists (FilePath outputDirectory))
       && not (FilePath.exists (FilePath directory)))
@@ -1177,11 +1177,11 @@ cantor.containment.publishRegistrationWithHook beforePhase helper root token cle
               if protected != 0 then cantor.fail "cantor containment: cannot protect Action control and output directories"
               else
                 beforePhase "record.label"
-                cantor.fs.writeAtomic (staging ++ "/label") (Text.toUtf8 (label ++ "\n"))
+                cantor.internal.fs.writeAtomic (staging ++ "/label") (Text.toUtf8 (label ++ "\n"))
                 beforePhase "record.cleanup"
-                cantor.fs.writeAtomic (staging ++ "/cleanup") (Text.toUtf8 (cleanupPath ++ "\n"))
+                cantor.internal.fs.writeAtomic (staging ++ "/cleanup") (Text.toUtf8 (cleanupPath ++ "\n"))
                 beforePhase "record.worker"
-                cantor.containment.recordIdentity (staging ++ "/worker") owner
+                cantor.internal.containment.recordIdentity (staging ++ "/worker") owner
                 if inheritEnvironment then
                   beforePhase "environment"
                   written = IO.Process.call "/bin/sh" ["-c", "exec /usr/bin/env -0 > \"$1\"", "environment", staging ++ "/environment"]
@@ -1193,162 +1193,162 @@ cantor.containment.publishRegistrationWithHook beforePhase helper root token cle
             match afterOutput with
               Right () -> ()
               Left failure ->
-                _ = catch do cantor.worker.rmrf outputDirectory
+                _ = catch do cantor.internal.worker.rmrf outputDirectory
                 Exception.raise failure
         match afterStaging with
           Right () -> ()
           Left failure ->
-            _ = catch do cantor.worker.rmrf staging
+            _ = catch do cantor.internal.worker.rmrf staging
             Exception.raise failure
   match prepared with
     Right () -> (label, directory, outputDirectory)
     Left failure -> Exception.raise failure
 
-cantor.containment.publishRegistration : Text -> Text -> Text -> Text -> cantor.containment.WorkerIdentity -> Boolean
+cantor.internal.containment.publishRegistration : Text -> Text -> Text -> Text -> cantor.internal.containment.WorkerIdentity -> Boolean
   ->{IO, Exception} (Text, Text, Text)
-cantor.containment.publishRegistration helper root token cleanupPath owner inheritEnvironment =
-  cantor.containment.publishRegistrationWithHook (_ -> ()) helper root token cleanupPath owner inheritEnvironment
+cantor.internal.containment.publishRegistration helper root token cleanupPath owner inheritEnvironment =
+  cantor.internal.containment.publishRegistrationWithHook (_ -> ()) helper root token cleanupPath owner inheritEnvironment
 
-cantor.containment.submit : Text -> Text -> cantor.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text]
-  -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Either cantor.containment.SubmissionError (Optional (Text, Text, Text)))
-cantor.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
+cantor.internal.containment.submit : Text -> Text -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text]
+  -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Either cantor.internal.containment.SubmissionError (Optional (Text, Text, Text)))
+cantor.internal.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
   token = Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
-  cantor.containment.submitWithRegistrationHook token (_ -> ()) storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
+  cantor.internal.containment.submitWithRegistrationHook token (_ -> ()) storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
 
-cantor.containment.submitWithRegistrationHook : Text -> (Text ->{IO, Exception} ()) -> Text -> Text
-  -> cantor.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text] -> Int -> IO.concurrent.Promise ()
-  ->{IO, Exception} (Either cantor.containment.SubmissionError (Optional (Text, Text, Text)))
-cantor.containment.submitWithRegistrationHook token beforePhase storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
-  root = cantor.containment.root storeRoot
-  helper = (cantor.containment.executable worker)()
-  supervisor = (cantor.containment.supervisor worker)()
+cantor.internal.containment.submitWithRegistrationHook : Text -> (Text ->{IO, Exception} ()) -> Text -> Text
+  -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text] -> Int -> IO.concurrent.Promise ()
+  ->{IO, Exception} (Either cantor.internal.containment.SubmissionError (Optional (Text, Text, Text)))
+cantor.internal.containment.submitWithRegistrationHook token beforePhase storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
+  root = cantor.internal.containment.root storeRoot
+  helper = (cantor.internal.containment.executable worker)()
+  supervisor = (cantor.internal.containment.supervisor worker)()
   attemptedPublication = catch do
-    cantor.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment
+    cantor.internal.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment
   match attemptedPublication with
     -- Publication did not establish ownership of this token. In particular, never discard a colliding
     -- destination or its output directory; the publisher cleans only directories it created itself.
-    Left failure -> Left (cantor.containment.SubmissionError.BeforeLaunch failure)
+    Left failure -> Left (cantor.internal.containment.SubmissionError.BeforeLaunch failure)
     Right (label, directory, outputDirectory) ->
       prepared = catch do
         environmentArgs = if inheritEnvironment then ["--inherited-env"] else []
         -- Publish the complete nonterminal registration before checking the service. An idle service
         -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
-        abandoned = do Optional.isSome (cantor.containment.prelaunchCode deadline cancel)
-        cantor.containment.ensureServiceUnless abandoned storeRoot worker
+        abandoned = do Optional.isSome (cantor.internal.containment.prelaunchCode deadline cancel)
+        cantor.internal.containment.ensureServiceUnless abandoned storeRoot worker
         -- The argv goes through a file: XML cannot carry every byte an argument may contain.
         if List.any (Text.contains "\0") argv then cantor.fail "cantor containment: an Action argument contains NUL" else ()
-        cantor.fs.writeAtomic (directory ++ "/argv") (Text.toUtf8 (Text.join "" (List.map (argument -> argument ++ "\0") argv)))
+        cantor.internal.fs.writeAtomic (directory ++ "/argv") (Text.toUtf8 (Text.join "" (List.map (argument -> argument ++ "\0") argv)))
         match owner with
-          cantor.containment.WorkerIdentity.WorkerIdentity workerPid uniqueId ->
+          cantor.internal.containment.WorkerIdentity.WorkerIdentity workerPid uniqueId ->
             -- launchd may broaden the modes of log parents. Keep output separate from the registry,
             -- whose records and control-directory permissions supervise reaping even after a failed launch.
             plist = directory ++ "/job.plist"
             arguments = [supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs
-            cantor.fs.writeAtomic plist (Text.toUtf8 (cantor.containment.actionPlist label arguments (outputDirectory ++ "/stdout") (outputDirectory ++ "/stderr")))
-            ["bootstrap", "gui/" ++ cantor.containment.uid(), plist]
+            cantor.internal.fs.writeAtomic plist (Text.toUtf8 (cantor.internal.containment.actionPlist label arguments (outputDirectory ++ "/stdout") (outputDirectory ++ "/stderr")))
+            ["bootstrap", "gui/" ++ cantor.internal.containment.uid(), plist]
       match prepared with
         Left failure ->
           -- No launchd submission has begun, so this unpublished registration cannot own an Action.
-          cantor.containment.discardRegistration directory
-          Left (cantor.containment.SubmissionError.BeforeLaunch failure)
-        Right launchArgs -> match cantor.containment.prelaunchCode deadline cancel with
+          cantor.internal.containment.discardRegistration directory
+          Left (cantor.internal.containment.SubmissionError.BeforeLaunch failure)
+        Right launchArgs -> match cantor.internal.containment.prelaunchCode deadline cancel with
           Some _ ->
-            cantor.containment.discardRegistration directory
+            cantor.internal.containment.discardRegistration directory
             Right None
           None ->
-            launched = catch do cantor.proc.runInherit "/bin/launchctl" launchArgs
+            launched = catch do cantor.internal.proc.runInherit "/bin/launchctl" launchArgs
             match launched with
               Right (code, out, err) ->
                 if code == 0 then Right (Some (label, directory, helper))
                 else
                   -- A nonzero launchctl status is ambiguous: retain enough state to recover a job that
                   -- may already have been accepted rather than deleting its only coalition record.
-                  cantor.containment.retainForRecovery directory cleanupPath label
+                  cantor.internal.containment.retainForRecovery directory cleanupPath label
                   message = "cantor containment: launchd submission failed for " ++ label ++ ": " ++ err ++ out
                   failure = match catch do cantor.fail message with
                     Left failure -> failure
                     Right failure -> failure
-                  Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
+                  Left (cantor.internal.containment.SubmissionError.AmbiguousLaunch failure)
               Left failure ->
-                cantor.containment.retainForRecovery directory cleanupPath label
-                Left (cantor.containment.SubmissionError.AmbiguousLaunch failure)
+                cantor.internal.containment.retainForRecovery directory cleanupPath label
+                Left (cantor.internal.containment.SubmissionError.AmbiguousLaunch failure)
 
-cantor.containment.readExit : Text ->{IO, Exception} (Optional Nat, Optional Text)
-cantor.containment.readExit directory =
-  match cantor.containment.readChecked (directory ++ "/failure") with
+cantor.internal.containment.readExit : Text ->{IO, Exception} (Optional Nat, Optional Text)
+cantor.internal.containment.readExit directory =
+  match cantor.internal.containment.readChecked (directory ++ "/failure") with
     Some message -> (None, Some (if message == "" then "cantor containment: supervisor setup failed" else message))
-    None -> match cantor.containment.readChecked (directory ++ "/exit") with
+    None -> match cantor.internal.containment.readChecked (directory ++ "/exit") with
       None -> (None, None)
       Some text -> match Nat.fromText text with
         Some code -> (Some code, None)
         None -> (None, Some "cantor containment: supervisor wrote an invalid exit status")
 
-cantor.containment.finishJob : Text -> Text -> Text -> Text -> Optional Text -> Nat ->{IO, Exception} ()
-cantor.containment.finishJob helper label directory cleanupPath ready grace =
+cantor.internal.containment.finishJob : Text -> Text -> Text -> Text -> Optional Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.finishJob helper label directory cleanupPath ready grace =
   result = catch do match ready with
-    Some text -> cantor.containment.reapJob helper label text grace
-    None -> cantor.containment.stopWithoutReady helper directory label
+    Some text -> cantor.internal.containment.reapJob helper label text grace
+    None -> cantor.internal.containment.stopWithoutReady helper directory label
   match result with
     Right () -> ()
     Left failure ->
-      cantor.containment.retainForRecovery directory cleanupPath label
+      cantor.internal.containment.retainForRecovery directory cleanupPath label
       Exception.raise failure
 
-cantor.containment.runMac : Text -> Text -> Boolean -> Text -> Text -> Int -> IO.concurrent.Promise ()
-  -> '{IO, Exception} () -> [Text] ->{IO, Exception} cantor.ProcOutcome
-cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal argv =
-  match cantor.containment.prelaunchCode deadline cancel with
-    Some code -> cantor.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
+cantor.internal.containment.runMac : Text -> Text -> Boolean -> Text -> Text -> Int -> IO.concurrent.Promise ()
+  -> '{IO, Exception} () -> [Text] ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal argv =
+  match cantor.internal.containment.prelaunchCode deadline cancel with
+    Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
     None ->
       submission = catch do
-        helperPath = (cantor.containment.executable worker)()
-        owner = cantor.containment.selfIdentity helperPath
-        cantor.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
+        helperPath = (cantor.internal.containment.executable worker)()
+        owner = cantor.internal.containment.selfIdentity helperPath
+        cantor.internal.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
       match submission with
-        Left failure -> match cantor.containment.prelaunchCode deadline cancel with
-          Some code -> cantor.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
+        Left failure -> match cantor.internal.containment.prelaunchCode deadline cancel with
+          Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
           None -> Exception.raise failure
         Right (Left submissionError) -> match submissionError with
-          cantor.containment.SubmissionError.BeforeLaunch failure -> match cantor.containment.prelaunchCode deadline cancel with
-            Some code -> cantor.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
+          cantor.internal.containment.SubmissionError.BeforeLaunch failure -> match cantor.internal.containment.prelaunchCode deadline cancel with
+            Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
             None -> Exception.raise failure
-          cantor.containment.SubmissionError.AmbiguousLaunch failure ->
+          cantor.internal.containment.SubmissionError.AmbiguousLaunch failure ->
             -- Do not turn an accepted-but-unobserved launch into a successful terminal outcome: its
             -- callers must retain the sandbox even if quarantine-marker creation itself failed.
             Exception.raise failure
         Right (Right None) ->
-          code = Optional.getOrElse 143 (cantor.containment.prelaunchCode deadline cancel)
-          cantor.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
+          code = Optional.getOrElse 143 (cantor.internal.containment.prelaunchCode deadline cancel)
+          cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
         Right (Right (Some (label, directory, helper))) ->
-          selected code = Optional.getOrElse code (cantor.containment.prelaunchCode deadline cancel)
+          selected code = Optional.getOrElse code (cantor.internal.containment.prelaunchCode deadline cancel)
           wait ready supervisor loops =
             readyNow = match ready with
               some@(Some _) -> some
-              None -> cantor.containment.readChecked (directory ++ "/ready")
+              None -> cantor.internal.containment.readChecked (directory ++ "/ready")
             supervisorNow = match (supervisor, readyNow) with
               (some@(Some _), _) -> some
-              (None, Some text) -> match catch do cantor.containment.parseReady text with
+              (None, Some text) -> match catch do cantor.internal.containment.parseReady text with
                 Right (identity, _) -> Some identity
                 Left _ -> None
               _ -> None
             -- Liveness first, then the exit record: the recovery service reaps a supervisor as soon as it
             -- sees the record, so reading them the other way round can report a finished Action as lost.
             disappeared = match supervisorNow with
-              Some identity -> not (cantor.containment.matches helper identity)
+              Some identity -> not (cantor.internal.containment.matches helper identity)
               None -> false
-            (exitCode, failure) = cantor.containment.readExit directory
+            (exitCode, failure) = cantor.internal.containment.readExit directory
             malformedReady = Optional.isSome readyNow && Optional.isNone supervisorNow
             readyExpired = Optional.isNone readyNow && loops >= 400
             terminal code grace =
               onTerminal()
-              cantor.containment.finishJob helper label directory cleanupPath readyNow grace
+              cantor.internal.containment.finishJob helper label directory cleanupPath readyNow grace
               selected code
-            match cantor.containment.prelaunchCode deadline cancel with
+            match cantor.internal.containment.prelaunchCode deadline cancel with
               Some code -> terminal code 0
               None ->
                 -- without a reason these look like the command itself exiting with 1 and no output
                 lost reason =
-                  cantor.fs.writeAtomic (directory ++ "/launch-problem") (Text.toUtf8 (reason ++ "\n"))
+                  cantor.internal.fs.writeAtomic (directory ++ "/launch-problem") (Text.toUtf8 (reason ++ "\n"))
                   terminal 1 0
                 if malformedReady then lost "cantor containment: the supervisor wrote a malformed ready record"
                 else if readyExpired then lost "cantor containment: the Action's supervisor did not become ready"
@@ -1363,92 +1363,92 @@ cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath de
           running = catch do
             code = wait None None 0
             if code == 124 || code == 143 then
-              cantor.containment.discardRegistration directory
-              cantor.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
+              cantor.internal.containment.discardRegistration directory
+              cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
             else
               readOutput path = if FilePath.exists (FilePath path) then FilePath.readFile (FilePath path) else Bytes.empty
-              outputDirectory = cantor.containment.outputDirectory directory
+              outputDirectory = cantor.internal.containment.outputDirectory directory
               out = readOutput (outputDirectory ++ "/stdout")
               err = readOutput (outputDirectory ++ "/stderr") Bytes.++ readOutput (directory ++ "/launch-problem")
               finalCode = selected code
-              cantor.containment.discardRegistration directory
-              cantor.ProcOutcome.ProcOutcome finalCode (if finalCode == code then out else Bytes.empty) (if finalCode == code then err else Bytes.empty)
+              cantor.internal.containment.discardRegistration directory
+              cantor.internal.ProcOutcome.ProcOutcome finalCode (if finalCode == code then out else Bytes.empty) (if finalCode == code then err else Bytes.empty)
           match running with
             Right outcome -> outcome
             Left failure ->
-              cantor.containment.retainForRecovery directory cleanupPath label
+              cantor.internal.containment.retainForRecovery directory cleanupPath label
               _ = catch do
                 onTerminal()
-                cantor.containment.finishJob helper label directory cleanupPath (cantor.containment.readChecked (directory ++ "/ready")) 0
+                cantor.internal.containment.finishJob helper label directory cleanupPath (cantor.internal.containment.readChecked (directory ++ "/ready")) 0
               Exception.raise failure
 
-cantor.containment.allowedCleanup : Text -> Text -> Boolean
-cantor.containment.allowedCleanup storeRoot path =
+cantor.internal.containment.allowedCleanup : Text -> Text -> Boolean
+cantor.internal.containment.allowedCleanup storeRoot path =
   temporary = FilePath.toText (FilePath.getTempDirectory()) ++ "/"
   under prefix candidate = Text.startsWith prefix candidate && Text.size candidate > Text.size prefix && not (Text.contains "\n" candidate)
   under (storeRoot ++ "/sandbox/") path || under temporary path
 
-cantor.containment.recoverSandbox : Text -> Text ->{IO, Exception} ()
-cantor.containment.recoverSandbox storeRoot directory =
-  match cantor.containment.readChecked (directory ++ "/cleanup") with
-    Some path | cantor.containment.allowedCleanup storeRoot path ->
-      cantor.worker.rmrf path
-      cantor.worker.rmrf (path ++ ".sb")
-      cantor.worker.rmrf (cantor.containment.quarantine path)
+cantor.internal.containment.recoverSandbox : Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.recoverSandbox storeRoot directory =
+  match cantor.internal.containment.readChecked (directory ++ "/cleanup") with
+    Some path | cantor.internal.containment.allowedCleanup storeRoot path ->
+      cantor.internal.worker.rmrf path
+      cantor.internal.worker.rmrf (path ++ ".sb")
+      cantor.internal.worker.rmrf (cantor.internal.containment.quarantine path)
     _ -> ()
 
 -- Recovery is scoped to the store that owns its registration root. A live worker retains ownership
 -- of output collection; an abandoned registry also owns the recorded Action sandbox or scratch path.
-cantor.containment.recoverOnce : Text -> Text -> Text ->{IO, Exception} ()
-cantor.containment.recoverOnce root worker directory =
+cantor.internal.containment.recoverOnce : Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.recoverOnce root worker directory =
   storeRoot = Text.join "/" (dropLast (Text.split ?/ root))
-  helper = (cantor.containment.executable worker)()
+  helper = (cantor.internal.containment.executable worker)()
   token = Optional.getOrElse "" (List.head (List.reverse (Text.split ?/ directory)))
-  label = Optional.getOrElse "" (cantor.containment.readChecked (directory ++ "/label"))
+  label = Optional.getOrElse "" (cantor.internal.containment.readChecked (directory ++ "/label"))
   validLabel = label == ("local.cantor.action." ++ token) && Text.size token == 32
   if not validLabel then
     if label == "" && not (FilePath.exists (FilePath directory)) then ()
     else cantor.fail ("cantor containment: malformed registration: " ++ directory)
   else
-    liveWorker = match cantor.containment.readIdentity (directory ++ "/worker") with
-      Some identity -> cantor.containment.matches helper identity
+    liveWorker = match cantor.internal.containment.readIdentity (directory ++ "/worker") with
+      Some identity -> cantor.internal.containment.matches helper identity
       None -> false
-    ready = cantor.containment.readChecked (directory ++ "/ready")
+    ready = cantor.internal.containment.readChecked (directory ++ "/ready")
     parsedReady = match ready with
-      Some text -> match catch do cantor.containment.parseReady text with
+      Some text -> match catch do cantor.internal.containment.parseReady text with
         Right (identity, _) -> Some identity
         Left _ -> None
       None -> None
     supervisorAlive = match parsedReady with
-      Some identity -> cantor.containment.matches helper identity
+      Some identity -> cantor.internal.containment.matches helper identity
       None -> Optional.isNone ready
-    (exited, failed) = cantor.containment.readExit directory
+    (exited, failed) = cantor.internal.containment.readExit directory
     abandoned = not liveWorker
     recoveryRequired = FilePath.exists (FilePath (directory ++ "/recovery-required"))
     terminal = not supervisorAlive || Optional.isSome exited || Optional.isSome failed
     if abandoned || terminal || recoveryRequired then
       cleanup = match ready with
-        Some text | Optional.isSome parsedReady -> cantor.containment.reap helper text label 0
+        Some text | Optional.isSome parsedReady -> cantor.internal.containment.reap helper text label 0
         Some _ -> cantor.fail ("cantor containment: malformed ready record in " ++ directory)
-        None -> cantor.containment.stopWithoutReady helper directory label
-      uid = cantor.containment.uid()
-      cantor.containment.removeJob uid label
+        None -> cantor.internal.containment.stopWithoutReady helper directory label
+      uid = cantor.internal.containment.uid()
+      cantor.internal.containment.removeJob uid label
       if liveWorker && not recoveryRequired then ()
       else
-        cantor.containment.recoverSandbox storeRoot directory
-        cantor.containment.discardRegistration directory
+        cantor.internal.containment.recoverSandbox storeRoot directory
+        cantor.internal.containment.discardRegistration directory
     else ()
 
 -- Readiness follows one complete recovery pass, so a crashed service cannot admit new Actions while
 -- old nonterminal coalitions are still live.
-cantor.containment.serveLoop : Text -> Text ->{IO, Exception} ()
-cantor.containment.serveLoop storeRoot worker =
-  root = cantor.containment.root storeRoot
-  cantor.fs.mkdirp (root ++ "/jobs")
-  helper = (cantor.containment.executable worker)()
-  self = cantor.containment.selfIdentity helper
+cantor.internal.containment.serveLoop : Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.serveLoop storeRoot worker =
+  root = cantor.internal.containment.root storeRoot
+  cantor.internal.fs.mkdirp (root ++ "/jobs")
+  helper = (cantor.internal.containment.executable worker)()
+  self = cantor.internal.containment.selfIdentity helper
   recoverEntry name =
-    match catch do cantor.containment.recoverOnce root worker (root ++ "/jobs/" ++ FilePath.toText name) with
+    match catch do cantor.internal.containment.recoverOnce root worker (root ++ "/jobs/" ++ FilePath.toText name) with
       Right () -> true
       Left _ -> false
   registryEntry path = not (List.contains (FilePath.toText path) [".", ".."])
@@ -1459,7 +1459,7 @@ cantor.containment.serveLoop storeRoot worker =
     recovered = List.map recoverEntry entries
     if strict && not (List.all id recovered) then cantor.fail "cantor containment: startup recovery is incomplete" else entries
   _ = recover true
-  cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "admitting"
+  cantor.internal.containment.recordService (cantor.internal.containment.servicePath root helper "ready") self "admitting"
   loop idleRounds =
     if not (FilePath.exists (FilePath root)) then ()
     else if idleRounds >= 40 then ()
@@ -1469,23 +1469,23 @@ cantor.containment.serveLoop storeRoot worker =
       -- Once readiness is withdrawn, new workers must kickstart instead of taking the healthy fast
       -- path. Twenty further empty scans cannot strand a worker that observed the old readiness:
       -- its registration was published first and is necessarily seen by one of those scans.
-      if empty && idleRounds == 20 then cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "draining"
-      else if not empty && idleRounds >= 20 then cantor.containment.recordService (cantor.containment.servicePath root helper "ready") self "admitting"
+      if empty && idleRounds == 20 then cantor.internal.containment.recordService (cantor.internal.containment.servicePath root helper "ready") self "draining"
+      else if not empty && idleRounds >= 20 then cantor.internal.containment.recordService (cantor.internal.containment.servicePath root helper "ready") self "admitting"
       else ()
       IO.concurrent.sleepMicroseconds 50000
       loop (if empty then idleRounds + 1 else 0)
   loop 0
   -- a loaded job outlives its process: without this every store leaves one behind
-  uid = cantor.containment.uid()
-  cantor.containment.removeJob uid (cantor.containment.serviceLabel root helper)
+  uid = cantor.internal.containment.uid()
+  cantor.internal.containment.removeJob uid (cantor.internal.containment.serviceLabel root helper)
 
 -- Every site that can run Action-controlled code uses this boundary. Linux retains the established
 -- runner; on macOS there is deliberately no process-group fallback if native containment fails.
-cantor.proc.runCancellableContainedUntilEnv : Text -> Text -> Boolean -> [Text] -> [Text] -> [(Text, Text)]
-  -> Text -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.ProcOutcome
-cantor.proc.runCancellableContainedUntilEnv storeRoot worker inheritEnvironment wrapper argv env cwd cleanupPath deadline cancel onTerminal =
-  host = cantor.platform.host()
+cantor.internal.proc.runCancellableContainedUntilEnv : Text -> Text -> Boolean -> [Text] -> [Text] -> [(Text, Text)]
+  -> Text -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableContainedUntilEnv storeRoot worker inheritEnvironment wrapper argv env cwd cleanupPath deadline cancel onTerminal =
+  host = cantor.internal.platform.host()
   if Text.startsWith "macos" host then
     args = wrapper ++ (if inheritEnvironment then [] else ["/usr/bin/env", "-i"] ++ List.map (cases (k, v) -> k ++ "=" ++ v) env) ++ argv
-    cantor.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal args
-  else cantor.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal
+    cantor.internal.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal args
+  else cantor.internal.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal

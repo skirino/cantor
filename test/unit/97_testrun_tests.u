@@ -5,15 +5,15 @@ use cantor engine
 cantor.tests.testrun : '{IO, Exception} [Result]
 cantor.tests.testrun = do
   withStore cases store ->
-    repo = cantor.Store.root store ++ "/repo"
+    repo = cantor.internal.Store.root store ++ "/repo"
     config = engine.Config.default store repo
-    run = cantor.worker.execute store
+    run = cantor.internal.worker.execute store
     script path body = writeText (repo ++ "/t/" ++ path) body
     script "pass.sh" "echo hello\n"
     script "fail.sh" "echo nope 1>&2\nexit 1\n"
     mkTest label sourcePath buildArgv =
       self = cantor.Label.Label label
-      progName = "prog-" ++ cantor.label.name self ++ ".sh"
+      progName = "prog-" ++ cantor.internal.label.name self ++ ".sh"
       cantor.TargetSpec.TargetSpec
         self []
         (cantor.ActionSpec.ActionSpec buildArgv [cantor.ArtifactRef.SourceRef sourcePath] [cantor.test.fileDeclaration progName] [] cantor.platform false 30)
@@ -38,13 +38,13 @@ cantor.tests.testrun = do
         Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
     -- A separate probe store reveals the deterministic packed object ID without pre-publishing into
     -- the build store, whose absence before runTests is the behavior under test.
-    testFnDigest = cantor.fn.publish (cantor.Store.local (cantor.Store.root store ++ "/probe")) testFn
+    testFnDigest = cantor.internal.fn.publish (cantor.internal.Store.local (cantor.internal.Store.root store ++ "/probe")) testFn
     fnLabel = cantor.Label.Label "//t:fn"
     fnTarget =
       cantor.TargetSpec.TargetSpec
         fnLabel []
         (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
-        (Some (cantor.TestInfo.TestInfo (cantor.fn.action testFn [cantor.ArtifactRef.SourceRef "t/test-input.txt"] [cantor.test.fileDeclaration "out"] cantor.platform)))
+        (Some (cantor.TestInfo.TestInfo (cantor.internal.fn.action testFn [cantor.ArtifactRef.SourceRef "t/test-input.txt"] [cantor.test.fileDeclaration "out"] cantor.platform)))
     fnTargets = Map.insert "//t:fn" fnTarget targets
     script "test-input.txt" "hello"
     p = cantor.Label.Label "//t:pass"
@@ -55,7 +55,7 @@ cantor.tests.testrun = do
       report = engine.build config run targets keepGoing quiet labels
       engine.runTests config run targets report labels
     describe = cases (l, st, _) ->
-      cantor.label.text l ++ " " ++ (match st with
+      cantor.internal.label.text l ++ " " ++ (match st with
         engine.TestStatus.TestPassed true -> "passed-cached"
         engine.TestStatus.TestPassed false -> "passed"
         engine.TestStatus.TestFailed -> "failed"
@@ -73,15 +73,15 @@ cantor.tests.testrun = do
     both = runTests false [p, f]
     kept = runTests true [p, b]
     fnBuild = engine.build config run fnTargets false quiet [fnLabel]
-    testNotPublishedByBuild = not (cantor.uo.has store testFnDigest)
+    testNotPublishedByBuild = not (cantor.internal.uo.has store testFnDigest)
     fnTests = engine.runTests config run fnTargets fnBuild [fnLabel]
-    testPublishedForTest = cantor.uo.has store testFnDigest
+    testPublishedForTest = cantor.internal.uo.has store testFnDigest
     fnOutput = match fnTests with
-      [(_, _, Some (cantor.ActionResult.ActionResult 0 [("t/out", d)] _ _))] -> cantor.test.textOf store (cantor.ResolvedArtifact.digest d)
+      [(_, _, Some (cantor.internal.ActionResult.ActionResult 0 [("t/out", d)] _ _))] -> cantor.test.textOf store (cantor.internal.ResolvedArtifact.digest d)
       _ -> ""
     notTest = catch do engine.requireTests targets [cantor.Label.Label "//t:plain"]
     isUser = cases
-      Left e -> cantor.isUserError e
+      Left e -> cantor.internal.isUserError e
       Right _ -> false
     [ check "a passing test runs the first time" (summary first == "//t:pass passed")
     , check "a passing test is cached" (summary second == "//t:pass passed-cached")

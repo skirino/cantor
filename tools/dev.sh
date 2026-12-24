@@ -361,12 +361,12 @@ cmd_build() {
   rm -f "$stamp"
   local key
   key="$(basename "$(template_dir)")-$(printf '%s' "$want" | sha256sum | cut -d' ' -f1)"
-  bundle cantor-bin cantor.main "$key"
-  if grep -q '^cantor\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
-    bundle cantor-broker cantor.broker.main "$key"
+  bundle cantor-bin cantor.internal.main "$key"
+  if grep -q '^cantor\.internal\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    bundle cantor-broker cantor.internal.broker.main "$key"
   fi
-  if grep -q '^cantor\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
-    bundle cantor-worker cantor.worker.main "$key"
+  if grep -q '^cantor\.internal\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+    bundle cantor-worker cantor.internal.worker.main "$key"
   fi
   (cd "$BUNDLE_CACHE" && ls -t | tail -n +$((BUNDLE_CACHE_KEEP + 1)) | xargs -r rm -rf)
   write_ucm_release

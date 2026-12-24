@@ -28,7 +28,7 @@ Which branch a library is installed in, and what `BUILD.u` can name, are in [man
 ## Implementation (`src/45_settings.u`, `src/85_frontend.u`)
 
 - Read `[libs]` of `cantor.toml`. `cantor.user.toml` may only repeat its entries; `--experimental-lib RELEASE=#HASH` changes them for one run, and the build says so. Only releases of the form `@user/project/releases/version` are accepted (a branch or `latest` is a usage error).
-- Before the first compile of an environment, `cantor.frontend.ensureStore` installs and checks each pin (`cantor.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
+- Before the first compile of an environment, `cantor.internal.frontend.ensureStore` installs and checks each pin (`cantor.internal.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
 - The pinned entries go into the bundle cache key (the library fingerprint). Changing an entry causes the bundle to be rebuilt, and the comparison is done then. When a bundle cache exists, the library in the codebase is not compared again.
 - This UCM namespace is exclusively a code-loading mechanism. A library rule receives its caller's `Pkg`/label and constructs ordinary Action or alias targets in that package. It cannot emit a second source root or an input remap based on its Share/library namespace. The typed constructors and caller-owned path behavior are defined in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).
 
