@@ -47,6 +47,7 @@ A plan may declare a Unison function as its Action. The build tool publishes the
 
 Every Action has a timeout. A default timeout is also applied to Actions for which the rule does not specify one. The default value is decided in the [design](../../design/execution/action-spec.md). A rule can override the default per Action.
 
+- The timeout covers everything a worker does for an attempt, from receiving the job to returning the result: obtaining the Action object, inputs, toolchain, and code, preparing the execution environment, execution, collecting outputs, and storing them. A hang during a transfer therefore ends in a timeout too. Waiting for a worker is not included. The value must allow for these times, which vary with the size of inputs and outputs, what the worker already has, and the network.
 - An Action that reaches its timeout is a failure. As with ordinary failures, it is [not cached](../caching/action-cache-identity.md).
 - The timeout is [not included in the Action key](../caching/action-cache-identity.md#items-in-the-key).
 
