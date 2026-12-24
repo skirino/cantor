@@ -18,15 +18,15 @@ The result of the investigation is in the [spike](../../development/spikes/rule-
 
 ## Behavior (in the frontend, before compiling `BUILD.u`)
 
-1. For each entry of `[libs]`, check whether `lib.<user>_<project>_<version>` exists in the codebase. If not, run `lib.install <release>` (obtaining is plan-side processing, not an Action). `lib.install` does nothing if the library is already installed, so it may be run every time.
-2. Read the complete namespace hash of the installed library with `history` and compare it for exact equality with the complete recorded hash. Prefix matching in either direction is forbidden: an abbreviated or otherwise different value is a usage error (`library <release> in the codebase has hash X, cantor.toml pins Y`).
+1. For each entry of `[libs]`, read the hash of `lib.<user>_<project>_<version>` with `history`. If it equals the recorded hash, the library is ready and nothing else is run. Otherwise run `lib.install <release>` (obtaining is plan-side processing, not an Action). `lib.install` leaves an installed library as it is but contacts Share even then, which is why it is not run first. `history` succeeds for an absent library too, showing the hash of the empty namespace.
+2. After `lib.install`, read the complete namespace hash of the installed library with `history` and compare it for exact equality with the complete recorded hash. Prefix matching in either direction is forbidden: an abbreviated or otherwise different value is a usage error (`library <release> in the codebase has hash X, cantor.toml pins Y`).
 3. Do not compile unless the comparison passes. UCM does not detect a mismatch (spike), so this is the only check.
 4. To update a version, the user rewrites the entry in `cantor.toml` (the new hash is shown by the error message after the first `lib.install`).
 
 ## Implementation (`src/45_settings.u`, `src/85_frontend.u`)
 
 - Read `[libs]` of `cantor.toml` (and `cantor.user.toml`). The user's entries override the repo's entries key by key. Only releases of the form `@user/project/releases/version` are accepted (a branch or `latest` is a usage error).
-- Immediately before compiling `BUILD.u` (only when there is no bundle cache), run `lib.install` and `history lib.<name>` in a UCM transcript and compare the hash (`cantor.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
+- Immediately before compiling `BUILD.u` (only when there is no bundle cache), run `history lib.<name>` (and, if the hash differs, `lib.install` as well) in a UCM transcript and compare the hash (`cantor.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.
 - The pinned entries go into the bundle cache key (the library fingerprint). Changing an entry causes the bundle to be rebuilt, and the comparison is done then. When a bundle cache exists, the library in the codebase is not compared again.
 - Assumption: the library goes into `cantor/main` of the frontend's codebase (reusing the current development codebase).
 - This UCM namespace is exclusively a code-loading mechanism. A library rule receives its caller's `Pkg`/label and constructs ordinary Action or alias targets in that package. It cannot emit a second source root or an input remap based on its Share/library namespace. The typed constructors and caller-owned path behavior are defined in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).

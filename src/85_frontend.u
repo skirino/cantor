@@ -151,16 +151,14 @@ cantor.frontend.ucmRetry attempts operation =
     else result
   go attempts 250000
 
--- Installs the pinned library if the codebase has not got it (an installed release is not installed
--- again), and checks that its namespace hash is the pinned one. UCM does not check this itself.
-cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} ()
-cantor.frontend.ensureLib config workRoot release pinned =
-  name = cantor.frontend.libName release
+-- Runs the commands in a transcript on the frontend's codebase and returns its output ("" if none).
+cantor.frontend.libTranscript : cantor.frontend.Config -> Text -> [Text] ->{IO, Exception} Text
+cantor.frontend.libTranscript config workRoot commands =
   cantor.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   md = dir ++ "/libs.md"
   FilePath.writeFileUtf8 (FilePath md)
-    ("```ucm\ncantor/main> lib.install " ++ release ++ "\ncantor/main> history lib." ++ name ++ "\n```\n")
+    ("```ucm\n" ++ Text.join "" (List.map (command -> "cantor/main> " ++ command ++ "\n") commands) ++ "```\n")
   -- The watchdog's descriptors must not keep runInherit's captured pipes open after UCM exits. It
   -- kills UCM's descendants too, and preserves UCM's status for the startup retry below.
   watchdog = "tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; kill_tree() { for c in $(tree_pids \"$1\"); do kill -TERM \"$c\" 2>/dev/null; done; }; flag=$(mktemp) || exit 1; \"$@\" & p=$!; (sleep 300; echo timeout > $flag; pids=$(tree_pids $p); for c in $pids; do kill -TERM $c 2>/dev/null; done; sleep 5; for c in $pids; do kill -KILL $c 2>/dev/null; done) </dev/null >/dev/null 2>&1 & w=$!; wait $p; rc=$?; if [ -s $flag ]; then wait $w 2>/dev/null; else kill_tree $w; wait $w 2>/dev/null; fi; rm -f $flag; exit $rc"
@@ -171,16 +169,30 @@ cantor.frontend.ensureLib config workRoot release pinned =
   (_, _, _) = cantor.frontend.ucmRetry 20 runOnce
   out = if FilePath.exists (FilePath outFile) then FilePath.readFileUtf8 (FilePath outFile) else ""
   cantor.worker.rmrf dir
-  if out == "" || Text.contains "The transcript failed" out then
-    cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
-  else match cantor.frontend.parseHash out with
-    None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)
-    Some actual ->
-      if cantor.frontend.hashesAgree actual pinned then ()
-      else
-        cantor.failUser
-          ("the rule library " ++ release ++ " has hash " ++ actual ++ " in the codebase, but cantor.toml pins " ++ pinned
-            ++ " (to use this version, change the pin in cantor.toml)")
+  out
+
+-- Checks that the codebase has the pinned library, and installs it if not. UCM does not check the hash
+-- itself. `lib.install` contacts Share even for an installed release, so it runs only when the hash does
+-- not match already: builds with installed libraries then work offline. (`history` also succeeds for an
+-- absent library, showing the empty namespace's hash, so it cannot tell whether one is installed.)
+cantor.frontend.ensureLib : cantor.frontend.Config -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.frontend.ensureLib config workRoot release pinned =
+  name = cantor.frontend.libName release
+  history = "history lib." ++ name
+  present = cantor.frontend.parseHash (cantor.frontend.libTranscript config workRoot [history])
+  if Optional.exists (cantor.frontend.hashesAgree pinned) present then ()
+  else
+    out = cantor.frontend.libTranscript config workRoot ["lib.install " ++ release, history]
+    if out == "" || Text.contains "The transcript failed" out then
+      cantor.failUser ("cannot install the rule library " ++ release ++ " (is the network reachable?)")
+    else match cantor.frontend.parseHash out with
+      None -> cantor.failUser ("cannot read the hash of the rule library " ++ release)
+      Some actual ->
+        if cantor.frontend.hashesAgree actual pinned then ()
+        else
+          cantor.failUser
+            ("the rule library " ++ release ++ " has hash " ++ actual ++ " in the codebase, but cantor.toml pins " ++ pinned
+              ++ " (to use this version, change the pin in cantor.toml)")
 
 cantor.frontend.ensureLibs : cantor.frontend.Config -> Text ->{IO, Exception} ()
 cantor.frontend.ensureLibs config workRoot =
