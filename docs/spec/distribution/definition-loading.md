@@ -66,7 +66,7 @@ It must be confirmed that deserialization also works with the existing cache dro
 - The storage protocol and adapter needed for filling in are implemented. There is no existing feature that automatically connects to object storage just by calling `Value.load` and the like.
 - The range of dependencies that can be filled in by runtime version, serialize format, and hash is confirmed, and compatibility is handled in [runtime compatibility](runtime-compatibility.md).
 - The worker-local definition cache and the identity of the long-term Action Cache are not confused.
-- Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code.
+- Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code. A worker only reads it: its access to the shared store is read-only.
 
 ## Unverified assumptions and open questions
 

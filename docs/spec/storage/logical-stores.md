@@ -35,13 +35,14 @@ Unless the user chooses a location, the local store is kept in the per-user cach
 ```text
 build tool / worker
   ├─ Artifact / output bytes ───────────→ cas/
-  ├─ root values, type definitions, cache values ───→ unison-objects/
+  ├─ root values, type definitions, cache values ───→ unison-objects/ (written by the build tool only)
   └─ Action key / Result mapping ─────────→ action-cache/
          │
          └─ pass references via the protocol ─→ broker / other processes
 ```
 
 - Workers are made able to fetch the input content and dependent definitions needed for execution, and to store execution outputs / results into the corresponding stores.
+- A worker only reads `unison-objects/`: its access to the shared store is read-only, because write access amounts to the ability to run code on workers ([definition loading](../distribution/definition-loading.md#requirements-and-constraints)). This does not restrict a worker's own local caches.
 - The build tool side publishes not only the root value but also the dependency closure. It is not assumed that the root alone automatically creates the whole environment.
 - The broker handles job state and references, and does not interpret opaque payloads or the whole reference graph.
 - The content digest is computed and verified on the client side, and the ETag is not treated as identical to the generic CAS digest.

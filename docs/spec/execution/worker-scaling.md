@@ -73,7 +73,7 @@ A broker may lose all of its job state, for example when it is restarted or repl
 
 A developer's machine can contribute idle capacity. It is volunteer capacity: it may sleep, lose its network or be withdrawn at any time, and the service does not control what runs on it.
 
-- **Enrollment**: a machine registers with a credential that is issued for it or its owner, limited to the pools and the storage access it needs, and revocable without affecting other workers. A revoked worker receives no further Action, and its results are not accepted.
+- **Enrollment**: a machine registers with a credential that is issued for it or its owner, limited to the pools and the storage access it needs (read-only for `unison-objects/`, as for [every worker](../storage/logical-stores.md#storage-paths)), and revocable without affecting other workers. A revoked worker receives no further Action, and its results are not accepted.
 - **Classes**: the capacity class of a worker is determined by its credential, not by what the worker claims about itself.
 - **Routing**: volunteer capacity can be given any Action whose execution requirements it satisfies. Actions are not classified by the sensitivity of their inputs or by their external side effects. Inputs, including environment variables, are not meant to carry secrets; keeping them out is the responsibility of whoever declares the Action.
 - **Limits**: the owner sets the CPU, memory, disk and concurrency a machine offers. The limits are enforced, not merely advertised, and the worker declares no more slots than they allow. Isolation requirements for Actions are the same as for managed workers.
