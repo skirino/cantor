@@ -55,9 +55,9 @@ The Action Cache stores only the results of successful Actions. The results of f
 
 ### Definition of a hit
 
-Even if an Action Cache entry is found, it is a cache hit only if **all** the outputs it points to (CAS objects, etc.) can be retrieved. If even one output cannot be retrieved (for example, lost to GC or eviction), it is treated as a miss and the Action is run again. This is the same treatment as the Bazel remote cache.
+Even if an Action Cache entry is found, it is a cache hit only if **all** the objects it points to can be retrieved: the outputs and the stdout / stderr. This is a condition on what can be retrieved, not on what is fetched: an object, such as a log, may be fetched only when it is needed. If even one object cannot be retrieved (for example, lost to GC or eviction), it is treated as a miss and the Action is run again. This is the same treatment as the Bazel remote cache.
 
-- An entry with an output that cannot be retrieved is not passed to subsequent Actions as a hit.
+- An entry with an object that cannot be retrieved is not passed to subsequent Actions as a hit.
 - An entry that cannot be retrieved may be replaced by the result of the re-run. This is an exception to the first write wins rule in the next item.
 - The "case where a pinned result is lost" in [dynamic graph expansion](../planning/dynamic-graph.md) also follows this judgment.
 
