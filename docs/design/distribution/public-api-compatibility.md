@@ -13,15 +13,15 @@ Realizes [shared vocabulary and coexisting versions](../../spec/distribution/pub
 ### Packages
 
 ```text
-cantor-types    shared vocabulary: types and abilities only
-cantor-api      functions over them (today's cantor.dsl.* and accessors); updated freely, versions coexist
-<lang>-types    interface definitions (Provider types)
-<lang>-rules    rules of a language: functions only; updated freely, versions coexist
+cantor-types         shared vocabulary: types and abilities only
+cantor-api           functions over them (today's cantor.dsl.* and accessors); updated freely, versions coexist
+cantor-<lang>-types  interface definitions (Provider types)
+cantor-<lang>-rules  rules of a language: functions only; updated freely, versions coexist
 
-cantor-api    -> cantor-types
-<lang>-types  -> cantor-types
-<lang>-rules  -> cantor-types, cantor-api, <lang>-types
-engine        -> cantor-types
+cantor-api           -> cantor-types
+cantor-<lang>-types  -> cantor-types
+cantor-<lang>-rules  -> cantor-types, cantor-api, cantor-<lang>-types
+engine               -> cantor-types
 ```
 
 `cantor-types` is published once per change and depended on by hash, by the engine as well as by the other packages. Its types are not re-created from source in another codebase. Apart from the data constructors of its types, it provides no functions, so that a fix or an addition to a function never touches it.
