@@ -54,7 +54,7 @@ External discovery tools are obtained under the rules of [obtaining toolchains](
 - Obtaining a tool does not change the graph and only places the tool in the cache. Therefore it may also be done in a [read-only query](graph-validation.md). What a read-only query does not do is run build Actions.
 - The discovery process **runs locally on the same machine as the build tool**. It is not delegated to a remote worker. Discovery reads arbitrary files in the snapshot without declaring the files to be read in advance (recording them as the read set), so unlike an Action it cannot declare inputs and send them.
 - The repository snapshot is provided to the execution environment read-only. It follows the same isolation convention as normal Actions.
-- When the target platform of the [configuration](../execution/platform.md) differs from the platform of the build tool, discovery runs in a local execution environment corresponding to the target platform (for example, a local container when a macOS arm64 build tool uses a configuration for Linux x86_64). A combination of platforms that cannot be run locally is an error.
+- The discovery process runs on the platform of the build tool, also when the target platform of the [configuration](../execution/platform.md) differs, and the tool is obtained for the platform it runs on. The target platform is passed to it as an input. No execution environment of the target platform is needed. The result must be determined by the [permitted inputs](#permitted-inputs) and not by the platform that discovery runs on; this is the responsibility of the rule author.
 - It is not treated as an Action that enters the graph.
 
 ## Execution and the distinction from normal Actions
@@ -77,7 +77,7 @@ Run normal Actions
 
 The freezing conditions, including future execution per partial graph, follow [graph freezing](graph-freezing.md).
 
-Discovery results can be cached. The cache inputs include the discovery tool digest, arguments, target environment, protocol version, [cantor-build version](../caching/spec.md#plan-side-caches-and-the-cantor-build-version), and so on. The sources / config that were read are checked against the read set above. Details are defined in the [discovery cache](../caching/discovery-cache.md).
+Discovery results can be cached. The cache inputs include the discovery tool digest, arguments, target platform, protocol version, [cantor-build version](../caching/spec.md#plan-side-caches-and-the-cantor-build-version), and so on. The sources / config that were read are checked against the read set above. Details are defined in the [discovery cache](../caching/discovery-cache.md).
 
 ## Use of Action outputs
 
@@ -92,4 +92,4 @@ When discovery cannot interpret its input, returns an undefined target, or dupli
 - How far import analysis is made the standard path of discovery
 - The limit on iteration and termination detection when new targets in turn produce discovery
 - The order and duplicate handling of multiple discovery recipes per package
-- How to build the local execution environment (such as a container) and how to provide the snapshot (decided by the design; it satisfies the input isolation convention and the rules of the target platform)
+- How to build the local execution environment and how to provide the snapshot (decided by the design; it satisfies the input isolation convention)

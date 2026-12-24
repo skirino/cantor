@@ -6,7 +6,7 @@ This spec defines the cache inputs for reusing the results of target discovery p
 
 ## Model
 
-The discovery cache is built from the tool digest, arguments, target environment, protocol version, [cantor-build version](spec.md#plan-side-caches-and-the-cantor-build-version), and so on. Source / config are handled by [the read set of discovery](../planning/target-discovery.md), not by a snapshot of the whole repository. The set of targets and dependencies is obtained as the execution result of an external discovery tool, and is used as configuration / discovery processing before graph freezing.
+The discovery cache is built from the tool digest, arguments, target platform, protocol version, [cantor-build version](spec.md#plan-side-caches-and-the-cantor-build-version), and so on. Source / config are handled by [the read set of discovery](../planning/target-discovery.md), not by a snapshot of the whole repository. The set of targets and dependencies is obtained as the execution result of an external discovery tool, and is used as configuration / discovery processing before graph freezing.
 
 When the same target is referenced from multiple dependencies, memoizing package discovery by target ID / discovery key and so on is also part of the boundary for avoiding duplication of this processing.
 
@@ -14,7 +14,7 @@ When the same target is referenced from multiple dependencies, memoizing package
 
 A cache entry holds the result of discovery and the read set at that time.
 
-- An entry with the same tool digest, arguments, target environment, protocol version, and cantor-build version is looked up, and its read set is checked against the current snapshot. The result is reused only if all of the content digests of the files read, the results of the directories listed, and the paths that did not exist match. If even one differs, discovery is run again.
+- An entry with the same tool digest, arguments, target platform, protocol version, and cantor-build version is looked up, and its read set is checked against the current snapshot. The result is reused only if all of the content digests of the files read, the results of the directories listed, and the paths that did not exist match. If even one differs, discovery is run again.
 - A change to a file not included in the read set does not prevent reuse. A change to an unrelated file or package does not invalidate the discovery cache.
 - The re-run result is stored together with the new read set.
 - Checking the read set covers only the files necessary for discovery of the requested target, and does not require scanning the whole repository.
