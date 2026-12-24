@@ -56,7 +56,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## Not done
 
-- A launcher that obtains the pinned version by itself (like Bazel's bazelisk) and a place to publish archives (cantor-gja).
+- An official place to publish archives.
 - Archives for other platforms; signing.
 - The frontend codebase is the full development codebase (about 20 MB). A smaller one with only what `BUILD.u` needs is possible.
 

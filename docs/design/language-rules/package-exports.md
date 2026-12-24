@@ -27,4 +27,3 @@ app/BUILD.u      -- cantor-import: //lib
 - A rule in a package that **does not import** cannot name another package's values. The label-to-definition mapping is the explicit exports, not an automatic one from `//lib:greeter`.
 - Types of the rule libraries installed with `[libs]` are shared by every package already (one codebase, one hash); defining a Provider type in an EXPORTS.u gives the same for types of the repository. Independent rule libraries with look-alike types remain the open question of the spec.
 - No hiding: everything in an EXPORTS.u is visible to importers.
-- A change to an imported EXPORTS.u during a build is not detected as a change of a definition file (only BUILD.u and `DISCOVER.json` are).

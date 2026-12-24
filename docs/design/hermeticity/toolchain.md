@@ -26,7 +26,7 @@ offered/chosen protocol and expected/actual release identities in its transcript
 downgrade, select an ambient executable, or transfer retained state after a timeout.
 
 - Use only sources whose URL and checksum can be recorded in the lockfile. In the range investigated, the aqua, github, gitlab, forgejo, http, and s3 backends record per-platform URLs and checksums (provided by the source, or computed by mise). The cargo, go, gem, and asdf backends record only versions, so they are not used.
-- Record the entries for all supported platforms (macOS arm64, Linux x86_64) in the lockfile (`mise lock --platform`).
+- Record the entries for all supported platforms (macOS arm64, Linux arm64, Linux x86_64) in the lockfile (`mise lock --platform`).
 - Run in strict mode (`--locked`), and do not allow obtaining tools that are not in the lockfile.
 - Do not use sources that build from source or run arbitrary scripts (such as asdf plugins).
 

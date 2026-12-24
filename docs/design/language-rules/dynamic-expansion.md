@@ -26,6 +26,7 @@ unique type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build
 
 ## Current limits
 
+- Step 2 above is not yet what the spec requires: a `build` or `test` pattern includes added targets, and a label of an added target given as an argument is a usage error (cantor-tu6p).
 - Only the requested labels may be defined by an expansion; no statically declared target can depend on an added one.
 - Expansion results are not cached separately; the anchor is cached as an Action, and the function is evaluated again in every build that needs it, reading the sources as they are then.
 - Added targets can only depend on packages that are already loaded.

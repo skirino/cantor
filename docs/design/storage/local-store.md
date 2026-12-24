@@ -11,6 +11,7 @@ Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](.
 <root>/plan-cache/instantiation/<key (hex)>                    # evaluation result of targets and the read set
 <root>/plan-cache/discovery/<key (hex)>                      # targets of an external discovery and its read set
 <root>/plan-cache/tmp/                                         # working directory for compile
+<root>/unison-objects/<first 2 chars of digest>/<digest (hex)> # code closures of Function Actions
 ```
 
 ## Location

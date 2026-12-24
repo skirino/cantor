@@ -85,11 +85,11 @@ Steps run under a lock per codebase. A running build holds a branch whose conten
 
 ## Pins of user libraries
 
-Today the pin is the abbreviated hash that `history` prints (`#ismsd94j65`), which the spec does not allow. The complete hash is available from the UCM codebase API (`namespaceHash`). Migration: accept only the complete form; on an abbreviated one, fail with the line to write instead.
+A pin is the complete namespace hash (`namespaceHash` in the UCM codebase API). An abbreviated hash, such as `history` prints, is refused with the line to write instead.
 
 ## Settings precedence
 
-`version`, `[closure]` and `[libs]` are read from `cantor.toml` only. A different value in `cantor.user.toml` is an error. A local experiment names its overrides on the command line (`--experimental-lib release=hash`); the build prints the effective environment digest, uses it in cache keys, and says that exact reproduction is not claimed. (Today user entries override pins key by key.)
+`version`, `[closure]` and `[libs]` are read from `cantor.toml` only. A different value in `cantor.user.toml` is an error. A local experiment names its overrides on the command line (`--experimental-lib release=hash`); the build prints the effective environment digest, uses it in cache keys, and says that exact reproduction is not claimed.
 
 ## Cache identity and invalidation
 

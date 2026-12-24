@@ -30,4 +30,4 @@ TargetSpec
 
 An Action derives input dependencies and canonical input paths from `ArtifactRef`s; it has no arbitrary input destination fields. An `AliasProduction` forwards the original file/tree/subpath digest and original-producer readiness without becoming an Action or acquiring a cache identity. The concrete fields, typed constructors, scheduling, and validation are in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).
 
-Undecided: whether `TargetSpec` holds a `TargetId`, or derives it from the label and configuration. In the spec, `TargetId = label + configuration`, which is distinct from the identity of the result.
+`TargetSpec` holds the label only; the `TargetId` of the spec (label + configuration, distinct from the identity of the result) follows from it and the one configuration of a build.

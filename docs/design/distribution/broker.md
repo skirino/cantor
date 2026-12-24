@@ -4,7 +4,7 @@ Corresponding spec: [broker protocol](../../spec/distribution/broker-protocol.md
 
 The broker handles only job state, leases, routing, and cancellation, independent of the payload's type or language. The implementation effort is expected to be small.
 
-Current assumption: implement it in TypeScript on Cloudflare Workers. However, the implementation language and execution platform are not requirements and can be replaced by other implementations. For the configuration when using Cloudflare, see [Cloudflare](../storage/cloudflare.md).
+The implementation language and execution platform are not requirements. The implementation in use is the Unison broker below; which form is deployed on Cloudflare (a TypeScript Worker or the Unison broker in a container) is not decided (cantor-zc0). See [Cloudflare](../storage/cloudflare.md).
 
 ## First implementation (local; `src/62_broker.u`)
 
@@ -65,7 +65,7 @@ Differences from the Unison broker, and what is open:
 - The state (queues, registered workers, timers) lives in the memory of the Durable Object and the sockets are not hibernated. That is enough while connections are open, but an evicted object loses it: production needs the hibernation API with the state in storage and leases as alarms. One object serves all builds; sharding per build is not tried.
 - The WebSocket client (cantor-329) speaks `wss://` (TLS with the Unison runtime's certificate checks; a connection type `Conn` that is plain or TLS, with a buffer because a TLS record can hold more than asked for), checks the server's `Sec-WebSocket-Accept` (RFC 6455 4.2.2), answers pings with pongs and ends on a close frame; fragments are joined. Checked end to end against a public echo server over `wss://` (`cantor.tests.websocket`, skipped without network) and against the workerd broker over `ws://`; a `wss://` broker of our own needs a deployed Worker (cantor-zc0). Not done: the close handshake (a close frame is not answered), a limit on the size of a message, custom CA certificates.
 - Not verified on Cloudflare itself: only local workerd. Limits (message size, connections per object, cold start) and the cost of the lease/retry timers there are unmeasured.
-- There is no authentication yet (cantor-06y); a deployed Worker must have it.
+- It checks the same bearer tokens as the Unison broker ([authentication](#authentication-cantor-06y)); a deployed Worker must have them set.
 - Cancellation, protocol version of clients and the base-environment question are as listed under "Not implemented" below.
 
 ## Spike: the unchanged Unison broker in a local workerd container
@@ -134,5 +134,5 @@ route.
 
 ## Not implemented
 
-- Individual cancellation from the client (currently only when the connection is closed). Stopping running Actions on fail-fast. Reaping child processes.
+- Individual cancellation from the client (currently only when the connection is closed). Reaping child processes.
 - Checking the client's protocol version (currently only for workers). How the build tool learns the base environment with a remote broker (currently it assumes the local pool and is the same as the build tool's host).

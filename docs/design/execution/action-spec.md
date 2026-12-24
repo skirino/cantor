@@ -37,11 +37,6 @@ object transport. [Canonical Artifact paths and pure graph aliases](../artifacts
 defines the field ownership, pure alias `TargetProduction`, key material, validation, worker flow,
 result paths, and migration.
 
-## Unsorted issues
-
-- Integration of fields unrelated to paths with the `ActionSpec` field list in [API shape of the
-  generic Action and Provider](../model/provider-and-action.md).
-
 ## Output attributes and digest (decided)
 
 The attributes included in the digest and their normalization are as follows.
@@ -85,15 +80,15 @@ namespace and no caller-selected input mapping. [Worker realization](../artifact
 creates only those entries and synthesizes parent directories without exposing undeclared siblings.
 Toolchain relocation to these paths is discussed in [Obtaining toolchains](../hermeticity/toolchain.md).
 
-## Realizing input protection (undecided)
+## Realizing input protection
 
-How to realize [input protection](../../spec/execution/action-semantics.md#input-protection-and-writable-locations) is undecided. Compare read-only mounts, copy-on-write, copy on write, and so on, for each platform (Linux, macOS).
+[Input protection](../../spec/execution/action-semantics.md#input-protection-and-writable-locations) is realized by the sandbox, which forbids writes to input paths, over inputs that are copied or cloned from the CAS into the sandbox. See [sandbox](../hermeticity/sandbox.md).
 
-## List of pinned environment variables (undecided)
+## Pinned environment variables
 
-Decide the list of variables pinned by [the environment an Action sees](../../spec/hermeticity/input-isolation.md#the-environment-an-action-sees) (`TMPDIR`, `HOME`, etc.) and their values.
+The variables that [the environment an Action sees](../../spec/hermeticity/input-isolation.md#the-environment-an-action-sees) pins are `TMPDIR` and `HOME`; their values per platform are in [sandbox](../hermeticity/sandbox.md). `PATH` is not set.
 
-## Case and Unicode of paths (undecided)
+## Case and Unicode of paths
 
 Implementation: `src/41_pathrules.u`. Realisation of the [rules for paths and labels](../../spec/artifacts/paths.md):
 
@@ -110,7 +105,7 @@ The first vertical slice adopted the following shapes. They are provisional (not
 
 - Types that cross process or storage boundaries (`Digest`, `ActionSpec`, `ResolvedAction`, `ActionResult`, etc.) are `structural type`s. The hash is determined by structure alone, and they can be decoded with the same declaration in a different codebase (investigation: [Unison capabilities](../../development/spikes/unison-capabilities.md)). Types used only inside one process (`Label`, `Store`, etc.) are `unique type`s.
 - **Caution**: a `structural type` with the same structure is **the same type even if the names differ** (the same hash). For example, all types that merely wrap one `Text` are the same type. If a type that should be distinguished is made `structural`, a mix-up of types cannot be detected, and UCM cannot tell the two apart either. In fact, `Label` and `Store` became the same type, and UCM rewrote and deleted the loaded `src/80_engine.u`.
-- After migration, `ActionSpec` has argv, `[ArtifactRef]` inputs, package-relative `OutputDecl` paths/forms, environment variables, platform, network, and timeout. An input reference is a source path, an exact declared output or alias of a label, or an explicit file/directory tree subpath; no input includes a sandbox destination. `TargetSpec.production` distinguishes an ordinary Action from a pure alias. The platform text remains a selector: `host` selects the build-tool host and is used for build-time tools; every other value selects the configuration's target, which preserves the existing `cantor.platform` spelling in rules. Validation of a public attribute belongs to its rule or adapter (the command helpers and external JSON accept `host` and `target`).
+- `ActionSpec` has argv, `[ArtifactRef]` inputs, package-relative `OutputDecl` paths/forms, environment variables, platform, network, and timeout. An input reference is a source path, an exact declared output or alias of a label, or an explicit file/directory tree subpath; no input includes a sandbox destination. `TargetSpec.production` distinguishes an ordinary Action from a pure alias. The platform text remains a selector: `host` selects the build-tool host and is used for build-time tools; every other value selects the configuration's target, which preserves the existing `cantor.platform` spelling in rules. Validation of a public attribute belongs to its rule or adapter (the command helpers and external JSON accept `host` and `target`).
 - During resolution (`src/80_engine.u`), a host selector becomes the detected host platform plus its base-environment identifier; a target Action gets those of the configuration. The full identifier is carried in `ResolvedAction`. `cantor.internal.broker.Client.run` dispatches from that field rather than from a build-wide argument, so Actions with different platforms can share one client and dependency graph. The full identifier also enters the Action key.
 - A local Linux-container build starts a host worker group in addition to its target container workers (`src/99_cli.u`). An external broker needs the corresponding host and target workers registered by its operator.
 - `ResolvedAction` (the Action object) resolves inputs to `(canonical repository path, file/tree digest)` entries, qualifies declarations to canonical output paths, and has the Action protocol version. Subpaths and aliases preserve the exact selected/original content digest, with the alias or subpath canonical path retained separately.

@@ -100,8 +100,7 @@ aliases and subpaths, without executing or fetching the Artifact.
 
 ## Target and Action records
 
-The migrated records have the following logical fields; their concrete constructors may retain
-separate compatibility constructors during the migration described below.
+The records have the following logical fields.
 
 ```text
 TargetSpec
@@ -340,7 +339,7 @@ interchangeable after platform tests. A backend may also cache verified CAS stag
 if it creates an isolated sparse view per Action and proves that undeclared source entries cannot
 leak through shared parent directories. These choices require no IR or Action-key changes.
 
-## Results and migration sequencing
+## Results
 
 Default-output materialization keeps the existing user-visible destination:
 
@@ -360,31 +359,4 @@ Python layout is a disjoint executable RegularFile and sibling runtime ArtifactT
 The entry-point role remains typed Provider information, not common-IR metadata. Local/remote/digest-only result UX
 and the relocation contract are detailed in [direct execution](../execution/direct-execution.md#dependency-provided-runtime-files-and-canonical-paths).
 
-Implementation is split so planning semantics can be tested independently of filesystem backends:
-
-1. **IR and validation (`cantor-nclv`)**: add the three path domains, `OutputDecl`, typed
-   `SubpathRef`, package-relative Action outputs, canonical resolved inputs/results,
-   `TargetProduction`, alias constructors, package indices, and alias
-   readiness/final-result/materialization behavior. Include output/subpath forms in frozen graph
-   validation and Action-key encodings. Migrate both common and test Action resolution. Version
-   persisted plans, discovery/instantiation/bundle records, Action objects/results, early events,
-   Function ABI, and Action-key encodings together; reject old records explicitly rather than
-   interpreting a former sandbox name as a canonical path.
-2. **API migration (same stage)**: change Unison helpers to `[ArtifactRef]` inputs and derive command
-   paths from references; replace `reads name ref` with `reads ref` (keeping the existing `needs target
-   path` convenience); add `outFile`/`outTree`, `alias`, `fileSubpath`, and `treeSubpath` helpers. Change external
-   `cantor.command` JSON inputs from
-   `{"as": ..., ...}` to source/target/subpath objects without `as`. Reject legacy versions with a
-   migration diagnostic and invalidate their plan/discovery cache entries rather than executing
-   consumer-selected remaps. Update built-in fetch, toolchain, Function, expansion, tests, and user
-   guides in the same migration.
-3. **Sparse workers (`cantor-p583`)**: switch local macOS, bubblewrap, Linux-container, and remote
-   workers to the resolved canonical input map and private attempt layout; verify isolation,
-   output collection, Function staging, cache cross-package identity, tree disjointness, and
-   user-facing alias materialization. The old `(sandbox path, ArtifactRef)` transport and per-input
-   remap behavior is then deleted.
-
-At each step, old cache entries are incompatible by protocol/key version and are not silently
-reused. The unresolved write-protection and staging-cache optimizations above are deliberately
-last: correctness tests must first prove identical sparse behavior with the simple clone/copy
-implementation.
+Records written before canonical paths are rejected by their protocol or key version rather than reinterpreted.

@@ -64,7 +64,7 @@ Including scaling up to 10,000 to 100,000 targets and measuring it, at least the
 - The build tool and the workers talk to R2 (or any S3-compatible service) through the S3 API: path-style addressing, AWS Signature Version 4, HTTP/1.1 with one connection per request, TLS for `https` (Unison's `Tls`). The Unison base library has no HTTP client, so this is a small one.
 - Configuration is the environment, identical for the build tool and every worker: `CANTOR_REMOTE_STORE=http(s)://host[:port]/bucket`, `CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`, `CANTOR_S3_REGION` (default `auto`, what R2 expects). The credentials are deliberately not a `cantor.toml` setting (the file is committed). The Linux worker container receives the variables.
 - The local store directory stays: it holds scratch space and sandboxes and is a read-through copy. `cas.get` reads locally, then from the bucket (the content digest is verified before use, then it is kept locally); `cas.put` writes locally and uploads with `If-None-Match: *` after a HEAD (a 412 means it is there); the Action Cache entry is uploaded after its outputs. With no remote store configured nothing changes.
-- `plan-cache/` is not uploaded (the spec keeps it local). `unison-objects/` does not exist yet (the frontend codebase is local), so nothing goes to it.
+- `plan-cache/` is not uploaded (the spec keeps it local). `unison-objects/` (the code closures of Function Actions) goes through the same local-then-bucket path.
 - Verified against `tools/test/s3_test_server.py`, a test server that verifies the signatures (`tools/test/remote_store_test.sh`), and against the worked example of the AWS documentation for the signature. Not verified against R2 itself or over TLS: that needs an account; the first check there is a build with `CANTOR_REMOTE_STORE=https://<account>.r2.cloudflarestorage.com/<bucket>`.
 - A small object (up to 256 KB) is uploaded with one create-only `PUT`, without a `HEAD` first (cantor-xfw); the requests of a tree's files run with a bound (`CANTOR_IO_JOBS`).
 
@@ -100,7 +100,7 @@ Reference: [Workers local development](https://developers.cloudflare.com/workers
 - Whether the Unison worker and dynamic definition loading work on Cloudflare Containers.
 - The details of Durable Object shards, leases, and eventual consistency.
 - R2's effective latency, the effect of bulking, and the operation of bucket placement / jurisdiction.
-- The semantics of failures and retries are treated as open questions of [scheduling](../../spec/execution/scheduling.md) and [broker protocol](../../spec/distribution/broker-protocol.md).
+- Whether the handling of failures and retries in [scheduling](../../spec/execution/scheduling.md#abnormal-cases) holds on Durable Objects (evictions, restarts).
 
 ## Setting it up (Terraform)
 

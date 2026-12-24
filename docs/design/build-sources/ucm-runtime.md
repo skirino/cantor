@@ -18,21 +18,19 @@ evaluate in-process (Provider values are passed along while typed)
 
 - UCM runs the program that creates the bundle, using `ucm run.file` or similar (about 3 seconds; only when the source has changed).
 - The build tool loads the bundle with `Value.deserialize`, `Code.deserialize`, `Code.cache_`, and `Value.load`.
-- The bundle is cached by the hash of the definitions' closure and the UCM version.
+- The bundle is cached under the cantor-build version and the content it is compiled from (see [the implementation](#implementation-src85_frontendu)).
 - Measurement (289 definitions, a closure including parts of json and http): the bundle is about 140KB. Loading plus one evaluation takes 0.11 seconds. 1000 evaluations take 0.15 seconds.
 
-## Implementation in the first vertical slice (`src/85_frontend.u`)
+## Implementation (`src/85_frontend.u`)
 
 Provisional (not final).
 
-- `BUILD.u` directly assembles `TargetSpec` values and defines `targets : [cantor.TargetSpec]`. No rule API (such as genrule) is provided. This is because it tends to become an API centered on side effects, and would also carry over the restriction of not touching the world of Providers.
-- With UCM, `BUILD.u` and a small driver appended at the end (`cantor.frontend.driver`) are run by `ucm run.file`. The driver writes `targets`, as a bundle, to the specified file. If the type of `targets` is wrong, UCM's typecheck fails with an error (`UCM failed to compile BUILD.u`).
-- **Bundle**: the format marker, type marker, values, and code entries are laid out in length-prefixed fields. The **type marker** is the bytes of the serialized link to the type of `TargetSpec`, and is compared with the type marker the build tool holds before loading. If they do not match, the bundle is not loaded (tested).
-- The current `BUILD.u` returns only data, so the code entries are empty. The `Code.cache_` path, which is needed when function values are included, is not used yet.
-- **Cache key**: made from the content of `BUILD.u` and the library fingerprint (the content of the library sources and the cantor version). It substitutes the source content for the "hash of the definitions' closure" that the spec specifies.
-- **Frontend codebase**: the UCM codebase holding cantor's definitions (reusing the development codebase) is passed through an environment variable. How to prepare this codebase in a user's environment (distributing the library sources, or publishing on Share) is undecided.
-- **Mapping between label and package**: label `//a/b:x` is defined in `<root>/a/b/BUILD.u` of package `a/b`. `//:x` is `<root>/BUILD.u`. If the package of a target's label differs from the package of the `BUILD.u` that defined it, it is an error. Outputs are placed in `<root>/cantor-out/<package>/<name>/`. The grammar is in [query resolution](../../spec/planning/query-resolution.md).
-- For a dependency across packages (`BUILD.u`), the `BUILD.u` of the dependency's package is also loaded in turn.
+- `BUILD.u` defines `targets : cantor.Configuration -> [cantor.TargetSpec]` (under the `Build` ability when it reads the repository), and optionally `expansions`. Rules can write `TargetSpec`s directly or use the [helpers](../language-rules/build-helpers.md).
+- UCM compiles `BUILD.u` with a small driver appended at the end (`cantor.frontend.driver`), which writes the bundle to a file. If the type of `targets` is wrong, UCM's typecheck fails (`UCM failed to compile BUILD.u`). The branch compiled in is the repository's [environment](managed-dependencies.md#codebase-layout-and-source-environments).
+- **Bundle**: the format marker, type marker, values, and code entries in length-prefixed fields. The **type marker** is the bytes of the serialized link to the type of `TargetSpec`; it is compared with the build tool's before loading, because `Value.load` does not check the type.
+- **Cache key**: the content of `BUILD.u` (assembled with its imported `EXPORTS.u`) and the library fingerprint (library sources, cantor version, pins). It stands in for the hash of the definition closure that the spec names; why is in [compile cache notes](../caching/compile-cache-jit.md#measured-cold-start-and-what-was-done-cantor-9ts).
+- **Frontend codebase**: the archive carries it and the launcher prepares a writable copy ([packaging](packaging.md)).
+- **Mapping between label and package**: label `//a/b:x` is defined in `<root>/a/b/BUILD.u`; `//:x` in `<root>/BUILD.u`. A target whose label names another package than its `BUILD.u` is an error. Outputs are placed in `<root>/cantor-out/<package>/<name>/`. The grammar is in [query resolution](../../spec/planning/query-resolution.md).
 
 ## Resident evaluation (not implemented)
 
@@ -43,10 +41,6 @@ compile identity or source/read-set validation. Every discarded image can be rec
 bundle/UCM path above. These identities do not authenticate an engine endpoint or permit its replacement:
 an unresponsive incarnation retains ownership, and a post-retirement/proven-dead replacement starts with a
 new instance and completes fresh mutual authentication rather than receiving the old runtime image.
-
-## Type check (undecided)
-
-`Value.load` has the caller declare the type to load, and does not check it at run time (if the type is mistaken, a wrong value is returned). Decide how to include in the bundle a marker of the expected type (the type's hash or version) and compare it before loading.
 
 ## Alternative approaches
 

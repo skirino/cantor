@@ -10,8 +10,8 @@ than giving the resident route different query, result or materialization semant
 ## Commands
 
 ```text
-cantor build [-k|--keep-going] <//package:name>...
-cantor test  [-k|--keep-going] <//package:name>...
+cantor build [options] <label or pattern>...
+cantor test  [options] <label or pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
 cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 cantor version
@@ -64,14 +64,14 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 
 Problems detected by `validate`: undefined dependencies, using the output of a target that is not a dependency as an input, references to nonexistent outputs, package-local output/alias paths that equal an existing real file or directory or conflict under folding/ancestry, confinement violations, Action-local tree overlays, and dependency or alias cycles. Canonical input names are derived rather than accepted as remaps. Incremental builds apply these checks only to the required frozen package-local indices and each dynamic addition; `query validate` explicitly evaluates the whole repository. Packages whose `BUILD.u` fails to load (type errors, targets of a different package, duplicate labels) are also reported (other packages continue). The whole-repository query scans directories that contain `BUILD.u` to find packages (directories starting with `.` and `cantor-out` are excluded). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 
-Dynamic expansion does not exist yet, so the display for the case where a query result is partial is not implemented.
+The spec's notice that a query result is partial because of unevaluated expansions is not implemented.
 
 ## Concurrent execution
 
 - A task is created per target. A task waits for the completion of the targets it depends on, and then runs the Action (it does not run it on a cache hit). Targets without dependencies run concurrently. The number of Actions running at the same time is determined by the number of workers (`-j N`) (the rest wait in the broker's queue).
 - Progress lines are printed **in dependency order (closure order), not in completion order**. They are printed in order from the finished leading part. The output therefore has a fixed order regardless of execution speed.
 - By default (stop at the first failure), no new Action is started after the first failure. Actions that are already running are waited for until they finish. Targets that were not started are not reported (`NotStarted`).
-- Within the same build, **Actions with the same Action key run only once**. The target that requested it first runs it, and the other targets wait for its result and report it as `[cached]`. Failures are shared as well.
+- Within the same build, **Actions with the same Action key and the same timeout run only once**. The target that requested it first runs it, and the other targets wait for its result and report it as `[cached]`. Failures are shared as well.
 
 ## Options
 
@@ -79,7 +79,7 @@ Dynamic expansion does not exist yet, so the display for the case where a query 
 - `--cache=rw|ro|off`: How the Action Cache is used. `rw` (default) reads and writes. `ro` only reads and does not write to the Action Cache. `off` neither reads nor writes. With `off`, a throwaway scratch store (under `<store>/scratch/`) is used and deleted at exit, so the existing cache is neither read nor changed. The plan-side cache (the `BUILD.u` bundle) is not affected. Even with `ro`, output blobs are written to the CAS (they are needed to pass data between Actions). [Cache usage](../../spec/caching/cache-usage.md)
 - `--max-in-flight N`: The most jobs this build keeps in flight at the broker (default 64; `max-in-flight = "N"` in the settings). The limit in force is the lower of this and the broker's ([sharing](../distribution/broker.md#sharing-fairness-limits-and-reports-of-waiting)). Actions that wait for a free slot, and jobs that wait at the broker, are reported on standard error as `[waiting] ...` lines.
 - `-j N`, `--jobs N`: The number of workers to start per required group, and the build-wide limit on concurrently running Actions (default: the number of CPUs, at most 8; 1 for a worker in a container). A Linux-container build starts target and host groups but does not double this limit. The broker and the workers are started as child processes ([broker](../distribution/broker.md)).
-- `--platform <platform>`: The target platform (`macos-arm64`, `linux-x86_64`). The default is the `platform` in the settings file, or, if absent, this machine's platform. An unsupported platform, or a platform for which there is no worker (currently, any platform other than this machine's), is a user error.
+- `--platform <platform>`: The target platform (`macos-arm64`, `linux-arm64`, `linux-x86_64`). The default is the `platform` in the settings file, or, if absent, this machine's platform. An unsupported platform, or a platform for which there is no worker (currently any platform other than this machine's, except `linux-arm64` through a [container](../hermeticity/sandbox.md#linux-worker-on-macos-container) on macOS arm64), is a user error.
 - `--env NAME=VALUE`: Specifies a configuration setting (`[env]`) per run.
 - `--show-output`: Prints the stdout and stderr of the Actions of the built targets to standard error (the same on a cache hit). By default, the output of successful Actions is not shown.
 - `--digest-only` (`build` only): Reports the digest of each default output without retrieving it; nothing under `cantor-out` is written ([direct execution](direct-execution.md#digest-only-reporting)).
@@ -101,11 +101,11 @@ A successfully resolved pure alias may be reported with the distinct final targe
 
 Default outputs retain the target-owned destination `cantor-out/<package>/<name>/<declared output path>`. An ordinary output is selected from `ActionResult` by its canonical `<package>/<declared path>` identity. Requesting an alias target follows its original `ArtifactRef` and materializes the exact same file or tree at the alias target's destination without running a copy command, storing an alias `ActionResult`, or creating an Action Cache entry. Only requested default outputs are retrieved. Subpaths retain their complete base-root-plus-subpath identity until resolution, and are never confused with a complete output whose declaration merely shares a string prefix.
 
-### Direct-execution result UX (designed, not implemented)
+### Direct-execution result UX
 
 [Direct execution of self-contained application outputs](direct-execution.md#output-discovery-retrieval-and-invocation-ux)
 keeps this destination mapping and extends ordinary result lines with the package-relative declaration, file/tree form,
-and absolute retrieved path. The proposed `cantor build --digest-only <target>...` instead reports output forms and
+and absolute retrieved path. `cantor build --digest-only <target>...` instead reports output forms and
 immutable digests, skips materialization and target-owned Action-log writes, and explicitly states that no local
 invocation (or freshness of pre-existing destinations) follows from that result. Neither mode identifies applications
 from executable bits, retrieves dependency-only default outputs, or introduces a generic `run` command. Application
@@ -142,6 +142,4 @@ The Unison runtime cannot specify the exit status of a process (an uncaught exce
 
 ## Not implemented
 
-- Attempting to cancel running Actions on interruption (Ctrl-C).
-- Specifying a set of targets such as `//...` (`test //...` selecting only targets with test information). This requires interpreting patterns.
 - Per-test timeout overrides, and sharding.

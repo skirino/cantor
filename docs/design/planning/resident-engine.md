@@ -112,7 +112,7 @@ transaction or new concurrent-writer semantics.
 
 `query` uses the same start/finalize path but does not acquire workers or execute build Actions. `version`,
 `gc`, and lifecycle administration remain direct CLI operations. An external discovery tool still runs
-locally under its existing target-platform and input-isolation rules, with its process owned by the session;
+locally, on the platform of the build tool, under its existing input-isolation rules, with its process owned by the session;
 it is not moved to an Action worker.
 
 ## Service identity and per-session compatibility
@@ -437,7 +437,7 @@ points to validated immutable values; it does not invent weaker daemon-specific 
 | --- | --- | --- |
 | Compiled bundle | Definition-closure identity required by the compile-cache spec, selected frontend/library roots and cantor/UCM versions, format/type markers, and recorded bundle digest | Re-read all source observations used to establish the key, verify digest/type/format before use, then reuse decoded data or the already loaded compatible code image. Rebuild through ordinary UCM if absent |
 | Loaded definitions | `RuntimeImageKey`: compiled bundle identity plus runtime/execution form, codec, core type compatibility, JIT/runtime configuration and engine executable identity | `Code.cache_` only after the compiled checks. The in-memory code image never substitutes for source/config/session validation |
-| Discovery result | Existing tool digest, arguments, target environment, protocol, package/discovery dependencies and canonical configuration, with its complete read set | Full direct read-set and Provider validation through the journal. Otherwise rerun the pinned discovery tool |
+| Discovery result | Existing tool digest, arguments, target platform, protocol, cantor-build version, package/discovery dependencies and canonical configuration, with its complete read set | Full direct read-set and Provider validation through the journal. Otherwise rerun the pinned discovery tool |
 | Static target instantiation | Existing bundle/definition, target/package instantiation boundary, effective configuration, and every discovery/Provider dependency, with complete Build-ability read set | Full direct read-set validation. Values are immutable and later graph construction remains session-local. Current package-level entries are not relabelled as per-target entries |
 | Frozen target graph | **Session only** | Construct fresh from admitted target values. Mutable builders, promise/cell links, resolved Action results and graph indices never escape that session |
 | Graph validation/path index | **Session only** | Recompute fresh, recording all repository/path observations. No persistent or retained cross-session validation hit in the initial slice |
@@ -651,7 +651,7 @@ no engine-only installation shortcut.
 
 | Current area | Current implementation and gap relative to this design |
 | --- | --- |
-| CLI (`src/99_cli.u`) | Parses settings, directly loads/evaluates packages, starts pools, renders progress, materializes outputs/logs and performs a limited definition/source final check. It has no common resident/non-resident driver, service protocol, session registry, lifecycle commands, per-session transport cancellation, or `--no-resident` route. Queries do not pass through the same finalizer |
+| CLI (`src/99_cli.u`) | Parses settings, directly loads/evaluates packages, starts pools, renders progress, materializes outputs/logs and performs the definition/source final check. It has no common resident/non-resident driver, service protocol, session registry, lifecycle commands, per-session transport cancellation, or `--no-resident` route. Queries do not pass through the same finalizer |
 | Frontend (`src/85_frontend.u`, `src/46_buildrun.u`) | Has persistent compile/discovery/instantiation caches and direct `cantor.internal.build.holds` checks, but values/read sets are returned to a short-lived CLI. The current compile key substitutes BUILD content and library fingerprint for the normative definition-closure identity, which a retained implementation must close rather than relabel. There is no retained entry index/pinning/eviction or loaded `RuntimeImageKey`; current package-level values must not be represented as finer target or graph reuse |
 | Source snapshot (`src/80_engine.u`, source-snapshot design) | Action sources and definitions have separate final checks; Build read-set checks are not all journaled. The current limitation for mid-build `readFile` edits, graph/path probes, Provider/discovery dependencies, cached reads and query finalization requires the unified observation layer; merely porting current digest pairs is insufficient |
 | Graph and canonical paths | Validation constructs per-build graph/package indices and directly probes repository paths. The data needed to admit cross-session validation is not a complete standalone identity/observation record, which is why graph reuse is excluded rather than approximated |

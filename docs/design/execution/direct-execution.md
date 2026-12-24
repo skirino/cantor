@@ -16,8 +16,7 @@ core concept.
 
 **Status:** implemented. The result-mode changes are in the CLI; the helpers are `src/90_python.u`
 (`cantor.python.environment`, `cantor.python.application`, `cantor.directExecution.problem` and `.decoder`), with the
-acceptance scenarios in `tools/test/python_app_test.sh`. Neither adds nor plans a generic `run` command. The implementation follow-ups are
-[Implementation ownership and deferred boundaries](#implementation-ownership-and-deferred-boundaries).
+acceptance scenarios in `tools/test/python_app_test.sh`. There is no generic `run` command.
 
 ## Decisions and scope
 
@@ -394,8 +393,7 @@ limitations visible rather than allowing a silent fallback to build locations.
 
 ## Relocation and failure test matrix
 
-These scenarios are acceptance tests for the rule-library and result-reporting implementations, not tests run for
-this documentation-only design task.
+These are the acceptance scenarios for the rule-library and result-reporting implementations.
 
 | Scenario | Procedure | Required observation |
 | --- | --- | --- |
@@ -419,21 +417,7 @@ this documentation-only design task.
 | Entry-point mode regression | Remove the launcher's executable output mode during a deliberately broken packaging test. | The packaging Action's explicit executable-mode check fails and no successful application result is produced; a compliant build always emits an executable launcher. |
 | Hermetic test versus user invocation | Run the app through a declared test Action with fixed test inputs, then as a copied user process with different context and repeated inputs. | Test has ordinary Action cache behavior; user runs are not test runs or cache entries and retain their own argv/env/cwd/network results. |
 
-## Implementation ownership and deferred boundaries
-
-The design is split into ordinary output/result work and ordinary rule-library work:
-
-- **cantor-r92e — output reporting and digest-only retrieval.** Implement the report forms, digest-only behavior,
-  executable/tree materialization checks, and local/cache/remote UX tests. This changes CLI/result/materialization
-  handling only; it reuses current `TargetSpec.defaultOutputs`, `OutputDecl.form`, resolved `Digest`s, and canonical
-  destination mapping.
-- **cantor-d0lq — Python direct-execution helpers.** Implement `DirectExecutionInfo`/`PythonApplicationInfo`, the
-  environment/resource packaging helper, relocatable launcher and isolated generated bootstrap, adapter Provider
-  validation as needed, and the matrix above. These are typed rule/adapter functions producing existing target and
-  Action values.
-
-Both issues depend on `cantor-a6e4`; neither is implemented by this design change. No issue for a generic `run`
-command is created or implied.
+## Deferred boundaries
 
 No additional core `Target`, `TargetSpec`, `ActionSpec`, common Provider-erasure, Action key, or scheduling field is
 required. If future UX requires enumerating *only applications* before evaluating their rule-specific Providers, that

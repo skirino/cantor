@@ -27,7 +27,7 @@ The v2 reader verifies the requested outer digest, magic and expected tag, canon
 
 ## Trust
 
-`Code.cache_` installs whatever it is given under a link. The outer and inner digests detect modification of an existing object reference, but `definitionRef` does not prove that arbitrary serialized code implements a particular link. Write access to the store must therefore be authorised (cantor-06y, with the broker). Function Action code runs only in the two isolated children required by the Action semantics; publication or digest validation never makes repository code trusted for in-worker execution.
+`Code.cache_` installs whatever it is given under a link. The outer and inner digests detect modification of an existing object reference, but `definitionRef` does not prove that arbitrary serialized code implements a particular link. Write access to the store must therefore be authorised; how is an open question of the spec. Function Action code runs only in the two isolated children required by the Action semantics; publication or digest validation never makes repository code trusted for in-worker execution.
 
 ## Resident worker caches
 
@@ -41,5 +41,5 @@ stalled incumbent's workers are neither adopted nor duplicated.
 
 ## Not done
 
-- No garbage collection of the store ([retention and GC](../../spec/storage/retention-and-gc.md), cantor-g7u).
+- No garbage collection of the store: its roots are not defined ([retention and GC](../../spec/storage/retention-and-gc.md)).
 - Large packs are held in memory like the existing whole-object transport. The measured small Function Action closures are appropriate for this form; chunking would be a separate large-closure design.

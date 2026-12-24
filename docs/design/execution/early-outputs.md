@@ -99,9 +99,8 @@ execution    : shared early-event stream and final ActionResult
 3. A dependent resolves and is submitted only after all inputs are ready and no failure prevents new
    admission. The early event neither resolves non-early outputs nor releases a worker slot.
 4. `extraDeps`, test dependencies, and other explicit non-Artifact dependencies remain final
-   completion barriers. `TargetSpec.deps` currently flattens these with input-derived dependencies;
-   production needs dependency-kind metadata rather than inferring the distinction from the union.
-5. Same-key in-build dedup shares the complete `execution`, including its output cells and early
+   completion barriers. A `TargetSpec` keeps them apart from input-derived dependencies.
+5. Same-key, same-timeout in-build dedup shares the complete `execution`, including its output cells and early
    events—not just a final-result promise. Cross-client execution remains independent, as it is now.
 6. Even after its Action succeeds, a dependent target's final success waits for final success of the
    upstream targets whose early readiness it used. A late upstream failure prevents successful target
@@ -199,24 +198,12 @@ read-only staging and credentials, memory/deadline controls, process-group clean
 ArtifactTree final-result handling unchanged. Any later Function early publication must preserve
 those boundaries rather than exposing the worker or broker control channel to evaluated function code.
 
-## Verification and sequencing
+## Verification
 
-The standalone rustc spike demonstrates the essential real-tool property: a dependent compiles its
-metadata from an immutable early `.rmeta` while the logical producer remains incomplete, and final
-publication digest/no-mutation checks pass. Its stable-file polling and manual scheduling are not a
-production protocol and prove no end-to-end speedup.
+The [rustc spike](../../development/spikes/early-action-outputs.md) demonstrates the essential real-tool property: a dependent compiles its metadata from an immutable early `.rmeta` while the logical producer remains incomplete, and final digest and no-mutation checks pass. It proves no end-to-end speedup.
 
-Before implementation, settle the behavior above in the normative specs. Implementation should then
-add deterministic injected-runner tests before external worker transport:
+Tests cover:
 
-1. Block a producer after CAS publication and prove dependent start without a sleep-based ordering
-   assertion; assert no producer cache entry, progress, materialization, or dynamic expansion yet.
-2. Check final digest reconciliation, non-early output collection, per-input readiness, extra-dep/test
-   final barriers, shared-event same-key dedup, and ordinary cache hits.
-3. Exercise the failure matrix above, including worker loss immediately before and after visibility,
-   cancellation/upload races, remote retrieval, retention, and one-worker fallback.
-4. Add regular-file worker/helper and Unison broker integration, then rustc `.rmeta` overlap and
-   critical-path measurements. Preserve current workers/backends when early publication is unused.
-
-Do not claim distributed durability until remote visibility, GC retention, lease/hibernation behavior,
-and workerd compatibility or explicit fallback are implemented and tested.
+- a producer blocked after CAS publication, so that a dependent starts early without sleep-based ordering, with no producer cache entry, progress, materialization, or dynamic expansion yet;
+- final digest reconciliation, non-early output collection, per-input readiness, final barriers of extra dependencies and tests, shared early events under same-key dedup, and ordinary cache hits;
+- the failure matrix above, including worker loss immediately before and after visibility.

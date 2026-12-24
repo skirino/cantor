@@ -67,6 +67,6 @@ cantor.Target.erase  : Target p -> TargetSpec          -- what `targets` returns
 - Provider types shared through a rule library (types defined in a library installed with `[libs]`) are one definition for every package (one codebase); types of the repository are shared through EXPORTS.u. Look-alike types of independent libraries (the hash-identity question in the [spec](../../spec/model/provider-and-action.md#open-questions)) have not been tried.
 - A list of targets with different `P` is not typed; `targets` erases first.
 
-## Test information (undecided)
+## Test information
 
-The shape of the type for test information corresponding to [test declaration](../../spec/execution/build-results.md#test-declaration) is undecided. It has the command / arguments, inputs (data, runtime dependencies), environment variables, and timeout. The handling of environment variables and result files equivalent to `TEST_TMPDIR` and `XML_OUTPUT_FILE` that Bazel passes is also decided here.
+`TestInfo` wraps the `ActionSpec` of the test (command, inputs, environment, timeout) for [test declaration](../../spec/execution/build-results.md#test-declaration). Equivalents of `TEST_TMPDIR` and `XML_OUTPUT_FILE`, and the handling of result files, are undecided.
