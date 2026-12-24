@@ -1,4 +1,4 @@
 [frontend] cached   m/BUILD.u
 [ran]     //m:t
 built //m:t
-  $WORK/cantor-out/m/t/out.txt
+  file out.txt -> $WORK/cantor-out/m/t/out.txt

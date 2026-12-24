@@ -2,4 +2,4 @@
 [ran]     //p:gen
 [cached]  //p:part
 built //p:part
-  $WORK/cantor-out/p/part/got.txt
+  file got.txt -> $WORK/cantor-out/p/part/got.txt

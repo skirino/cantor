@@ -5,10 +5,10 @@
 [ran]     //t:lib
 [ran]     //t:pass
 built //t/sub:data
-  $WORK/cantor-out/t/sub/data/data.txt
+  file data.txt -> $WORK/cantor-out/t/sub/data/data.txt
 built //t/sub:ok
-  $WORK/cantor-out/t/sub/ok/prog.sh
+  file prog.sh -> $WORK/cantor-out/t/sub/ok/prog.sh
 built //t:lib
-  $WORK/cantor-out/t/lib/lib.txt
+  file lib.txt -> $WORK/cantor-out/t/lib/lib.txt
 built //t:pass
-  $WORK/cantor-out/t/pass/prog.sh
+  file prog.sh -> $WORK/cantor-out/t/pass/prog.sh

@@ -6,7 +6,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 
 | Area | Content | Main implementation |
 | --- | --- | --- |
-| build / test / query | `cantor build|test|query`. Multiple targets, `-k`, `--cache=rw|ro|off`, `--show-output`, `--platform`, `--env`, `-j` | `src/99_cli.u` |
+| build / test / query | `cantor build|test|query`. Multiple targets, `-k`, `--cache=rw|ro|off`, `--show-output`, `--digest-only`, `--platform`, `--env`, `-j` | `src/99_cli.u` |
 | `BUILD.u` | Builds `TargetSpec` directly. `targets : Configuration -> [TargetSpec]`. UCM compiles it and it is loaded as a bundle (`Code.cache_`). The bundle is cached | `src/85_frontend.u` |
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `src/45_settings.u`, `src/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `src/80_engine.u` |

@@ -2,6 +2,6 @@
 [ran]     //t:make
 [ran]     //t:consume
 built //t:consume
-  $WORK/cantor-out/t/consume/out.txt
+  file out.txt -> $WORK/cantor-out/t/consume/out.txt
 built //t:make
-  $WORK/cantor-out/t/make/lib
+  tree lib -> $WORK/cantor-out/t/make/lib/

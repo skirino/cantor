@@ -1,4 +1,4 @@
 [frontend] compiled f/BUILD.u
 [ran]     //f:upper
 built //f:upper
-  $WORK/cantor-out/f/upper/out
+  file out -> $WORK/cantor-out/f/upper/out

@@ -82,6 +82,7 @@ Dynamic expansion does not exist yet, so the display for the case where a query 
 - `--platform <platform>`: The target platform (`macos-arm64`, `linux-x86_64`). The default is the `platform` in the settings file, or, if absent, this machine's platform. An unsupported platform, or a platform for which there is no worker (currently, any platform other than this machine's), is a user error.
 - `--env NAME=VALUE`: Specifies a configuration setting (`[env]`) per run.
 - `--show-output`: Prints the stdout and stderr of the Actions of the built targets to standard error (the same on a cache hit). By default, the output of successful Actions is not shown.
+- `--digest-only` (`build` only): Reports the digest of each default output without retrieving it; nothing under `cantor-out` is written ([direct execution](direct-execution.md#digest-only-reporting)).
 
 ## Settings files and the repository root
 

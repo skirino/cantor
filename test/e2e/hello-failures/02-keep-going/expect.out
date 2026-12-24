@@ -4,6 +4,6 @@
 [ran]     //f:indep
 [ran]     //f:ok
 built //f:indep
-  $WORK/cantor-out/f/indep/indep.txt
+  file indep.txt -> $WORK/cantor-out/f/indep/indep.txt
 built //f:ok
-  $WORK/cantor-out/f/ok/ok.txt
+  file ok.txt -> $WORK/cantor-out/f/ok/ok.txt

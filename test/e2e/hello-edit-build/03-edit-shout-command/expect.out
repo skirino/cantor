@@ -2,4 +2,4 @@
 [cached]  //hello:greeting
 [ran]     //hello:shout
 built //hello:shout
-  $WORK/cantor-out/hello/shout/shout.txt
+  file shout.txt -> $WORK/cantor-out/hello/shout/shout.txt

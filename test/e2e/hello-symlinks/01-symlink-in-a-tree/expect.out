@@ -2,4 +2,4 @@
 [ran]     //s:dir
 [ran]     //s:read
 built //s:read
-  $WORK/cantor-out/s/read/got.txt
+  file got.txt -> $WORK/cantor-out/s/read/got.txt

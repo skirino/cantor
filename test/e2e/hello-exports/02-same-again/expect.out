@@ -3,4 +3,4 @@
 [cached]  //lib:greeter
 [cached]  //app:shout
 built //app:shout
-  $WORK/cantor-out/app/shout/out.txt
+  file out.txt -> $WORK/cantor-out/app/shout/out.txt

@@ -3,4 +3,4 @@
 [skipped] //f:dep
 [cached]  //f:indep
 built //f:indep
-  $WORK/cantor-out/f/indep/indep.txt
+  file indep.txt -> $WORK/cantor-out/f/indep/indep.txt

@@ -5,7 +5,8 @@ use cantor engine
 --   cantor build [options] <//package:name>...
 --   cantor test  [options] <//package:name>...   (targets with test info)
 -- Options: -k|--keep-going, --cache=rw|ro|off (Action Cache: read-write (default), read-only, off),
---   --show-output (print the stdout/stderr of the actions of built targets)
+--   --show-output (print the stdout/stderr of the actions of built targets),
+--   --digest-only (build: report the default outputs' digests; nothing is written to cantor-out)
 --   cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
 --   cantor version
 -- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default: per repository in the user's cache),
@@ -86,10 +87,10 @@ cantor.cli.notice line = match catch do Handle.putText Handle.stdErr (line ++ "\
   _ -> ()
 
 cantor.cli.usage : Text
-cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, labels : [Text] }
+type cantor.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, labels : [Text] }
 
 cantor.cli.parseOptions : [Text] ->{Exception} cantor.cli.Options
 cantor.cli.parseOptions args =
@@ -112,6 +113,7 @@ cantor.cli.parseOptions args =
       _ ->
         if a == "-k" || a == "--keep-going" then (cantor.cli.Options.keepGoing.set true acc, None)
         else if a == "--show-output" then (cantor.cli.Options.showOutput.set true acc, None)
+        else if a == "--digest-only" then (cantor.cli.Options.digestOnly.set true acc, None)
         else if a == "--platform" then (acc, Some "platform")
         else if a == "--env" then (acc, Some "env")
         else if a == "--broker" then (acc, Some "broker")
@@ -123,7 +125,7 @@ cantor.cli.parseOptions args =
         else if Text.startsWith "--cache=" a then cantor.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
         else if Text.startsWith "-" a then cantor.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.cli.usage)
         else (cantor.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false None Map.empty None None None [], None) args
+  (opts, pending) = List.foldLeft step (cantor.cli.Options.Options false None false false None Map.empty None None None [], None) args
   match pending with
     Some name -> cantor.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -375,6 +377,29 @@ cantor.cli.writeLog path log =
 cantor.cli.build : [Text] ->{IO, Exception} Nat
 cantor.cli.build args = cantor.cli.withSession args cantor.cli.runBuild
 
+cantor.cli.formName : cantor.ArtifactForm -> Text
+cantor.cli.formName form = if cantor.ArtifactForm.isTree form then "tree" else "file"
+
+cantor.cli.outputLine : Text -> cantor.ArtifactForm -> Text -> Text
+cantor.cli.outputLine path form dest =
+  slash = if cantor.ArtifactForm.isTree form then "/" else ""
+  "  " ++ cantor.cli.formName form ++ " " ++ path ++ " -> " ++ dest ++ slash
+
+-- --digest-only: no output is fetched or written, and nothing in cantor-out is touched.
+cantor.cli.reportDigests : Map Text cantor.TargetSpec -> engine.Report -> [cantor.Label] ->{IO, Exception} ()
+cantor.cli.reportDigests targets report built =
+  List.foreach (l -> match Map.get (cantor.label.text l) targets with
+    Some t ->
+      printLine ("built " ++ cantor.label.text l ++ " (digest only; outputs not materialized)")
+      List.foreach (cases (path, artifact) ->
+        printLine ("  " ++ cantor.cli.formName (cantor.ResolvedArtifact.form artifact) ++ " " ++ path ++ " sha256:"
+          ++ cantor.Digest.toHex (cantor.ResolvedArtifact.digest artifact))) (engine.defaultArtifacts t report)
+    None -> ()) built
+  if List.isEmpty built then ()
+  else
+    printLine ("Outputs were not written: files already in cantor-out may be stale, and there is nothing to run from this result. Run cantor build "
+      ++ Text.join " " (List.map cantor.label.text built) ++ " to retrieve the default outputs.")
+
 cantor.cli.runBuild : cantor.cli.Session ->{IO, Exception} Nat
 cantor.cli.runBuild session =
   (report, targets) = cantor.cli.buildAll session
@@ -390,21 +415,24 @@ cantor.cli.runBuild session =
   logOf l = match Map.get (cantor.label.text l) results with
     Some r -> engine.resultLog store r
     None -> ""
-  -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
-  prepare l = match Map.get (cantor.label.text l) targets with
-    Some t ->
-      outputs = engine.materialize config t report
-      match engine.statusOf statuses l with
-        Some engine.Status.Aliased -> ()
-        _ -> cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
-      Some (l, outputs)
-    None -> None
-  prepared = cantor.par.map prepare (List.filter isBuilt (cantor.cli.Session.labels session))
-  List.foreach (cases
-    Some (l, outputs) ->
-      printLine ("built " ++ cantor.label.text l)
-      List.foreach (o -> printLine ("  " ++ o)) outputs
-    None -> ()) prepared
+  built = List.filter isBuilt (cantor.cli.Session.labels session)
+  if cantor.cli.Options.digestOnly (cantor.cli.Session.options session) then
+    cantor.cli.reportDigests targets report built
+  else
+    -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
+    retrieve l = match Map.get (cantor.label.text l) targets with
+      Some t ->
+        outputs = engine.materialize config t report
+        match engine.statusOf statuses l with
+          Some engine.Status.Aliased -> ()
+          _ -> cantor.cli.writeLog (cantor.cli.outDir config l ++ "/action.log") (logOf l)
+        Some (l, outputs)
+      None -> None
+    List.foreach (cases
+      Some (l, outputs) ->
+        printLine ("built " ++ cantor.label.text l)
+        List.foreach (cases (path, form, dest) -> printLine (cantor.cli.outputLine path form dest)) outputs
+      None -> ()) (cantor.par.map retrieve built)
   if cantor.cli.Session.showOutput session then
     showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.label.text l ++ " ---\n" ++ logOf l)
     List.foreach showOut (List.filter isBuilt (List.map cantor.target.label (Map.values targets)))
@@ -428,6 +456,7 @@ cantor.cli.runTest session =
   config = cantor.cli.Session.config session
   store = cantor.cli.Session.store session
   staticTargets = cantor.cli.Session.targets session
+  if cantor.cli.Options.digestOnly (cantor.cli.Session.options session) then cantor.failUser "--digest-only applies to build only" else ()
   matchedKeys = List.map cantor.label.text (cantor.cli.Session.matched session)
   -- a pattern selects the tests among the targets it matches; an explicit label must be a test
   keep l = not (List.contains (cantor.label.text l) matchedKeys) || (match Map.get (cantor.label.text l) staticTargets with

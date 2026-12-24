@@ -1,0 +1,10 @@
+[frontend] compiled o/BUILD.u
+[ran]     //o:lib
+[ran]     //o:app
+[ran]     //o:data
+built //o:app (digest only; outputs not materialized)
+  file app sha256:299001868fb8c02fd431c336c6d058f5558c5dff5b5af5e6fe04b870a6a9cbba01
+  tree app.runtime sha256:b917b9514679e85fbfd58977f82b8579660846605a9cd381d290d13ea6f7159502
+built //o:data (digest only; outputs not materialized)
+  file data.txt sha256:6667b2d1aab6a00caa5aee5af8ad9f1465e567abf1c209d15727d57b3e8f6e5f
+Outputs were not written: files already in cantor-out may be stale, and there is nothing to run from this result. Run cantor build //o:app //o:data to retrieve the default outputs.

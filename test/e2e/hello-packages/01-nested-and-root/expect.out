@@ -5,4 +5,4 @@
 [ran]     //a/b/c:deep
 [ran]     //tools:both
 built //tools:both
-  $WORK/cantor-out/tools/both/both.txt
+  file both.txt -> $WORK/cantor-out/tools/both/both.txt

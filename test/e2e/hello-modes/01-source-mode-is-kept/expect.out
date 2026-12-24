@@ -2,4 +2,4 @@
 [ran]     //m:copy
 [ran]     //m:run
 built //m:run
-  $WORK/cantor-out/m/run/out.txt
+  file out.txt -> $WORK/cantor-out/m/run/out.txt

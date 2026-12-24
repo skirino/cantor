@@ -1,0 +1,1 @@
+build --digest-only //o:app //o:data

@@ -2,4 +2,4 @@
 [ran]     //p:gen
 [ran]     //p:names
 built //p:names
-  $WORK/cantor-out/p/names/names.txt
+  file names.txt -> $WORK/cantor-out/p/names/names.txt

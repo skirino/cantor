@@ -42,6 +42,20 @@ CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/b.out
 grep -q "\[cached\]  //hello:greeting" "$work/b.out" || { echo "FAIL: the second build did not hit the cache"; cat "$work/b.out"; exit 1; }
 grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: output not restored from the bucket"; cat "$work/b.out"; exit 1; }
 
+# tree and executable outputs restored from the bucket, and --digest-only on a store that has nothing
+mkdir "$work/outputs"
+cp -R "$ROOT/test/e2e/hello-outputs/01-digest-only/tree/." "$work/outputs/"
+(
+  cd "$work/outputs"
+  CANTOR_STORE="$work/store-o1" "$DEV/bin/cantor" build //o:app >o1.out 2>&1 || { echo "FAIL: build of the outputs"; cat o1.out; exit 1; }
+  rm -rf cantor-out
+  CANTOR_STORE="$work/store-o2" "$DEV/bin/cantor" build --digest-only //o:app >o2.out 2>&1 || { echo "FAIL: remote digest-only"; cat o2.out; exit 1; }
+  grep -q "^  tree app.runtime sha256:" o2.out && [ ! -e cantor-out ] || { echo "FAIL: digest-only report"; cat o2.out; exit 1; }
+  CANTOR_STORE="$work/store-o3" "$DEV/bin/cantor" build //o:app >o3.out 2>&1 || { echo "FAIL: restoring build"; cat o3.out; exit 1; }
+  grep -q "\[cached\]  //o:app" o3.out && [ -x cantor-out/o/app/app ] && grep -q from-lib cantor-out/o/app/app.runtime/env/data.txt \
+    || { echo "FAIL: outputs not restored from the bucket"; cat o3.out; exit 1; }
+) || exit 1
+
 # Early publication uses the same synchronous shared-store visibility contract. The proof target checks that
 # the dependent consumed the uploaded snapshot while its producer was still running.
 mkdir "$work/early"

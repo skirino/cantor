@@ -750,36 +750,44 @@ cantor.engine.build config run targets keepGoing progress roots =
   runFinal action _publish = run action
   cantor.engine.buildWithEarly config runFinal targets keepGoing progress roots
 
--- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/.
+-- A built target's default outputs, in declaration order. Nothing is fetched.
+cantor.engine.defaultArtifacts : cantor.TargetSpec -> cantor.engine.Report ->{Exception} [(Text, cantor.ResolvedArtifact)]
+cantor.engine.defaultArtifacts target = cases cantor.engine.Report.Report _ allOutputs _ ->
+  outputs = match Map.get (cantor.label.text (cantor.target.label target)) allOutputs with
+    Some m -> Map.toList m
+    None -> []
+  List.map
+    (path -> match List.find (cases (p, _) -> p == path) outputs with
+      None -> cantor.fail ("default output was not produced: " ++ path)
+      Some (_, artifact) -> (path, artifact))
+    (cantor.target.defaultOutputs target)
+
+-- Materializes a built target's default outputs under <repo>/cantor-out/<package>/<name>/, and returns
+-- (package-relative path, form, absolute destination) of each.
 cantor.engine.materialize :
-  cantor.engine.Config -> cantor.TargetSpec -> cantor.engine.Report ->{IO, Exception} [Text]
-cantor.engine.materialize config target = cases cantor.engine.Report.Report _ allOutputs _ ->
+  cantor.engine.Config -> cantor.TargetSpec -> cantor.engine.Report ->{IO, Exception} [(Text, cantor.ArtifactForm, Text)]
+cantor.engine.materialize config target report =
   store = cantor.engine.Config.store config
   repo = cantor.engine.Config.repo config
   label = cantor.target.label target
-  outputs = match Map.get (cantor.label.text label) allOutputs with
-    Some m -> Map.toList m
-    None -> []
   dir = repo ++ "/cantor-out/" ++ cantor.package.path (cantor.label.package label) (cantor.label.name label)
   List.map
-    (path ->
-      match List.find (cases (p, _) -> p == path) outputs with
-        None -> cantor.fail ("default output was not produced: " ++ path)
-        Some (_, artifact) ->
-          d = cantor.ResolvedArtifact.digest artifact
-          dest = dir ++ "/" ++ path
-          cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
-          if cantor.ArtifactForm.isTree (cantor.ResolvedArtifact.form artifact) then
-            cantor.worker.rmrf dest
-            cantor.tree.get store d dest
-          else
-            bytes = match cantor.cas.get store d with
-              Some b -> b
-              None -> cantor.fail ("output is not in the store: " ++ path)
-            FilePath.writeFile (FilePath dest) bytes
-            if Digest.isExecutable d then cantor.fs.setExecutable dest else ()
-          dest)
-    (cantor.target.defaultOutputs target)
+    (cases (path, artifact) ->
+      d = cantor.ResolvedArtifact.digest artifact
+      form = cantor.ResolvedArtifact.form artifact
+      dest = dir ++ "/" ++ path
+      cantor.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
+      if cantor.ArtifactForm.isTree form then
+        cantor.worker.rmrf dest
+        cantor.tree.get store d dest
+      else
+        bytes = match cantor.cas.get store d with
+          Some b -> b
+          None -> cantor.fail ("output is not in the store: " ++ path)
+        FilePath.writeFile (FilePath dest) bytes
+        if Digest.isExecutable d then cantor.fs.setExecutable dest else ()
+      (path, form, dest))
+    (cantor.engine.defaultArtifacts target report)
 
 
 -- ---------------------------------------------------------------------------------------------

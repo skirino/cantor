@@ -1,4 +1,4 @@
 [frontend] compiled c/BUILD.u
 [ran]     //c:greet
 built //c:greet
-  $WORK/cantor-out/c/greet/out.txt
+  file out.txt -> $WORK/cantor-out/c/greet/out.txt

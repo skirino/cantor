@@ -3,4 +3,4 @@
 [cached]  //ext:tool
 [cached]  //app:greeting
 built //app:greeting
-  $WORK/cantor-out/app/greeting/out.txt
+  file out.txt -> $WORK/cantor-out/app/greeting/out.txt

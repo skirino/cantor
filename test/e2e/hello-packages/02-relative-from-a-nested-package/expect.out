@@ -1,4 +1,4 @@
 [frontend] cached   a/b/c/BUILD.u
 [cached]  //a/b/c:deep
 built //a/b/c:deep
-  $WORK/cantor-out/a/b/c/deep/deep.txt
+  file deep.txt -> $WORK/cantor-out/a/b/c/deep/deep.txt

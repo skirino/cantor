@@ -2,4 +2,4 @@
 [cached]  //s:dir
 [cached]  //s:read
 built //s:read
-  $WORK/cantor-out/s/read/got.txt
+  file got.txt -> $WORK/cantor-out/s/read/got.txt

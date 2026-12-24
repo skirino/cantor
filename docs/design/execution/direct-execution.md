@@ -14,8 +14,8 @@ ordinary build reporting supports local invocation without conflating user proce
 uses the [external Python environment model](../../spec/artifacts/external-dependencies.md) without making Python a
 core concept.
 
-**Status: design only.** This document does not implement the helpers or result-mode changes below. It does not add
-or plan a generic `run` command. The implementation follow-ups are
+**Status:** the result-mode changes (output reporting and `--digest-only`) are implemented; the rule-library helpers
+below are design only. Neither adds nor plans a generic `run` command. The implementation follow-ups are
 [Implementation ownership and deferred boundaries](#implementation-ownership-and-deferred-boundaries).
 
 ## Decisions and scope
@@ -357,7 +357,7 @@ no longer involved in invocation.
 
 ### Digest-only reporting
 
-The planned build option is `cantor build --digest-only <target>...`. It resolves the same successful final outputs
+The build option is `cantor build --digest-only <target>...` (`test` rejects it). It resolves the same successful final outputs
 and content digests but skips default-output materialization and target-owned `action.log` writes. It reports logical
 package-relative paths, forms, and immutable digests rather than presenting a nonexistent local path:
 
@@ -368,8 +368,8 @@ built //app:hello (digest only; outputs not materialized)
 No local invocation is available from this result. Run cantor build //app:hello to retrieve all default outputs.
 ```
 
-The exact digest text uses Cantor's canonical display encoding; the placeholders above distinguish a launcher digest
-from the complete tree root digest. This mode does not fetch individual runtime members and does not execute anything
+The digest text is Cantor's canonical digest in hexadecimal: the SHA-256 of the content, followed by one byte that marks
+an executable file (`01`) or a tree root (`02`). This mode does not fetch individual runtime members and does not execute anything
 from a CAS path or worker staging directory.
 
 A digest-only invocation must not delete or update existing output destinations. Its footer therefore also means that

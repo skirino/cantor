@@ -1,0 +1,9 @@
+[frontend] cached   o/BUILD.u
+[cached]  //o:lib
+[cached]  //o:app
+[cached]  //o:data
+built //o:app
+  file app -> $WORK/cantor-out/o/app/app
+  tree app.runtime -> $WORK/cantor-out/o/app/app.runtime/
+built //o:data
+  file data.txt -> $WORK/cantor-out/o/data/data.txt

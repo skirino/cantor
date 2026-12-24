@@ -1,0 +1,4 @@
+[frontend] cached   o/BUILD.u
+[cached]  //o:data
+built //o:data
+  file data.txt -> $WORK/cantor-out/o/data/data.txt

@@ -21,6 +21,7 @@
 #   test/e2e/<case>/<NN-step>/expect.err-not optional: lines that must NOT appear in stderr
 #   test/e2e/<case>/<NN-step>/expect.absent   optional: paths or globs (one per line, relative to the work directory) that must not exist
 #   test/e2e/<case>/<NN-step>/expect.exit     optional: expected exit status (default 0)
+#   test/e2e/<case>/<NN-step>/expect.executable optional: paths (one per line, relative to the work directory) that must be executable
 #   test/e2e/<case>/<NN-step>/expect.files/   optional: files that must exist in the work directory with this content
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -116,6 +117,12 @@ run_step() {
     while IFS= read -r line; do
       if [ -n "$line" ] && grep -qF -- "$line" "$err"; then fail "$step: stderr unexpectedly has: $line"; fi
     done < "$sdir/expect.err-not"
+  fi
+
+  if [ -f "$sdir/expect.executable" ]; then
+    while IFS= read -r line; do
+      if [ -n "$line" ] && [ ! -x "$work/$line" ]; then fail "$step: $line must be executable"; fi
+    done < "$sdir/expect.executable"
   fi
 
   if [ -f "$sdir/expect.absent" ]; then

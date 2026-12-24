@@ -2,4 +2,4 @@
 [cached]  //p:gen
 [cached]  //p:names
 built //p:names
-  $WORK/cantor-out/p/names/names.txt
+  file names.txt -> $WORK/cantor-out/p/names/names.txt

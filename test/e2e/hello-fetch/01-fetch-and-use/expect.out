@@ -2,4 +2,4 @@
 [ran]     //f:blob
 [ran]     //f:size
 built //f:size
-  $WORK/cantor-out/f/size/size.txt
+  file size.txt -> $WORK/cantor-out/f/size/size.txt

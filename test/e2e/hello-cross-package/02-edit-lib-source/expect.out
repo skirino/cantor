@@ -3,4 +3,4 @@
 [ran]     //lib:data
 [ran]     //app:main
 built //app:main
-  $WORK/cantor-out/app/main/main.txt
+  file main.txt -> $WORK/cantor-out/app/main/main.txt

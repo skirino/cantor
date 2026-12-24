@@ -3,4 +3,4 @@
 [cached]  //hello:copy-c
 [ran]     //hello:combined
 built //hello:combined
-  $WORK/cantor-out/hello/combined/all.txt
+  file all.txt -> $WORK/cantor-out/hello/combined/all.txt

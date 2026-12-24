@@ -1,4 +1,4 @@
 [frontend] compiled o/BUILD.u
 [ran]     //o:noisy
 built //o:noisy
-  $WORK/cantor-out/o/noisy/out.txt
+  file out.txt -> $WORK/cantor-out/o/noisy/out.txt

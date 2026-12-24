@@ -1,4 +1,4 @@
 [frontend] compiled d/BUILD.u
 [ran]     //d:viaLink
 built //d:viaLink
-  $WORK/cantor-out/d/viaLink/viaLink-out.txt
+  file viaLink-out.txt -> $WORK/cantor-out/d/viaLink/viaLink-out.txt

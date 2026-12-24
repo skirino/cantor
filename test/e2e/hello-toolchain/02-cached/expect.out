@@ -2,4 +2,4 @@
 [cached]  //tc:jq
 [cached]  //tc:version
 built //tc:version
-  $WORK/cantor-out/tc/version/version.txt
+  file version.txt -> $WORK/cantor-out/tc/version/version.txt
