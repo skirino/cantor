@@ -38,7 +38,7 @@ With remote execution, outputs are in the CAS.
 
 - If the default outputs of all requested targets are available, the build succeeds.
 - If any Action fails, the build fails. The target / Action, exit status, and stdout / stderr of the failed Action are reported.
-- By default, starting new Actions is stopped when a failure is detected. How running Actions are handled (wait for completion or cancel) is left as an abnormal-case issue in [scheduling](scheduling.md).
+- By default, starting new Actions is stopped when a failure is detected. Actions that are already running are waited for until completion ([scheduling](scheduling.md#abnormal-cases)).
 - A **keep-going** mode may be provided that continues the parts without dependency relationships as far as possible and collects all failures. With keep-going, targets that depend on a failed Action cannot be built, and this is reported.
 
 ## Results before final Action success
