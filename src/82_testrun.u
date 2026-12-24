@@ -20,12 +20,13 @@ cantor.internal.engine.requireTests targets labels =
 
 cantor.internal.engine.runTest :
   cantor.internal.engine.Config -> (cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult)
+  -> (Text -> cantor.Digest ->{IO, Exception} ())
   -> Map Text (Map Text cantor.internal.ResolvedArtifact) -> cantor.Label -> cantor.ActionSpec
   ->{IO, Exception} (cantor.internal.engine.TestStatus, cantor.internal.ActionResult)
-cantor.internal.engine.runTest config run outputs declaringLabel spec =
+cantor.internal.engine.runTest config run recordSource outputs declaringLabel spec =
   publisher = cantor.internal.fn.Publisher.new (cantor.internal.engine.Config.store config)
   prepared = cantor.internal.fn.publishAction publisher spec
-  action = cantor.internal.engine.resolveFor config declaringLabel outputs prepared
+  action = cantor.internal.engine.resolveRecordingFor config recordSource outputs declaringLabel prepared
   key = cantor.internal.ActionKey.of action
   match cantor.internal.engine.cacheLookup config key with
     Some r ->
@@ -47,6 +48,16 @@ cantor.internal.engine.runTests :
   -> Map Text cantor.TargetSpec -> cantor.internal.engine.Report -> [cantor.Label]
   ->{IO, Exception} [(cantor.Label, cantor.internal.engine.TestStatus, Optional cantor.internal.ActionResult)]
 cantor.internal.engine.runTests config run targets report labels =
+  cantor.internal.engine.runTestsRecording (TVar.newIO []) config run targets report labels
+
+-- Like runTests, recording the source inputs (see buildRecording).
+cantor.internal.engine.runTestsRecording :
+  TVar [(Text, cantor.Digest)]
+  -> cantor.internal.engine.Config -> (cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult)
+  -> Map Text cantor.TargetSpec -> cantor.internal.engine.Report -> [cantor.Label]
+  ->{IO, Exception} [(cantor.Label, cantor.internal.engine.TestStatus, Optional cantor.internal.ActionResult)]
+cantor.internal.engine.runTestsRecording sourceReads config run targets report labels =
+  recordSource rel d = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, d))
   (statuses, outputs) = match report with
     cantor.internal.engine.Report.Report s o _ -> (s, o)
   runOne l =
@@ -61,7 +72,7 @@ cantor.internal.engine.runTests config run targets report labels =
       None -> None
     match (built, spec) with
       (true, Some s) ->
-        (status, result) = cantor.internal.engine.runTest config run outputs l s
+        (status, result) = cantor.internal.engine.runTest config run recordSource outputs l s
         (l, status, Some result)
       _ -> (l, cantor.internal.engine.TestStatus.TestNotRun, None)
   List.map runOne labels

@@ -728,3 +728,62 @@ cantor.tests.snapshot = do
     , cantor.test.check "BUILD.u reading a symlink to outside is an error" (Either.isLeft (readThrough "hello/outside-link.txt"))
     , cantor.test.check "BUILD.u reading a symlink inside is fine" (Either.isRight (readThrough "hello/inside-link.txt"))
     ]
+
+-- One build session: the source inputs of earlier builds are part of the snapshot of later ones, and what
+-- the plan was constructed from (read, listed or found missing) still holds at the end.
+cantor.tests.planReads : '{IO, Exception} [Result]
+cantor.tests.planReads = do
+  cantor.test.withStore cases store ->
+    repo = cantor.internal.Store.root store ++ "/repo"
+    cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = []\n"
+    cantor.test.writeText (repo ++ "/p/dir/a") "a\n"
+    cantor.test.writeText (repo ++ "/p/input.txt") "one\n"
+    config = engine.Config.default store repo
+    greeting = cantor.Label.Label "//hello:greeting"
+    targets = Map.fromList [("//hello:greeting", cantor.internal.fixture.copy "//hello:greeting" "p/input.txt" "greeting.txt" [] "v1")]
+    reads = TVar.newIO []
+    run action _ = cantor.internal.worker.execute store action
+    again _ = catch do engine.buildRecording reads config run targets false cantor.test.noProgress [greeting]
+    first = again()
+    cantor.test.writeText (repo ++ "/p/input.txt") "two\n"
+    second = again()
+
+    frontend = cantor.internal.frontend.Config.Config "ucm" "codebase" "lib" [] (TVar.newIO []) (TVar.newIO [])
+    _ = cantor.internal.frontend.sourceOf frontend repo "p"
+    looks _ =
+      _ = cantor.Build.listDir "p/dir"
+      _ = cantor.Build.readFile "p/config"
+      ()
+    (_, evaluated) = cantor.internal.build.eval repo (_ _ _ -> None) looks ()
+    observed = TVar.readIO (cantor.internal.frontend.Config.observed frontend) ++ evaluated
+    pattern = Optional.toList (cantor.internal.pattern.parse "//...")
+    patterns = List.map (p -> (p, cantor.internal.pattern.packages (cantor.internal.repo.packages repo) p)) pattern
+    edited _ = cantor.internal.cli.editedPlanSource repo observed patterns
+    is expected = cases
+      Some found -> found === expected
+      None -> false
+    before = edited()
+    -- each change alone, undone afterwards
+    changed path =
+      cantor.test.writeText (repo ++ "/" ++ path) "new\n"
+      found = edited()
+      FilePath.removeFile (FilePath (repo ++ "/" ++ path))
+      found
+    exportsAdded = changed "p/EXPORTS.u"
+    entryAdded = changed "p/dir/b"
+    absentCreated = changed "p/config"
+    packageAdded = changed "q/BUILD.u"
+    cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = [ ]\n"
+    definitionEdited = edited()
+    [ cantor.test.check "a first build of a session passes" (Either.isRight first)
+    , cantor.test.check "a source edited between two builds of a session fails the second"
+        (match second with
+          Left f -> Text.contains "source changed during the build: p/input.txt" (cantor.internal.failureText f)
+          Right _ -> false)
+    , cantor.test.check "what was read still holds without edits" (Optional.isNone before)
+    , cantor.test.check "an EXPORTS.u that appears is noticed" (is "p/EXPORTS.u" exportsAdded)
+    , cantor.test.check "an entry added to a listed directory is noticed" (is "p/dir" entryAdded)
+    , cantor.test.check "a path that was found missing and is created is noticed" (is "p/config" absentCreated)
+    , cantor.test.check "a package that appears under a pattern is noticed" (is "the set of packages" packageAdded)
+    , cantor.test.check "an edited build definition is noticed" (is "p/BUILD.u" definitionEdited)
+    ]

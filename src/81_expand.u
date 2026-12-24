@@ -43,9 +43,21 @@ cantor.internal.engine.expandWithEarly :
   -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
   ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
 cantor.internal.engine.expandWithEarly config run targets expansions progress =
+  cantor.internal.engine.expandRecording (TVar.newIO []) config run targets expansions progress
+
+-- Like expandWithEarly, recording the source inputs (see buildRecording).
+cantor.internal.engine.expandRecording :
+  TVar [(Text, cantor.Digest)]
+  -> cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [Text])
+cantor.internal.engine.expandRecording sourceReads config run targets expansions progress =
   store = cantor.internal.engine.Config.store config
   anchors = List.map cantor.Expansion.anchor expansions
-  report = cantor.internal.engine.buildWithEarly config run targets false progress anchors
+  report = cantor.internal.engine.buildRecording sourceReads config run targets false progress anchors
   (statuses, outputs) = match report with
     cantor.internal.engine.Report.Report s o _ -> (s, o)
   addAll acc expansion =
@@ -82,13 +94,27 @@ cantor.internal.engine.buildExpandingWithEarly :
   -> [cantor.Label]
   ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
 cantor.internal.engine.buildExpandingWithEarly config run targets expansions keepGoing progress roots =
+  cantor.internal.engine.buildExpandingRecording (TVar.newIO []) config run targets expansions keepGoing progress roots
+
+-- Like buildExpandingWithEarly, recording the source inputs (see buildRecording).
+cantor.internal.engine.buildExpandingRecording :
+  TVar [(Text, cantor.Digest)]
+  -> cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Expansion]
+  -> Boolean
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
+  ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
+cantor.internal.engine.buildExpandingRecording sourceReads config run targets expansions keepGoing progress roots =
   allDefined = List.all (l -> Map.contains (cantor.internal.label.text l) targets) roots
   if allDefined || List.isEmpty expansions then
-    (cantor.internal.engine.buildWithEarly config run targets keepGoing progress roots, targets)
+    (cantor.internal.engine.buildRecording sourceReads config run targets keepGoing progress roots, targets)
   else
-    (merged, reported) = cantor.internal.engine.expandWithEarly config run targets expansions progress
+    (merged, reported) = cantor.internal.engine.expandRecording sourceReads config run targets expansions progress
     quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
-    (cantor.internal.engine.buildWithEarly config run merged keepGoing quiet roots, merged)
+    (cantor.internal.engine.buildRecording sourceReads config run merged keepGoing quiet roots, merged)
 
 cantor.internal.engine.expand :
   cantor.internal.engine.Config

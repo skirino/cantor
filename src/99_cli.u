@@ -72,14 +72,6 @@ cantor.internal.cli.frontendLine = cases (package, s) -> match s with
   cantor.internal.frontend.Status.Discovered -> "[discover] ran      " ++ cantor.internal.discovery.declPath package
   cantor.internal.frontend.Status.DiscoveryCached -> "[discover] cached   " ++ cantor.internal.discovery.declPath package
 
--- The file of a package that a frontend status stands for (what the build is checked against).
-cantor.internal.cli.statusFile : (Text, cantor.internal.frontend.Status) -> Text
-cantor.internal.cli.statusFile = cases (package, s) -> match s with
-  cantor.internal.frontend.Status.Compiled -> cantor.internal.package.path package "BUILD.u"
-  cantor.internal.frontend.Status.FromCache -> cantor.internal.package.path package "BUILD.u"
-  cantor.internal.frontend.Status.Discovered -> cantor.internal.discovery.declPath package
-  cantor.internal.frontend.Status.DiscoveryCached -> cantor.internal.discovery.declPath package
-
 -- Why something waits (the broker's report, or the build tool's own limit): on standard error, so
 -- that the output of a build stays the same whether or not it had to wait.
 cantor.internal.cli.notice : Text ->{IO} ()
@@ -143,20 +135,29 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], definitions : [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat }
+type cantor.internal.cli.Session = { options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
 cantor.internal.cli.absoluteLabel package t = if Text.startsWith ":" t then "//" ++ package ++ t else t
 
-cantor.internal.cli.readSettings : Text ->{IO, Exception} cantor.internal.Settings
+cantor.internal.cli.readSettings : Text ->{IO, Exception} (cantor.internal.Settings, [cantor.internal.build.Read])
 cantor.internal.cli.readSettings root =
-  repoFile = root ++ "/cantor.toml"
-  userFile = root ++ "/cantor.user.toml"
-  repo = cantor.internal.settings.parse "cantor.toml" (FilePath.readFileUtf8 (FilePath repoFile))
-  user = if FilePath.exists (FilePath userFile) then cantor.internal.settings.parse "cantor.user.toml" (FilePath.readFileUtf8 (FilePath userFile)) else cantor.internal.Settings.empty
+  read name =
+    if FilePath.exists (FilePath (root ++ "/" ++ name)) then
+      text = FilePath.readFileUtf8 (FilePath (root ++ "/" ++ name))
+      (Some text, cantor.internal.build.Read.ReadFile name (Some (cantor.internal.Digest.ofBytes (Text.toUtf8 text))))
+    else (None, cantor.internal.build.Read.ReadFile name None)
+  (repoText, repoRead) = read "cantor.toml"
+  (userText, userRead) = read "cantor.user.toml"
+  repo = match repoText with
+    Some text -> cantor.internal.settings.parse "cantor.toml" text
+    None -> cantor.internal.failUser ("there is no cantor.toml in " ++ root)
+  user = match userText with
+    Some text -> cantor.internal.settings.parse "cantor.user.toml" text
+    None -> cantor.internal.Settings.empty
   cantor.internal.settings.checkPins repo user
-  cantor.internal.Settings.merge repo user
+  (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
 type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : engine.CacheMode, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat }
@@ -168,7 +169,7 @@ cantor.internal.cli.context opts =
     Some r -> r
     None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
   package = Text.drop 1 (Text.drop (Text.size repo) cwd)
-  settings = cantor.internal.cli.readSettings repo
+  (settings, settingsReads) = cantor.internal.cli.readSettings repo
   -- the repository may pin the cantor-build version it needs
   match cantor.internal.Settings.version settings with
     Some required | required != cantor.internal.version ->
@@ -190,7 +191,7 @@ cantor.internal.cli.context opts =
   mainRoot = cantor.internal.cli.storeRootOf repo
   cantor.internal.fs.mkdirp mainRoot
   libs = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.libs settings) (Map.toList (cantor.internal.cli.Options.experimentalLibs opts))
-  frontend = cantor.internal.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.internal.cli.env "CANTOR_UCM")) (cantor.internal.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.internal.cli.required "CANTOR_LIB_DIR") (Map.toList libs) (TVar.newIO [])
+  frontend = cantor.internal.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.internal.cli.env "CANTOR_UCM")) (cantor.internal.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.internal.cli.required "CANTOR_LIB_DIR") (Map.toList libs) (TVar.newIO []) (TVar.newIO settingsReads)
   if Map.toList (cantor.internal.cli.Options.experimentalLibs opts) === [] then ()
   else
     environment = Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint frontend))
@@ -233,8 +234,7 @@ cantor.internal.cli.prepare args =
     matched = List.flatMap matchOne patternPackages
     labels = List.distinct (explicit ++ matched)
     List.foreach (s -> printLine (cantor.internal.cli.frontendLine s)) frontendStatuses
-    buildFiles = List.map cantor.internal.cli.statusFile frontendStatuses
-    definitions = List.map (p -> (p, cantor.internal.Digest.ofFile (FilePath (repo ++ "/" ++ p)))) (buildFiles :+ "cantor.toml")
+    observed = cantor.internal.frontend.Config.observed (cantor.internal.cli.Context.frontend ctx)
     (storeRoot, cleanup) = match mode with
       engine.CacheMode.Off ->
         cantor.internal.fs.mkdirp (mainRoot ++ "/scratch")
@@ -243,32 +243,43 @@ cantor.internal.cli.prepare args =
       _ -> (mainRoot, "")
     store = cantor.internal.Store.open storeRoot
     config = engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
-    cantor.internal.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions definitions (cantor.internal.cli.Context.broker ctx) cleanup (cantor.internal.cli.Options.showOutput opts) (match cantor.internal.cli.Options.jobs opts with
+    cantor.internal.cli.Session.Session opts labels matched config store storeRoot workerExe targets expansions observed patternPackages (TVar.newIO []) (cantor.internal.cli.Context.broker ctx) cleanup (cantor.internal.cli.Options.showOutput opts) (match cantor.internal.cli.Options.jobs opts with
       Some n -> n
       None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx)
 
--- The first build definition (or settings file) whose content is not what the build started with.
-cantor.internal.cli.editedDefinition : Text -> [(Text, cantor.Digest)] ->{IO} Optional Text
-cantor.internal.cli.editedDefinition repo definitions =
-  differs = cases (p, d) ->
-    now = catch do cantor.internal.Digest.ofFile (FilePath (repo ++ "/" ++ p))
-    match now with
-      Right x -> cantor.internal.Digest.toHex x != cantor.internal.Digest.toHex d
-      Left _ -> true
-  match List.find differs definitions with
-    Some (p, _) -> Some p
+-- What of the source tree the plan was constructed from and is not so any more, if anything: the
+-- repository was edited during the build.
+cantor.internal.cli.editedPlanSource : Text -> [cantor.internal.build.Read] -> [(cantor.internal.Pattern, [Text])] ->{IO} Optional Text
+cantor.internal.cli.editedPlanSource repo observed patterns =
+  -- a Provider is derived from the reads of its discovery, which are observed themselves
+  providerOf _ _ _ = None
+  holds read = match catch do cantor.internal.build.holds repo providerOf [read] with
+    Right same -> same
+    Left _ -> false
+  changed = cases
+    cantor.internal.build.Read.ReadFile path _ -> Some path
+    cantor.internal.build.Read.ListDir path _ -> Some (if path == "" then "." else path)
+    cantor.internal.build.Read.ReadProvider _ _ _ _ -> None
+  stale read = match changed read with
+    Some path -> if holds read then None else Some path
     None -> None
+  samePackages = cases (pattern, matched) ->
+    match catch do cantor.internal.pattern.packages (cantor.internal.repo.packages repo) pattern with
+      Right now -> now === matched
+      Left _ -> false
+  match List.head (List.filterMap stale (List.distinct observed)) with
+    Some path -> Some path
+    None -> if List.all samePackages patterns then None else Some "the set of packages"
 
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.internal.cli.withSession : [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
 cantor.internal.cli.withSession args f =
   session = cantor.internal.cli.prepare args
   result = catch do f session
+  repo = engine.Config.repo (cantor.internal.cli.Session.config session)
+  edited = cantor.internal.cli.editedPlanSource repo (TVar.readIO (cantor.internal.cli.Session.observed session)) (cantor.internal.cli.Session.patterns session)
   cleanup = cantor.internal.cli.Session.cleanup session
   if cleanup != "" then cantor.internal.worker.rmrf cleanup else ()
-  repo = engine.Config.repo (cantor.internal.cli.Session.config session)
-  -- the build definitions and the settings are part of the snapshot of the build
-  edited = cantor.internal.cli.editedDefinition repo (cantor.internal.cli.Session.definitions session)
   match result with
     Left e -> Exception.raise e
     Right n -> match edited with
@@ -368,7 +379,7 @@ cantor.internal.cli.buildAll : cantor.internal.cli.Session ->{IO, Exception} (en
 cantor.internal.cli.buildAll session =
   progress l s = printLine (cantor.internal.cli.statusLine l s)
   keepGoing = cantor.internal.cli.Options.keepGoing (cantor.internal.cli.Session.options session)
-  build run = engine.buildExpandingWithEarly (cantor.internal.cli.Session.config session) run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress (cantor.internal.cli.Session.labels session)
+  build run = engine.buildExpandingRecording (cantor.internal.cli.Session.sourceReads session) (cantor.internal.cli.Session.config session) run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress (cantor.internal.cli.Session.labels session)
   cantor.internal.cli.withPool session build
 
 cantor.internal.cli.failuresOf : engine.Report -> [Text]
@@ -480,11 +491,15 @@ cantor.internal.cli.runTest session =
   -- fail before building anything when every label is already known and one is not a test
   if List.all (l -> Map.contains (cantor.internal.label.text l) staticTargets) labels then engine.requireTests staticTargets labels else ()
   buildAndTest run =
-    (report, targets) = engine.buildExpandingWithEarly config run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress labels
+    sourceReads = cantor.internal.cli.Session.sourceReads session
+    (report, targets) = engine.buildExpandingRecording sourceReads config run (cantor.internal.cli.Session.targets session) (cantor.internal.cli.Session.expansions session) keepGoing progress labels
     engine.requireTests targets labels
     ignoreEarly _ = ()
     runFinal action = run action ignoreEarly
-    tested = engine.runTests config runFinal targets report labels
+    tested = engine.runTestsRecording sourceReads config runFinal targets report labels
+    match engine.sourceChanged config (TVar.readIO sourceReads) with
+      Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
+      None -> ()
     (report, tested)
   (report, results) = cantor.internal.cli.withPool session buildAndTest
   buildFailures = cantor.internal.cli.failuresOf report

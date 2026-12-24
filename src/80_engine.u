@@ -373,6 +373,20 @@ cantor.internal.engine.buildWithEarly :
   -> [cantor.Label]
   ->{IO, Exception} cantor.internal.engine.Report
 cantor.internal.engine.buildWithEarly config run targets keepGoing progress roots =
+  cantor.internal.engine.buildRecording (TVar.newIO []) config run targets keepGoing progress roots
+
+-- Like buildWithEarly, adding the source inputs to `sourceReads`. Builds (and test runs) that share it
+-- are checked as one snapshot: a path that changed between two of them does not hold for both.
+cantor.internal.engine.buildRecording :
+  TVar [(Text, cantor.Digest)]
+  -> cantor.internal.engine.Config
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  -> Map Text cantor.TargetSpec
+  -> Boolean
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
+  -> [cantor.Label]
+  ->{IO, Exception} cantor.internal.engine.Report
+cantor.internal.engine.buildRecording sourceReads config run targets keepGoing progress roots =
   store = cantor.internal.engine.Config.store config
   rawOrder = cantor.internal.engine.closure targets roots
   scope = cantor.internal.query.validationScope targets rawOrder
@@ -421,7 +435,6 @@ cantor.internal.engine.buildWithEarly config run targets keepGoing progress root
     _ = catch do heartbeat()
     ()
   stopped = TVar.newIO false
-  sourceReads = TVar.newIO []
   recordSource rel d = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, d))
   running = TVar.newIO Map.empty
   printState = TVar.newIO (0, Map.empty)

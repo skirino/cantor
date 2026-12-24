@@ -304,9 +304,12 @@ cantor.internal.discovery.reads repo package tool = cases (files, directories, m
   List.map fileRead (List.distinct ([cantor.internal.discovery.declPath package] ++ files ++ missing)) ++ insideTool ++ List.map dirRead (List.distinct directories)
 
 -- Some (targets, providers, true if from the cache) when the package has a DISCOVER.json.
-cantor.internal.discovery.load : cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} Optional ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], Boolean)
-cantor.internal.discovery.load store repo package configuration =
-  if not (FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.discovery.declPath package))) then None
+-- `observe` is given what was read of the source tree, also for a result that is reused.
+cantor.internal.discovery.load : ([cantor.internal.build.Read] ->{IO} ()) -> cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} Optional ([cantor.TargetSpec], [(Text, (Text, Nat, Text))], Boolean)
+cantor.internal.discovery.load observe store repo package configuration =
+  if not (FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.discovery.declPath package))) then
+    observe [cantor.internal.build.Read.ReadFile (cantor.internal.discovery.declPath package) None]
+    None
   else
     decl = cantor.internal.discovery.parseDecl repo package
     command = match decl with cantor.internal.discovery.Decl.Decl c _ -> c
@@ -333,7 +336,9 @@ cantor.internal.discovery.load store repo package configuration =
         else
           (readsBytes, r1) = cantor.internal.codec.readBytes r0
           (valueBytes, _) = cantor.internal.codec.readBytes r1
-          if cantor.internal.build.holds repo (_ _ _ -> None) (cantor.internal.build.decodeReads readsBytes) then
+          reads = cantor.internal.build.decodeReads readsBytes
+          if cantor.internal.build.holds repo (_ _ _ -> None) reads then
+            observe reads
             match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] ([cantor.TargetSpec], [(Text, (Text, Nat, Text))])) with
               Right found -> Some found
               Left _ -> None
@@ -344,6 +349,7 @@ cantor.internal.discovery.load store repo package configuration =
         output = cantor.internal.discovery.run repo (cantor.internal.Store.root store) platform decl
         (targets, providers, reported) = cantor.internal.discovery.adapt package platform (cantor.internal.json.parse output)
         reads = cantor.internal.discovery.reads repo package tool reported
+        observe reads
         entry =
           cantor.internal.canon.text cantor.internal.discovery.cacheMagic Bytes.++ cantor.internal.canon.bytes (cantor.internal.build.encodeReads reads)
             Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value (targets, providers)))

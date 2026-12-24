@@ -87,25 +87,33 @@ cantor.internal.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text])
+unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text]) (TVar [cantor.internal.build.Read])
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
 -- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
--- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded)
+-- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded), and what was
+-- read of the source tree to construct the plan (the build checks at its end that all of it still holds)
 
 cantor.internal.frontend.Config.ucm : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.ucm = cases cantor.internal.frontend.Config.Config u _ _ _ _ -> u
+cantor.internal.frontend.Config.ucm = cases cantor.internal.frontend.Config.Config u _ _ _ _ _ -> u
 
 cantor.internal.frontend.Config.codebase : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.codebase = cases cantor.internal.frontend.Config.Config _ c _ _ _ -> c
+cantor.internal.frontend.Config.codebase = cases cantor.internal.frontend.Config.Config _ c _ _ _ _ -> c
 
 cantor.internal.frontend.Config.libDir : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.libDir = cases cantor.internal.frontend.Config.Config _ _ l _ _ -> l
+cantor.internal.frontend.Config.libDir = cases cantor.internal.frontend.Config.Config _ _ l _ _ _ -> l
 
 cantor.internal.frontend.Config.libs : cantor.internal.frontend.Config -> [(Text, Text)]
-cantor.internal.frontend.Config.libs = cases cantor.internal.frontend.Config.Config _ _ _ p _ -> p
+cantor.internal.frontend.Config.libs = cases cantor.internal.frontend.Config.Config _ _ _ p _ _ -> p
 
 cantor.internal.frontend.Config.discoveriesRun : cantor.internal.frontend.Config -> TVar [Text]
-cantor.internal.frontend.Config.discoveriesRun = cases cantor.internal.frontend.Config.Config _ _ _ _ r -> r
+cantor.internal.frontend.Config.discoveriesRun = cases cantor.internal.frontend.Config.Config _ _ _ _ r _ -> r
+
+cantor.internal.frontend.Config.observed : cantor.internal.frontend.Config -> TVar [cantor.internal.build.Read]
+cantor.internal.frontend.Config.observed = cases cantor.internal.frontend.Config.Config _ _ _ _ _ o -> o
+
+cantor.internal.frontend.observe : cantor.internal.frontend.Config -> [cantor.internal.build.Read] ->{IO} ()
+cantor.internal.frontend.observe config reads =
+  cantor.internal.tvar.modify (cantor.internal.frontend.Config.observed config) (xs -> xs ++ reads)
 
 -- ---------------------------------------------------------------------------------------------
 -- Pinned rule libraries (docs/design/build-sources/rule-libraries.md)
@@ -461,9 +469,14 @@ cantor.internal.frontend.assemble segs = match segs with
     (combined, ownText, "(the file that UCM compiled is assembled from:\n" ++ Text.join "\n" notes ++ ")")
 
 -- (the compiled file as bytes, the BUILD.u alone, the note)
-cantor.internal.frontend.sourceOf : Text -> Text ->{IO, Exception} (Bytes, Text, Text)
-cantor.internal.frontend.sourceOf repo package =
-  (combined, own, note) = cantor.internal.frontend.assemble (cantor.internal.frontend.segments repo package)
+cantor.internal.frontend.sourceOf : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} (Bytes, Text, Text)
+cantor.internal.frontend.sourceOf config repo package =
+  segs = cantor.internal.frontend.segments repo package
+  present = List.map (cases (path, text) -> cantor.internal.build.Read.ReadFile path (Some (cantor.internal.Digest.ofBytes (Text.toUtf8 text)))) segs
+  wanted = [cantor.internal.package.path package "BUILD.u", cantor.internal.frontend.exportsPath package]
+  absent = List.filter (path -> not (List.contains path (List.map at1 segs))) wanted
+  cantor.internal.frontend.observe config (present ++ List.map (path -> cantor.internal.build.Read.ReadFile path None) absent)
+  (combined, own, note) = cantor.internal.frontend.assemble segs
   -- `here` (cantor.dsl.here) is the package that is compiled; it is appended, so that the lines of the files
   -- and the compile errors keep their numbers
   hereDef = "\ncantor.dsl.here : cantor.dsl.Pkg\ncantor.dsl.here = cantor.dsl.package \"" ++ package ++ "\"\n"
@@ -580,7 +593,7 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
   providerOf : Text -> Text -> Nat ->{IO, Exception} Optional Text
   providerOf label ty version =
     target = cantor.internal.label.parse label
-    match cantor.internal.discovery.load store repo (cantor.internal.label.package target) configuration with
+    match cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo (cantor.internal.label.package target) configuration with
       Some (_, providers, fromCache) ->
         if not fromCache then cantor.internal.tvar.modify (cantor.internal.frontend.Config.discoveriesRun config) (xs -> xs :+ cantor.internal.label.package target) else ()
         match List.find (cases (k, _) -> k == label) providers with
@@ -599,7 +612,9 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
       else
         (readsBytes, r1) = cantor.internal.codec.readBytes r0
         (valueBytes, _) = cantor.internal.codec.readBytes r1
-        if cantor.internal.build.holds repo providerOf (cantor.internal.build.decodeReads readsBytes) then
+        reads = cantor.internal.build.decodeReads readsBytes
+        if cantor.internal.build.holds repo providerOf reads then
+          cantor.internal.frontend.observe config reads
           match (Value.load (reflection.Value.deserialize valueBytes) : Either [Link.Term] [cantor.TargetSpec]) with
             Right ts -> Some ts
             Left _ -> None
@@ -608,6 +623,7 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
     Right (Some ts) -> ts
     _ ->
       (ts, reads) = cantor.internal.build.eval repo providerOf f configuration
+      cantor.internal.frontend.observe config reads
       readsPart = cantor.internal.canon.bytes (cantor.internal.build.encodeReads reads)
       valuePart = cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
       entry = cantor.internal.canon.text cantor.internal.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
@@ -631,7 +647,7 @@ cantor.internal.frontend.precompile config store repo packages =
   missing package =
     buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
     if not (FilePath.exists (FilePath buildPath)) then None
-    else match catch do cantor.internal.frontend.sourceOf repo package with
+    else match catch do cantor.internal.frontend.sourceOf config repo package with
       Left _ -> None
       Right source ->
         (combined, _, _) = source
@@ -674,7 +690,7 @@ cantor.internal.frontend.loadPackageX config store repo package configuration =
   buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.internal.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
-    source = cantor.internal.frontend.sourceOf repo package
+    source = cantor.internal.frontend.sourceOf config repo package
     (combined, _, _) = source
     key = cantor.internal.frontend.cacheKey (cantor.internal.frontend.fingerprint config) combined
     cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex key
@@ -712,7 +728,7 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
       if List.contains package (List.map at1 statuses) then go rest targets expansions statuses seen here
       else
         hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
-        discovered = cantor.internal.discovery.load store repo package configuration
+        discovered = cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo package configuration
         (ts, exps, buildStatuses) =
           if hasBuild || Optional.isNone discovered then
             (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config store repo package configuration
