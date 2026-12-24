@@ -22,7 +22,7 @@ broker (any implementation) ──→ execution worker (Unison)
 
 The build tool / engine and the execution worker are implemented in Unison. The implementation language and execution platform of the broker are not requirements, and it may be implemented in anything as long as it does not depend on the payload. The serialized Unison payload is opaque to the broker, which does not interpret `Target<P>`, Providers, the Build DSL, or language metadata. The content of Action objects, Artifacts, stdout / stderr, and so on is placed in object storage, and huge payloads are not embedded inline in broker messages by base64 or the like.
 
-An Action object is data that contains no functions or code, and the worker interprets and runs it with its own code. What is distributed to and filled in on the worker is only the data type definitions needed for deserialization; language rules and terms are not distributed. Evaluation of language rules is done on the build tool side. Publishing and filling in type definitions are defined in [definition loading](definition-loading.md).
+An Action object is data that contains no functions or code, and the worker interprets and runs it with its own code. Apart from the code closure of a [Function Action](../execution/action-semantics.md#function-actions), what is distributed to and filled in on the worker is only the data type definitions needed for deserialization; language rules are not distributed. Evaluation of language rules is done on the build tool side. Publishing and filling in type definitions are defined in [definition loading](definition-loading.md).
 
 ## Common principles
 

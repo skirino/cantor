@@ -8,9 +8,9 @@ What the worker process itself runs is the worker's own code (the bootstrap and 
 
 ## Action objects are data only
 
-An Action object is data representing an [ActionSpec](../execution/action-semantics.md) and contains no functions or code. The information needed to run the Action is all present as data, and its interpretation and execution are handled by the code the worker already has.
+An Action object is data representing an [ActionSpec](../execution/action-semantics.md) and contains no functions or code. The information needed to run the Action is all present as data, and its interpretation and execution are handled by the code the worker already has, except for the function of a Function Action, which the Action object names by the digest of its code closure.
 
-Therefore, what the worker fills in is the type definitions needed for deserialization, not terms. Being able to fill in type definitions does not make it possible to run an Action with a new meaning that the worker cannot interpret. Such an Action requires updating the worker's implementation, and is distinguished by the Action protocol version and the executor / tool identity.
+Therefore, what the worker fills in to deserialize an Action object is type definitions, not terms. Being able to fill in type definitions does not make it possible to run an Action with a new meaning that the worker cannot interpret. Other than a new function, which is distributed as the code closure of a Function Action, such an Action requires updating the worker's implementation, and is distinguished by the Action protocol version and the executor / tool identity.
 
 ## Filling in type definitions
 
@@ -66,10 +66,11 @@ It must be confirmed that deserialization also works with the existing cache dro
 - The storage protocol and adapter needed for filling in are implemented. There is no existing feature that automatically connects to object storage just by calling `Value.load` and the like.
 - The range of dependencies that can be filled in by runtime version, serialize format, and hash is confirmed, and compatibility is handled in [runtime compatibility](runtime-compatibility.md).
 - The worker-local definition cache and the identity of the long-term Action Cache are not confused.
+- Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code.
 
 ## Unverified assumptions and open questions
 
-- Who may write to `unison-objects/`: the runtime installs whatever code it is given, so write access is a trust boundary.
+- How write access to `unison-objects/` is authorised. The runtime installs whatever code it is given.
 - Time and size of filling in for large closures.
 - Codec compatibility between a cached worker and an updated tool / runtime.
 - The number and time of definition transfers, improvement on cache hits, and differences between local / remote.

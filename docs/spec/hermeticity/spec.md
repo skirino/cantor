@@ -8,7 +8,7 @@ This area defines the conventions for controlling the execution environment and 
 
 What is to be prevented is **unintended side effects and undeclared inputs**. For example, an Action implicitly using host files, environment variables or the network that it has not declared, or worker-specific paths (temporary areas, cache locations) being visible to the Action. The build system does not prevent hostnames, time, etc. from leaking in; this is the responsibility of the rule author ([input isolation](input-isolation.md)).
 
-**Preventing the execution of malicious Actions is outside the scope of this area.** Preventing malicious rules, tools or Actions from getting into the build is the responsibility of other layers (code review, management of the sources of dependencies and toolchains, access control, etc.). The same position is taken as in general build systems such as Bazel.
+**Preventing the execution of malicious Actions, including the code of [Function Actions](../execution/action-semantics.md#function-actions), is outside the scope of this area.** Preventing malicious rules, tools or Actions from getting into the build is the responsibility of other layers (code review, management of the sources of dependencies and toolchains, access control, etc.). The same position is taken as in general build systems such as Bazel.
 
 For this reason, the strength required of the OS sandbox / container is not containment of malicious processes, but the ability to block or detect access to undeclared inputs. The concrete mechanism may be chosen per platform ([supported platforms](../execution/platform.md)).
 

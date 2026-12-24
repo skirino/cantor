@@ -36,7 +36,7 @@ For the concrete execution format and the way of connecting to the frontend, see
 - A code bundle is cached with the hash of the definition closure and the UCM version as the key ([compile cache](../caching/compile-cache.md)). It is not invalidated by changes to unrelated definitions.
 - When loading a code bundle, the expected type is declared. It **must be checked, before loading**, that it matches the actual type. If the types do not match, it is an error. This is because a type mix-up is not detected automatically at execution time.
 - The operations that the loaded code can perform are limited by its type to the [`Build` ability](../language-rules/typed-unison-rules.md). This is a constraint within the language, not an OS sandbox.
-- A worker does not load code bundles. What a worker receives is only data ([definition loading](../distribution/definition-loading.md)).
+- A worker does not load code bundles. What it receives is Action objects, their type definitions and, for a [Function Action](../execution/action-semantics.md#function-actions), the code closure of the function ([definition loading](../distribution/definition-loading.md)).
 
 The concrete format and the method of type checking are decided in the [design](../../design/build-sources/ucm-runtime.md).
 
