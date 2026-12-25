@@ -267,6 +267,8 @@ cannot prove knowledge of the credential. The server checks `ClientAuth`, the pe
 current checkout identity, and resource policy before accepting any request. The authenticators authorize
 this connection only: they are not credentials for another nonce, instance, key, protocol, or connection.
 
+The messages, the two authenticators and both sides' checks are implemented without a transport or a service (`src/63_handshake.u`, `cantor.tests.engineHandshake`; cantor-g29m). The checks of the peer principal, the checkout identity and resource policy belong to the service.
+
 Any missing, different, replayed, downgraded/unknown, or unauthenticated required field closes the
 pre-authorization connection without accepting a request. This includes a valid-looking authenticator
 attached to a changed supported-protocol list, chosen protocol, `EngineKey`, `EngineInstanceId`, nonces,

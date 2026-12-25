@@ -1,0 +1,44 @@
+use lib.base
+
+-- Mutual authentication of the engine handshake: what an impostor, a changed field or a replay gets.
+cantor.tests.engineHandshake : '{IO, Exception} [Result]
+cantor.tests.engineHandshake = do
+  credential = IO.randomBytes 32
+  other = IO.randomBytes 32
+  key = Text.toUtf8 "key"
+  instance = IO.randomBytes 32
+  clientNonce = IO.randomBytes 32
+  serverNonce = IO.randomBytes 32
+  helloWith low high nonce =
+    cantor.internal.resident.encodeClientHello (cantor.internal.resident.ClientHello.ClientHello key instance low high nonce)
+  bodyWith protocol k report i nonce capabilities =
+    cantor.internal.resident.encodeServerHello (cantor.internal.resident.ServerHello.ServerHello protocol k report i nonce "501" capabilities)
+  hello = helloWith 1 2 clientNonce
+  body = bodyWith 2 key "compatible" instance serverNonce ["build"]
+  proof = cantor.internal.resident.serverAuthenticator credential hello body
+  answer = cantor.internal.resident.answerServer credential hello body proof
+  refused h b p = Either.isLeft (cantor.internal.resident.answerServer credential h b p)
+  -- every changed server body is refused with the proof of the original one
+  changed =
+    [ bodyWith 1 key "compatible" instance serverNonce ["build"]
+    , bodyWith 2 (Text.toUtf8 "another") "compatible" instance serverNonce ["build"]
+    , bodyWith 2 key "other report" instance serverNonce ["build"]
+    , bodyWith 2 key "compatible" (IO.randomBytes 32) serverNonce ["build"]
+    , bodyWith 2 key "compatible" instance (IO.randomBytes 32) ["build"]
+    , bodyWith 2 key "compatible" instance serverNonce ["build", "lifecycle"]
+    ]
+  proven h b a = cantor.internal.resident.clientProven credential h b a
+  clientAnswer = Either.fold (_ -> Bytes.empty) (a -> a) answer
+  freshBody = bodyWith 2 key "compatible" instance (IO.randomBytes 32) ["build"]
+  accept h = cantor.internal.resident.acceptHello key instance 1 2 h
+  [ cantor.test.check "both sides accept a handshake with the credential" (Either.isRight answer && proven hello body clientAnswer)
+  , cantor.test.check "the server chooses the highest common protocol" (accept hello === Right 2 && accept (helloWith 1 9 clientNonce) === Right 2 && Either.isLeft (accept (helloWith 3 9 clientNonce)))
+  , cantor.test.check "an impostor without the credential gets no client proof" (refused hello body (cantor.internal.resident.serverAuthenticator other hello body))
+  , cantor.test.check "a changed server field is refused" (List.all (b -> refused hello b proof) changed)
+  , cantor.test.check "an offered protocol range changed on the way is refused" (refused (helloWith 2 2 clientNonce) body proof)
+  , cantor.test.check "a server proof does not answer a new nonce" (refused (helloWith 1 2 (IO.randomBytes 32)) body proof)
+  , cantor.test.check "a captured client proof does not pass on a new connection" (not (proven hello freshBody clientAnswer))
+  , cantor.test.check "the server proof is not a client proof" (not (proven hello body proof))
+  , cantor.test.check "a truncated or oversized message is refused"
+      (refused (Bytes.take 10 hello) body proof && Either.isLeft (accept (hello Bytes.++ Bytes.fromList [0])) && refused hello (body Bytes.++ Bytes.fromList (List.fill 70000 0)) proof)
+  ]

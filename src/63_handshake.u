@@ -1,0 +1,120 @@
+use lib.base
+
+-- The handshake between a build tool and a resident engine (docs/design/planning/resident-engine.md, mutual
+-- authentication). Messages only: the transport and the service are not implemented. The instance credential
+-- is never part of a message; it keys the two authenticators, each over the whole transcript.
+
+-- what the client expects: the engine key (its fields encoded by their owner) and instance, the protocols it
+-- speaks and a fresh nonce
+unique type cantor.internal.resident.ClientHello = ClientHello Bytes Bytes Nat Nat Bytes
+
+-- what the server says of itself: chosen protocol, key, compatibility report, instance, a fresh nonce, the
+-- peer's principal and what it may do
+unique type cantor.internal.resident.ServerHello = ServerHello Nat Bytes Text Bytes Bytes Text [Text]
+
+cantor.internal.resident.nonceBytes : Nat
+cantor.internal.resident.nonceBytes = 32
+
+-- messages longer than this are refused before they are read
+cantor.internal.resident.messageLimit : Nat
+cantor.internal.resident.messageLimit = 65536
+
+cantor.internal.resident.encodeClientHello : cantor.internal.resident.ClientHello -> Bytes
+cantor.internal.resident.encodeClientHello = cases
+  cantor.internal.resident.ClientHello.ClientHello key instance low high nonce ->
+    cantor.internal.canon.text "cantor-engine/client-hello/v1" Bytes.++ cantor.internal.canon.bytes key
+      Bytes.++ cantor.internal.canon.bytes instance Bytes.++ cantor.internal.canon.nat low
+      Bytes.++ cantor.internal.canon.nat high Bytes.++ cantor.internal.canon.bytes nonce
+
+cantor.internal.resident.encodeServerHello : cantor.internal.resident.ServerHello -> Bytes
+cantor.internal.resident.encodeServerHello = cases
+  cantor.internal.resident.ServerHello.ServerHello protocol key compatibility instance nonce principal capabilities ->
+    cantor.internal.canon.text "cantor-engine/server-hello/v1" Bytes.++ cantor.internal.canon.nat protocol
+      Bytes.++ cantor.internal.canon.bytes key Bytes.++ cantor.internal.canon.text compatibility
+      Bytes.++ cantor.internal.canon.bytes instance Bytes.++ cantor.internal.canon.bytes nonce
+      Bytes.++ cantor.internal.canon.text principal Bytes.++ cantor.internal.canon.list cantor.internal.canon.text capabilities
+
+cantor.internal.resident.header : Text -> Bytes ->{Exception} Bytes
+cantor.internal.resident.header tag bytes =
+  if Bytes.size bytes > cantor.internal.resident.messageLimit then cantor.fail "engine handshake: message too long"
+  else
+    (found, rest) = cantor.internal.codec.readText bytes
+    if found != tag then cantor.fail ("engine handshake: expected " ++ tag) else rest
+
+cantor.internal.resident.decodeClientHello : Bytes ->{Exception} cantor.internal.resident.ClientHello
+cantor.internal.resident.decodeClientHello bytes =
+  r0 = cantor.internal.resident.header "cantor-engine/client-hello/v1" bytes
+  (key, r1) = cantor.internal.codec.readBytes r0
+  (instance, r2) = cantor.internal.codec.readBytes r1
+  (low, r3) = cantor.internal.codec.readNat r2
+  (high, r4) = cantor.internal.codec.readNat r3
+  (nonce, rest) = cantor.internal.codec.readBytes r4
+  if Bytes.size rest != 0 then cantor.fail "engine handshake: trailing data"
+  else cantor.internal.resident.ClientHello.ClientHello key instance low high nonce
+
+cantor.internal.resident.decodeServerHello : Bytes ->{Exception} cantor.internal.resident.ServerHello
+cantor.internal.resident.decodeServerHello bytes =
+  r0 = cantor.internal.resident.header "cantor-engine/server-hello/v1" bytes
+  (protocol, r1) = cantor.internal.codec.readNat r0
+  (key, r2) = cantor.internal.codec.readBytes r1
+  (compatibility, r3) = cantor.internal.codec.readText r2
+  (instance, r4) = cantor.internal.codec.readBytes r3
+  (nonce, r5) = cantor.internal.codec.readBytes r4
+  (principal, r6) = cantor.internal.codec.readText r5
+  (capabilities, rest) = cantor.internal.codec.readList cantor.internal.codec.readText r6
+  if Bytes.size rest != 0 then cantor.fail "engine handshake: trailing data"
+  else cantor.internal.resident.ServerHello.ServerHello protocol key compatibility instance nonce principal capabilities
+
+-- framed(ClientHello) || framed(ServerHelloBody), of the bytes as they were sent
+cantor.internal.resident.transcript : Bytes -> Bytes -> Bytes
+cantor.internal.resident.transcript hello body = cantor.internal.canon.bytes hello Bytes.++ cantor.internal.canon.bytes body
+
+cantor.internal.resident.serverAuthenticator : Bytes -> Bytes -> Bytes -> Bytes
+cantor.internal.resident.serverAuthenticator credential hello body =
+  crypto.hmacBytes HashAlgorithm.Sha2_256 credential
+    (cantor.internal.canon.text "cantor-engine/server-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body)
+
+cantor.internal.resident.clientAuthenticator : Bytes -> Bytes -> Bytes -> Bytes -> Bytes
+cantor.internal.resident.clientAuthenticator credential hello body server =
+  crypto.hmacBytes HashAlgorithm.Sha2_256 credential
+    (cantor.internal.canon.text "cantor-engine/client-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body
+      Bytes.++ cantor.internal.canon.bytes server)
+
+-- compares digests of both, so that the time taken says nothing about where they differ
+cantor.internal.resident.sameSecret : Bytes -> Bytes -> Boolean
+cantor.internal.resident.sameSecret a b = crypto.hashBytes HashAlgorithm.Sha2_256 a == crypto.hashBytes HashAlgorithm.Sha2_256 b
+
+-- The client's side: the answer to the server hello, only if everything the server says is what was
+-- expected and it proves that it has the credential. `hello` is what this client sent.
+cantor.internal.resident.answerServer : Bytes -> Bytes -> Bytes -> Bytes -> Either Text Bytes
+cantor.internal.resident.answerServer credential hello body authenticator =
+  decoded = catch do (cantor.internal.resident.decodeClientHello hello, cantor.internal.resident.decodeServerHello body)
+  match decoded with
+    Left _ -> Left "malformed handshake message"
+    Right (cantor.internal.resident.ClientHello.ClientHello key instance low high nonce, cantor.internal.resident.ServerHello.ServerHello protocol actualKey _ actualInstance serverNonce _ _) ->
+      if not (actualKey == key) then Left "the engine has another key"
+      else if not (actualInstance == instance) then Left "another engine instance answered"
+      else if protocol < low || protocol > high then Left "the engine chose a protocol that was not offered"
+      else if Bytes.size serverNonce != cantor.internal.resident.nonceBytes || serverNonce == nonce then Left "the engine sent no nonce of its own"
+      else if not (cantor.internal.resident.sameSecret authenticator (cantor.internal.resident.serverAuthenticator credential hello body)) then
+        Left "the engine did not prove that it holds the instance credential"
+      else Right (cantor.internal.resident.clientAuthenticator credential hello body authenticator)
+
+-- The server's side, before it answers: is this hello for this engine? Gives the protocol to choose.
+cantor.internal.resident.acceptHello : Bytes -> Bytes -> Nat -> Nat -> Bytes -> Either Text Nat
+cantor.internal.resident.acceptHello key instance low high hello =
+  match catch do cantor.internal.resident.decodeClientHello hello with
+    Left _ -> Left "malformed handshake message"
+    Right (cantor.internal.resident.ClientHello.ClientHello expectedKey expectedInstance clientLow clientHigh nonce) ->
+      chosen = Nat.min high clientHigh
+      if not (expectedKey == key) then Left "the client expects another engine key"
+      else if not (expectedInstance == instance) then Left "the client expects another engine instance"
+      else if Bytes.size nonce != cantor.internal.resident.nonceBytes then Left "the client sent no nonce"
+      else if chosen < low || chosen < clientLow then Left "no protocol in common"
+      else Right chosen
+
+-- The server's side, for the client's answer on this connection: nothing is accepted before this holds.
+cantor.internal.resident.clientProven : Bytes -> Bytes -> Bytes -> Bytes -> Boolean
+cantor.internal.resident.clientProven credential hello body answer =
+  server = cantor.internal.resident.serverAuthenticator credential hello body
+  cantor.internal.resident.sameSecret answer (cantor.internal.resident.clientAuthenticator credential hello body server)
