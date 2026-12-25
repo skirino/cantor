@@ -14,7 +14,9 @@ export CANTOR_UCM_RELEASE
 
 work="$(mktemp -d)"
 export XDG_CACHE_HOME="$work/.xdg-cache"
-marker="28.4271"
+# unique per run: runs of other worktrees must neither satisfy the waits below nor be killed
+marker="28.$$"
+trap 'echo "FAIL: interrupt_test.sh: command failed at line $LINENO" >&2' ERR
 cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; rm -rf "$work"; }
 trap cleanup EXIT
 mkdir -p "$work/s"
@@ -28,13 +30,14 @@ slow =
   ofAction
     (Label "//s:slow")
     []
-    (command ["/bin/sleep", "28.4271"] [] [] [] cantor.platform false 60)
+    (command ["/bin/sleep", "@MARKER@"] [] [] [] cantor.platform false 60)
     []
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
 targets _ = [slow]
 XEOF
+sed -i.bak "s/@MARKER@/$marker/" "$work/s/BUILD.u" && rm -f "$work/s/BUILD.u.bak"
 
 (cd "$work"; rc=0; "$DEV/bin/cantor" build //s:slow >/dev/null 2>&1 || rc=$?; echo $rc > "$work/status") &
 # wait until the command is running (the first run compiles BUILD.u with UCM)
@@ -44,7 +47,7 @@ for _ in $(seq 1 600); do
 done
 if ! pgrep -f "sleep $marker" >/dev/null; then echo "FAIL: the Action never started" >&2; exit 1; fi
 
-pkill -TERM -f "cantor-bin build //s:slow"
+pkill -TERM -f "$DEV/bin/cantor-bin build //s:slow" || { echo "FAIL: no running build to interrupt" >&2; exit 1; }
 for _ in $(seq 1 100); do
   if ! pgrep -f "sleep $marker" >/dev/null; then break; fi
   sleep 0.1
