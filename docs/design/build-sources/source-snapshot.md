@@ -9,7 +9,7 @@ Requirements satisfied: the content of sources / config observed by one build is
 - **Source inputs**: when the engine resolves Action inputs (`resolveRecording`), it records (canonical path, digest) for each `SourceRef`. At the end it recomputes them, and if any differs or is gone, the build fails with `source changed during the build: <path> (build again)`. All builds of one command (expansion anchors, main build, tests) share the record.
 - **Output declarations**: the package-local path index asks only about candidate output roots, their parents, and nested-package prefixes.
   - It thus finds an existing file or directory even if undeclared as an input (`lstat`-style, so dangling symlinks count), without evaluating unrelated targets or copying the repository.
-  - What these checks observe (existing and missing entries, ancestor listings, package markers) is part of the snapshot, so later changes invalidate it.
+  - What these checks observe is part of the snapshot: they are run again at the end of the build, and a problem that has appeared since fails it. A change that leaves their answer the same (another file beside an output root) does not.
   - Source paths also give the form of source-directory inputs and the exact spellings used by sparse realization. See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).
 - **Plan construction**: every read of the source tree is recorded with its result when it happens:
   - settings files (also an absent `cantor.user.toml`);
@@ -26,7 +26,6 @@ Requirements satisfied: the content of sources / config observed by one build is
 
 - Detection happens at the end of the build. The result of an Action built from content after an edit may enter the cache (the cache remains correct because the input digest represents the content at that time). A re-run after a failed build uses the cache.
 - The read set of an external discovery is reported by the process after it has run, and the content of a file it read is digested then: an edit between the read and the end of the process is not detected. The same holds for a path reported as missing: it is digested then too, so only a creation after the process ends is detected.
-- The reads of the output-root validation above are not part of the end-of-build check.
 
 ## Resident session boundary (not implemented)
 

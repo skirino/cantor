@@ -732,6 +732,12 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
     match cantor.internal.engine.sourceChanged config (TVar.readIO sourceReads) with
       Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
       None -> ()
+    -- what the output-root validation saw (no file at an output root, no nested package) has to hold as well
+    match scope with
+      cantor.internal.query.ValidationScope.ValidationScope scoped active ->
+        match cantor.internal.query.repositoryProblemsOn (cantor.internal.engine.Config.repo config) scoped active with
+          problem +: _ -> cantor.fail ("source changed during the build: " ++ problem ++ " (build again)")
+          [] -> ()
     successful t = match statusOfKey t with
       cantor.internal.engine.Status.Ran -> true
       cantor.internal.engine.Status.Cached -> true
