@@ -45,6 +45,8 @@ CANTOR_BROKER_TOKEN="$(terraform output -raw CANTOR_BROKER_TOKEN)" cantor build 
 
 The broker keeps its queues in memory: when Cloudflare restarts it (a deployment, for one), connections close, and workers and build tools connect again and resubmit.
 
+To see what Cloudflare measured (requests, errors, CPU time, Durable Object usage), give the token below the account permission **Account Analytics: Read** as well and run `python3 metrics.py [days back]`.
+
 ## The token that runs Terraform
 
 Create an **account** API token by hand in the dashboard (Manage account → Account API tokens → Create token, starting from scratch), with the account permissions **Workers R2 Storage: Edit**, **Account API Tokens: Edit** (to create the bucket token) and **Workers Scripts: Edit** (to deploy the broker). Creating account tokens needs the Super Administrator role or the API Token Provisioning capability. Use it only for `terraform`; do not put it in a file of the repository.
