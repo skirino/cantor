@@ -1,3 +1,4 @@
 .cantor-dev/
 dist/
 .unisonHistory
+__pycache__/

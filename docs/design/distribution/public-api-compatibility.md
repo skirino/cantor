@@ -4,7 +4,7 @@ Corresponding spec: [public Unison API compatibility](../../spec/distribution/pu
 
 Requirements satisfied: every name of the managed public surface is compared between releases without a hand-kept list; a smaller stability commitment is a separate file; source and value-exchange compatibility are tested, not inferred from hashes.
 
-Not implemented (cantor-e3yu).
+Implemented: the surface report, its baselines and the check (`tools/api/`), part of CI. Not implemented: the [old-consumer tests](#old-consumer-tests).
 
 ## Shared vocabulary
 
@@ -82,30 +82,29 @@ Changing any of these later is an incompatible transition.
 
 For each managed dependency (`lib.base`, `lib.json`, cantor's rule API) the enumerator walks its namespace recursively, **excluding nested `lib` namespaces**. Names are relative to the dependency's root, so a new release under another path compares name by name.
 
-Source: the UCM codebase API (`ucm headless`), run on the release codebase at release time.
+Source: the UCM codebase API (`ucm headless`, on a copy of the codebase), its namespace listing: it gives every child with its kind and, for a term, its signature as tokens in which every referenced declaration is a hash (the API's abbreviation, as for the declaration identities). Listing the whole of Base takes about half a minute; `getDefinition` per term, which gives the full hashes, took 17 minutes ([spike](../../development/spikes/api-signatures.md)) and is not used.
 
 | Declaration | Identity recorded |
 |---|---|
-| term | digest of its normalised type signature |
-| data type, ability | full declaration hash |
-| constructor, ability operation, record accessor | a term: name and signature |
+| data type, ability | declaration hash |
+| term, constructor, ability operation, record accessor | digest of its normalised signature |
 | built-in referenced by a signature | its canonical reference (`##Nat`), no invented hash |
 
 A declaration hash does not cover constructor names; they are terms of the namespace, so a rename shows as a removal and an addition.
 
-**Normalised signature.** `getDefinition` returns a signature as tokens in which every referenced type carries its full hash. Drop whitespace and line breaks, replace each reference token by its hash, rename type variables by first occurrence, and hash the joined tokens. Implementation term hashes are never used.
+**Normalised signature.** Drop whitespace and line breaks, keep each reference as its hash, rename type variables by first occurrence, and hash the joined tokens. Implementation term hashes are never used.
 
 ## Report and baseline
 
-`tools/api/report` writes one sorted line per name, `<kind> <name> <identity> <readable signature>`, to `api/<dependency>.txt`, committed with the release. The readable signature is for review only and is not compared.
+`tools/api/report.py <codebase> <namespace>` writes one sorted line per name, `<kind> <name> <identity> <readable signature>`. The readable signature is for review only and is not compared. `api/report/<surface>.txt` holds the baselines of the surfaces `cantor` (without `internal`), `base` and `json` (the pinned releases): they are those of the last release, and only `tools/api/check.py --update` rewrites them.
 
-`tools/api/diff <old> <new>` lists additions, removals and changes. A renamed or changed referenced type changes the identity of every signature that mentions it, and all of them are listed; the output groups them by the changed reference.
+`tools/api/check.py` reports every surface and prints additions, removals and changes against the baseline; the terms whose signature mentions a changed declaration are listed under it. `tools/api/check.py diff <old> <new>` compares two reports.
 
-The report covers the whole surface. **Stability is a separate file**, `api/stable.txt`: names (or namespaces) with a commitment. A removal or change of a stable name fails the release check unless the change is recorded as a boundary; other differences are reported and do not fail.
+The report covers the whole surface. **Stability is a separate file**, `api/stable.txt`: names (or namespaces) with a commitment. A removal or change of a stable name fails the check unless `api/boundaries.md` records it; other differences are reported and do not fail. It lists the shared vocabulary.
 
 ## Incompatible transitions
 
-A boundary is recorded in `api/boundaries.md` with the names, the releases and one of:
+A boundary is recorded in `api/boundaries.md` with the names (in backticks, with their surface), the releases and one of:
 
 - **preserved API**: the old names keep their old types beside the new ones;
 - **adapter**: functions between the old and new types, naming both by their library (`lib.old`, `lib.new`); renaming a new type to an old name does not do this;
@@ -130,4 +129,4 @@ Checked in [the signature spike](../../development/spikes/api-signatures.md) (ca
 
 ## Open questions
 
-- Which names are in `api/stable.txt` at first. A proposal to decide: the types and functions a `BUILD.u` needs to declare targets (the rule API), and nothing of Base beyond that.
+- Which rule functions (`cantor.dsl`, the language rules) carry a commitment beside the shared vocabulary. This also decides which consumer sources the old-consumer tests freeze at the first release.

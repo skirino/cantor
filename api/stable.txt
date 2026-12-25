@@ -1,0 +1,53 @@
+# Names whose removal or change fails tools/api/check.py unless api/boundaries.md records it.
+# A line is a name with its surface, or a namespace as `name.*`.
+# The shared vocabulary (docs/spec/distribution/public-api-compatibility.md): its types and abilities with their
+# constructors and operations. Which rule functions also carry a commitment is undecided (cantor-e3yu).
+cantor.ActionSpec
+cantor.ActionSpec.ActionSpec
+cantor.ArtifactForm
+cantor.ArtifactForm.RegularFile
+cantor.ArtifactForm.Tree
+cantor.ArtifactRef
+cantor.ArtifactRef.OutputRef
+cantor.ArtifactRef.SourceRef
+cantor.ArtifactRef.SubpathRef
+cantor.Build
+cantor.Build.fail
+cantor.Build.listDir
+cantor.Build.provider
+cantor.Build.readFile
+cantor.Build.request
+cantor.Configuration
+cantor.Configuration.Configuration
+cantor.Digest
+cantor.Digest.Digest
+cantor.DirectExecutionInfo
+cantor.DirectExecutionInfo.DirectExecutionInfo
+cantor.Execution
+cantor.Execution.Command
+cantor.Execution.Function
+cantor.Expansion
+cantor.Expansion.Expansion
+cantor.Label
+cantor.Label.Label
+cantor.OutputDecl
+cantor.OutputDecl.OutputDecl
+cantor.Production
+cantor.Production.Action
+cantor.Production.Alias
+cantor.SubpathKind
+cantor.SubpathKind.DirectorySubpath
+cantor.SubpathKind.FileSubpath
+cantor.Target
+cantor.Target.Target
+cantor.TargetSpec
+cantor.TargetSpec.TargetSpec
+cantor.TestInfo
+cantor.TestInfo.TestInfo
+cantor.Value
+cantor.Value.Boolean
+cantor.Value.Bytes
+cantor.Value.List
+cantor.Value.Nat
+cantor.Value.Record
+cantor.Value.Text

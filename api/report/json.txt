@@ -1,0 +1,215 @@
+ability Decoder #57j7t0f3u4
+term Decoder.<|> #17484725aa758e718889f653977ff6ec '{g, Decoder} v -> '{g2, Decoder} v -> '{g, g2, Decoder} v
+type Decoder.DecodingFailure #c3699bcrq9
+constructor Decoder.DecodingFailure.DecodingFailure #5e5b841d6d6b0a4d1b80429d34df25cf Text -> [Decoder.PathElement] -> core.Json -> Any -> Decoder.DecodingFailure
+constructor Decoder.DecodingFailure.ParseFailure #38d61ab55c54be95ecb094cfa381fdf5 core.Json.ParseError -> Decoder.DecodingFailure
+constructor Decoder.DecodingFailure.UnexpectedTrailingText #d569728e8fc19c51638378983e773c5d Text -> Any -> Decoder.DecodingFailure
+term Decoder.DecodingFailure.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.DecodingFailure.raiseFailure #2413f7606ce15dbced3b4b53292a1525 Decoder.DecodingFailure ->{#4n0fgs00hp} r
+term Decoder.DecodingFailure.toBaseFailure #9c950ea247603b4947800c720b8844ea Decoder.DecodingFailure -> #r29dja8j9d
+term Decoder.DecodingFailure.toBaseFailure.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.DecodingFailure.toText #4b3cc9f329b21fcfe14616c8ba9833ce Decoder.DecodingFailure -> Text
+term Decoder.DecodingFailure.toText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+type Decoder.PathElement #sj1fied4l8
+constructor Decoder.PathElement.ArrayIndex #bde109e69c3f8cef9f062fe37c0109b0 Nat -> Decoder.PathElement
+constructor Decoder.PathElement.Label #b4aa45df701800bc0e5cd92b7960ecda Text -> Decoder.PathElement
+constructor Decoder.PathElement.ObjectKey #b4aa45df701800bc0e5cd92b7960ecda Text -> Decoder.PathElement
+term Decoder.array #1b53288dc73a627d127ef03e0a858e5e '{g, Decoder} a -> '{g, Decoder} [a]
+term Decoder.array! #be41cf4287e01c8d81dfe9f1e23357c0 '{g, Decoder} t ->{g, Decoder} [t]
+term Decoder.array!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.array.at #2c7a1fc072564620ab18e48f69e3308c Nat -> '{g, Decoder} a -> '{g, Decoder} a
+term Decoder.array.at! #846de6c1f33927a76fc9b5cd3a6c02f4 Nat -> '{g, Decoder} a ->{g, Decoder} a
+term Decoder.array.at!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.array.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.array.offset #2c7a1fc072564620ab18e48f69e3308c Nat -> '{g, Decoder} t -> '{g, Decoder} t
+term Decoder.array.offset! #846de6c1f33927a76fc9b5cd3a6c02f4 Nat -> '{g, Decoder} a ->{g, Decoder} a
+term Decoder.array.offset!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.array.offset.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.array.sum #7b5f0809e7fb9fdb424fe54dc100ff82 Nat -> '{g, Decoder} a -> Nat -> (a ->{g2, Decoder} b) -> '{g, g2, Decoder} b
+term Decoder.array2 #62b85f2feada7e5fac95b368a493ff00 '{g, Decoder} a -> '{g2, Decoder} b -> '{g, g2, Decoder} (a, b)
+term Decoder.array3 #c28180682ef1ee5a5eb9433a71db3630 '{g, Decoder} a -> '{g2, Decoder} b -> '{g3, Decoder} c -> '{g, g2, g3, Decoder} (a, b, c)
+term Decoder.array4 #45865fceb7dcf3abdbe27c2ff03fb82f '{g, Decoder} a -> '{g2, Decoder} b -> '{g3, Decoder} c -> '{g4, Decoder} d -> '{g, g2, g3, g4, Decoder} (a, b, c, d)
+term Decoder.array5 #6f3f0ec323eaddb4fd73a5cba0fe361c '{g, Decoder} a -> '{g2, Decoder} b -> '{g3, Decoder} c -> '{g4, Decoder} d -> '{g5, Decoder} e -> '{g, g2, g3, g4, g5, Decoder} (a, b, c, d, e)
+term Decoder.array6 #03e3b82234c597d9213cdc0b17721347 '{g, Decoder} a -> '{g2, Decoder} b -> '{g3, Decoder} c -> '{g4, Decoder} d -> '{g5, Decoder} e -> '{g6, Decoder} f -> '{g, g2, g3, g4, g5, g6, Decoder} (a, b, c, d, e, f)
+term Decoder.boolean #dd00c1df57df3b999704f2711594c8e0 '{Decoder} Boolean
+term Decoder.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.either #b11fda8ef4d7308bd298884d2276177f '{g, Decoder} l -> '{g2, Decoder} r -> '{g, g2, Decoder} #0o7mf021fo l r
+term Decoder.either.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.emptyArray #f6bf52a7b0cc07d2312ff31cdcba9049 '{Decoder} ()
+term Decoder.emptyArray.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.emptyObject #f6bf52a7b0cc07d2312ff31cdcba9049 '{Decoder} ()
+term Decoder.emptyObject.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.fail #5b5df316bfc7e48f174d34c3f8a0f3ba Text ->{Decoder} x
+term Decoder.fail.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.failDebug #ba9ca5cfce3970af5f3c1a44a4b9fbca Text -> a ->{Decoder} x
+term Decoder.failDebug.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+constructor Decoder.failWith #3a92776fff95f903dc1e283e954b4dbf Decoder.DecodingFailure ->{Decoder} x
+term Decoder.float #6aad27307a6a725a1696d3f9a58e691e '{Decoder} Float
+term Decoder.focus #4a4f41c728f6b098eb96f9b13dcb78c6 Decoder.PathElement -> core.Json -> '{g, Decoder} a ->{g, Decoder} a
+term Decoder.int #c63dbf2f71c4cfbf876614785e962c60 '{Decoder} Int
+term Decoder.map #d19ee831b49d00e9de84e8934489e639 (a ->{h} b) -> '{g, Decoder} a -> '{g, h, Decoder} b
+term Decoder.map.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.nat #1873ddf2183ba32f76e8d997e557b2c6 '{Decoder} Nat
+term Decoder.null #f6bf52a7b0cc07d2312ff31cdcba9049 '{Decoder} ()
+term Decoder.number.unparsed #3c9682558766f793e6f42ec7a7dd4267 '{Decoder} Text
+term Decoder.object #887d0cb4609581b8ce7dc78ab7d98348 '{g, Decoder} v -> '{g, Decoder} #nk9jfsoids Text v
+term Decoder.object! #99626009f5fd3dfe46363855c76cd0b6 '{g, Decoder} t ->{g, Decoder} #nk9jfsoids Text t
+term Decoder.object!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.at #b95e75e54d908ee3237f6bde3cb049c6 Text -> '{g, Decoder} a -> '{g, Decoder} a
+term Decoder.object.at! #5fa69c61a67e32abeec3d5d110a8bc18 Text -> '{g, Decoder} a ->{g, Decoder} a
+term Decoder.object.at!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.atOr #cd3974ebd81cc360e36d3c2dd498fa3b Text -> '{g, Decoder} a -> '{g, Decoder} a -> '{g, Decoder} a
+term Decoder.object.atOr.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.optionalAt #a7dbbcc9b2da96e9cb955c30ee76456c Text -> '{g, Decoder} a -> '{g, Decoder} #nirp5os0q6 a
+term Decoder.object.optionalAt! #da172b4bc1962b1fd4123e7d0447cfc2 Text -> '{g, Decoder} a ->{g, Decoder} #nirp5os0q6 a
+term Decoder.object.optionalAt!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.optionalAt.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.optionalAt.tests.absent #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.object.optionalAt.tests.present #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.object.optionalAtNoNull #a7dbbcc9b2da96e9cb955c30ee76456c Text -> '{g, Decoder} a -> '{g, Decoder} #nirp5os0q6 a
+term Decoder.object.optionalAtNoNull.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.sum #9bc2fc39cc4504eff5cc5333d1bc5cb2 Text -> '{g, Decoder} a -> (a ->{g2, Decoder} b) -> '{g, g2, Decoder} b
+term Decoder.object.sum.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.object.sum.nested #45cbdf6f02de9c3c80b2338643b9d12e Text -> '{g, Decoder} a -> Text -> (a ->{g2, Decoder} b) -> '{g, g2, Decoder} b
+term Decoder.optional #ff053db1bea545d406d84c04379960c3 '{g, Decoder} a -> '{g, Decoder} #nirp5os0q6 a
+term Decoder.optional! #bd9adc171da5eeedf273669a848a1077 '{g, Decoder} a ->{g, Decoder} #nirp5os0q6 a
+term Decoder.optional!.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.optional.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.or #17484725aa758e718889f653977ff6ec '{g, Decoder} v -> '{g2, Decoder} v -> '{g, g2, Decoder} v
+term Decoder.orNull #ff053db1bea545d406d84c04379960c3 '{g, Decoder} a -> '{g, Decoder} #nirp5os0q6 a
+term Decoder.orNull.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.path #3a10e4c4df39766aa9c8fd1d71ae08bd '{Decoder} [Decoder.PathElement]
+constructor Decoder.path! #d93795f30f200730d2841a8022f45bde {Decoder} [Decoder.PathElement]
+term Decoder.reraise #3d494fbf0dea539059577f4d6ab1b13e #0o7mf021fo Decoder.DecodingFailure b ->{#4n0fgs00hp} b
+term Decoder.run #a39b7533b0c5af292e3a7499f4d55524 '{g, Decoder} t -> Text ->{g, #4n0fgs00hp} t
+term Decoder.run.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.runAllowTrailing #a39b7533b0c5af292e3a7499f4d55524 '{g, Decoder} t -> Text ->{g, #4n0fgs00hp} t
+term Decoder.runAllowTrailing.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.runParsed #4e1900d7c29c2d2f9bc5ee282d2de4df '{g, Decoder} t -> core.Json ->{g, #4n0fgs00hp} t
+term Decoder.runParsed.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.runParsed.tests.ex1 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.runParsed.tests.ex2 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.scope #b95e75e54d908ee3237f6bde3cb049c6 Text -> '{g, Decoder} a -> '{g, Decoder} a
+term Decoder.scope.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.tests.ex1 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.tests.ex2 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.tests.ex3 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.tests.ex4 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.tests.ex5 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.tests.ex6 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term Decoder.text #3c9682558766f793e6f42ec7a7dd4267 '{Decoder} Text
+term Decoder.try #7ba450445a14cfe97398933f41225f66 '{g, Decoder} v -> '{g, Decoder} #0o7mf021fo Decoder.DecodingFailure v
+term Decoder.tryRun #5555c4ebc7fc447548eb4cb3bf269a2d '{g, Decoder} t -> Text ->{g} #0o7mf021fo Decoder.DecodingFailure t
+term Decoder.tryRun.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.tryRunAllowTrailing #5555c4ebc7fc447548eb4cb3bf269a2d '{g, Decoder} a -> Text ->{g} #0o7mf021fo Decoder.DecodingFailure a
+term Decoder.tryRunAllowTrailing.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term Decoder.tryRunParsed #781fc77806e5e1c993bd3be7acfeb372 '{g, Decoder} a -> core.Json ->{g} #0o7mf021fo Decoder.DecodingFailure a
+term Decoder.value #539445a3d3faeae887e947836a846dd7 '{Decoder} core.Json
+constructor Decoder.value! #9cba023049aa53c985b3002c9df54653 {Decoder} core.Json
+term Readme #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term ReleaseNotes #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+type core.Json #j0uel16uhe
+constructor core.Json.Array #807bbb635d695ae7940aa3bdf3926340 [core.Json] -> core.Json
+constructor core.Json.Boolean #422e4086b8d1eeeac4a01a3e4e62eaba Boolean -> core.Json
+constructor core.Json.Null #ff64302aa241bbea7df013858e688fea core.Json
+constructor core.Json.Number #a67496bdf5f710c70c9900f6546f5fef Text -> core.Json
+constructor core.Json.Object #064bd9f34023e8b2c37be0ca1192d55a [(Text, core.Json)] -> core.Json
+term core.Json.ParseError #7f67cfa483f36cfaa920b5de23384717 Text -> a -> #r29dja8j9d
+type core.Json.ParseError #7ndh8qr2jn
+constructor core.Json.ParseError.ParseError #9d3ffbcb276813ad41224b020e4795a4 Text -> Nat -> Text -> core.Json.ParseError
+term core.Json.ParseError.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.ParseError.message #f3856ce36fbc174c45544c3f0c62b4d8 core.Json.ParseError -> Text
+term core.Json.ParseError.message.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.ParseError.position #bcf1676edf776be063017d514ac88af0 core.Json.ParseError -> Nat
+term core.Json.ParseError.position.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.ParseError.raiseFailure #e31ea71e8415f96e4d09dff950ae782a core.Json.ParseError ->{#4n0fgs00hp} r
+term core.Json.ParseError.remainder #f3856ce36fbc174c45544c3f0c62b4d8 core.Json.ParseError -> Text
+term core.Json.ParseError.remainder.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.ParseError.toText #f3856ce36fbc174c45544c3f0c62b4d8 core.Json.ParseError -> Text
+term core.Json.ParseError.toText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+constructor core.Json.Text #a67496bdf5f710c70c9900f6546f5fef Text -> core.Json
+term core.Json.array #807bbb635d695ae7940aa3bdf3926340 [core.Json] -> core.Json
+term core.Json.boolean #422e4086b8d1eeeac4a01a3e4e62eaba Boolean -> core.Json
+term core.Json.catchFromText #5b3071ab52eb8692b7ba3874e74b3ecb Text -> #0o7mf021fo #r29dja8j9d core.Json
+term core.Json.catchUnconsText #0fbf6ab9589299595a8f2e6a309e748c Text -> #0o7mf021fo #r29dja8j9d (core.Json, Text)
+term core.Json.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.float #48277af4d19829b3ab1ca08da6889480 Float -> core.Json
+term core.Json.fromText #720b3ea4087d773eb86ba7e8ac5b5df2 Text ->{#4n0fgs00hp} core.Json
+term core.Json.fromText.tests.emptyArray #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.fromText.tests.emptyObject #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.int #bb0e11683145879ac29901c632ebaf13 Int -> core.Json
+term core.Json.internal.numberPattern #20eea1754559eb99d9dc69a301bfea17 Pattern Text
+term core.Json.internal.numberPattern.tests #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.nat #7215b31b918b91b73533ad1b30598802 Nat -> core.Json
+term core.Json.null #ff64302aa241bbea7df013858e688fea core.Json
+term core.Json.object #064bd9f34023e8b2c37be0ca1192d55a [(Text, core.Json)] -> core.Json
+term core.Json.object.add #25ee1a6ecaf455521bc96121f7710e54 Text -> core.Json -> core.Json -> core.Json
+term core.Json.object.add.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addBoolean #e5f589524a52ecc10905424d50485d99 Text -> Boolean -> core.Json -> core.Json
+term core.Json.object.addBoolean.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addFloat #675bcd0b407b42266b53085d776b4e9a Text -> Float -> core.Json -> core.Json
+term core.Json.object.addFloat.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addInt #9f0ed2b3be2374e7782f1b144603fc55 Text -> Int -> core.Json -> core.Json
+term core.Json.object.addInt.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addList #fb455a79bb119f32a64c907ce0823eab Text -> [core.Json] -> core.Json -> core.Json
+term core.Json.object.addList.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addMap #876a3cfe9890772468327fa94061b4f0 Text -> #nk9jfsoids Text core.Json -> core.Json -> core.Json
+term core.Json.object.addMap.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addNat #11d918fa7e909ee1945d948b64b4e675 Text -> Nat -> core.Json -> core.Json
+term core.Json.object.addNat.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptional #a84bf567f86c001eca5ffb463b5785fc Text -> #nirp5os0q6 core.Json -> core.Json -> core.Json
+term core.Json.object.addOptional.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalBoolean #dd6588164b818b12e428f39ec53ace07 Text -> #nirp5os0q6 Boolean -> core.Json -> core.Json
+term core.Json.object.addOptionalBoolean.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalFloat #99336961c4a2a8da6a0286d2c53c38bc Text -> #nirp5os0q6 Float -> core.Json -> core.Json
+term core.Json.object.addOptionalFloat.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalInt #c0587de37d672e70111feaf8f40322b5 Text -> #nirp5os0q6 Int -> core.Json -> core.Json
+term core.Json.object.addOptionalInt.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalList #5fb2306d7a1d2ecfe9617c8b83fd5119 Text -> #nirp5os0q6 [core.Json] -> core.Json -> core.Json
+term core.Json.object.addOptionalList.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalMap #1c40dfa7de00d7403cf325da80f9dd78 Text -> #nirp5os0q6 (#nk9jfsoids Text core.Json) -> core.Json -> core.Json
+term core.Json.object.addOptionalMap.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalNat #d79e0938a5b3121eae73dbe56fd47473 Text -> #nirp5os0q6 Nat -> core.Json -> core.Json
+term core.Json.object.addOptionalNat.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addOptionalText #e4e0d358ecc76a13a664dbb54e880c19 Text -> #nirp5os0q6 Text -> core.Json -> core.Json
+term core.Json.object.addOptionalText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.addText #38348dab8fe1be9cd92f4e09f129ca3e Text -> Text -> core.Json -> core.Json
+term core.Json.object.addText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.object.empty #ff64302aa241bbea7df013858e688fea core.Json
+term core.Json.object.empty.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tests.controlChars #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.genJson #52c897d60823bad7cf52fbbc6a4bbaa4 Nat ->{#jepp512vb4} core.Json
+term core.Json.tests.genJson.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tests.genJsonText #b35d98512c83bb7c8e21ec6441f027d9 '{#jepp512vb4} Text
+term core.Json.tests.genJsonText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tests.genNumber #b35d98512c83bb7c8e21ec6441f027d9 '{#jepp512vb4} Text
+term core.Json.tests.genNumber.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tests.genText #b35d98512c83bb7c8e21ec6441f027d9 '{#jepp512vb4} Text
+term core.Json.tests.genText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tests.parsing #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.relaxedRuntimeConsistency #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.roundTrips #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.roundtripTextEsc1 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.runtimeReplacementConsistency #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.tests.unicodeHex #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.text #a67496bdf5f710c70c9900f6546f5fef Text -> core.Json
+term core.Json.toText #e06530129e85a9e7d19f3455479ab840 core.Json -> Text
+term core.Json.toText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.tryFromText #391938f5798f6c0fe959f2f2d29e9f7c Text -> #0o7mf021fo core.Json.ParseError core.Json
+term core.Json.tryUnconsText #3434e1733caef358082e7c324cee1f42 Text -> #0o7mf021fo core.Json.ParseError (core.Json, Text)
+term core.Json.tryUnconsText.tests.fix1 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.unconsText #a01017c5282f7ea0cc8c60505a096275 Text ->{#4n0fgs00hp} (core.Json, Text)
+term core.Json.unconsText.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.Json.unconsTextOrThrow #d01bdb1c1aa2882da718c948d26e6063 Text ->{#32q9jqhmi8 core.Json.ParseError} (core.Json, Text)
+term core.Json.util.decodeCodepoints #34937b1cefa60d1cb3e1d005855befcd [Text] -> #nirp5os0q6 [Char]
+term core.Json.util.dropLeadingWhitespace #765ec0497489215727e80609b1e6d5b7 Text -> Text
+term core.Json.util.parseTextLiteral #0bc63bbd40b0aea60218e73455a69819 Text -> #nirp5os0q6 (Text, Text)
+term core.Json.util.tests.parseTextLiteral_grapheme #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.util.tests.parseTextLiteral_grapheme_roundtrip1 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.Json.util.tests.parseTextLiteral_grapheme_roundtrip2 #e008d941e36f85f35635e03b3c35acd5 [#aql7qk3iud]
+term core.ReleaseNotes #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.util.Text.controlCharToHex #c0fb27bda88b4f4b88ee2a7f484bb1eb Nat -> Text
+term core.util.Text.literalForm #765ec0497489215727e80609b1e6d5b7 Text -> Text
+term core.util.Text.literalForm.doc #e7d438ea8edcf3c6a9259a84bd504e0e #ej86si0ur1
+term core.util.Text.toHexChar #c0fb27bda88b4f4b88ee2a7f484bb1eb Nat -> Text
