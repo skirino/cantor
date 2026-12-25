@@ -414,11 +414,17 @@ cmd_check_packages() {
   tpl="$(template_dir)"
   if [ ! -d "$tpl/codebase" ]; then make_template "$tpl"; fi
   python3 -I "$ROOT/tools/packages.py" transcript > "$md" || return 1
+  # a success is remembered for exactly these commands, sources and libraries, in any worktree
+  local key stamp
+  key="$({ basename "$tpl"; sed "s|$ROOT/||g" "$md"; (cd "$ROOT" && find packages -type f \( -name '*.u' -o -name package.toml \) | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(git hash-object "$f")"; done); } | git hash-object --stdin)" || return 1
+  stamp="${XDG_CACHE_HOME:-$HOME/.cache}/cantor-build/packages-ok/$key"
+  if [ -f "$stamp" ]; then echo "PACKAGE CHECK OK (unchanged)"; return 0; fi
   rm -rf "$cb"; cp -R "$tpl/codebase" "$cb"
   # one transcript compiles every package from scratch: minutes on a loaded host
   CANTOR_TIMEOUT="${CANTOR_TIMEOUT:-1800}" run_transcript "$md" "$cb" || { echo "PACKAGE CHECK FAILED" >&2; return 1; }
   if strip_ansi < "${md%.md}.output.md" | grep -qE "✗|🚫"; then echo "PACKAGE CHECK FAILED: a package test" >&2; return 1; fi
   rm -rf "$cb"
+  mkdir -p "$(dirname "$stamp")" && : > "$stamp"
   echo "PACKAGE CHECK OK"
 }
 
