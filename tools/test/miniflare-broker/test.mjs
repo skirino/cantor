@@ -70,7 +70,7 @@ const client = async (p = port, token = "") => {
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 6, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const worker = async (platform, version = 7, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -341,10 +341,10 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const workerAsClient = await connect(secured.port);
   workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 6, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 6, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 7, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 7, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 6, secured.port, "worker-secret");
+  const w = await worker("sec", 7, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());

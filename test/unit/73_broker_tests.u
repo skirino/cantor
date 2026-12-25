@@ -1208,3 +1208,47 @@ cantor.tests.brokerPools = do
   , cantor.test.check "a job waits for the pool to provide a worker" (lateMessage == "ran on the new worker")
   , cantor.test.check "a pool that provides none is named after its own limit" (Text.contains "the pool did not provide a worker for platform pool+never (waited 3s)" neverMessage)
   ]
+
+-- An observer sees the queued, running and held-back demand of each platform; its credential is its own.
+cantor.tests.brokerObservation : '{IO, Exception} [Result]
+cantor.tests.brokerObservation = do
+  state =
+    base = cantor.internal.broker.State.newWith 1 3
+    cantor.internal.broker.State.withObserverTokens ["watch"]
+      (cantor.internal.broker.State.withTokens ["client"] ["worker"] base)
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 30 listening
+  port = Nat.toText portNumber
+  client = cantor.internal.broker.Client.connectAs "127.0.0.1" port 64 (_ -> ()) 60 "client"
+  submit _ =
+    _ = IO.concurrent.fork do
+      _ = catch do cantor.internal.broker.Client.call client "obs+e" 30 (Text.toUtf8 "request")
+      ()
+    ()
+  submit()
+  submit()
+  submit()
+  observe token =
+    socket = Socket.client (HostName "127.0.0.1") (Port port)
+    cantor.internal.net.writeFrame socket (cantor.internal.broker.helloObserver token)
+    cantor.internal.net.writeFrame socket cantor.internal.broker.observe
+    answer = match cantor.internal.net.readFrame socket with
+      Some msg ->
+        (_, r0) = cantor.internal.codec.readText msg
+        (text, _) = cantor.internal.codec.readText r0
+        text
+      None -> ""
+    _ = catch do Socket.close socket
+    answer
+  seen tries =
+    o = observe "watch"
+    if Text.contains "\"held\":2" o || tries == 0 then o
+    else
+      IO.concurrent.sleepMicroseconds 100000
+      seen (tries - 1)
+  report = seen 80
+  [ cantor.test.check "queued and held-back Actions are seen apart" (Text.contains "\"platform\":\"obs+e\",\"queued\":1,\"running\":0,\"held\":2" report)
+  , cantor.test.check "no registered and no provisionable worker is unsatisfiable demand" (Text.contains "\"unsatisfiable\":true" report)
+  , cantor.test.check "a young broker says its counts are incomplete" (Text.contains "\"complete\":false" report)
+  , cantor.test.check "a client token does not observe" (Text.contains "observer token" (observe "client"))
+  ]

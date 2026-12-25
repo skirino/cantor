@@ -24,7 +24,7 @@ interface Env {
   WORKER_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 6;
+const PROTOCOL_VERSION = 7;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (src/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -234,6 +234,8 @@ export class Broker {
       if (!conn.current) this.retire(conn);
       return;
     }
+    // held-back reports are for observers, which this broker does not serve
+    if (conn.kind === "client" && tag === "held") return;
     if (conn.kind === "client" && tag === "submit") {
       const id = r.nat();
       const platform = r.text();

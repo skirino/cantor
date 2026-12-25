@@ -36,6 +36,11 @@ out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port" //hello:shout 2>&1)" |
 echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran: $out" >&2; exit 1; }
 grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: wrong output" >&2; exit 1; }
 
+# an open broker can be observed
+"$DEV/bin/cantor-broker" observe 127.0.0.1 "$port" \
+  | python3 -I -c 'import json,sys; o=json.load(sys.stdin); assert o["totals"]["completed"] >= 2 and o["pools"][0]["slots"]["registered"] == 1, o' \
+  || { echo "FAIL: observation of the external broker" >&2; exit 1; }
+
 # without the worker, a build that has something to run waits and then fails: it did not run locally
 kill "$worker"; sleep 1
 printf 'changed\n' > hello/input.txt
