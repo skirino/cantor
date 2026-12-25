@@ -1,0 +1,1 @@
+deps = ["cantor-types", "greet-words", "@unison/base"]

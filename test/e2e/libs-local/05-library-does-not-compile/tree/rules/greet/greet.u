@@ -1,0 +1,4 @@
+use lib.base
+
+greet.script : Nat
+greet.script = "not a number"

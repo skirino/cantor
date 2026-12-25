@@ -23,6 +23,7 @@ RECORD = ROOT / "api/cantor-type-hashes.txt"
 DECLARATION = re.compile(r"^((?:unique|structural)(?:\[[^\]]*\])?\s+)?(?:type|ability)\s+(cantor\.[\w.']*[\w'])", re.M)
 
 public = set((ROOT / "api/cantor.txt").read_text().split())
+public |= set((ROOT / "api/cantor-python.txt").read_text().split())
 declared = {}
 for source in sorted((ROOT / "packages").glob("*/*.u")):
     for match in DECLARATION.finditer(source.read_text()):
@@ -37,7 +38,10 @@ if unpinned:
 
 with tempfile.TemporaryDirectory() as tmp:
     transcript = pathlib.Path(tmp) / "names.md"
-    transcript.write_text("``` ucm\n" + "".join(f"cantor/main> names {name}\n" for name in sorted(declared)) + "```\n")
+    # the rule libraries are not part of the dev codebase: load them into the throwaway copy
+    libraries = [s for p in ("cantor-python-types", "cantor-python-rules") for s in sorted((ROOT / "packages" / p).glob("*.u"))]
+    load = "".join(f"cantor/main> load {s}\ncantor/main> update\n" for s in libraries)
+    transcript.write_text("``` ucm\n" + load + "".join(f"cantor/main> names {name}\n" for name in sorted(declared)) + "```\n")
     ucm = ["ucm"] if shutil.which("ucm") else ["mise", "exec", "--", "ucm"]
     run = subprocess.run(ucm + ["-C", str(DEV / "codebase"), "transcript.fork", str(transcript)],
                          cwd=ROOT, env=dict(os.environ, TMPDIR=tmp), capture_output=True, text=True, timeout=600)

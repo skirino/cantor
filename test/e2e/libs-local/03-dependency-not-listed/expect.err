@@ -1,0 +1,1 @@
+[libs] greet depends on greet-words: add it under [libs]

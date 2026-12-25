@@ -1,0 +1,17 @@
+use lib.base
+
+cantor.tests.pythonLayout : '{IO, Exception} [Result]
+cantor.tests.pythonLayout = do
+  layout modules resources = cantor.internal.python.layoutProblem "app" "bin/python3" modules resources
+  mentions text = cases
+    Some p -> Text.contains text p
+    None -> false
+  check name ok = if ok then Ok name else Fail name
+  [ check "modules and resources with distinct destinations are accepted"
+      (Optional.isNone (layout ["sibling.py", "pkg/mod.py"] ["data.json"]))
+  , check "a module may not replace app/main.py" (mentions "overlapping" (layout ["main.py"] []))
+  , check "a destination may not be inside another" (mentions "overlapping" (layout [] ["d", "d/x"]))
+  , check "a destination may not leave the runtime tree" (mentions "relative path" (layout ["../x.py"] []))
+  , check "a name that would need quoting in the launcher is refused"
+      (mentions "application name" (cantor.internal.python.layoutProblem "a b" "bin/python3" [] []))
+  ]

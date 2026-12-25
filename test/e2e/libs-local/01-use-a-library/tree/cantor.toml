@@ -1,0 +1,3 @@
+[libs]
+"greet-words" = "path:rules/words"
+"greet" = "path:rules/greet"

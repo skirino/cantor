@@ -2,7 +2,7 @@
 # Dev workflow for the cantor-build Unison project.
 #   tools/dev.sh setup   create the dev codebase (once)
 #   tools/dev.sh reset   delete and recreate the dev codebase (packages/*/*.u is the source of truth)
-#   tools/dev.sh sync    load packages/*/*.u in dependency order, then test/unit/*.u, into the codebase
+#   tools/dev.sh sync    load the engine's packages in dependency order, then test/unit/*.u, into the codebase
 #                        (CANTOR_NO_TESTS=1: the packages only)
 #   tools/dev.sh check-packages   compile each package with only its dependencies
 #   tools/dev.sh test    sync, then run all tests (cantor.tests.*)
@@ -415,7 +415,9 @@ cmd_check_packages() {
   if [ ! -d "$tpl/codebase" ]; then make_template "$tpl"; fi
   python3 -I "$ROOT/tools/packages.py" transcript > "$md" || return 1
   rm -rf "$cb"; cp -R "$tpl/codebase" "$cb"
-  run_transcript "$md" "$cb" || { echo "PACKAGE CHECK FAILED" >&2; return 1; }
+  # one transcript compiles every package from scratch: minutes on a loaded host
+  CANTOR_TIMEOUT="${CANTOR_TIMEOUT:-1800}" run_transcript "$md" "$cb" || { echo "PACKAGE CHECK FAILED" >&2; return 1; }
+  if strip_ansi < "${md%.md}.output.md" | grep -qE "✗|🚫"; then echo "PACKAGE CHECK FAILED: a package test" >&2; return 1; fi
   rm -rf "$cb"
   echo "PACKAGE CHECK OK"
 }

@@ -1,0 +1,4 @@
+[frontend] compiled p/BUILD.u
+[ran]     //p:hello
+built //p:hello
+  file hello.txt -> $WORK/cantor-out/p/hello/hello.txt

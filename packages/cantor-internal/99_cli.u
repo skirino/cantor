@@ -193,7 +193,11 @@ cantor.internal.cli.context opts =
   mainRoot = cantor.internal.cli.storeRootOf repo
   cantor.internal.fs.mkdirp mainRoot
   libs = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.libs settings) (Map.toList (cantor.internal.cli.Options.experimentalLibs opts))
-  frontend = cantor.internal.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.internal.cli.env "CANTOR_UCM")) (cantor.internal.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.internal.cli.required "CANTOR_LIB_DIR") (Map.toList libs) (TVar.newIO []) (TVar.newIO settingsReads)
+  -- `path:` entries are libraries of directories of the repository, the others are Share releases
+  isLocal kv = Text.startsWith "path:" (at2 kv)
+  pins = List.filter (kv -> not (isLocal kv)) (Map.toList libs)
+  (locals, localReads) = cantor.internal.frontend.localLibs repo (List.filter isLocal (Map.toList libs))
+  frontend = cantor.internal.frontend.Config.Config (Optional.getOrElse "ucm" (cantor.internal.cli.env "CANTOR_UCM")) (cantor.internal.cli.required "CANTOR_FRONTEND_CODEBASE") (cantor.internal.cli.required "CANTOR_LIB_DIR") pins (TVar.newIO []) (TVar.newIO (settingsReads ++ localReads)) locals
   if Map.toList (cantor.internal.cli.Options.experimentalLibs opts) === [] then ()
   else
     environment = Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint frontend))

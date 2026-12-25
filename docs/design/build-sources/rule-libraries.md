@@ -32,6 +32,18 @@ Which branch a library is installed in, and what `BUILD.u` can name, are in [man
 - The pinned entries go into the bundle cache key (the library fingerprint). Changing an entry causes the bundle to be rebuilt, and the comparison is done then. When a bundle cache exists, the library in the codebase is not compared again.
 - This UCM namespace is exclusively a code-loading mechanism. A library rule receives its caller's `Pkg`/label and constructs ordinary Action or alias targets in that package. It cannot emit a second source root or an input remap based on its Share/library namespace. The typed constructors and caller-owned path behavior are defined in [Canonical Artifact paths and pure graph aliases](../artifacts/canonical-paths.md).
 
+## Libraries of the repository
+
+```toml
+[libs]
+"cantor-python-types" = "path:rules/cantor-python-types"
+"cantor-python-rules" = "path:rules/cantor-python-rules"
+```
+
+- The directory holds `*.u` files (loaded in name order; `_tests.u` and subdirectories are not) and, when it needs other libraries of the repository, a `package.toml` with `deps`. `cantor-types`, `cantor-api` and `@unison/*` entries of `deps` are provided by the environment.
+- The CLI reads the files once, records them as reads of the plan, and puts their content into the library fingerprint. The environment branch is built from `cantor/main` by loading the libraries, dependencies first, before `cantor.internal` is removed; the names are the ones the sources define (`cantor.python.*`).
+- A library is compiled against the whole environment, not against its `deps` only. For the packages of this repository, `tools/dev.sh check-packages` checks that.
+
 ## Open questions and future work
 
 - An operation (such as `cantor lib add <release>`) that saves the user from looking up the recorded hash by hand.

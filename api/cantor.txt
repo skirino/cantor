@@ -98,8 +98,3 @@ cantor.frontend.write
 cantor.mise.locked
 cantor.platform
 cantor.provider.require
-cantor.python.ApplicationInfo
-cantor.python.Compatibility
-cantor.python.EnvironmentInfo
-cantor.python.application
-cantor.python.environment

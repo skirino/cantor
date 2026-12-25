@@ -1,0 +1,7 @@
+use lib.base
+use cantor.dsl
+
+hello : cantor.TargetSpec
+hello = target here "hello" (sh (greet.script (greet.Word.Word "hello")) |> out "hello.txt")
+
+targets _ = [hello]

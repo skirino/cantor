@@ -1,0 +1,5 @@
+use lib.base
+use cantor.dsl
+
+greet.script : greet.Word -> Text
+greet.script = cases greet.Word.Word w -> "echo " ++ w ++ " again > p/hello.txt"

@@ -79,7 +79,14 @@ structural() { # structural <copy>
 # 1. the layout, with an interpreter that only reports how it was started
 repo="$work/fake"
 mkdir -p "$repo/app"
+# the Python rules are a library of the repository
+rules() {
+  mkdir -p "$1/rules"
+  cp -R "$ROOT/packages/cantor-python-types" "$ROOT/packages/cantor-python-rules" "$1/rules/"
+  printf '[libs]\n"cantor-python-types" = "path:rules/cantor-python-types"\n"cantor-python-rules" = "path:rules/cantor-python-rules"\n' >>"$1/cantor.toml"
+}
 echo "# repo" >"$repo/cantor.toml"
+rules "$repo"
 sources "$repo/app"
 cat >"$repo/app/BUILD.u" <<EOF_BUILD
 use lib.base
@@ -122,6 +129,7 @@ repo="$work/real"
 mkdir -p "$repo"
 cp -R "$ROOT/test/e2e/python-uv-env/01-build/tree/." "$repo/"
 sources "$repo/python"
+rules "$repo"
 python3 - "$repo/python/BUILD.u" "$application" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])

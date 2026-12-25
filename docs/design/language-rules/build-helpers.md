@@ -24,7 +24,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `\|> env "K" "V"`, `timeout n`, `network` | environment, time limit, network policy (defaults: none, 600 s, off) |
 | `\|> onHost` | build-tool host platform and base environment instead of the configuration's target |
 | `\|> testedBy testCmd`, `outputOf p "name" "path"` | the test of the target, which takes the target's outputs |
-| `cantor.python.application here "n" env main modules resources` | a Python application that runs outside the build: the outputs `n` (launcher) and `n.runtime` (interpreter, modules, resources), from an environment wrapped by `cantor.python.environment` (`packages/cantor-python-rules/90_python.u`, [direct execution](../execution/direct-execution.md)) |
+| `cantor.python.application here "n" env main modules resources` | a Python application that runs outside the build: the outputs `n` (launcher) and `n.runtime` (interpreter, modules, resources), from an environment wrapped by `cantor.python.environment` (`packages/cantor-python-rules/90_python.u`, a [library the repository lists](../build-sources/rule-libraries.md#libraries-of-the-repository), [direct execution](../execution/direct-execution.md)) |
 
 ## Before and after
 

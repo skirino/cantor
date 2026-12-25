@@ -16,7 +16,7 @@ core concept.
 
 **Status:** implemented. The result-mode changes are in the CLI; the helpers are `packages/cantor-python-rules/90_python.u`
 (`cantor.python.environment`, `cantor.python.application`, `cantor.directExecution.problem` and `.decoder`), with the
-acceptance scenarios in `tools/test/python_app_test.sh`. There is no generic `run` command.
+acceptance scenarios in `tools/test/python_app_test.sh`. A repository uses the Python helpers as [libraries of the repository](../build-sources/rule-libraries.md#libraries-of-the-repository); they are not part of the engine. There is no generic `run` command.
 
 ## Decisions and scope
 

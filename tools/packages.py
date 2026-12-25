@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The packages under packages/ (docs/design/distribution/public-api-compatibility.md).
 
-usage: packages.py files        the sources of every package, in the order they are loaded
+usage: packages.py files        the sources of the packages that are built into the engine, in load order
        packages.py transcript   a UCM transcript that compiles each package with only its dependencies
 
 Both fail when a package.toml names a dependency that the table below does not allow.
 """
 
 import pathlib
+import re
 import sys
 import tomllib
 
@@ -22,6 +23,9 @@ ALLOWED = {
     "cantor-python-types": {"cantor-types"},
     "cantor-python-rules": {"cantor-types", "cantor-api", "cantor-python-types"},
 }
+# What the engine build loads. The packages of a language are rule libraries: a repository names them in
+# the [libs] of its cantor.toml.
+ENGINE = ("cantor-types", "cantor-api", "cantor-internal")
 # The Share libraries a package may name, and where tools/dev.sh installs them.
 LIBRARIES = {"@unison/base": "lib.base", "@unison/json": "lib.unison_json_1_4_2"}
 
@@ -72,12 +76,18 @@ def transcript():
                 lines.append(f"{context} fork /pkg-{dep}:cantor lib.{lib}.cantor")
         for source in sources(name):
             lines += [f"{context} load {source}", f"{context} update"]
+        tests = sorted((PACKAGES / name / "test").glob("*.u"))
+        for test in tests:
+            lines += [f"{context} load {test}", f"{context} update"]
+        for test in tests:
+            for term in re.findall(r"^(cantor\.tests\.[\w.]+) :", test.read_text(), re.M):
+                lines.append(f"{context} io.test {term}")
     return "\n".join(lines + ["```"]) + "\n"
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["files"]:
-        print("".join(f"{source}\n" for name in load() for source in sources(name)), end="")
+        print("".join(f"{source}\n" for name in load() if name in ENGINE for source in sources(name)), end="")
     elif sys.argv[1:] == ["transcript"]:
         print(transcript(), end="")
     else:

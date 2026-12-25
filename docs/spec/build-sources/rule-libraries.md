@@ -21,6 +21,13 @@ Rules of each language or ecosystem are published as their own package, separate
 - Types that pass between packages, or between a package and build sources, come only from the [shared vocabulary and interface definitions](../distribution/public-api-compatibility.md#shared-vocabulary-and-coexisting-versions).
 - A rule lets its caller supply the toolchain it uses. It may offer a default, but not one the caller cannot replace. Coexisting versions of a rule agree on types, but Artifacts built with different toolchains need not be usable together, so the choice belongs to the repository.
 
+## Libraries of the repository
+
+A repository can also use a rule library kept in a directory of its own tree, for example while developing it. It is named in the settings by that directory instead of a release and hash.
+
+- The directory is inside the repository. Its content is part of the [source snapshot](../artifacts/source-artifacts.md#source-snapshot) and of the identity of the source environment, so an edit takes effect and no pin is needed: the repository's revision determines the content.
+- A library that needs another such library names it, and the settings must list both. It may use the [shared vocabulary](../distribution/public-api-compatibility.md#shared-vocabulary-and-coexisting-versions) and its functions without listing them.
+
 ## Position of fetching
 
 Fetching a rule library is processing on the plan side and is not an Action. A fetched library must be verifiable by the hash of the pinned version. Content that differs from the pinned version is not used. If an already-fetched library is available locally and its identity is verified, the build can proceed even if the source is lost (the same policy as [network fetch](../hermeticity/network-fetch.md)). Physical codebase sharing and cross-project name-resolution isolation follow [managed dependencies](managed-dependencies.md#isolation-of-source-resolution).

@@ -31,7 +31,7 @@ for b in cantor-bin cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec
 if [ "$(uname -s)" = Darwin ]; then
   for b in cantor-containment cantor-supervisor; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 fi
-cp -R "$ROOT"/packages/. "$d/lib/"
+for p in cantor-types cantor-api cantor-internal; do cp -R "$ROOT/packages/$p" "$d/lib/"; done
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$d/share/codebase"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"
 mkdir -p "$out"

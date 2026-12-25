@@ -77,14 +77,14 @@ Day-to-day development may still load all packages into one codebase in dependen
 
 ### The packages so far
 
-`tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The Rust packages do not exist yet. All packages are still built into the engine together, so `BUILD.u` sees what it saw before.
+`tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The Rust packages do not exist yet. The engine is built from `cantor-types`, `cantor-api` and `cantor-internal`; a language's packages are used as [libraries of the repository](../build-sources/rule-libraries.md#libraries-of-the-repository) until they are published.
 
 - A package may hold helpers under `cantor.internal`: the environment of a `BUILD.u` removes those names. `cantor-api` and the Python rules have some, and they get names of their own before publication.
 - `cantor.frontend.write`, the driver appended to a `BUILD.u`, belongs to the engine.
 
 ### Stable identity
 
-- Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
+- Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`; it has to start with a letter). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
 - A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
 - `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
 - Until the packages are split, the public types and abilities of `packages/` carry GUIDs already, and `tools/test/public_types_test.py` (part of CI) compares their hashes with `api/cantor-type-hashes.txt`.
@@ -132,7 +132,7 @@ A later operation is a function in `cantor-api` that calls `request` with a new 
 
 Changing any of these later is an incompatible transition.
 
-- Decide how `cantor-types` and `cantor-api` are published and how rule packages are loaded from a working tree before publication.
+- Decide how `cantor-types` and `cantor-api` are published.
 
 ## Surface
 

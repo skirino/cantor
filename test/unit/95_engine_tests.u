@@ -753,7 +753,7 @@ cantor.tests.planReads = do
     cantor.test.writeText (repo ++ "/p/input.txt") "two\n"
     second = again()
 
-    frontend = cantor.internal.frontend.Config.Config "ucm" "codebase" "lib" [] (TVar.newIO []) (TVar.newIO [])
+    frontend = cantor.internal.frontend.Config.Config "ucm" "codebase" "lib" [] (TVar.newIO []) (TVar.newIO []) []
     _ = cantor.internal.frontend.sourceOf frontend repo "p"
     looks _ =
       _ = cantor.Build.listDir "p/dir"

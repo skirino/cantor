@@ -83,7 +83,7 @@ cantor.internal.frontend.decode bundle =
 -- Running UCM
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text]) (TVar [cantor.internal.build.Read])
+unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text]) (TVar [cantor.internal.build.Read]) [(Text, [(Text, Text)])]
 
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
 -- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
@@ -91,22 +91,22 @@ unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text
 -- read of the source tree to construct the plan (the build checks at its end that all of it still holds)
 
 cantor.internal.frontend.Config.ucm : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.ucm = cases cantor.internal.frontend.Config.Config u _ _ _ _ _ -> u
+cantor.internal.frontend.Config.ucm = cases cantor.internal.frontend.Config.Config u _ _ _ _ _ _ -> u
 
 cantor.internal.frontend.Config.codebase : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.codebase = cases cantor.internal.frontend.Config.Config _ c _ _ _ _ -> c
+cantor.internal.frontend.Config.codebase = cases cantor.internal.frontend.Config.Config _ c _ _ _ _ _ -> c
 
 cantor.internal.frontend.Config.libDir : cantor.internal.frontend.Config -> Text
-cantor.internal.frontend.Config.libDir = cases cantor.internal.frontend.Config.Config _ _ l _ _ _ -> l
+cantor.internal.frontend.Config.libDir = cases cantor.internal.frontend.Config.Config _ _ l _ _ _ _ -> l
 
 cantor.internal.frontend.Config.libs : cantor.internal.frontend.Config -> [(Text, Text)]
-cantor.internal.frontend.Config.libs = cases cantor.internal.frontend.Config.Config _ _ _ p _ _ -> p
+cantor.internal.frontend.Config.libs = cases cantor.internal.frontend.Config.Config _ _ _ p _ _ _ -> p
 
 cantor.internal.frontend.Config.discoveriesRun : cantor.internal.frontend.Config -> TVar [Text]
-cantor.internal.frontend.Config.discoveriesRun = cases cantor.internal.frontend.Config.Config _ _ _ _ r _ -> r
+cantor.internal.frontend.Config.discoveriesRun = cases cantor.internal.frontend.Config.Config _ _ _ _ r _ _ -> r
 
 cantor.internal.frontend.Config.observed : cantor.internal.frontend.Config -> TVar [cantor.internal.build.Read]
-cantor.internal.frontend.Config.observed = cases cantor.internal.frontend.Config.Config _ _ _ _ _ o -> o
+cantor.internal.frontend.Config.observed = cases cantor.internal.frontend.Config.Config _ _ _ _ _ o _ -> o
 
 cantor.internal.frontend.observe : cantor.internal.frontend.Config -> [cantor.internal.build.Read] ->{IO} ()
 cantor.internal.frontend.observe config reads =
@@ -126,6 +126,65 @@ cantor.internal.frontend.libName release =
         underscored (Text.drop 1 user) ++ "_" ++ underscored project ++ "_" ++ underscored version
       else cantor.internal.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
     _ -> cantor.internal.failUser ("a pinned library must be a Share release (@user/project/releases/version): " ++ release)
+
+-- The rule libraries of directories of the repository, in the order they are loaded: name and sources.
+cantor.internal.frontend.Config.locals : cantor.internal.frontend.Config -> [(Text, [(Text, Text)])]
+cantor.internal.frontend.Config.locals = cases cantor.internal.frontend.Config.Config _ _ _ _ _ _ ls -> ls
+
+-- The names in the `deps = [...]` of a library's package.toml.
+cantor.internal.frontend.depsOf : Text -> [Text]
+cantor.internal.frontend.depsOf manifest =
+  uncommented = Text.join "\n" (List.filter (l -> not (Text.startsWith "#" (Text.trim l))) (Text.split ?\n manifest))
+  match Text.indexOf "deps" uncommented with
+    None -> []
+    Some i ->
+      list = Optional.getOrElse "" (List.head (Text.split ?] (Text.drop i uncommented)))
+      quoted = cases
+        _ +: (name +: rest) -> name +: quoted rest
+        _ -> []
+      quoted (Text.split ?" list)
+
+-- Reads the `[libs]` entries `name = "path:<dir>"`: each a directory of the repository with the `*.u`
+-- of a rule library and, if it needs other such libraries, a package.toml. Returns the libraries,
+-- dependencies first, and what was read, for the check of edits during the build.
+cantor.internal.frontend.localLibs : Text -> [(Text, Text)] ->{IO, Exception} ([(Text, [(Text, Text)])], [cantor.internal.build.Read])
+cantor.internal.frontend.localLibs repo entries =
+  readOne = cases (name, value) ->
+    dir = Text.drop 5 value
+    parts = Text.split ?/ dir
+    if dir == "" || Text.startsWith "/" dir || List.contains ".." parts then
+      cantor.internal.failUser ("[libs] " ++ name ++ ": the path must be a directory inside the repository: " ++ dir)
+    else
+      names = match cantor.internal.build.listing repo dir with
+        Some ns -> ns
+        None -> cantor.internal.failUser ("[libs] " ++ name ++ ": there is no directory " ++ dir)
+      read file =
+        path = dir ++ "/" ++ file
+        digest = Optional.map at1 (cantor.internal.build.fileDigest repo path)
+        text = Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/" ++ path)))
+        ((file, text), cantor.internal.build.Read.ReadFile path digest)
+      sources = List.map read (List.filter (n -> Text.endsWith ".u" n && not (Text.endsWith "_tests.u" n)) names)
+      if List.isEmpty sources then cantor.internal.failUser ("[libs] " ++ name ++ ": no *.u file in " ++ dir) else ()
+      manifest = if List.contains "package.toml" names then Some (read "package.toml") else None
+      deps = match manifest with
+        Some ((_, text), _) -> cantor.internal.frontend.depsOf text
+        None -> []
+      reads = cantor.internal.build.Read.ListDir dir (Some names) +: List.map at2 sources ++ Optional.toList (Optional.map at2 manifest)
+      (name, List.map at1 sources, deps, reads)
+  libs = List.map readOne entries
+  -- the packages of cantor that are part of the build, and Share libraries
+  provided d = d == "cantor-types" || d == "cantor-api" || Text.startsWith "@unison/" d
+  visit : [Text] -> [(Text, [(Text, Text)])] -> Text -> Text ->{Exception} [(Text, [(Text, Text)])]
+  visit stack placed user name =
+    if List.any (p -> at1 p == name) placed then placed
+    else if List.contains name stack then cantor.internal.failUser ("[libs] dependency cycle: " ++ Text.join " -> " (List.reverse (name +: stack)))
+    else match List.find (cases (n, _, _, _) -> n == name) libs with
+      None -> cantor.internal.failUser ("[libs] " ++ user ++ " depends on " ++ name ++ ": add it under [libs]")
+      Some (_, sources, deps, _) ->
+        before = List.foldLeft (acc d -> visit (name +: stack) acc name d) placed (List.filter (d -> not (provided d)) deps)
+        before :+ (name, sources)
+  ordered = List.foldLeft (acc lib -> match lib with (n, _, _, _) -> visit [] acc n n) [] libs
+  (ordered, List.flatMap (cases (_, _, _, reads) -> reads) libs)
 
 -- The complete hash of lib.<name> in what `debug.dump-namespace` printed (`history` and `ls` only show
 -- abbreviations): the root lists `lib CausalHash ("h")`, and the block headed by that hash lists its children.
@@ -219,11 +278,15 @@ cantor.internal.frontend.ucmRetry attempts operation =
 -- ("" if none).
 cantor.internal.frontend.transcript : Boolean -> cantor.internal.frontend.Config -> Text -> Text -> [Text] ->{IO, Exception} (Nat, Text, Text)
 cantor.internal.frontend.transcript copy config workRoot branch commands =
+  markdown = "```ucm\n" ++ Text.join "" (List.map (command -> "cantor/" ++ branch ++ "> " ++ command ++ "\n") commands) ++ "```\n"
+  cantor.internal.frontend.markdownTranscript copy config workRoot markdown
+
+cantor.internal.frontend.markdownTranscript : Boolean -> cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} (Nat, Text, Text)
+cantor.internal.frontend.markdownTranscript copy config workRoot markdown =
   cantor.internal.fs.mkdirp workRoot
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
   md = dir ++ "/commands.md"
-  FilePath.writeFileUtf8 (FilePath md)
-    ("```ucm\n" ++ Text.join "" (List.map (command -> "cantor/" ++ branch ++ "> " ++ command ++ "\n") commands) ++ "```\n")
+  FilePath.writeFileUtf8 (FilePath md) markdown
   -- The watchdog's descriptors must not keep runInherit's captured pipes open after UCM exits. It
   -- kills UCM's descendants too, and preserves UCM's status for the startup retry below.
   watchdog = "tree_pids() { for c in $(pgrep -P \"$1\" 2>/dev/null); do tree_pids \"$c\"; done; echo \"$1\"; }; kill_tree() { for c in $(tree_pids \"$1\"); do kill -TERM \"$c\" 2>/dev/null; done; }; flag=$(mktemp) || exit 1; \"$@\" & p=$!; (sleep 300; echo timeout > $flag; pids=$(tree_pids $p); for c in $pids; do kill -TERM $c 2>/dev/null; done; sleep 5; for c in $pids; do kill -KILL $c 2>/dev/null; done) </dev/null >/dev/null 2>&1 & w=$!; wait $p; rc=$?; if [ -s $flag ]; then wait $w 2>/dev/null; else kill_tree $w; wait $w 2>/dev/null; fi; rm -f $flag; exit $rc"
@@ -298,6 +361,16 @@ cantor.internal.frontend.locked lock action =
   match result with
     Right value -> value
     Left failure -> Exception.raise failure
+
+-- Adds the rule libraries of the repository's directories to a new environment.
+cantor.internal.frontend.loadLocals : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} ()
+cantor.internal.frontend.loadLocals config workRoot branch =
+  command text = "```ucm\ncantor/" ++ branch ++ "> " ++ text ++ "\n```\n"
+  load = cases (_, source) -> "````unison\n" ++ source ++ "\n````\n" ++ command "update"
+  List.foreach (cases (name, sources) ->
+    (code, printed, output) = cantor.internal.frontend.markdownTranscript false config workRoot (command "ls lib" ++ Text.join "" (List.map load sources))
+    if code == 0 then ()
+    else cantor.fail ("cannot compile the rule library " ++ name ++ ":\n" ++ cantor.internal.frontend.compileError (printed ++ output))) (cantor.internal.frontend.Config.locals config)
 
 -- A new branch from cantor/main; one left by an interrupted attempt is deleted first.
 cantor.internal.frontend.newBranch : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} ()
@@ -381,6 +454,7 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
           _ = run ["delete.namespace.force lib." ++ n ++ ".lib"]
           ()
         List.foreach prune (listed())
+        cantor.internal.frontend.loadLocals config workRoot branch
         -- what BUILD.u must not name (public names: api/cantor.txt); definitions that use it keep working
         must ["delete.namespace.force cantor.internal"]
         -- the unit tests, in a development codebase only
@@ -614,7 +688,10 @@ cantor.internal.frontend.fingerprint config =
   addFile acc n = acc Bytes.++ cantor.internal.canon.text n Bytes.++ cantor.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
   withSources = List.foldLeft addFile (cantor.internal.canon.text cantor.internal.version) names
   addPin acc kv = acc Bytes.++ cantor.internal.canon.text (at1 kv) Bytes.++ cantor.internal.canon.text (at2 kv)
-  material = List.foldLeft addPin withSources (List.sortBy at1 (cantor.internal.frontend.Config.libs config))
+  pinned = List.foldLeft addPin withSources (List.sortBy at1 (cantor.internal.frontend.Config.libs config))
+  addSource acc source = acc Bytes.++ cantor.internal.canon.text (at1 source) Bytes.++ cantor.internal.canon.text (at2 source)
+  addLocal acc lib = List.foldLeft addSource (acc Bytes.++ cantor.internal.canon.text ("path:" ++ at1 lib)) (at2 lib)
+  material = List.foldLeft addLocal pinned (cantor.internal.frontend.Config.locals config)
   cantor.internal.Digest.ofBytes material
 
 cantor.internal.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest

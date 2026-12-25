@@ -181,7 +181,7 @@ cantor.test.libInstallRuns = do
       "printf '  Children:\\n    lib    CausalHash (\"l1\")\\nNamespace CausalHash (\"l1\")\\n  Children:\\n    u_p_1_0_0 CausalHash (\"abcdefgh\")\\nNamespace CausalHash (\"abcdefgh\")\\n'\n"
     FilePath.writeFileUtf8 (FilePath ucm) script
     _ = IO.Process.call "/bin/chmod" ["700", ucm]
-    config = cantor.internal.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO []) (TVar.newIO [])
+    config = cantor.internal.frontend.Config.Config ucm "codebase" "lib" [] (TVar.newIO []) (TVar.newIO []) []
     ensure release pinned = catch do cantor.internal.frontend.ensureLib config (dir ++ "/tmp") "main" release pinned
     says text = cases
       Left f -> Text.contains text (cantor.internal.failureText f)
