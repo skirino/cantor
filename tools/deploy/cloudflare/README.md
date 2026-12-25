@@ -44,4 +44,4 @@ Create an **account** API token by hand in the dashboard (Manage account → Acc
 
 ## What is verified
 
-`terraform validate` and `terraform fmt -check` pass with provider `cloudflare/cloudflare` 5.30. The `apply`/`destroy` round trip needs a Cloudflare account and has not been run by the author: see cantor-8ta. The R2 secret derivation (access key id = token id, secret = SHA-256 of the token value) is the documented rule of R2's S3 API, also not yet exercised: cantor-inp does that (the S3 client against R2 over TLS).
+`apply` has been run against a real account with provider `cloudflare/cloudflare` 5.30, and its outputs work for builds against R2 (see [the design](../../../docs/design/storage/cloudflare.md)). `destroy` has not been run yet (cantor-8ta).
