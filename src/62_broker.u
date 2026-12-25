@@ -257,8 +257,25 @@ cantor.internal.broker.State.withObserverTokens tokens state =
   cantor.internal.broker.State.observerTokens.set (Some (List.map cantor.internal.broker.tokenHash tokens)) state
 
 cantor.internal.broker.count : cantor.internal.broker.State -> Text ->{IO} ()
-cantor.internal.broker.count state what =
-  STM.atomically do TVar.modify (cantor.internal.broker.State.totals state) (m -> Map.insert what (Optional.getOrElse 0 (Map.get what m) + 1) m)
+cantor.internal.broker.count state what = cantor.internal.broker.tally state what 1
+
+cantor.internal.broker.tally : cantor.internal.broker.State -> Text -> Nat ->{IO} ()
+cantor.internal.broker.tally state what amount =
+  STM.atomically do TVar.modify (cantor.internal.broker.State.totals state) (m -> Map.insert what (Optional.getOrElse 0 (Map.get what m) + amount) m)
+
+-- A job was handed to a worker: how long it waited in the queue.
+cantor.internal.broker.noteDispatched : cantor.internal.broker.State -> Nat -> Int ->{IO} ()
+cantor.internal.broker.noteDispatched state key now =
+  since = cantor.internal.broker.State.queuedSince state
+  queued = STM.atomically do
+    at = Map.get key (TVar.read since)
+    TVar.modify since (m -> Map.delete key m)
+    at
+  match queued with
+    Some at ->
+      cantor.internal.broker.count state "dispatched"
+      cantor.internal.broker.tally state "waiting_milliseconds" (Int.truncate0 (now Int.- at) / 1000)
+    None -> ()
 
 cantor.internal.broker.defaultProvisionSeconds : Nat
 cantor.internal.broker.defaultProvisionSeconds = 600
@@ -334,7 +351,6 @@ cantor.internal.broker.dequeue state platform closed =
         n = TVar.read sequence + 1
         TVar.write sequence n
         TVar.modify served (sm -> Map.insert chosen n sm)
-        TVar.modify (cantor.internal.broker.State.queuedSince state) (since -> Map.delete (cantor.internal.broker.Job.key job) since)
         Some job
 
 -- Removes a still-queued job by its key; true if it was queued.
@@ -390,6 +406,7 @@ cantor.internal.broker.watchNoWorker state waitSeconds platform job = match job 
       _ = catch do
         IO.concurrent.sleepMicroseconds (seconds * 1000000)
         if cantor.internal.broker.timeoutNoWorker state platform key then
+          cantor.internal.broker.count state "failed_by_service"
           reply (cantor.internal.wire.encodeResponse (Left message))
         else ()
       ()
@@ -499,7 +516,7 @@ cantor.internal.broker.observationJson state =
   "{\"at_unix_seconds\":" ++ number wall
     ++ ",\"complete\":" ++ bool (Int.truncate0 (now Int.- cantor.internal.broker.State.startedAt state) >= silent)
     ++ ",\"pools\":[" ++ Text.join "," (List.map pool platforms) ++ "]"
-    ++ ",\"totals\":{" ++ Text.join "," (List.map total ["completed", "lost", "cancelled"]) ++ "}}"
+    ++ ",\"totals\":{" ++ Text.join "," (List.map total ["completed", "lost", "cancelled", "retried", "failed_by_service", "dispatched", "waiting_milliseconds", "execution_milliseconds"]) ++ "}}"
 
 cantor.internal.broker.serveObserver : cantor.internal.broker.State -> Socket ->{IO} ()
 cantor.internal.broker.serveObserver state socket =
@@ -678,6 +695,9 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
             cantor.internal.broker.watchNoWorker state waitSeconds platform job
           Right _ ->
             STM.atomically do TVar.modify running (m -> Map.insert key (cantor.internal.broker.Running.Running conn platform out) m)
+            dispatchedAt = cantor.internal.broker.monotonic()
+            cantor.internal.broker.noteDispatched state key dispatchedAt
+            ran _ = cantor.internal.broker.tally state "execution_milliseconds" (Int.truncate0 (cantor.internal.broker.monotonic() Int.- dispatchedAt) / 1000)
             _ = catch do started (attempt + 1)
             finished = TVar.newIO false
             expired = TVar.newIO false
@@ -706,18 +726,22 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
                 TVar.write finished true
                 TVar.modify running (m -> Map.delete key m)
               _ = catch do Socket.close socket
+              ran()
               next = attempt + 1
               cantor.internal.broker.count state
                 (if Set.contains conn (TVar.readIO (cantor.internal.broker.State.gone state)) then "cancelled" else "lost")
               if Set.contains conn (TVar.readIO (cantor.internal.broker.State.gone state)) then ()
               else if TVar.readIO earlyVisible then
+                cantor.internal.broker.count state "failed_by_service"
                 _ = catch do reply (cantor.internal.wire.encodeResponse (Left (reason ++ " after an early output became visible; the Action is not retried")))
                 ()
               else if next < cantor.internal.broker.maxAttempts then
                 again = cantor.internal.broker.Job.Job id request reply forwardEarly next lease key conn started
+                cantor.internal.broker.count state "retried"
                 cantor.internal.broker.enqueue state platform again
                 cantor.internal.broker.watchNoWorker state waitSeconds platform again
               else
+                cantor.internal.broker.count state "failed_by_service"
                 _ = catch do reply (cantor.internal.wire.encodeResponse (Left (reason ++ " (" ++ Nat.toText next ++ " attempts)")))
                 ()
             forwardHeld : Bytes -> () ->{IO} ((), Optional Text)
@@ -757,6 +781,7 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
                           true
                       if completed then
                         cantor.internal.broker.count state "completed"
+                        ran()
                         _ = catch do reply response
                         loop()
                       else lost "the worker answered after its lease expired"

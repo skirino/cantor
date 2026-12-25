@@ -1252,3 +1252,44 @@ cantor.tests.brokerObservation = do
   , cantor.test.check "a young broker says its counts are incomplete" (Text.contains "\"complete\":false" report)
   , cantor.test.check "a client token does not observe" (Text.contains "observer token" (observe "client"))
   ]
+
+-- The diagnosis totals: a job whose worker goes away is retried, the next one completes it; a job for a
+-- platform without workers is a failure of the service.
+cantor.tests.brokerSignals : '{IO, Exception} [Result]
+cantor.tests.brokerSignals = do
+  state = cantor.internal.broker.State.new()
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 1 listening
+  port = Nat.toText portNumber
+  client = cantor.internal.broker.Client.connect "127.0.0.1" port
+  submit platform =
+    done = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        _ = catch do cantor.internal.broker.Client.call client platform 30 (Text.toUtf8 "request")
+        Promise.write_ done ()
+      ()
+    done
+  worker answers =
+    socket = Socket.client (HostName "127.0.0.1") (Port port)
+    cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker "sig" cantor.internal.broker.protocolVersion)
+    match cantor.internal.net.readFrame socket with
+      Some msg ->
+        (_, r0) = cantor.internal.codec.readText msg
+        (id, _) = cantor.internal.codec.readNat r0
+        IO.concurrent.sleepMicroseconds 50000
+        if answers then
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id (cantor.internal.wire.encodeResponse (Left "answered")))
+        else Socket.close socket
+      None -> ()
+  job = submit "sig"
+  IO.concurrent.sleepMicroseconds 100000
+  worker false
+  worker true
+  Promise.read job
+  Promise.read (submit "nobody")
+  report = cantor.internal.broker.observationJson state
+  [ cantor.test.check "a lost worker is a retry" (Text.contains "\"lost\":1,\"cancelled\":0,\"retried\":1" report)
+  , cantor.test.check "a job without a worker is a failure of the service" (Text.contains "\"failed_by_service\":1" report)
+  , cantor.test.check "both dispatches are counted with their times" (Text.contains "\"dispatched\":2" report && not (Text.contains "\"execution_milliseconds\":0}" report))
+  ]

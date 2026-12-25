@@ -59,8 +59,8 @@ Implements [demand](../../spec/execution/worker-scaling.md#demand) and [observat
 
 - **Held-back reports (H)**: a client sends `held <platform id> <count>` every second while its in-flight limit holds calls back, and once with 0 afterwards. The report grants nothing; the broker drops it with the connection, and no longer counts one older than the silent time of the heartbeats (35 s).
 - **Observer role**: `hello-observer <token>`, then `observe` for each observation. With client tokens set, only a token of `CANTOR_BROKER_OBSERVER_TOKENS` observes; it permits neither jobs nor workers. `cantor-broker observe <host> <port>` (token in `CANTOR_BROKER_OBSERVER_TOKEN`) prints one observation.
-- **Observation**: JSON with `at_unix_seconds`, `complete` (false for the first 35 s of a broker, while peers may still be reconnecting), per platform id `queued` (Q), `running` (R), `held` (H), `slots` (`registered`, `idle`, `busy`, `draining`), `oldest_waiting_seconds`, `provisionable`, `unsatisfiable`, and `totals` of attempts `completed`, `lost` and `cancelled` since the start. A consumer that gets no answer has no observation, not zero demand.
-- Not implemented: waiting and execution times, retries and service failures as signals of their own, observations in the workerd broker. Checked by `cantor.tests.brokerObservation`.
+- **Observation**: JSON with `at_unix_seconds`, `complete` (false for the first 35 s of a broker, while peers may still be reconnecting), per platform id `queued` (Q), `running` (R), `held` (H), `slots` (`registered`, `idle`, `busy`, `draining`), `oldest_waiting_seconds`, `provisionable`, `unsatisfiable`, and `totals` since the start: attempts `completed`, `lost`, `cancelled` and `retried`; `failed_by_service` (no worker, the attempts used up, or a lost worker after an early output); `dispatched` with the summed `waiting_milliseconds` of those attempts in the queue and `execution_milliseconds` at workers. A consumer that gets no answer has no observation, not zero demand.
+- The workerd broker does not serve observers. Checked by `cantor.tests.brokerObservation` and `brokerSignals`.
 
 ## External worker runtime identity
 
