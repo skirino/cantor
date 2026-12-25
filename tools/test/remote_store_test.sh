@@ -79,6 +79,10 @@ old; refresh 15
 ! grep -q "^COPY " "$work/s3.log" || { echo "FAIL: a new object was rewritten"; exit 1; }
 old; refresh 0
 grep -q "^COPY cas/" "$work/s3.log" && grep -q "^COPY action-cache/" "$work/s3.log" || { echo "FAIL: nothing was rewritten"; cat "$work/s3.log"; exit 1; }
+# a copy refused because the object is being written is not a failure of the build
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-busy/on" >/dev/null
+old; refresh 0
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-busy/off" >/dev/null
 curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/cas/" >/dev/null
 curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/action-cache/" >/dev/null
 old; refresh 15

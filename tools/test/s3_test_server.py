@@ -14,6 +14,7 @@ bucket, access, secret = sys.argv[1:4]
 region = sys.argv[4] if len(sys.argv) > 4 else "auto"
 objects = {}
 modified = {}
+busy = []
 saved = {}
 
 
@@ -85,6 +86,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "PUT" and source is not None:
             if source != "/" + bucket + "/" + key or key not in objects:
                 return self.reply(404)
+            if busy:
+                return self.reply(429, b"Reduce your concurrent request rate for the same object.")
             modified[key] = time.time()
             print("COPY", key, flush=True)
             return self.reply(200)
@@ -107,6 +110,9 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 2:
             return self.reply(404)
         operation, object_key = parts
+        if operation == "__test-busy":
+            busy[:] = [True] if object_key == "on" else []
+            return self.reply(200)
         if operation == "__test-expire":
             # what a lifecycle rule does: every object under the prefix disappears
             for k in [k for k in objects if k.startswith(object_key)]:

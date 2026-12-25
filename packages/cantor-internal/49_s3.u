@@ -265,7 +265,8 @@ cantor.internal.s3.keep remote key response =
         bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ -> b
         source = [("x-amz-copy-source", "/" ++ bucket ++ "/" ++ key), ("x-amz-metadata-directive", "REPLACE")]
         (status, reply) = cantor.internal.s3.request remote "PUT" key source Bytes.empty
-        if status == 200 then true
+        -- 429: the object is being written by someone else just now (R2 limits the writes of one key)
+        if status == 200 || status == 429 then true
         else if status == 404 then false
         else cantor.internal.s3.failStatus remote "PUT (copy)" key status reply
     _ -> true
@@ -292,12 +293,17 @@ cantor.internal.s3.get remote key =
 cantor.internal.s3.put : cantor.internal.Remote -> Text -> Boolean -> Bytes ->{IO, Exception} ()
 cantor.internal.s3.put remote key createOnly body =
   extra = if createOnly then [("if-none-match", "*")] else []
-  (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
-  if status == 200 || status == 204 then ()
-  else if createOnly && status == 412 then
-    -- the object that is already there may be about to expire
-    if Optional.isSome (cantor.internal.s3.refreshSeconds()) then
-      if cantor.internal.s3.has remote key then ()
-      else cantor.internal.s3.put remote key createOnly body
-    else ()
-  else cantor.internal.s3.failStatus remote "PUT" key status reply
+  go retries =
+    (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
+    if status == 200 || status == 204 then ()
+    else if createOnly && status == 412 then
+      -- the object that is already there may be about to expire
+      if Optional.isSome (cantor.internal.s3.refreshSeconds()) then
+        if cantor.internal.s3.has remote key then () else go retries
+      else ()
+    else if status == 429 && retries > 0 then
+      -- R2 limits the writes of one key: another process or thread is writing it
+      sleepMicroseconds 1000000
+      go (cantor.internal.s3.sub retries 1)
+    else cantor.internal.s3.failStatus remote "PUT" key status reply
+  go 3

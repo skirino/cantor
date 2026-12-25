@@ -37,6 +37,18 @@ Remove everything with one command: `terraform destroy` (the bucket is deleted t
 
 The bucket deletes objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). `unison-objects/` is not expired. This bounds the age of what is stored, not its size.
 
+## Staying within the free allowances
+
+R2 gives, per month and for Standard storage, 10 GB-month, 1 million Class A operations (writes, copies) and 10 million Class B operations (reads, `HEAD`); use beyond that is billed, not stopped ([pricing](https://developers.cloudflare.com/r2/pricing/), read 2026-12-26). A build of 100 one-file Actions, counted with `CANTOR_REMOTE_REFRESH_DAYS=15`:
+
+| Build | Class A | Class B |
+| --- | --- | --- |
+| nothing cached | 800 | 699 |
+| cached in the bucket, empty local store | 300 | 1,008 |
+| cached in the local store | 300 | 300 |
+
+Class A runs out first: the last row is about 3,300 such builds a month, and a build of 10,000 Actions would take about 100 times as much if it scales linearly. Stored bytes depend on the size of the outputs and are not estimated here; look at the bucket's metrics.
+
 ## The broker
 
 It runs on the Workers Free plan (its Durable Object is SQLite-backed, the only kind that plan has). With the remote store variables above on both sides:

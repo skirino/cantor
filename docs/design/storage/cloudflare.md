@@ -112,6 +112,7 @@ R2 lifecycle rules select by age since the last write and by key prefix; there i
 - The bucket deletes `cas/`, `action-cache/`, `packs/`, `pack-indexes/` and `pack-chunks/` objects after `remote_cache_days`. `unison-objects/` is kept: a legacy code object is not looked at again while the envelope that needs it is.
 - With `CANTOR_REMOTE_REFRESH_DAYS` set, a `HEAD` or `GET` that finds an object at least that old copies it onto itself (`CopyObject`, which sets a new modification time). Unset, nothing is rewritten. It must be well below the expiry.
 - A hit in the local directory makes no request by itself. So that what such a build relies on stays in the bucket (a worker reads the inputs of the next Action there), an entry that was not used for a day is checked against the bucket: missing objects are uploaded from the local directory, and if neither has one the Action runs again.
+- R2 answers 429 to concurrent writes of one key. A refused copy counts as done (someone is writing the object); a refused upload is tried again.
 - A pack counts as available only with every chunk its index names, since a chunk shared with an older tree can expire first. A missing chunk is then a cache miss.
 - Limits: within a day of the last use of a local entry the bucket is not asked, so a bucket that was emptied or replaced meanwhile is not noticed until then. An object fetched by a worker is refreshed; one that only local directories use is refreshed once a day at most.
 
