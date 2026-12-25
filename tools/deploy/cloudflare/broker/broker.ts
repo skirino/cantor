@@ -22,6 +22,8 @@ interface Env {
   // comma separated; both or neither (neither: an open broker). Secrets in a deployment.
   CLIENT_TOKENS?: string;
   WORKER_TOKENS?: string;
+  // set for a deployment: without both token lists nothing is served
+  REQUIRE_TOKENS?: string;
 }
 
 const PROTOCOL_VERSION = 7;
@@ -400,8 +402,11 @@ export class Broker {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (env.REQUIRE_TOKENS && !(env.CLIENT_TOKENS?.trim() && env.WORKER_TOKENS?.trim())) {
+      return new Response("cantor broker: the client and worker token secrets are not set\n", { status: 503 });
+    }
     if (request.headers.get("Upgrade") !== "websocket") {
-      return new Response("cantor broker (workerd spike): connect with a WebSocket\n", { status: 426 });
+      return new Response("cantor broker: connect with a WebSocket\n", { status: 426 });
     }
     return env.BROKER.get(env.BROKER.idFromName("broker")).fetch(request);
   },

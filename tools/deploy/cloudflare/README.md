@@ -7,7 +7,7 @@ Creates what the remote object store needs on Cloudflare, so that it can be test
 | an **R2 bucket** (default `cantor-test`) | the remote store: `cas/` and `action-cache/` (`CANTOR_REMOTE_STORE`) |
 | an **account API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
 
-The broker (Worker + Durable Object, `tools/test/miniflare-broker/`) is **not** created here yet: it needs the work of cantor-zc0 (`wss://`, hibernation, deployment). The split planned for it: Terraform for the infrastructure above and for the secrets, `wrangler` for the code of the Worker and its Durable Object migrations.
+The broker (a Worker and a Durable Object) is deployed separately with `wrangler`, not by Terraform: see [The broker](#the-broker).
 
 ## Steps
 
@@ -29,6 +29,30 @@ export CANTOR_S3_REGION=auto
 An externally started `cantor-worker` also needs `CANTOR_UCM_RELEASE`: set it from the `ucm` line in the **worker installation's own** `share/VERSION` (or from `.ucm-release` beside a development build), not from the build tool host. Function Actions require this metadata and perform no `PATH`-based UCM discovery at execution time; non-Function work does not. See [External worker runtime identity](../../../docs/design/distribution/broker.md#external-worker-runtime-identity) for startup examples and the Linux container rule.
 
 Remove everything with one command: `terraform destroy` (the bucket is deleted together with its objects: `force_destroy`; it is a cache, everything in it is rebuilt by the next build).
+
+## The broker
+
+`broker/` is deployed with `wrangler` and is meant to run on the Workers Free plan (its Durable Object is SQLite-backed, the only kind that plan has).
+
+```sh
+cd tools/deploy/cloudflare/broker
+npm ci
+npx wrangler login                        # opens a browser
+npx wrangler deploy                       # prints https://cantor-broker.<your subdomain>.workers.dev
+npx wrangler secret put CLIENT_TOKENS     # paste a long random string (openssl rand -hex 32)
+npx wrangler secret put WORKER_TOKENS     # another one
+```
+
+Until both secrets are set the broker answers 503 to everything. Then, with the remote store variables above on both sides:
+
+```sh
+# a worker (any machine that can run one)
+CANTOR_WORKER_TOKEN=... "$CANTOR_WORKER_BIN" <store directory> wss://cantor-broker.<subdomain>.workers.dev <platform id>
+# the build
+CANTOR_BROKER_TOKEN=... cantor build --broker wss://cantor-broker.<subdomain>.workers.dev //...
+```
+
+Remove it with `npx wrangler delete`. The broker keeps its queues in memory: when Cloudflare restarts it (a deployment, for one), connections close, and workers and build tools connect again and resubmit.
 
 ## The token that runs Terraform
 

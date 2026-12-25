@@ -377,6 +377,14 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   ok("attempts are counted across brokers, and a ping is answered");
 }
 
+// a deployment serves nobody until both token lists are set
+for (const [clientTokens, workerTokens, status] of [["", "", 503], ["c", "", 503], ["c", "w", 426]]) {
+  const deployed = await startBroker({ requireTokens: "1", clientTokens, workerTokens });
+  assert.equal((await fetch(`http://127.0.0.1:${deployed.port}/`)).status, status);
+  await deployed.mf.dispose();
+}
+ok("a deployment without token secrets refuses every request");
+
 await mf.dispose();
 await small.mf.dispose();
 await secured.mf.dispose();

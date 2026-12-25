@@ -1,0 +1,7 @@
+{
+  "name": "cantor-broker-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "destroy": "wrangler delete" },
+  "devDependencies": { "wrangler": "4.177.0" }
+}

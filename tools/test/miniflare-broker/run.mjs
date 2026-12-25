@@ -1,18 +1,18 @@
-// Runs the broker (broker.ts) on workerd through Miniflare and prints "listening <port>".
+// Runs the broker (tools/deploy/cloudflare/broker/broker.ts) on workerd through Miniflare and prints "listening <port>".
 // Types are stripped by Node (the file uses only erasable TypeScript syntax); there is no build step.
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 
-export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3, clientTokens = "", workerTokens = "" } = {}) {
-  const source = readFileSync(fileURLToPath(new URL("./broker.ts", import.meta.url)), "utf8");
+export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3, clientTokens = "", workerTokens = "", requireTokens = "" } = {}) {
+  const source = readFileSync(fileURLToPath(new URL("../../deploy/cloudflare/broker/broker.ts", import.meta.url)), "utf8");
   const mf = new Miniflare({
     modules: true,
     script: stripTypeScriptTypes(source),
     compatibilityDate: "2025-01-01",
     durableObjects: { BROKER: "Broker" },
-    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds), CLIENT_TOKENS: clientTokens, WORKER_TOKENS: workerTokens },
+    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds), CLIENT_TOKENS: clientTokens, WORKER_TOKENS: workerTokens, REQUIRE_TOKENS: requireTokens },
     host: "127.0.0.1",
     port,
   });

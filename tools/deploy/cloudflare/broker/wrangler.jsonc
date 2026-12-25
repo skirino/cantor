@@ -1,0 +1,16 @@
+// The broker as a Worker and one Durable Object (README.md). Code and migrations are wrangler's; the R2
+// bucket and its token are Terraform's (../).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cantor-broker",
+  "main": "broker.ts",
+  // A later date changes how WebSocket messages are delivered to the code: the date the tests run with.
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "BROKER", "class_name": "Broker" }] },
+  // SQLite-backed classes are the only ones the Workers Free plan has.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Broker"] }],
+  // A deployed broker is public: it serves nobody until both token secrets are set.
+  "vars": { "REQUIRE_TOKENS": "1" },
+  "observability": { "enabled": true }
+}
