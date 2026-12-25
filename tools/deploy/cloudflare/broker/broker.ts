@@ -11,8 +11,8 @@
 //                      waiting platform registered busy queued others ahead | started id attempt
 //   either way         ping (the broker answers each one)
 //
-// State is in the memory of the Durable Object and the sockets are not hibernated: enough for a
-// spike, not for production (a hibernating object loses it; see the design notes).
+// State is in the memory of the Durable Object and the sockets are not hibernated: when the object is
+// restarted (a deployment, for one) the connections close, and clients and workers connect again.
 
 interface Env {
   BROKER: DurableObjectNamespace;

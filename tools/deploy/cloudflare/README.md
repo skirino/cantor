@@ -59,4 +59,4 @@ Create an **account** API token by hand in the dashboard (Manage account → Acc
 
 ## What is verified
 
-The R2 part has been applied to and destroyed on a real account, and builds against R2 work with its outputs (see [the design](../../../docs/design/storage/cloudflare.md)). The broker part passes `terraform validate` only: it has not been applied.
+The R2 part has been applied to and destroyed on a real account, and builds against R2 work with its outputs (see [the design](../../../docs/design/storage/cloudflare.md)). The broker has been deployed with it and builds have run through it (see [the broker design](../../../docs/design/distribution/broker.md)).

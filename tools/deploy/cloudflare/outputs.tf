@@ -22,7 +22,7 @@ output "CANTOR_S3_REGION" {
 
 output "CANTOR_BROKER" {
   description = "The --broker endpoint; null unless workers_subdomain is set."
-  value       = var.workers_subdomain == null ? null : "wss://${var.broker_name}.${var.workers_subdomain}.workers.dev"
+  value       = var.workers_subdomain == null ? null : "wss://${var.broker_name}.${trimsuffix(var.workers_subdomain, ".workers.dev")}.workers.dev"
 }
 
 output "CANTOR_BROKER_TOKEN" {
