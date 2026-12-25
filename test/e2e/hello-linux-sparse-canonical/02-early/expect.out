@@ -3,4 +3,4 @@
 [ran]     //l:early-consumer
 [ran]     //l:early-proof
 built //l:early-proof
-  $WORK/cantor-out/l/early-proof/early-proof.txt
+  file early-proof.txt -> $WORK/cantor-out/l/early-proof/early-proof.txt

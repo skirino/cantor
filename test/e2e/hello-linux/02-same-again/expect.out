@@ -1,4 +1,4 @@
 [frontend] cached   l/BUILD.u
 [cached]  //l:os
 built //l:os
-  $WORK/cantor-out/l/os/os.txt
+  file os.txt -> $WORK/cantor-out/l/os/os.txt

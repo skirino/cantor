@@ -1,4 +1,4 @@
 [frontend] cached   l/BUILD.u
 [ran]     //l:isolated
 built //l:isolated
-  $WORK/cantor-out/l/isolated/isolated.txt
+  file isolated.txt -> $WORK/cantor-out/l/isolated/isolated.txt

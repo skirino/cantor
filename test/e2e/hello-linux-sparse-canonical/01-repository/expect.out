@@ -8,7 +8,7 @@
 [alias]   //l:tree-part
 [ran]     //l:verify
 built //l:census
-  $WORK/cantor-out/l/census/census.txt
-  $WORK/cantor-out/l/census/nested/out.txt
+  file census.txt -> $WORK/cantor-out/l/census/census.txt
+  file nested/out.txt -> $WORK/cantor-out/l/census/nested/out.txt
 built //l:verify
-  $WORK/cantor-out/l/verify/report.txt
+  file report.txt -> $WORK/cantor-out/l/verify/report.txt

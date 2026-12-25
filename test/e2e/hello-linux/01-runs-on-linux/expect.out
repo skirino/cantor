@@ -3,4 +3,4 @@
 [ran]     //l:os
 [ran]     //l:mixed
 built //l:mixed
-  $WORK/cantor-out/l/mixed/mixed.txt
+  file mixed.txt -> $WORK/cantor-out/l/mixed/mixed.txt

@@ -1,4 +1,4 @@
 [frontend] cached   l/BUILD.u
 [ran]     //l:fn-upper
 built //l:fn-upper
-  $WORK/cantor-out/l/fn-upper/out
+  file out -> $WORK/cantor-out/l/fn-upper/out
