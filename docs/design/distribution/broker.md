@@ -4,7 +4,7 @@ Corresponding spec: [broker protocol](../../spec/distribution/broker-protocol.md
 
 The broker handles only job state, leases, routing, and cancellation, independent of the payload's type or language. The implementation effort is expected to be small.
 
-The implementation language and execution platform are not requirements. The implementation in use is the Unison broker below; which form is deployed on Cloudflare (a TypeScript Worker or the Unison broker in a container) is not decided (cantor-zc0). See [Cloudflare](../storage/cloudflare.md).
+The implementation language and execution platform are not requirements. The implementation in use is the Unison broker below; on Cloudflare the TypeScript Worker is the chosen form: with R2 it can run without a recurring fee, within the free allowances. The Unison broker in a container (cantor-0cuy) stays an option if the TypeScript broker reaches a limit. See [Cloudflare](../storage/cloudflare.md).
 
 ## First implementation (local; `src/62_broker.u`)
 
