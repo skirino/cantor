@@ -5,7 +5,7 @@
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
 //   client -> broker   hello-client token | submit id platform lease request [used attempts] | ping
-//   worker -> broker   hello-worker platform version token | early id event | done id response
+//   worker -> broker   hello-worker platform version token | early id event | done id response | drain
 //   broker -> worker   run id request | cancel | rejected reason
 //   broker -> client   welcome limit | early id event | result id response |
 //                      waiting platform registered busy queued others ahead | started id attempt
@@ -24,7 +24,7 @@ interface Env {
   WORKER_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 5;
+const PROTOCOL_VERSION = 6;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (src/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -84,6 +84,7 @@ interface Conn {
   current?: Job;
   leaseTimer?: ReturnType<typeof setTimeout>;
   closed: boolean;
+  draining?: boolean; // worker: to be removed, hand it no new job
   inflight: number; // client: jobs submitted and not answered
   lastServed: number; // client: when it was last handed a worker (fairness)
   reportTimer?: ReturnType<typeof setInterval>;
@@ -225,6 +226,14 @@ export class Broker {
       }
       return;
     }
+    if (conn.kind === "worker" && tag === "drain") {
+      conn.draining = true;
+      if (this.registered(conn.platform) === 0) {
+        for (const job of this.queues.get(conn.platform) ?? []) this.watchNoWorker(job);
+      }
+      if (!conn.current) this.retire(conn);
+      return;
+    }
     if (conn.kind === "client" && tag === "submit") {
       const id = r.nat();
       const platform = r.text();
@@ -258,8 +267,21 @@ export class Broker {
       conn.current = undefined;
       clearTimeout(conn.leaseTimer);
       this.reply(job, payload);
+      if (conn.draining) this.retire(conn);
       this.dispatch(conn.platform);
     }
+  }
+
+  // the workers of a platform that can still be given jobs
+  registered(platform: string): number {
+    return [...(this.workers.get(platform) ?? [])].filter((w) => !w.draining).length;
+  }
+
+  retire(conn: Conn) {
+    try {
+      conn.ws.close(1000, "drained");
+    } catch (_) {}
+    this.drop(conn);
   }
 
   reply(job: Job, response: Uint8Array) {
@@ -281,7 +303,7 @@ export class Broker {
     setTimeout(() => {
       const q = this.queues.get(job.platform) ?? [];
       const queued = q.some((j) => j.key === job.key);
-      if (queued && (this.workers.get(job.platform)?.size ?? 0) === 0) {
+      if (queued && this.registered(job.platform) === 0) {
         this.queues.set(job.platform, q.filter((j) => j.key !== job.key));
         this.reply(job, failedResponse(`no worker is registered for platform ${job.platform} (waited ${this.waitSeconds}s)`));
       }
@@ -305,7 +327,7 @@ export class Broker {
     const q = this.queues.get(platform) ?? [];
     for (const w of this.workers.get(platform) ?? []) {
       if (q.length === 0) break;
-      if (w.current || w.closed) continue;
+      if (w.current || w.closed || w.draining) continue;
       const job = this.takeFair(q)!;
       w.current = job;
       this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
@@ -329,7 +351,7 @@ export class Broker {
       const ahead = [...others].filter((c) => c.lastServed < conn.lastServed).length;
       const workers = this.workers.get(platform) ?? new Set<Conn>();
       const busy = [...workers].filter((w) => w.current).length;
-      this.send(conn, concat([text("waiting"), text(platform), nat(workers.size), nat(busy), nat(q.length), nat(others.size), nat(ahead)]));
+      this.send(conn, concat([text("waiting"), text(platform), nat(this.registered(platform)), nat(busy), nat(q.length), nat(others.size), nat(ahead)]));
     }
   }
 

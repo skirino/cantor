@@ -70,7 +70,7 @@ const client = async (p = port, token = "") => {
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 5, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const worker = async (platform, version = 6, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -171,6 +171,26 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.match(errorText(response), /after an early output became visible; the Action is not retried/);
   c.close();
   ok("an early event is forwarded and its job is not retried after worker loss");
+}
+
+// a draining worker finishes its job, is given no other and is disconnected
+{
+  const w = await worker("drain");
+  const c = await client();
+  submit(c, 20, "drain", 60, enc.encode("running"));
+  const run = parseRun(await w.next());
+  w.send(text("drain"));
+  submit(c, 21, "drain", 60, enc.encode("queued"));
+  await settle(50);
+  done(w, run.id, enc.encode("finished"));
+  const first = await resultOf(c);
+  assert.equal(first.id, 20);
+  assert.equal(dec.decode(first.response), "finished");
+  const second = await resultOf(c);
+  assert.equal(second.id, 21);
+  assert.match(errorText(second.response), /no worker is registered for platform drain/);
+  w.close(); c.close();
+  ok("a draining worker finishes its job and is given no other");
 }
 
 // after the last attempt the job fails and names the attempts
@@ -321,10 +341,10 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   const workerAsClient = await connect(secured.port);
   workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 5, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 5, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 6, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 6, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 5, secured.port, "worker-secret");
+  const w = await worker("sec", 6, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());

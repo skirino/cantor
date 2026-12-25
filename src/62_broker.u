@@ -25,7 +25,7 @@ cantor.internal.broker.helloClientWith token = cantor.internal.canon.text "hello
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.internal.broker.protocolVersion : Nat
 -- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
-cantor.internal.broker.protocolVersion = 4 Nat.+ 1
+cantor.internal.broker.protocolVersion = 5 Nat.+ 1
 
 -- A worker announces the id of its platform and base environment (cantor.internal.platform.fullId) and the protocol version.
 cantor.internal.broker.helloWorker : Text -> Nat -> Bytes
@@ -95,6 +95,11 @@ cantor.internal.broker.started id attempt =
 cantor.internal.broker.submitAfter : Nat -> Text -> Nat -> Bytes -> Nat -> Bytes
 cantor.internal.broker.submitAfter id platform lease request used =
   cantor.internal.broker.submit id platform lease request Bytes.++ cantor.internal.canon.nat used
+
+-- from a worker that is to be removed: hand it no new job; the broker closes the connection once it has
+-- accepted the result of the job the worker has
+cantor.internal.broker.drain : Bytes
+cantor.internal.broker.drain = cantor.internal.canon.text "drain"
 
 -- ---------------------------------------------------------------------------------------------
 -- Heartbeats: a peer that vanishes without closing its connection. A client or a worker pings the broker
@@ -331,6 +336,16 @@ cantor.internal.broker.watchNoWorker state waitSeconds platform job = match job 
       ()
     ()
 
+-- A worker stops counting as registered (it drains, or its connection ended). Jobs that wait for its
+-- platform get a new waiting time for a worker: they may have outlived the one they started with.
+cantor.internal.broker.removeWorker : cantor.internal.broker.State -> Nat -> Text ->{IO} ()
+cantor.internal.broker.removeWorker state waitSeconds platform =
+  cantor.internal.broker.addWorkers state platform -1
+  if cantor.internal.broker.workerCount state platform == 0 then
+    queued = Optional.getOrElse [] (Map.get platform (TVar.readIO (cantor.internal.broker.State.jobs state)))
+    List.foreach (cantor.internal.broker.watchNoWorker state waitSeconds platform) queued
+  else ()
+
 -- The waiting jobs of a connection that is gone are dropped; its running jobs are told to stop.
 cantor.internal.broker.dropConnection : cantor.internal.broker.State -> Nat ->{IO} ()
 cantor.internal.broker.dropConnection state conn =
@@ -466,7 +481,9 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
   out = cantor.internal.net.Out.new (cantor.internal.net.Link.Tcp socket)
   -- what the worker sent, pings aside; None once the connection has ended
   inbox = TVar.newIO []
+  -- no further job for this worker: its connection ended or it drains
   closed = TVar.newIO false
+  draining = TVar.newIO false
   live = cantor.internal.broker.Liveness.new()
   cantor.internal.broker.Liveness.watch (cantor.internal.broker.State.heartbeat state) live do
     cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
@@ -477,6 +494,13 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
       Some msg ->
         if cantor.internal.broker.Liveness.arrived live msg then
           cantor.internal.net.Out.send out cantor.internal.broker.ping
+        else if msg == cantor.internal.broker.drain then
+          first = STM.atomically do
+            seen = TVar.read draining
+            TVar.write draining true
+            TVar.write closed true
+            not seen
+          if first then cantor.internal.broker.removeWorker state waitSeconds platform else ()
         else push (Some msg)
         read()
   _ = IO.concurrent.fork do
@@ -586,7 +610,7 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
   loop()
   cantor.internal.broker.Liveness.done live
   cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
-  cantor.internal.broker.addWorkers state platform -1
+  if TVar.readIO draining then () else cantor.internal.broker.removeWorker state waitSeconds platform
 
 cantor.internal.broker.serveConnection : cantor.internal.broker.State -> Nat -> Socket ->{IO} ()
 cantor.internal.broker.serveConnection state waitSeconds socket =
@@ -989,16 +1013,30 @@ cantor.internal.worker.openSession host port platformId version token =
   cantor.internal.net.Out.send out (cantor.internal.broker.helloWorkerWith platformId version token)
   (link, out)
 
+-- A request to drain (the promise) and, if Actions are not to be waited for without end, the number of
+-- seconds after which the running one is stopped. It then counts as lost with its worker.
+unique type cantor.internal.worker.Drain = Drain (Promise ()) (Optional Nat)
+
+cantor.internal.worker.Drain.requested : cantor.internal.worker.Drain ->{IO} Boolean
+cantor.internal.worker.Drain.requested = cases
+  cantor.internal.worker.Drain.Drain request _ -> Optional.isSome (Promise.tryRead request)
+
 -- Like connectLoopWith, but a lost connection does not end the worker: it opens a new session when the
 -- running command and its processes have ended, and gives up after `seconds` without a broker. Sessions
 -- that end at once do not restart that time. The first connection must succeed; a rejection ends the
 -- worker.
 cantor.internal.worker.stayConnected : Nat -> cantor.internal.Store -> Text -> Text -> Text -> Nat -> Text ->{IO, Exception} ()
 cantor.internal.worker.stayConnected seconds store host port platformId version token =
+  never = cantor.internal.worker.Drain.Drain (Promise.new()) None
+  cantor.internal.worker.stayUntilDrained never seconds store host port platformId version token
+
+-- stayConnected that ends once a drain was requested.
+cantor.internal.worker.stayUntilDrained : cantor.internal.worker.Drain -> Nat -> cantor.internal.Store -> Text -> Text -> Text -> Nat -> Text ->{IO, Exception} ()
+cantor.internal.worker.stayUntilDrained drain seconds store host port platformId version token =
   open = do cantor.internal.worker.openSession host port platformId version token
   now = do Duration.countMicrosecondsInt (Clock.monotonic())
   reopen deadline =
-    if Int.truncate0 (deadline Int.- now()) == 0 then None
+    if Int.truncate0 (deadline Int.- now()) == 0 || cantor.internal.worker.Drain.requested drain then None
     else
       IO.concurrent.sleepMicroseconds 500000
       match catch open with
@@ -1006,14 +1044,16 @@ cantor.internal.worker.stayConnected seconds store host port platformId version 
         Left _ -> reopen deadline
   sessions window link out =
     started = now()
-    cantor.internal.worker.serveSession store link out
+    cantor.internal.worker.serveDraining cantor.internal.broker.defaultHeartbeat drain store link out
     fresh = now() Int.+ Nat.toInt (seconds * 1000000)
     deadline = match window with
       Some previous | Int.truncate0 (now() Int.- started) < 5000000 -> previous
       _ -> fresh
     match reopen deadline with
       Some (nextLink, nextOut) -> sessions (Some deadline) nextLink nextOut
-      None -> printLine ("the broker could not be reached for " ++ Nat.toText seconds ++ "s: the worker ends")
+      None ->
+        if cantor.internal.worker.Drain.requested drain then ()
+        else printLine ("the broker could not be reached for " ++ Nat.toText seconds ++ "s: the worker ends")
   (link, out) = open()
   sessions None link out
 
@@ -1024,6 +1064,25 @@ cantor.internal.worker.serveSession store link out =
 
 cantor.internal.worker.serveWatching : cantor.internal.broker.Heartbeat -> cantor.internal.Store -> cantor.internal.net.Link -> cantor.internal.net.Out ->{IO, Exception} ()
 cantor.internal.worker.serveWatching heartbeat store link out =
+  never = cantor.internal.worker.Drain.Drain (Promise.new()) None
+  cantor.internal.worker.serveDraining heartbeat never store link out
+
+cantor.internal.worker.serveDraining : cantor.internal.broker.Heartbeat -> cantor.internal.worker.Drain -> cantor.internal.Store -> cantor.internal.net.Link -> cantor.internal.net.Out ->{IO, Exception} ()
+cantor.internal.worker.serveDraining heartbeat drain store link out =
+  match drain with
+    cantor.internal.worker.Drain.Drain request deadline ->
+      _ = IO.concurrent.fork do
+        _ = catch do
+          Promise.read request
+          cantor.internal.net.Out.send out cantor.internal.broker.drain
+          match deadline with
+            Some seconds ->
+              IO.concurrent.sleepMicroseconds (seconds * 1000000)
+              -- closing first: the stopped Action must not be answered as its result
+              cantor.internal.net.Link.close link
+            None -> ()
+        ()
+      ()
   -- the running job's cancel signal and completion; the job runs in its own thread so that this
   -- loop notices when the connection closes (the build tool was interrupted, the broker went
   -- away) and then kills the running command instead of letting it run on
@@ -1066,8 +1125,40 @@ cantor.internal.worker.serveWatching heartbeat store link out =
         else loop()
   loop()
 
+-- `args` without the option `name` and its value, and the value.
+cantor.internal.worker.option : Text -> [Text] ->{Exception} (Optional Text, [Text])
+cantor.internal.worker.option name = cases
+  [] -> (None, [])
+  a +: rest | a == name -> match rest with
+    value +: after -> (Some value, after)
+    [] -> cantor.fail (name ++ " needs a value")
+  a +: rest ->
+    (value, others) = cantor.internal.worker.option name rest
+    (value, a +: others)
+
+-- Drain is requested by creating `file` (a signal cannot be handled here).
+cantor.internal.worker.watchDrainFile : Optional Text -> Optional Nat ->{IO} cantor.internal.worker.Drain
+cantor.internal.worker.watchDrainFile file deadline =
+  request = Promise.new()
+  match file with
+    None -> ()
+    Some path ->
+      poll _ =
+        if FilePath.exists (FilePath path) then
+          printLine ("draining: " ++ path ++ " exists")
+          Promise.write_ request ()
+        else
+          IO.concurrent.sleepMicroseconds 200000
+          poll()
+      _ = IO.concurrent.fork do
+        _ = catch do poll()
+        ()
+      ()
+  cantor.internal.worker.Drain.Drain request deadline
+
 -- Entry point of the worker executable: cantor-worker <store root> <broker host:port> <platform> [--token-from-stdin]
--- [--exit-with-broker]. A worker stays when its connection is lost (the broker may be replaced); the local
+-- [--exit-with-broker] [--drain-file <path> [--drain-seconds <n>]]. Creating the drain file makes the worker
+-- take no new Action and end after the running one (or, after the given seconds, stop it). A worker stays when its connection is lost (the broker may be replaced); the local
 -- pool passes --exit-with-broker, because its broker is never replaced and its workers must not remain.
 -- The token comes from CANTOR_WORKER_TOKEN, or with --token-from-stdin from the first line of the standard input:
 -- the local pool uses that, because an argument list is visible to every user of the machine.
@@ -1076,7 +1167,14 @@ cantor.internal.worker.main = do
   args = IO.getArgs()
   fromStdin = List.contains "--token-from-stdin" args
   exitWithBroker = List.contains "--exit-with-broker" args
-  match List.filter (a -> a != "--token-from-stdin" && a != "--exit-with-broker") args with
+  (drainFile, args1) = cantor.internal.worker.option "--drain-file" args
+  (drainSeconds, args2) = cantor.internal.worker.option "--drain-seconds" args1
+  deadline = match drainSeconds with
+    None -> None
+    Some text -> match Nat.fromText text with
+      Some n -> Some n
+      None -> cantor.fail ("--drain-seconds expects a number: " ++ text)
+  match List.filter (a -> a != "--token-from-stdin" && a != "--exit-with-broker") args2 with
     ["--contain", storeRoot] ->
       executable = cantor.internal.fn.workerExecutable()
       cantor.internal.containment.serveLoop storeRoot executable
@@ -1094,9 +1192,12 @@ cantor.internal.worker.main = do
       absolute = if Text.startsWith "/" root then root else FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ root
       store = cantor.internal.Store.open absolute
       platformId = cantor.internal.platform.fullId platform (cantor.internal.platform.baseEnvironment())
-      if exitWithBroker then cantor.internal.worker.connectLoopWith store host port platformId cantor.internal.broker.protocolVersion token
-      else cantor.internal.worker.stayConnected 300 store host port platformId cantor.internal.broker.protocolVersion token
-    _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin] [--exit-with-broker]"
+      drain = cantor.internal.worker.watchDrainFile drainFile deadline
+      if exitWithBroker then
+        (link, out) = cantor.internal.worker.openSession host port platformId cantor.internal.broker.protocolVersion token
+        cantor.internal.worker.serveDraining cantor.internal.broker.defaultHeartbeat drain store link out
+      else cantor.internal.worker.stayUntilDrained drain 300 store host port platformId cantor.internal.broker.protocolVersion token
+    _ -> cantor.fail "usage: cantor-worker <store root> <host:port> <platform> [--token-from-stdin] [--exit-with-broker] [--drain-file <path> [--drain-seconds <n>]]"
 
 -- Entry point of the broker executable: cantor-broker <host> <port> <wait seconds> [<limit> [<report seconds>]]
 -- [--tokens-from-stdin]. Prints "listening <port>" and runs until its standard input is closed (the parent

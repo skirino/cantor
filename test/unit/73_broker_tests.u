@@ -1087,3 +1087,78 @@ cantor.tests.brokerSilentPeer = do
     , cantor.test.check "the broker forgets a silent idle worker" (registered == 1 && afterwards == 0)
     , cantor.test.check "the broker closes the connection of a silent client" (brokerSeconds < 20)
     ]
+
+-- A draining worker finishes the Action it has, is given no other and ends.
+cantor.tests.brokerDrain : '{IO, Exception} [Result]
+cantor.tests.brokerDrain = do
+  withStore cases store ->
+    now _ = Duration.countMicrosecondsInt (Clock.monotonic())
+    seconds since = Int.truncate0 (now() Int.- since) / 1000000
+    state = cantor.internal.broker.State.new()
+    (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+    _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 1 listening
+    port = Nat.toText portNumber
+    client = cantor.internal.broker.Client.connect "127.0.0.1" port
+    run platform script =
+      argv = ["/bin/sh", "-c", script]
+      action = cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["out"]) [] platform false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+      catch do cantor.internal.broker.Client.run client store action
+    worker platform deadline =
+      request = Promise.new()
+      ended = Promise.new()
+      _ = IO.concurrent.fork do
+        _ = catch do
+          (link, out) = cantor.internal.worker.openSession "127.0.0.1" port platform cantor.internal.broker.protocolVersion ""
+          cantor.internal.worker.serveDraining cantor.internal.broker.defaultHeartbeat (cantor.internal.worker.Drain.Drain request deadline) store link out
+        Promise.write_ ended ()
+      (request, ended)
+    registered platform n =
+      if cantor.internal.broker.workerCount state platform == n then ()
+      else
+        IO.concurrent.sleepMicroseconds 20000
+        registered platform n
+    status = cases
+      Right (cantor.internal.ActionResult.ActionResult code _ _ _) -> code
+      Left _ -> 999
+    says text = cases
+      Left f -> Text.contains text (cantor.internal.failureText f)
+      Right _ -> false
+
+    (idleRequest, idleEnded) = worker "drain+idle" None
+    registered "drain+idle" 1
+    Promise.write_ idleRequest ()
+    idleStart = now()
+    Promise.read idleEnded
+    idleSeconds = seconds idleStart
+    registered "drain+idle" 0
+
+    (busyRequest, busyEnded) = worker "drain+busy" None
+    registered "drain+busy" 1
+    first = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do Promise.write_ first (run "drain+busy" ("sleep 2; echo ok > out"))
+      ()
+    IO.concurrent.sleepMicroseconds 700000
+    Promise.write_ busyRequest ()
+    registered "drain+busy" 0
+    second = run "drain+busy" "echo no > out"
+    firstResult = Promise.read first
+    Promise.read busyEnded
+
+    (lateRequest, lateEnded) = worker "drain+late" (Some 1)
+    registered "drain+late" 1
+    stopped = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do Promise.write_ stopped (run "drain+late" "sleep 30; echo ok > out")
+      ()
+    IO.concurrent.sleepMicroseconds 700000
+    lateStart = now()
+    Promise.write_ lateRequest ()
+    Promise.read lateEnded
+    lateSeconds = seconds lateStart
+    stoppedResult = Promise.read stopped
+    [ cantor.test.check "an idle worker that drains ends at once" (idleSeconds < 10)
+    , cantor.test.check "the running Action of a draining worker completes" (status firstResult == 0)
+    , cantor.test.check "a draining worker is given no new Action" (says "no worker is registered" second)
+    , cantor.test.check "an Action that outlives the drain deadline is stopped and counts as lost" (lateSeconds < 20 && says "no worker is registered" stoppedResult)
+    ]
