@@ -1162,3 +1162,49 @@ cantor.tests.brokerDrain = do
     , cantor.test.check "a draining worker is given no new Action" (says "no worker is registered" second)
     , cantor.test.check "an Action that outlives the drain deadline is stopped and counts as lost" (lateSeconds < 20 && says "no worker is registered" stoppedResult)
     ]
+
+-- A platform with a provisionable pool is waited for beyond the no-worker time, up to its own limit.
+cantor.tests.brokerPools : '{IO, Exception} [Result]
+cantor.tests.brokerPools = do
+  state = cantor.internal.broker.State.withPools ["pool+late", "pool+never"] 3 (cantor.internal.broker.State.new())
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 1 listening
+  port = Nat.toText portNumber
+  client = cantor.internal.broker.Client.connect "127.0.0.1" port
+  submit platform =
+    answer = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        outcome = catch do cantor.internal.broker.Client.call client platform 30 (Text.toUtf8 "request")
+        Promise.write_ answer (match outcome with
+          Left f -> cantor.internal.failureText f
+          Right response -> match cantor.internal.wire.decodeResponse response with
+            Left m -> m
+            Right _ -> "served")
+      ()
+    answer
+  late = submit "pool+late"
+  never = submit "pool+never"
+  other = submit "pool+other"
+  otherMessage = Promise.read other
+  -- a worker that the pool starts after the plain waiting time takes the job
+  _ = IO.concurrent.fork do
+    _ = catch do
+      IO.concurrent.sleepMicroseconds 500000
+      socket = Socket.client (HostName "127.0.0.1") (Port port)
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorker "pool+late" cantor.internal.broker.protocolVersion)
+      match cantor.internal.net.readFrame socket with
+        Some msg ->
+          (_, r0) = cantor.internal.codec.readText msg
+          (id, _) = cantor.internal.codec.readNat r0
+          cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id (cantor.internal.wire.encodeResponse (Left "ran on the new worker")))
+          _ = cantor.internal.net.readFrame socket
+          ()
+        None -> ()
+    ()
+  lateMessage = Promise.read late
+  neverMessage = Promise.read never
+  [ cantor.test.check "a platform without a pool fails after the waiting time" (Text.contains "no worker is registered for platform pool+other (waited 1s)" otherMessage)
+  , cantor.test.check "a job waits for the pool to provide a worker" (lateMessage == "ran on the new worker")
+  , cantor.test.check "a pool that provides none is named after its own limit" (Text.contains "the pool did not provide a worker for platform pool+never (waited 3s)" neverMessage)
+  ]

@@ -47,6 +47,12 @@ Implements [drain](../../spec/execution/worker-scaling.md#provisioning-drain-and
 - **Deadline**: with `--drain-seconds <n>` the worker closes the connection n seconds after the request and stops the Action it still runs; the broker treats this as the loss of the worker (retry within the attempt limit, terminal after an early output).
 - Not implemented: telling the broker to drain a worker from outside, draining slots in observations (cantor-xzjg). Checked by `cantor.tests.brokerDrain` with the Unison broker.
 
+## Provisionable pools
+
+Implements [provisioning](../../spec/execution/worker-scaling.md#provisioning-drain-and-scale-to-zero) for the Unison broker. `CANTOR_BROKER_POOLS` (platform ids, comma separated) names the platforms for which something outside the broker can start workers. A job for one of them waits up to `CANTOR_BROKER_PROVISION_SECONDS` (default 600) for a worker instead of the no-worker time, then fails with `the pool did not provide a worker for platform …`; the client is told meanwhile that its jobs wait with no worker registered. The same holds after the last worker of the platform drains or is lost (scale to zero and back). A platform that is neither registered nor listed fails after the no-worker time, as before.
+
+Not implemented: pools with identities of their own, capacity classes, the workerd broker, demand observations (cantor-xzjg). Checked by `cantor.tests.brokerPools`.
+
 ## External worker runtime identity
 
 An operator starting `cantor-worker` separately must provide `CANTOR_UCM_RELEASE` in that worker's environment. Set it to the non-empty normalized release token of the UCM that built **that worker executable**, without forwarding the build tool's value. For an installed archive, obtain it from the worker's own `share/VERSION`; for example:

@@ -210,14 +210,26 @@ unique type cantor.internal.broker.State =
   , reportSeconds : Nat
   , heartbeat : cantor.internal.broker.Heartbeat
   , clientTokens : Optional [Bytes]
-  , workerTokens : Optional [Bytes] }
+  , workerTokens : Optional [Bytes]
+  , provisionable : Set Text
+  , provisionSeconds : Nat }
 
 cantor.internal.broker.defaultLimit : Nat
 cantor.internal.broker.defaultLimit = 128
 
 cantor.internal.broker.State.newWith : Nat -> Nat ->{IO} cantor.internal.broker.State
 cantor.internal.broker.State.newWith limit reportSeconds =
-  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds cantor.internal.broker.defaultHeartbeat None None
+  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds cantor.internal.broker.defaultHeartbeat None None Set.empty cantor.internal.broker.defaultProvisionSeconds
+
+cantor.internal.broker.defaultProvisionSeconds : Nat
+cantor.internal.broker.defaultProvisionSeconds = 600
+
+-- Platform ids for which a pool can provide workers although none is registered (scale from zero): their
+-- jobs wait up to `seconds` for one.
+cantor.internal.broker.State.withPools : [Text] -> Nat -> cantor.internal.broker.State -> cantor.internal.broker.State
+cantor.internal.broker.State.withPools platforms seconds state =
+  cantor.internal.broker.State.provisionSeconds.set seconds
+    (cantor.internal.broker.State.provisionable.set (Set.fromList platforms) state)
 
 -- The hash of a token: tokens are kept and compared as hashes, so a comparison reveals nothing of the secret.
 cantor.internal.broker.tokenHash : Text -> Bytes
@@ -323,15 +335,20 @@ cantor.internal.broker.timeoutNoWorker state platform key =
     else false
 
 -- If no worker is registered for the platform within `waitSeconds`, the queued job fails (workers
--- that are only busy are waited for).
+-- that are only busy are waited for). A platform that a pool can provide is waited for longer.
 cantor.internal.broker.watchNoWorker : cantor.internal.broker.State -> Nat -> Text -> cantor.internal.broker.Job ->{IO} ()
 cantor.internal.broker.watchNoWorker state waitSeconds platform job = match job with
   cantor.internal.broker.Job.Job _ _ reply _ _ _ key _ _ ->
+    pooled = Set.contains platform (cantor.internal.broker.State.provisionable state)
+    seconds = if pooled then cantor.internal.broker.State.provisionSeconds state else waitSeconds
+    message =
+      if pooled then "the pool did not provide a worker for platform " ++ platform ++ " (waited " ++ Nat.toText seconds ++ "s)"
+      else "no worker is registered for platform " ++ platform ++ " (waited " ++ Nat.toText seconds ++ "s)"
     _ = IO.concurrent.fork do
       _ = catch do
-        IO.concurrent.sleepMicroseconds (waitSeconds * 1000000)
+        IO.concurrent.sleepMicroseconds (seconds * 1000000)
         if cantor.internal.broker.timeoutNoWorker state platform key then
-          reply (cantor.internal.wire.encodeResponse (Left ("no worker is registered for platform " ++ platform ++ " (waited " ++ Nat.toText waitSeconds ++ "s)")))
+          reply (cantor.internal.wire.encodeResponse (Left message))
         else ()
       ()
     ()
@@ -1225,7 +1242,10 @@ cantor.internal.broker.main = do
       workerLine = if fromStdin then cantor.internal.pool.readLine Handle.stdIn else cantor.internal.broker.envToken "CANTOR_BROKER_WORKER_TOKENS"
       clientTokens = split clientLine
       workerTokens = split workerLine
-      base = cantor.internal.broker.State.newWith limit reportSeconds
+      -- CANTOR_BROKER_POOLS: platform ids (comma separated) that have a pool to provide their workers;
+      -- CANTOR_BROKER_PROVISION_SECONDS: how long a job waits for one
+      provisionSeconds = Optional.getOrElse cantor.internal.broker.defaultProvisionSeconds (Nat.fromText (cantor.internal.broker.envToken "CANTOR_BROKER_PROVISION_SECONDS"))
+      base = cantor.internal.broker.State.withPools (split (cantor.internal.broker.envToken "CANTOR_BROKER_POOLS")) provisionSeconds (cantor.internal.broker.State.newWith limit reportSeconds)
       state =
         if List.isEmpty clientTokens && List.isEmpty workerTokens then base
         else if List.isEmpty clientTokens || List.isEmpty workerTokens then
