@@ -68,10 +68,13 @@ action="$(constant cantor.internal.actionProtocolVersion "$ROOT/src/10_types.u")
 discovery="$(constant cantor.internal.discovery.protocolVersion "$ROOT/src/83_discovery.u")"
 broker="$(sed -n 's/^cantor.internal.broker.protocolVersion = \(.*\) Nat.+ \(.*\)$/\1 \2/p' "$ROOT/src/62_broker.u" | awk '{print $1 + $2}')"
 [ -n "$action" ] && [ -n "$discovery" ] && [ -n "$broker" ] || { echo "package.sh: cannot read the format versions" >&2; exit 1; }
+# the code roots of the shipped codebase, which the frontend compares when it makes an environment from it
+managed="$(python3 -I "$ROOT/tools/managed_hashes.py" "$d/share/codebase" "$ROOT/src/85_frontend.u")" || exit 1
 {
   printf 'format 1\ncantor %s\nplatform %s\n' "$version" "$platform"
   printf 'archive %s sha256:%s\n' "$name-$target.tar.gz" "$(shasum -a 256 "$out/$name-$target.tar.gz" | awk '{print $1}')"
   printf 'ucm %s %s sha256:%s\n' "$ucm_version" "$ucm_archive" "$ucm_sha"
+  printf '%s\n' "$managed"
   printf 'format-version action %s\nformat-version broker %s\nformat-version discovery %s\n' "$action" "$broker" "$discovery"
   (cd "$d" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) | while IFS= read -r file; do
     printf 'file %s sha256:%s\n' "$file" "$(shasum -a 256 "$d/$file" | awk '{print $1}')"

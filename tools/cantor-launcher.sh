@@ -173,9 +173,9 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     # nothing of the closure can be replaced from the environment
     unset CANTOR_WORKER_BIN CANTOR_LIB_DIR CANTOR_FRONTEND_CODEBASE CANTOR_CONTAINMENT_BIN CANTOR_SUPERVISOR_BIN
     export CANTOR_UCM="$closure/ucm/ucm"
-    export CANTOR_CLOSURE_DIGEST="$digest"
+    export CANTOR_CLOSURE_DIGEST="$digest" CANTOR_CLOSURE_RECORD="$closure/record"
   else
-    unset CANTOR_CLOSURE_DIGEST
+    unset CANTOR_CLOSURE_DIGEST CANTOR_CLOSURE_RECORD
   fi
   # The repository may pin another version (version = "x" in the cantor.toml of its root): run that one,
   # downloaded from CANTOR_DIST_URL on first use (bazelisk-like). CANTOR_NO_FETCH=1 turns this off; the

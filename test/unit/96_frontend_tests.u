@@ -224,6 +224,11 @@ cantor.tests.libpins = do
   , check "a path without @ is not a release" (isUser (name "unison/base/releases/1.0.0"))
   , check "the hash of a direct child of lib is read from the dump" (optIs "#right" (cantor.internal.frontend.parseDump "x" dump))
   , check "a nested library of the same kind is not taken for it" (Optional.isNone (cantor.internal.frontend.parseDump "y" dump))
+  , check "a codebase with the recorded code roots passes"
+      (cantor.internal.frontend.managedProblems "format 1\nmanaged lib.x #right\nsource #c0\n" dump === [])
+  , check "a different or missing code root is named"
+      (cantor.internal.frontend.managedProblems "managed lib.x #other\nmanaged lib.y #h\nsource #s\n" dump
+        === ["lib.x is #right, the closure record says #other", "lib.y is not in the codebase", "cantor is #c0, the closure record says #s"])
   , check "identical complete namespace hashes agree" (cantor.internal.frontend.hashesAgree "#ugkffbq8v0" "#ugkffbq8v0")
   , check "an abbreviated expected namespace hash is rejected" (not (cantor.internal.frontend.hashesAgree "#ugkffbq8v0" "#ugkff"))
   , check "an expected namespace hash longer than the installed hash is rejected" (not (cantor.internal.frontend.hashesAgree "#ugkff" "#ugkffbq8v0"))

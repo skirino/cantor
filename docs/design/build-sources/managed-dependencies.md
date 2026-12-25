@@ -11,7 +11,8 @@ Implementation status (cantor-m5ds):
   - Compiles run as `transcript.fork` (a throwaway codebase copy), because `run.file` takes no branch and an in-place transcript locks the codebase. Copying occasionally races on SQLite's shared-memory file (3 of 48 concurrent runs), which is retried.
   - Pins are complete hashes read from `debug.dump-namespace`; `version` and `[libs]` follow the precedence below.
 - **Stage 3, in part**: the closure record, `[closure]`, `cantor pin`, launcher verification ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)), and UCM as a closure member (cantor-21yw).
-- **Not yet**: consulted-pin records and the managed hash lines of the record. `base` is the library `project.create` adds, whose version nothing pins.
+- **Managed code roots** (cantor-mm9n): the record lists `managed lib.<name> <hash>` for each managed library and `source <hash>` for cantor's definitions (`tools/managed_hashes.py`, from the shipped codebase). When an environment is made in a pinned repository, the frontend compares them (the launcher names the record in `CANTOR_CLOSURE_RECORD`); a codebase that differs is moved aside to `codebase.rejected-*` and the next run restores the release's.
+- **Not yet**: consulted-pin records. `base` is the library `project.create` adds, whose version nothing pins (the record lists its hash).
 
 ## Decisions at a glance
 
@@ -33,8 +34,7 @@ cantor <version>
 platform <os>-<arch>
 archive sha256:<digest>
 ucm <release> sha256:<digest of the UCM archive for this platform>
-managed base <full namespace hash>
-managed json <full namespace hash>
+managed lib.<name> <full namespace hash>    (one line per managed library)
 source <full namespace hash of cantor's own definitions>
 native <name> sha256:<digest>          # one line per native executable
 runtime <Unison runtime identity>

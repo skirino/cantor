@@ -58,6 +58,7 @@ run pin "$version" || fail "cantor pin"
 grep -q '^\[closure\]' "$closure_repo/cantor.toml" && grep -q "^version = \"$version\"" "$closure_repo/cantor.toml" || fail "cantor pin wrote no [closure]"
 run pin "$version" || fail "cantor pin again"
 [ "$(grep -c '^\[closure\]' "$closure_repo/cantor.toml")" = 1 ] && [ "$(grep -c '^version' "$closure_repo/cantor.toml")" = 1 ] || fail "cantor pin repeated entries"
+offline_in() { local store="$1"; shift; (cd "$closure_repo" && env -u CANTOR_DIST_URL CANTOR_STORE="$store" "$bin" "$@" >"$tmp/c.out" 2>"$tmp/c.err"); }
 label="//hello:shout"
 run build "$label" || fail "a build with a pinned closure"
 installed="$(echo "$XDG_CACHE_HOME"/cantor/closures/*)"
@@ -69,6 +70,15 @@ echo tampered >> "$installed/ucm/ui/$(ls "$installed/ucm/ui" | head -n 1)" 2>/de
 if offline build "$label"; then fail "a tampered UCM ran"; fi
 grep -q "failed verification" "$tmp/c.err" || fail "no verification message for UCM"
 run build "$label" || fail "a tampered UCM is not fetched again"
+grep -q '^managed lib.base #' "$installed/record" && grep -q '^source #' "$installed/record" || fail "no code roots in the record"
+# the writable copy that environments are made from must hold the recorded code (a new pin makes an environment)
+[ -d "$installed/work/codebase" ] || fail "no work codebase"
+if [ -d "$installed/work/codebase/cantor-env" ]; then mv "$installed/work/codebase/cantor-env" "$tmp/former-environments"; fi
+printf '```ucm\ncantor/main> delete.namespace.force lib.base.Text\n```\n' > "$tmp/tamper.md"
+"$installed/ucm/ucm" -C "$installed/work/codebase" transcript.in-place "$tmp/tamper.md" >/dev/null 2>&1 || fail "cannot change the work codebase"
+if offline_in "$tmp/closure-store-2" build "$label"; then fail "an environment was made from a changed codebase"; fi
+grep -q "failed verification" "$tmp/c.err" && grep -q "lib.base is " "$tmp/c.err" || fail "no code root message"
+offline_in "$tmp/closure-store-2" build "$label" || fail "the codebase is not restored"
 echo tampered >> "$installed/release/cantor-$version/libexec/cantor-bin"
 if offline build "$label"; then fail "a tampered release ran"; fi
 grep -q "failed verification" "$tmp/c.err" || fail "no verification message"

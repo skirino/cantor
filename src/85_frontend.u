@@ -147,6 +147,49 @@ cantor.internal.frontend.parseDump name out =
       children = List.takeWhile (l -> not (Text.contains "Namespace CausalHash" l)) (List.drop 1 block)
       Optional.map (h -> "#" ++ h) (List.head (List.filterMap (entry name) children))
 
+-- The same for a child of the root, whose block comes first.
+cantor.internal.frontend.parseRootDump : Text -> Text -> Optional Text
+cantor.internal.frontend.parseRootDump name out =
+  entry line = match Text.words line with
+    [n, "CausalHash", quoted] | n == name ->
+      Some ("#" ++ Text.fromCharList (List.filter isAlphaNum (Text.toCharList quoted)))
+    _ -> None
+  List.head (List.filterMap entry (Text.split ?\n out))
+
+-- How the dump of a codebase differs from the code roots that a closure record lists: `managed lib.<name>
+-- <hash>` for a managed library and `source <hash>` for cantor's own definitions.
+cantor.internal.frontend.managedProblems : Text -> Text -> [Text]
+cantor.internal.frontend.managedProblems record dump =
+  compare what expected actual = match actual with
+    Some hash | hash == expected -> []
+    Some hash -> [what ++ " is " ++ hash ++ ", the closure record says " ++ expected]
+    None -> [what ++ " is not in the codebase"]
+  one line = match Text.words line with
+    ["managed", lib, expected] ->
+      compare lib expected (cantor.internal.frontend.parseDump (Text.drop 4 lib) dump)
+    ["source", expected] -> compare "cantor" expected (cantor.internal.frontend.parseRootDump "cantor" dump)
+    _ -> []
+  List.flatMap one (Text.split ?\n record)
+
+-- In a pinned repository (the launcher names the verified record) the codebase that environments are made
+-- from must still hold the recorded code: it is a writable copy of the verified one. A codebase that does
+-- not is moved aside, so that the next run copies the release's again.
+cantor.internal.frontend.checkManaged : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} ()
+cantor.internal.frontend.checkManaged config workRoot branch =
+  match catch do IO.getEnv "CANTOR_CLOSURE_RECORD" with
+    Right path | path != "" ->
+      (_, printed, _) = cantor.internal.frontend.transcript false config workRoot branch ["debug.dump-namespace"]
+      match cantor.internal.frontend.managedProblems (FilePath.readFileUtf8 (FilePath path)) printed with
+        [] -> ()
+        problems ->
+          codebase = cantor.internal.frontend.Config.codebase config
+          rejected = codebase ++ ".rejected-" ++ Int.toText (Duration.countMicrosecondsInt (Clock.monotonic()))
+          _ = IO.Process.call "/bin/mv" [codebase, rejected]
+          cantor.fail
+            ("the frontend codebase of the pinned release failed verification (" ++ Text.join "; " problems
+              ++ "): it was moved to " ++ rejected ++ "; run the command again to restore it")
+    _ -> ()
+
 -- Namespace hashes are exact identities: an abbreviated pin is not an alternative spelling.
 cantor.internal.frontend.hashesAgree : Text -> Text -> Boolean
 cantor.internal.frontend.hashesAgree a b = a == b
@@ -324,6 +367,7 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
         else ()
         stores = List.map (cases (release, pinned) -> (cantor.internal.frontend.libName release, cantor.internal.frontend.ensureStore config workRoot release pinned)) pins
         cantor.internal.frontend.newBranch config workRoot branch
+        cantor.internal.frontend.checkManaged config workRoot branch
         run commands = cantor.internal.frontend.transcript false config workRoot branch commands
         must commands =
           (code, printed, _) = run commands
