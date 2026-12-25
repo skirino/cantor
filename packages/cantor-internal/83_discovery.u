@@ -263,7 +263,7 @@ cantor.internal.discovery.run : Text -> Text -> Text -> cantor.internal.discover
 cantor.internal.discovery.run repo storeRoot platform decl = match decl with
   cantor.internal.discovery.Decl.Decl command timeout ->
     -- not under the store: the store may be inside the repository, which is read-only for the process
-    scratchPath = FilePath.createTempDirectory (FilePath.getTempDirectory ())
+    scratchPath = FilePath (cantor.internal.fs.newTempDirectory())
     scratch = FilePath.toText scratchPath
     result = catch do
       wrapper = cantor.internal.discovery.wrapper repo scratch

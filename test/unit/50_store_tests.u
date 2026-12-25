@@ -3,8 +3,7 @@ use cantor Digest
 
 cantor.test.withStore : (cantor.internal.Store ->{IO, Exception} [Result]) ->{IO, Exception} [Result]
 cantor.test.withStore f =
-  tmp = FilePath.createTempDirectory (FilePath.getTempDirectory ())
-  f (cantor.internal.Store.local (FilePath.toText tmp))
+  f (cantor.internal.Store.local (cantor.internal.fs.newTempDirectory()))
 
 cantor.test.writeText : Text -> Text ->{IO, Exception} ()
 cantor.test.writeText path content =
@@ -28,7 +27,7 @@ cantor.tests.store = do
     -- copyTo: an independent file (writing the copy leaves the object alone); absent object -> False
     b2 = Text.toUtf8 "world"
     d2 = cantor.internal.cas.put store b2
-    dest = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ())) ++ "/copy"
+    dest = cantor.internal.fs.newTempDirectory() ++ "/copy"
     copied = cantor.internal.cas.copyTo store d2 dest
     copyOk = FilePath.readFile (FilePath dest) == b2
     FilePath.writeFile (FilePath dest) (Text.toUtf8 "changed")

@@ -23,6 +23,13 @@ cantor.internal.Store.local root = cantor.internal.Store.Store root None
 cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
 cantor.internal.Store.open root = cantor.internal.Store.Store root (cantor.internal.Remote.fromEnv())
 
+-- A new directory inside the system's temporary directory. createTempDirectory takes a name prefix, which it
+-- resolves in that directory: the directory itself as the prefix names a sibling of it when it does not end in
+-- "/" (Linux: "/tmp-<hex>" at the root).
+cantor.internal.fs.newTempDirectory : '{IO, Exception} Text
+cantor.internal.fs.newTempDirectory = do
+  FilePath.toText (FilePath.createTempDirectory (FilePath "cantor-"))
+
 cantor.internal.fs.mkdirp : Text ->{IO, Exception} ()
 cantor.internal.fs.mkdirp path =
   parts = List.filter (p -> p != "") (Text.split ?/ path)

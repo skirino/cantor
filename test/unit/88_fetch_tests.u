@@ -64,7 +64,7 @@ cantor.test.serveHttp makeResponses =
 cantor.test.localFetch : (Text -> [[Bytes]]) -> Text -> Boolean -> Optional Bytes ->{IO, Exception} (Nat, Text, Optional Bytes, Boolean, Optional Boolean, Either Failure ())
 cantor.test.localFetch responses sha256 executable existing =
   (base, done) = cantor.test.serveHttp responses
-  root = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  root = cantor.internal.fs.newTempDirectory()
   path = root ++ "/artifact"
   match existing with
     Some bytes -> FilePath.writeFile (FilePath path) bytes
@@ -257,7 +257,7 @@ cantor.test.stalledFetchAction body cancel =
           _ = catch do Socket.close socket
           ()
     Promise.write_ serverDone result
-  root = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  root = cantor.internal.fs.newTempDirectory()
   store = cantor.internal.Store.local root
   -- Process startup can be slow when every CI stage is running; the blocked-I/O assertion starts at
   -- the server's signal, and all test waits remain bounded so a regression fails instead of hanging.
@@ -282,7 +282,7 @@ cantor.tests.fetchCancellation = do
   (cancelled, cancelServer, cancelStarted) = cantor.test.stalledFetchAction true true
   successResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
   (base, done) = cantor.test.serveHttp successResponses
-  successRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  successRoot = cantor.internal.fs.newTempDirectory()
   successStore = cantor.internal.Store.local successRoot
   argv = [cantor.internal.fetch.builtinMarker, base ++ "/artifact", cantor.internal.s3.sha256Hex (Text.toUtf8 "hello")]
   successful = cantor.internal.worker.execute successStore (cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
@@ -293,7 +293,7 @@ cantor.tests.fetchCancellation = do
   _ = catch do cantor.internal.fs.rmrf successRoot
   mismatchResponses _ = [[Text.toUtf8 "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]]
   (mismatchBase, mismatchDone) = cantor.test.serveHttp mismatchResponses
-  mismatchRoot = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory ()))
+  mismatchRoot = cantor.internal.fs.newTempDirectory()
   mismatchStore = cantor.internal.Store.local mismatchRoot
   mismatchArgv = [cantor.internal.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
   mismatch = cantor.internal.worker.execute mismatchStore (cantor.internal.ResolvedAction.ResolvedAction mismatchArgv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
