@@ -53,7 +53,7 @@ Each item has a bd issue (`bd ready`, `bd show <id>`). Grouped by what they are 
 - An official place to publish release archives.
 - Sharing a broker: no weights or priorities, no bound on how long queued jobs wait, reports are per platform (not per job).
 - Client-side I/O to the remote store is concurrent with a bound (`CANTOR_IO_JOBS`, default 8: tree files, output digests, hit checks, fetching outputs; [spike](spikes/client-io.md)); loading packages and digesting sources are still one at a time.
-- Remote execution: a deployed broker on Cloudflare (`tools/deploy/cloudflare/broker/`, deployed and checked with small builds; no hibernation, limits and cost unmeasured; cantor-zc0), tree packs and a Linux worker container against R2.
+- Remote execution: a deployed broker on Cloudflare (`tools/deploy/cloudflare/broker/`, deployed and checked with small builds; no hibernation; Durable Object usage and behaviour under a large build unmeasured), tree packs and a Linux worker container against R2.
 - Cold-start performance: a definition-hash cache key and module-level reuse are not done (measurements and parallel precompile are: `docs/development/spikes/cold-start.md`).
 - Retention: `cantor gc` is manual; there is no scheduled run, and no GC of a remote store.
 

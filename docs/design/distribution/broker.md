@@ -91,7 +91,9 @@ Differences from the Unison broker, and what is open:
 - Checked on Cloudflare (2026-12-25, Free plan, build tool and two workers on one macOS host, R2 as the store, `wss://`): builds ran, also after 240 s without one; a wrong token and a worker token used as a client token were refused; with no worker the job failed with the no-worker error.
 - Latency there: a consumer of an early output started 2.2 to 2.9 s after the publication (three runs). The `hello-early` fixture allows 2 s, so its proof fails through this broker although the Actions overlap.
 - A second `terraform apply` that changed the Worker's code succeeded (the migration was not rejected), and a worker started before it served a build afterwards without being restarted.
-- Not measured there: limits (message size, connections per object), cold start, CPU time, daily usage against the Free plan, a restart of the object during a build.
+- Cost and limits there, from the GraphQL Analytics API (`tools/deploy/cloudflare/metrics.py`) for 2026-12-25, the day of these small builds: the Worker had 20 requests (Free plan: 100,000 a day), no errors, and at most 1.2 ms of CPU time (Free plan: 10 ms). The plan costs nothing. The account's Worker is reported as `__unknown__`, and the counts were not reconciled with the connections made.
+- The Durable Object datasets returned no data (and the dashboard showed none), so its CPU time, duration and requests are unmeasured. One object that is active all day at 128 MB is about 11,000 GB-s, within the plan's 13,000 GB-s a day.
+- Not measured there: limits (message size, connections per object), cold start, a large build, a restart of the object during a build.
 - It checks the same bearer tokens as the Unison broker ([authentication](#authentication-cantor-06y)). The deployment (`tools/deploy/cloudflare/broker.tf`, SQLite-backed Durable Object) sets `REQUIRE_TOKENS`, with which the Worker answers 503 until both token secrets exist.
 - Cancellation, protocol version of clients and the base-environment question are as listed under "Not implemented" below.
 
