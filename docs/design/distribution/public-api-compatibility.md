@@ -21,10 +21,65 @@ cantor-<lang>-rules  rules of a language: functions only; updated freely, versio
 cantor-api           -> cantor-types
 cantor-<lang>-types  -> cantor-types
 cantor-<lang>-rules  -> cantor-types, cantor-api, cantor-<lang>-types
-engine               -> cantor-types
+cantor-internal      -> cantor-types, cantor-api   (the engine)
 ```
 
-`cantor-types` is published once per change and depended on by hash, by the engine as well as by the other packages. Its types are not re-created from source in another codebase. Apart from the data constructors of its types, it provides no functions, so that a fix or an addition to a function never touches it.
+`cantor-types` is published once per change and depended on by hash, by the engine (`cantor-internal`) as well as by the other packages. Its types are not re-created from source in another codebase. Apart from the data constructors of its types, it provides no functions, so that a fix or an addition to a function never touches it.
+
+### Source layout
+
+Each package published to Unison Share has its own directory, named after it. Git is the source of truth; Share is where releases are published.
+
+```text
+packages/
+  cantor-types/
+  cantor-api/
+  cantor-internal/        the engine: cantor.internal
+  cantor-python-types/
+  cantor-python-rules/
+  cantor-rust-types/
+  cantor-rust-rules/
+    package.toml          direct dependencies
+    *.u                   loaded in file-name order
+    test/*.u              unit tests, not part of the package
+```
+
+`package.toml` names the direct dependencies, other packages and Share libraries alike:
+
+```toml
+deps = ["cantor-types", "cantor-api", "cantor-python-types", "@unison/base"]
+```
+
+The one exception to git being the source of truth is `cantor-types` once published: others depend on the published definitions by hash (above).
+
+### Dependency check
+
+A package is compiled where only its dependencies exist, so a reference to anything else fails the typecheck. CI does this for every package, in dependency order:
+
+1. Make an empty codebase branch.
+2. Put only the packages and libraries in `deps` under `lib.`, as a user of the published package has them.
+3. Load the package's `*.u` and `add` them. A failure is a dependency violation.
+4. Run its tests.
+
+`deps` alone does not stop someone from adding a dependency, so the check script has its own table of what each package may depend on:
+
+| Package | cantor packages it may depend on |
+|---|---|
+| `cantor-types` | none |
+| `cantor-api` | `cantor-types` |
+| `cantor-internal` | `cantor-types`, `cantor-api` |
+| `cantor-<lang>-types` | `cantor-types` |
+| `cantor-<lang>-rules` | `cantor-types`, `cantor-api`, `cantor-<lang>-types` |
+
+A dependency between rule packages is added to the table when one is needed.
+
+Day-to-day development may still load all packages into one codebase in dependency order; the isolated check is for CI.
+
+### What the split requires
+
+- `cantor-api` must not depend on `cantor-internal`, or every rule package would bring the engine with it. What `cantor.dsl` takes from `cantor.internal` today (for example for `fnAction`) moves into `cantor-api` or `cantor-types`, or goes through `Build.request`.
+- Public types and internal definitions that share a file (`src/10_types.u`) are separated, and functions in `cantor-types` move to `cantor-api`.
+- The Python helpers under `cantor.internal.python` move into the Python package under a name of their own; other internal helpers they use, such as the direct-execution checks, get a public form in `cantor-api` or a copy.
 
 ### Stable identity
 
