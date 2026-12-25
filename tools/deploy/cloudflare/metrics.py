@@ -24,6 +24,8 @@ DATASETS = [
 ]
 GROUPS = ["sum", "max", "quantiles"]
 DIMENSIONS = ["date", "scriptName", "status"]
+# the API refuses a query with more than 35 fields
+MAX_FIELDS = 30
 
 
 def post(query, variables=None):
@@ -65,13 +67,23 @@ def selection(types, dataset):
     if row is None:
         return None
     parts = []
-    for group in GROUPS + ["dimensions"]:
-        if group in row:
-            names = list(types[row[group]])
-            if group == "dimensions":
-                names = [n for n in DIMENSIONS if n in names]
-            if names:
-                parts.append("%s { %s }" % (group, " ".join(names)))
+    left = MAX_FIELDS
+    # dimensions and totals first: what is cut when the fields run out is the last of the quantiles
+    for group in ["dimensions"] + GROUPS:
+        if group not in row:
+            continue
+        names = list(types[row[group]])
+        if group == "dimensions":
+            names = [n for n in DIMENSIONS if n in names]
+        elif group == "quantiles":
+            names = [n for n in names if n.endswith(("P50", "P99"))]
+            names.sort(key=lambda n: not n.startswith("cpuTime"))
+        if names[left:]:
+            print("left out of %s: %s" % (group, " ".join(names[left:])))
+        names = names[:left]
+        left -= len(names)
+        if names:
+            parts.append("%s { %s }" % (group, " ".join(names)))
     return " ".join(parts)
 
 
