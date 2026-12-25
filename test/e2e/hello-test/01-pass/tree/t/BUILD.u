@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction TestInfo.testing
 
 pass : cantor.TargetSpec
 pass =
-  TargetSpec
+  ofAction
     (Label "//t:pass")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "t/pass.sh", "t/prog-pass.sh"]
       [SourceRef "t/pass.sh"]
       [cantor.OutputDecl.OutputDecl "prog-pass.sh" cantor.ArtifactForm.RegularFile]
@@ -16,8 +16,8 @@ pass =
       60)
     ["prog-pass.sh"]
     (Some
-      (TestInfo
-        (ActionSpec
+      (testing
+        (command
           ["/bin/sh", "t/prog-pass.sh"]
           [OutputRef (Label "//t:pass") "prog-pass.sh"]
           []
@@ -28,10 +28,10 @@ pass =
 
 fail : cantor.TargetSpec
 fail =
-  TargetSpec
+  ofAction
     (Label "//t:fail")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "t/fail.sh", "t/prog-fail.sh"]
       [SourceRef "t/fail.sh"]
       [cantor.OutputDecl.OutputDecl "prog-fail.sh" cantor.ArtifactForm.RegularFile]
@@ -41,8 +41,8 @@ fail =
       60)
     ["prog-fail.sh"]
     (Some
-      (TestInfo
-        (ActionSpec
+      (testing
+        (command
           ["/bin/sh", "t/prog-fail.sh"]
           [OutputRef (Label "//t:fail") "prog-fail.sh"]
           []
@@ -53,10 +53,10 @@ fail =
 
 broken : cantor.TargetSpec
 broken =
-  TargetSpec
+  ofAction
     (Label "//t:broken")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "exit 9"]
       [SourceRef "t/pass.sh"]
       [cantor.OutputDecl.OutputDecl "prog-broken.sh" cantor.ArtifactForm.RegularFile]
@@ -66,8 +66,8 @@ broken =
       60)
     ["prog-broken.sh"]
     (Some
-      (TestInfo
-        (ActionSpec
+      (testing
+        (command
           ["/bin/sh", "t/prog-broken.sh"]
           [OutputRef (Label "//t:broken") "prog-broken.sh"]
           []
@@ -78,10 +78,10 @@ broken =
 
 lib : cantor.TargetSpec
 lib =
-  TargetSpec
+  ofAction
     (Label "//t:lib")
     []
-    (ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 60)
+    (command ["/usr/bin/true"] [] [] [] cantor.platform false 60)
     []
     None
 

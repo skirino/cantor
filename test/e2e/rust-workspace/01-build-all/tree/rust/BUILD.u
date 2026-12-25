@@ -1,11 +1,11 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction TestInfo.testing
 
 -- Rust 1.100.1 (aarch64-apple-darwin), pinned by URL and SHA-256.
 
 rustcArchive : cantor.Configuration -> cantor.TargetSpec
 rustcArchive cfg =
-  TargetSpec
+  ofAction
     (Label "//rust:rustc-archive")
     []
     (cantor.fetch.spec "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-apple-darwin.tar.xz" "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201" "rustc.tar.xz" (cantor.Configuration.platform cfg))
@@ -14,7 +14,7 @@ rustcArchive cfg =
 
 stdArchive : cantor.Configuration -> cantor.TargetSpec
 stdArchive cfg =
-  TargetSpec
+  ofAction
     (Label "//rust:std-archive")
     []
     (cantor.fetch.spec "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz" "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84" "std.tar.xz" (cantor.Configuration.platform cfg))
@@ -24,10 +24,10 @@ stdArchive cfg =
 -- Extracts both archives and installs them into one prefix (a tree).
 toolchain : cantor.Configuration -> cantor.TargetSpec
 toolchain cfg =
-  TargetSpec
+  ofAction
     (Label "//rust:toolchain")
     [Label "//rust:rustc-archive", Label "//rust:std-archive"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "mkdir ex && cd ex && /usr/bin/tar xf ../rust/rustc.tar.xz && /usr/bin/tar xf ../rust/std.tar.xz && ./rustc-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../rust/toolchain --disable-ldconfig && ./rust-std-1.100.1-aarch64-apple-darwin/install.sh --prefix=$PWD/../rust/toolchain --disable-ldconfig"]
       [OutputRef (Label "//rust:rustc-archive") "rustc.tar.xz", OutputRef (Label "//rust:std-archive") "std.tar.xz"]
       [cantor.OutputDecl.OutputDecl "toolchain" cantor.ArtifactForm.Tree]
@@ -40,10 +40,10 @@ toolchain cfg =
 
 hello : cantor.Configuration -> cantor.TargetSpec
 hello cfg =
-  TargetSpec
+  ofAction
     (Label "//rust:hello")
     [Label "//rust:toolchain"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "./rust/toolchain/bin/rustc rust/main.rs -o rust/hello"]
       [OutputRef (Label "//rust:toolchain") "toolchain", SourceRef "rust/main.rs"]
       [cantor.OutputDecl.OutputDecl "hello" cantor.ArtifactForm.RegularFile]
@@ -53,8 +53,8 @@ hello cfg =
       600)
     ["hello"]
     (Some
-      (TestInfo
-        (ActionSpec
+      (testing
+        (command
           ["/bin/sh", "-c", "./rust/hello | /usr/bin/grep -q 'Hello, world'"]
           [OutputRef (Label "//rust:hello") "hello"]
           []

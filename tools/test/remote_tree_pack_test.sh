@@ -23,16 +23,16 @@ echo "# remote tree packs" > "$work/cantor.toml"
 # A sibling that sorts before a same-named directory distinguishes global manifest order from walk order.
 cat > "$work/pack/BUILD.u" <<'XEOF'
 use lib.base
-use cantor Label.Label ArtifactRef.OutputRef ArtifactRef.SubpathRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.OutputRef ArtifactRef.SubpathRef ActionSpec.command TargetSpec.ofAction
 
 treeTarget : cantor.Label -> Text -> Text -> cantor.TargetSpec
 treeTarget label name format =
   output = name ++ "-tree"
   root = "pack/" ++ output
-  TargetSpec
+  ofAction
     label
     []
-    (ActionSpec
+    (command
       [ "/bin/sh"
       , "-c"
       , "mkdir -p " ++ root ++ "/lib/deep " ++ root ++ "/small && i=0 && while [ $i -lt 40 ]; do echo $i > " ++ root ++ "/lib/deep/f$i.txt; i=$((i+1)); done && : > " ++ root ++ "/lib/deep.html && echo a > " ++ root ++ "/small/a.txt && echo b > " ++ root ++ "/small/b.txt && ln -s a.txt " ++ root ++ "/small/alias && echo tool > " ++ root ++ "/run.sh && chmod +x " ++ root ++ "/run.sh"
@@ -47,11 +47,11 @@ treeTarget label name format =
     None
 
 consumer : cantor.Label -> cantor.Label -> cantor.ArtifactRef -> Text -> Text -> cantor.TargetSpec
-consumer label upstream input command output =
-  TargetSpec
+consumer label upstream input script output =
+  ofAction
     label
     [upstream]
-    (ActionSpec ["/bin/sh", "-c", command] [input] [cantor.OutputDecl.OutputDecl output cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", script] [input] [cantor.OutputDecl.OutputDecl output cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     [output]
     None
 
@@ -66,10 +66,10 @@ legacyPack = treeTarget (Label "//pack:legacy-pack") "legacy-pack" "legacy-pack"
 
 tiny : cantor.TargetSpec
 tiny =
-  TargetSpec
+  ofAction
     (Label "//pack:tiny")
     []
-    (ActionSpec ["/bin/sh", "-c", "mkdir pack/tiny-tree && echo one > pack/tiny-tree/one && echo two > pack/tiny-tree/two"] [] [cantor.OutputDecl.OutputDecl "tiny-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "mkdir pack/tiny-tree && echo one > pack/tiny-tree/one && echo two > pack/tiny-tree/two"] [] [cantor.OutputDecl.OutputDecl "tiny-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["tiny-tree"]
     None
 

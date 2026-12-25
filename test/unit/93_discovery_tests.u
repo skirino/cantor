@@ -21,9 +21,7 @@ cantor.tests.discovery = do
     _ -> false
   hostPlatform = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}], \"platform\": \"host\"}"] noReads) with
     Right ([t], _, _) -> match cantor.internal.target.action t with
-      cantor.ActionSpec.ActionSpec _ _ _ _ platform _ _ -> platform == "host"
-      cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ platform _ _ -> platform == "host"
-      cantor.ActionSpec.FunctionAction _ _ _ _ _ -> false
+      cantor.ActionSpec.ActionSpec _ _ _ _ _ platform _ _ _ -> platform == "host"
     _ -> false
   good = adapt (doc "1" [target "//p:a" simple, target "//p:b" "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}], \"inputs\": [{\"target\": \"//p:a\", \"output\": \"o\"}, {\"source\": \"p/y.txt\"}], \"dependencies\": [\"//q:z\"]}"]
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
@@ -36,8 +34,7 @@ cantor.tests.discovery = do
     _ -> false
   early = match adapt (doc "1" [target "//p:a" "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}, {\"path\": \"z\", \"form\": \"file\"}], \"early_outputs\": [\"o\"]}"] noReads) with
     Right ([t], _, _) -> match cantor.internal.target.action t with
-      cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> Text.join "," early == "o"
-      _ -> false
+      cantor.ActionSpec.ActionSpec _ _ _ early _ _ _ _ _ -> Text.join "," early == "o"
     _ -> false
   [ ok "a discovery result of another cantor-build version has another key" (keyOf "0.1.0" != keyOf "0.2.0" && keyOf "0.1.0" == keyOf "0.1.0")
   , ok "a valid answer becomes TargetSpecs with the dependencies of its inputs" shape

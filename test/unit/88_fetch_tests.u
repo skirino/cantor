@@ -82,13 +82,10 @@ cantor.tests.fetch = do
   good = cantor.fetch.spec "https://example.org/a-b_c.tar.xz" "ab12" "a.tar.xz" "macos-arm64"
   bad = cantor.fetch.spec "https://example.org/x; rm -rf /" "ab12" "a.tar.xz" "macos-arm64"
   networkOf = cases
-    cantor.ActionSpec.ActionSpec _ _ _ _ _ n _ -> n
-    cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ _ n _ -> n
-    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> false
+    cantor.ActionSpec.ActionSpec _ _ _ _ _ _ n _ _ -> n
   scriptOf = cases
-    cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> Text.join " " argv
-    cantor.ActionSpec.EarlyActionSpec argv _ _ _ _ _ _ _ -> Text.join " " argv
-    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> ""
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) _ _ _ _ _ _ _ _ -> Text.join " " argv
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Function _ _) _ _ _ _ _ _ _ _ -> ""
   [ cantor.test.check "a fetch Action has the network policy on" (networkOf good)
   , cantor.test.check "a fetch Action is the worker's built-in one, with the checksum as data" (Text.contains "cantor:fetch" (scriptOf good) && Text.contains "ab12" (scriptOf good))
   , cantor.test.check "an unsafe url never reaches a shell command" (not (networkOf bad) && not (Text.contains "rm -rf" (scriptOf bad)))
@@ -319,9 +316,8 @@ cantor.tests.fetchCancellation = do
 cantor.tests.fetchExecutable : '{IO, Exception} [Result]
 cantor.tests.fetchExecutable = do
   argvOf = cases
-    cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
-    cantor.ActionSpec.EarlyActionSpec argv _ _ _ _ _ _ _ -> argv
-    cantor.ActionSpec.FunctionAction d _ _ _ _ -> [cantor.internal.fn.marker, cantor.internal.Digest.toHex d]
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) _ _ _ _ _ _ _ _ -> argv
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Function d _) _ _ _ _ _ _ _ _ -> [cantor.internal.fn.marker, cantor.internal.Digest.toHex d]
   plain = argvOf (cantor.fetch.spec "https://h/a" "ab" "a" "p")
   exe = argvOf (cantor.fetch.specExecutable "https://h/a" "ab" "a" "p")
   [ cantor.test.check "a tool is fetched with the executable marker, a plain file without" (List.size plain == 3 && List.size exe == 4)

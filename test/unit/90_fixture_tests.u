@@ -7,10 +7,10 @@ use lib.base
 
 cantor.internal.fixture.copy : Text -> Text -> Text -> [cantor.Label] -> Text -> cantor.TargetSpec
 cantor.internal.fixture.copy label srcPath outName deps note =
-  cantor.TargetSpec.TargetSpec
+  cantor.TargetSpec.ofAction
     (cantor.Label.Label label)
     deps
-    (cantor.ActionSpec.ActionSpec
+    (cantor.ActionSpec.command
       ["/bin/cp", srcPath, "hello/" ++ outName]
       [cantor.ArtifactRef.SourceRef srcPath]
       [cantor.test.fileDeclaration outName]
@@ -26,10 +26,10 @@ cantor.internal.fixture.greeting = cantor.internal.fixture.copy "//hello:greetin
 
 cantor.internal.fixture.shout : cantor.TargetSpec
 cantor.internal.fixture.shout =
-  cantor.TargetSpec.TargetSpec
+  cantor.TargetSpec.ofAction
     (cantor.Label.Label "//hello:shout")
     [cantor.Label.Label "//hello:greeting"]
-    (cantor.ActionSpec.ActionSpec
+    (cantor.ActionSpec.command
       ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
       [cantor.ArtifactRef.OutputRef (cantor.Label.Label "//hello:greeting") "greeting.txt"]
       [cantor.OutputDecl.OutputDecl "shout.txt" cantor.ArtifactForm.RegularFile]

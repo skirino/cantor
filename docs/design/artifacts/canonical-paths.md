@@ -115,7 +115,7 @@ TargetProduction
   | AliasProduction PackagePath ArtifactRef     -- exactly one alias output, no Action
 
 ActionSpec
-  argv / FunctionAction declaration
+  argv / function declaration
   inputs              : [ArtifactRef]
   outputs             : [OutputDecl]            -- relative to TargetSpec.label's package
   earlyOutputs        : [PackagePath]           -- subset of RegularFile declarations only
@@ -123,7 +123,7 @@ ActionSpec
   platform / network / timeout / execution policy
 
 ResolvedAction
-  argv / resolved FunctionAction identity
+  argv / resolved function identity
   inputs              : Map RepositoryPath ResolvedArtifact
   outputs             : [ResolvedOutput]
   earlyOutputs        : [RepositoryPath]

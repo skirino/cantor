@@ -60,19 +60,13 @@ cantor.dsl.reads ref = cantor.dsl.Cmd.inputs.modify (xs -> xs :+ ref)
 -- The output `path` of another target, at its canonical path (the dependency follows from it).
 cantor.dsl.needs : cantor.TargetSpec -> Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.needs spec path =
-  label = match spec with
-    cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
-    cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
-    cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
+  label = cantor.TargetSpec.label spec
   cantor.dsl.reads (cantor.ArtifactRef.OutputRef label path)
 
 -- A dependency that no input implies (the target is built first).
 cantor.dsl.after : cantor.TargetSpec -> cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.after spec =
-  label = match spec with
-    cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
-    cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
-    cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
+  label = cantor.TargetSpec.label spec
   cantor.dsl.Cmd.after.modify (xs -> xs :+ label)
 
 cantor.dsl.outFile : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
@@ -105,10 +99,7 @@ cantor.dsl.onHost = cantor.dsl.Cmd.platform.set (Some "host")
 cantor.dsl.toAction : cantor.dsl.Cmd -> cantor.ActionSpec
 cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs env network timeout platform _ _ ->
   platformId = Optional.getOrElse cantor.platform platform
-  if List.isEmpty earlyOutputs then
-    cantor.ActionSpec.ActionSpec argv inputs outputs env platformId network timeout
-  else
-    cantor.ActionSpec.EarlyActionSpec argv inputs outputs earlyOutputs env platformId network timeout
+  cantor.ActionSpec.earlyCommand argv inputs outputs earlyOutputs env platformId network timeout
 
 -- The test of a target: `testCmd` runs after the target is built; it normally takes the target's outputs
 -- (`needs`) and has no outputs of its own.
@@ -118,7 +109,7 @@ cantor.dsl.testedBy testCmd = cantor.dsl.Cmd.test.set (Some (cantor.dsl.toAction
 -- Package-aware finalization keeps tests and explicit dependencies attached to this declaring target.
 cantor.dsl.target : cantor.dsl.Pkg -> Text -> cantor.dsl.Cmd -> cantor.TargetSpec
 cantor.dsl.target pkg name command =
-  tested = Optional.map cantor.TestInfo.TestInfo (cantor.dsl.Cmd.test command)
+  tested = Optional.map cantor.TestInfo.testing (cantor.dsl.Cmd.test command)
   defaults = List.map cantor.OutputDecl.path (cantor.dsl.Cmd.outputs command)
   cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.dsl.Cmd.after command) (cantor.dsl.toAction command) defaults tested ())
 

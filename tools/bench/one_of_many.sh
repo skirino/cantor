@@ -37,12 +37,12 @@ for n in "$@"; do
     echo "$i" > "p$i/in.txt"
     cat > "p$i/BUILD.u" <<EOT
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ActionSpec.command TargetSpec.ofAction
 
 copy : cantor.TargetSpec
 copy =
-  TargetSpec (Label "//p${i}:copy") []
-    (ActionSpec ["/bin/cp", "p${i}/in.txt", "p${i}/out.txt"] [SourceRef "p${i}/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+  ofAction (Label "//p${i}:copy") []
+    (command ["/bin/cp", "p${i}/in.txt", "p${i}/out.txt"] [SourceRef "p${i}/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"] None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

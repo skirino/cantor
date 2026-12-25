@@ -182,8 +182,7 @@ cantor.internal.discovery.target package platform j =
           Some _ -> ()
           None -> cantor.fail (actx ++ ": early output " ++ path ++ " is not a declared regular-file output")) earlyOutputs
         action =
-          if List.isEmpty earlyOutputs then cantor.ActionSpec.ActionSpec argv inputs outputs env actionPlatform network timeout
-          else cantor.ActionSpec.EarlyActionSpec argv inputs outputs earlyOutputs env actionPlatform network timeout
+          cantor.ActionSpec.earlyCommand argv inputs outputs earlyOutputs env actionPlatform network timeout
         (cantor.Target.spec (cantor.Target.new label extra action defaults None ()), provider)
 
 -- (targets, the read set the process reported: files, directories, missing paths)
@@ -293,7 +292,7 @@ cantor.internal.discovery.run repo storeRoot platform decl = match decl with
 -- ---------------------------------------------------------------------------------------------
 
 cantor.internal.discovery.cacheMagic : Text
-cantor.internal.discovery.cacheMagic = "cantor-discovery-v3-canonical-artifacts"
+cantor.internal.discovery.cacheMagic = "cantor-discovery-v4-vocabulary"
 
 -- the reads to record: what the process reported, the tool, and the declaration
 cantor.internal.discovery.reads : Text -> Text -> Text -> ([Text], [Text], [Text]) ->{IO, Exception} [cantor.internal.build.Read]
@@ -308,7 +307,7 @@ cantor.internal.discovery.reads repo package tool = cases (files, directories, m
 cantor.internal.discovery.cacheKey : Text -> Text -> cantor.Digest -> [Text] -> Text -> cantor.Digest
 cantor.internal.discovery.cacheKey version package toolDigest command platform =
   cantor.internal.Digest.ofBytes
-    (cantor.internal.canon.text "cantor-discovery-key" Bytes.++ cantor.internal.canon.text version Bytes.++ cantor.internal.canon.text package
+    (cantor.internal.canon.text "cantor-discovery-key-v2" Bytes.++ cantor.internal.canon.text version Bytes.++ cantor.internal.canon.text package
       Bytes.++ cantor.internal.canon.digest toolDigest Bytes.++ cantor.internal.canon.list cantor.internal.canon.text command
       Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat cantor.internal.discovery.protocolVersion)
 

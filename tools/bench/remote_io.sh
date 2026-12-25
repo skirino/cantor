@@ -24,14 +24,14 @@ mkdir -p "$work/big" "$work/many"
 echo "# bench" > "$work/cantor.toml"
 cat > "$work/big/BUILD.u" <<'XEOF'
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
 
 tree : cantor.TargetSpec
 tree =
-  TargetSpec
+  ofAction
     (Label "//big:tree")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "mkdir big/out && i=0 && while [ $i -lt __TREE_FILES__ ]; do echo $i > big/out/f$i.txt; i=$((i+1)); done"]
       []
       [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree]
@@ -49,10 +49,10 @@ sed -i "s/__TREE_FILES__/$tree_files/g" "$work/big/BUILD.u"
 python3 - "$work/many/BUILD.u" "$many_targets" <<'PYEOF'
 import sys
 count = int(sys.argv[2])
-lines = ['use lib.base', 'use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec', '']
+lines = ['use lib.base', 'use cantor Label.Label ActionSpec.command TargetSpec.ofAction', '']
 for i in range(count):
     lines += [f't{i} : cantor.TargetSpec', f't{i} =', '  TargetSpec', f'    (Label "//many:t{i}")', '    []',
-              '    (ActionSpec', f'      ["/bin/sh", "-c", "echo {i} > many/out-{i}.txt"]', '      []', f'      [cantor.OutputDecl.OutputDecl "out-{i}.txt" cantor.ArtifactForm.RegularFile]', '      []', '      cantor.platform', '      false', '      60)',
+              '    (command', f'      ["/bin/sh", "-c", "echo {i} > many/out-{i}.txt"]', '      []', f'      [cantor.OutputDecl.OutputDecl "out-{i}.txt" cantor.ArtifactForm.RegularFile]', '      []', '      cantor.platform', '      false', '      60)',
               f'    ["out-{i}.txt"]', '    None', '']
 lines += ['targets : cantor.Configuration -> [cantor.TargetSpec]', 'targets _ = [' + ', '.join(f't{i}' for i in range(count)) + ']']
 open(sys.argv[1], 'w').write('\n'.join(lines) + '\n')

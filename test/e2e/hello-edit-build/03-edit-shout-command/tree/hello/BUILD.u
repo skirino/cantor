@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 greeting : cantor.TargetSpec
 greeting =
-  TargetSpec
+  ofAction
     (Label "//hello:greeting")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "hello/input.txt", "hello/greeting.txt"]
       [SourceRef "hello/input.txt"]
       [cantor.OutputDecl.OutputDecl "greeting.txt" cantor.ArtifactForm.RegularFile]
@@ -19,10 +19,10 @@ greeting =
 
 shout : cantor.TargetSpec
 shout =
-  TargetSpec
+  ofAction
     (Label "//hello:shout")
     [Label "//hello:greeting"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt; echo '!' >> hello/shout.txt"]
       [OutputRef (Label "//hello:greeting") "greeting.txt"]
       [cantor.OutputDecl.OutputDecl "shout.txt" cantor.ArtifactForm.RegularFile]
@@ -35,10 +35,10 @@ shout =
 
 other : cantor.TargetSpec
 other =
-  TargetSpec
+  ofAction
     (Label "//hello:other")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "hello/other_input.txt", "hello/other.txt"]
       [SourceRef "hello/other_input.txt"]
       [cantor.OutputDecl.OutputDecl "other.txt" cantor.ArtifactForm.RegularFile]

@@ -20,10 +20,10 @@ cantor.fetch.specWith : Boolean -> Text -> Text -> Text -> Text -> cantor.Action
 cantor.fetch.specWith executable url sha256 file platform =
   if cantor.internal.fetch.safe url && cantor.internal.fetch.safe sha256 && cantor.internal.fetch.safe file && not (Text.contains "/" file) then
     base = [cantor.internal.fetch.builtinMarker, url, sha256]
-    cantor.ActionSpec.ActionSpec (if executable then base ++ ["executable"] else base) [] [cantor.OutputDecl.OutputDecl file cantor.ArtifactForm.RegularFile] [] platform true 900
+    cantor.ActionSpec.command (if executable then base ++ ["executable"] else base) [] [cantor.OutputDecl.OutputDecl file cantor.ArtifactForm.RegularFile] [] platform true 900
   else
     -- BUILD.u evaluation is pure: an unsafe value yields an Action that fails with a clear message
-    cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "echo 'cantor.fetch.spec: unsafe characters in the url, checksum or file name' 1>&2; exit 2"] [] [cantor.OutputDecl.OutputDecl file cantor.ArtifactForm.RegularFile] [] platform false 10
+    cantor.ActionSpec.command ["/bin/sh", "-c", "echo 'cantor.fetch.spec: unsafe characters in the url, checksum or file name' 1>&2; exit 2"] [] [cantor.OutputDecl.OutputDecl file cantor.ArtifactForm.RegularFile] [] platform false 10
 
 -- ---------------------------------------------------------------------------------------------
 -- Toolchains pinned by a mise lockfile (mise.lock). `mise lock --platform ...` records a URL and a

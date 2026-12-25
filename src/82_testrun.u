@@ -7,7 +7,7 @@ use lib.base
 structural type cantor.internal.engine.TestStatus = TestPassed Boolean | TestFailed | TestNotRun
 
 cantor.internal.engine.testInfoAction : cantor.TestInfo -> cantor.ActionSpec
-cantor.internal.engine.testInfoAction = cases cantor.TestInfo.TestInfo spec -> spec
+cantor.internal.engine.testInfoAction = cantor.TestInfo.action
 
 cantor.internal.engine.requireTests : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} ()
 cantor.internal.engine.requireTests targets labels =

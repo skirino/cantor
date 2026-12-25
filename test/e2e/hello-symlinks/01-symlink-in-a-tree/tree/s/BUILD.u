@@ -1,21 +1,21 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 dir : cantor.TargetSpec
 dir =
-  TargetSpec
+  ofAction
     (Label "//s:dir")
     []
-    (ActionSpec ["/bin/sh", "-c", "mkdir s/out && echo hello > s/out/a.txt && ln -s a.txt s/out/link && mkdir s/out/d && ln -s ../a.txt s/out/d/up"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "mkdir s/out && echo hello > s/out/a.txt && ln -s a.txt s/out/link && mkdir s/out/d && ln -s ../a.txt s/out/d/up"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 
 use1 : cantor.TargetSpec
 use1 =
-  TargetSpec
+  ofAction
     (Label "//s:read")
     [Label "//s:dir"]
-    (ActionSpec ["/bin/sh", "-c", "cat s/out/link s/out/d/up > s/got.txt && test -L s/out/link"] [OutputRef (Label "//s:dir") "out"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "cat s/out/link s/out/d/up > s/got.txt && test -L s/out/link"] [OutputRef (Label "//s:dir") "out"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["got.txt"]
     None
 

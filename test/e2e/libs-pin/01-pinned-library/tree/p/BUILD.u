@@ -1,6 +1,6 @@
 use lib.base
 use lib.unison_json_1_3_0.core Json
-use cantor Label.Label ArtifactRef.SourceRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ActionSpec.command TargetSpec.ofAction
 
 -- The pinned library must actually be available to BUILD.u, not merely installed without a hash check.
 pinnedJson : Json
@@ -8,10 +8,10 @@ pinnedJson = Json.Text "pin"
 
 copy : cantor.TargetSpec
 copy =
-  TargetSpec
+  ofAction
     (Label "//p:copy")
     []
-    (ActionSpec ["/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"]
     None
 

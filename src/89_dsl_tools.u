@@ -4,19 +4,19 @@ use lib.base
 
 -- A function Action receives its regular-file inputs as exact bytes and returns an expected failure
 -- or output bytes by declared path. The build tool, not pure BUILD.u evaluation, publishes the closure.
-cantor.dsl.fnAction : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [Text] -> cantor.ActionSpec
+cantor.dsl.fnAction : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [Text] -> cantor.ActionSpec
 cantor.dsl.fnAction f inputs outputs =
   declarations = List.map (path -> cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile) outputs
   cantor.internal.fn.action f inputs declarations cantor.platform
 
-cantor.dsl.function : cantor.dsl.Pkg -> Text -> (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [Text] -> cantor.TargetSpec
+cantor.dsl.function : cantor.dsl.Pkg -> Text -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [Text] -> cantor.TargetSpec
 cantor.dsl.function pkg name f inputs outputs =
   cantor.Target.erase (cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] (cantor.dsl.fnAction f inputs outputs) outputs None ())
 
 -- A file downloaded by the built-in fetch Action (url and SHA-256 pinned): the target `name` with the output `file`.
 cantor.dsl.fetch : cantor.dsl.Pkg -> Text -> Text -> Text -> Text -> cantor.TargetSpec
 cantor.dsl.fetch pkg name url sha256 file =
-  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.spec url sha256 file cantor.platform) [file] None
+  cantor.TargetSpec.ofAction (cantor.dsl.Pkg.label pkg name) [] (cantor.fetch.spec url sha256 file cantor.platform) [file] None
 
 -- A file that `mise.lock` pins for an explicitly selected platform. The executable flag distinguishes
 -- single-file tools from archives that a later ordinary Action extracts. Reading the lockfile is part
@@ -28,7 +28,7 @@ cantor.dsl.lockedWithOn platform executable pkg name tool file =
     Some p -> p
     None -> ("", "")
   fetchSpec = if executable then cantor.fetch.specExecutable else cantor.fetch.spec
-  cantor.TargetSpec.TargetSpec (cantor.dsl.Pkg.label pkg name) [] (fetchSpec url sha file platform) [file] None
+  cantor.TargetSpec.ofAction (cantor.dsl.Pkg.label pkg name) [] (fetchSpec url sha file platform) [file] None
 
 cantor.dsl.lockedWith : Boolean -> cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
 cantor.dsl.lockedWith = cantor.dsl.lockedWithOn cantor.platform

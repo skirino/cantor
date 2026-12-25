@@ -37,14 +37,14 @@ mkdir -p "$work/pw"
 echo "# pool args test" > "$work/cantor.toml"
 cat > "$work/pw/BUILD.u" <<'XEOF'
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
 
 pwait : cantor.TargetSpec
 pwait =
-  TargetSpec
+  ofAction
     (Label "//pw:pwait")
     []
-    (ActionSpec ["/bin/sleep", "27.5183"] [] [] [] cantor.platform false 60)
+    (command ["/bin/sleep", "27.5183"] [] [] [] cantor.platform false 60)
     []
     None
 

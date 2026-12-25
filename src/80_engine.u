@@ -115,22 +115,20 @@ cantor.internal.label.name l =
 -- ---------------------------------------------------------------------------------------------
 
 cantor.internal.target.label : cantor.TargetSpec -> cantor.Label
-cantor.internal.target.label = cases
-  cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
-  cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _ -> l
-  cantor.TargetSpec.AliasTargetSpec l _ _ _ -> l
+cantor.internal.target.label = cantor.TargetSpec.label
 
 cantor.internal.target.deps : cantor.TargetSpec -> [cantor.Label]
 cantor.internal.target.deps = cases
-  cantor.TargetSpec.TargetSpec _ ds _ _ _ -> ds
-  cantor.TargetSpec.TargetSpecWithFinalDeps _ ds explicit _ _ _ -> List.distinct (ds ++ explicit)
-  cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> ds
+  cantor.TargetSpec.TargetSpec _ ds explicit _ _ ->
+    if List.isEmpty explicit then ds else List.distinct (ds ++ explicit)
+
+cantor.internal.target.production : cantor.TargetSpec -> cantor.Production
+cantor.internal.target.production = cases cantor.TargetSpec.TargetSpec _ _ _ production _ -> production
 
 cantor.internal.target.optionalAction : cantor.TargetSpec -> Optional cantor.ActionSpec
-cantor.internal.target.optionalAction = cases
-  cantor.TargetSpec.TargetSpec _ _ a _ _ -> Some a
-  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ a _ _ -> Some a
-  cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> None
+cantor.internal.target.optionalAction t = match cantor.internal.target.production t with
+  cantor.Production.Action a _ _ -> Some a
+  cantor.Production.Alias _ _ -> None
 
 cantor.internal.target.action : cantor.TargetSpec -> cantor.ActionSpec
 cantor.internal.target.action t = match cantor.internal.target.optionalAction t with
@@ -138,34 +136,30 @@ cantor.internal.target.action t = match cantor.internal.target.optionalAction t 
   None -> cantor.fail ("internal error: alias target has no Action: " ++ cantor.internal.label.text (cantor.internal.target.label t))
 
 cantor.internal.target.aliasBinding : cantor.TargetSpec -> Optional (Text, cantor.ArtifactRef)
-cantor.internal.target.aliasBinding = cases
-  cantor.TargetSpec.AliasTargetSpec _ _ path original -> Some (path, original)
-  _ -> None
+cantor.internal.target.aliasBinding t = match cantor.internal.target.production t with
+  cantor.Production.Alias path original -> Some (path, original)
+  cantor.Production.Action _ _ _ -> None
 
 cantor.internal.target.defaultOutputs : cantor.TargetSpec -> [Text]
-cantor.internal.target.defaultOutputs = cases
-  cantor.TargetSpec.TargetSpec _ _ _ os _ -> os
-  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ os _ -> os
-  cantor.TargetSpec.AliasTargetSpec _ _ path _ -> [path]
+cantor.internal.target.defaultOutputs t = match cantor.internal.target.production t with
+  cantor.Production.Action _ os _ -> os
+  cantor.Production.Alias path _ -> [path]
 
 cantor.internal.target.test : cantor.TargetSpec -> Optional cantor.TestInfo
-cantor.internal.target.test = cases
-  cantor.TargetSpec.TargetSpec _ _ _ _ t -> t
-  cantor.TargetSpec.TargetSpecWithFinalDeps _ _ _ _ _ t -> t
-  cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> None
+cantor.internal.target.test t = match cantor.internal.target.production t with
+  cantor.Production.Action _ _ test -> test
+  cantor.Production.Alias _ _ -> None
 
 -- Ordinary explicit/test edges and every alias original edge are final-success barriers.
 cantor.internal.target.finalDeps : cantor.TargetSpec -> [cantor.Label]
 cantor.internal.target.finalDeps t =
   match t with
-    cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> ds
-    _ ->
-      inputs = List.map cantor.internal.label.text (cantor.internal.ActionSpec.upstream (cantor.internal.target.action t))
-      automatic = List.filter (d -> not (List.contains (cantor.internal.label.text d) inputs)) (cantor.internal.target.deps t)
-      match t with
-        cantor.TargetSpec.TargetSpec _ _ _ _ _ -> automatic
-        cantor.TargetSpec.TargetSpecWithFinalDeps _ _ explicit _ _ _ -> List.distinct (automatic ++ explicit)
-        _ -> automatic
+    cantor.TargetSpec.TargetSpec _ _ explicit production _ -> match production with
+      cantor.Production.Alias _ _ -> cantor.internal.target.deps t
+      cantor.Production.Action action _ _ ->
+        inputs = List.map cantor.internal.label.text (cantor.internal.ActionSpec.upstream action)
+        automatic = List.filter (d -> not (List.contains (cantor.internal.label.text d) inputs)) (cantor.internal.target.deps t)
+        if List.isEmpty explicit then automatic else List.distinct (automatic ++ explicit)
 
 cantor.internal.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
 cantor.internal.engine.closure targets roots =
@@ -291,11 +285,10 @@ cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel 
     cantor.internal.validation.requireResolved resolvedAction
     resolvedAction
   match action with
-    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
-    cantor.ActionSpec.ActionSpec argv inputs outs env authoredPlatform network timeout ->
-      process argv inputs outs [] env authoredPlatform network timeout
-    cantor.ActionSpec.EarlyActionSpec argv inputs outs earlyOutputs env authoredPlatform network timeout ->
-      process argv inputs outs earlyOutputs env authoredPlatform network timeout
+    cantor.ActionSpec.ActionSpec execution inputs outs earlyOutputs env authoredPlatform network timeout _ -> match execution with
+      cantor.Execution.Function _ _ -> cantor.fail "internal error: an unpublished function Action reached resolution"
+      cantor.Execution.Command argv ->
+        process argv inputs outs earlyOutputs env authoredPlatform network timeout
 
 -- The first of the recorded source paths whose content is not what was taken (or that is gone):
 -- the repository was edited during the build.
@@ -631,7 +624,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
         failTargetOutputs labelText (cantor.internal.failureText failure)
         cantor.internal.engine.Outcome.Outcome cantor.internal.engine.Status.Skipped None
       Right upstreamOutputs ->
-        probe = cantor.ActionSpec.ActionSpec [] [original] [] [] cantor.platform false 60
+        probe = cantor.ActionSpec.command [] [original] [] [] cantor.platform false 60
         resolved = catch do
           action = cantor.internal.engine.resolveRecordingFor config recordSource upstreamOutputs label probe
           match List.head (cantor.internal.ResolvedAction.inputs action) with
@@ -927,6 +920,15 @@ cantor.internal.query.treeSeparationProblems prefix inputs ownOutputs targets =
       _ -> []
   List.flatMap one (List.indexed occurrences)
 
+-- No extension item is known yet, so every key is one of a newer cantor-build.
+cantor.internal.query.extraProblems : Text -> [(Text, cantor.Value)] -> [Text]
+cantor.internal.query.extraProblems prefix extra =
+  keys = List.map at1 extra
+  one key =
+    twice = if List.size (List.filter (k -> k == key) keys) > 1 then [prefix ++ "item \"" ++ key ++ "\" is given twice"] else []
+    twice :+ (prefix ++ "unknown item \"" ++ key ++ "\" (a newer cantor-build is needed)")
+  List.flatMap one (List.distinct keys)
+
 cantor.internal.query.actionProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> Text -> cantor.ActionSpec -> [Text]
 cantor.internal.query.actionProblems targets owner what action =
   ownerLabel = cantor.internal.label.text (cantor.internal.target.label owner)
@@ -947,7 +949,14 @@ cantor.internal.query.actionProblems targets owner what action =
     Some (a, b) -> [prefix ++ "folded canonical input paths collide: " ++ a ++ " and " ++ b]
     None -> []
   treeProblems = cantor.internal.query.treeSeparationProblems prefix inputs canonicalOutputs targets
-  refProblems ++ outProblems ++ earlyProblems ++ defaultProblems ++ inputCollision ++ treeProblems
+  itemProblems = match action with
+    cantor.ActionSpec.ActionSpec execution _ _ early env _ network _ extra ->
+      functionProblems = match execution with
+        cantor.Execution.Function _ _ | network || not (List.isEmpty early) || not (List.isEmpty env) ->
+          [prefix ++ "a function Action has no env, network or early outputs"]
+        _ -> []
+      functionProblems ++ cantor.internal.query.extraProblems prefix extra
+  refProblems ++ outProblems ++ earlyProblems ++ defaultProblems ++ inputCollision ++ treeProblems ++ itemProblems
 
 cantor.internal.query.targetProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> [Text]
 cantor.internal.query.targetProblems targets t =
@@ -964,7 +973,13 @@ cantor.internal.query.targetProblems targets t =
         (if cantor.internal.query.pathProblem path then [prefix ++ "invalid alias output path: " ++ path] else [])
           ++ cantor.internal.query.outputRefProblem targets label (List.map cantor.internal.label.text (cantor.internal.target.deps t)) prefix original
       None -> []
-  undefinedDeps ++ ownProblems ++ testProblems
+  itemProblems =
+    ofTarget = match t with cantor.TargetSpec.TargetSpec _ _ _ _ extra -> cantor.internal.query.extraProblems (label ++ ": ") extra
+    ofTest = match cantor.internal.target.test t with
+      Some (cantor.TestInfo.TestInfo _ extra) -> cantor.internal.query.extraProblems (label ++ " (test): ") extra
+      None -> []
+    ofTarget ++ ofTest
+  undefinedDeps ++ ownProblems ++ testProblems ++ itemProblems
 
 cantor.internal.query.cycleProblems : Map Text cantor.TargetSpec -> [Text]
 cantor.internal.query.cycleProblems targets =

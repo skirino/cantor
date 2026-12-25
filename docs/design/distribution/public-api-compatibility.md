@@ -42,14 +42,29 @@ unique[<guid>] type cantor.Value
   | Record [(Text, cantor.Value)]
 ```
 
+The types (`src/10_types.u`):
+
+```text
+TargetSpec     label deps finalDeps production extra
+  production = Action ActionSpec defaultOutputs (Optional TestInfo) | Alias path original
+ActionSpec     execution inputs outputs earlyOutputs env platform network timeout extra
+  execution  = Command argv | Function digest fn
+TestInfo       action extra
+Configuration  platform settings extra
+```
+
 - `TargetSpec`, `ActionSpec`, `TestInfo` and `Configuration` each end with `[(Text, cantor.Value)]`. An association list, not `Map`, so that nothing depends on `lib.base`'s definition.
 - Rules and `BUILD.u` use functions of `cantor-api` that set and read an item, not the slot itself.
 - The engine rejects a key it does not know, and a key given twice, naming the key and saying that a newer cantor-build is needed.
 - An item that can change a result enters the Action key, encoded in key order. An absent item adds nothing, so existing keys do not change.
 
+### Constructors as functions
+
+`ActionSpec.command` / `earlyCommand`, `TargetSpec.ofAction` / `ofActionWithFinalDeps` / `ofAlias`, `TestInfo.testing` and `Configuration.of` fill the slot with nothing and belong to `cantor-api`; code that uses them keeps working when the types gain nothing but items.
+
 ### Plan-construction operations
 
-`cantor.Build` keeps its typed operations and gains one general operation, added before the vocabulary is first published:
+`cantor.Build` keeps its typed operations and has one general operation:
 
 ```unison
 request : Text -> cantor.Value -> cantor.Value
@@ -61,9 +76,6 @@ A later operation is a function in `cantor-api` that calls `request` with a new 
 
 Changing any of these later is an incompatible transition.
 
-- Replace `Map` in `Configuration`, in the function of a `FunctionAction`, and elsewhere in the vocabulary.
-- Review the basic items and the constructor variants of `TargetSpec` and `ActionSpec` (for example, whether early outputs and final dependencies are basic items).
-- Move `DirectExecutionInfo`, which is independent of languages, out of the Python rules into `cantor-types`.
 - Decide how `cantor-types` and `cantor-api` are published and how rule packages are loaded from a working tree before publication.
 
 ## Surface

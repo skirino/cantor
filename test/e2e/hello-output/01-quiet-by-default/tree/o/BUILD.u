@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 noisy : cantor.TargetSpec
 noisy =
-  TargetSpec
+  ofAction
     (Label "//o:noisy")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo build-out; echo build-err 1>&2; /bin/cp o/in.txt o/out.txt"]
       [SourceRef "o/in.txt"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]

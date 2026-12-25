@@ -593,11 +593,11 @@ cantor.internal.frontend.providerOf config store repo configuration label ty ver
 -- every read would still return the same (a changed or added file the evaluation looked at
 -- invalidates it, an unrelated change does not).
 cantor.internal.frontend.instantiationMagic : Text
-cantor.internal.frontend.instantiationMagic = "cantor-instantiation-v3-canonical-artifacts"
+cantor.internal.frontend.instantiationMagic = "cantor-instantiation-v4-vocabulary"
 
 cantor.internal.frontend.configurationBytes : cantor.Configuration -> Bytes
-cantor.internal.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env ->
-  cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) (Map.toList env)
+cantor.internal.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env _ ->
+  cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
 
 cantor.internal.frontend.instantiate :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])

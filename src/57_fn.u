@@ -9,15 +9,17 @@ cantor.internal.fn.marker : Text
 cantor.internal.fn.marker = "cantor:fn"
 
 cantor.internal.fn.tag : Bytes
-cantor.internal.fn.tag = Text.toUtf8 "cantor-fn-byte-file-map-v2"
+cantor.internal.fn.tag = Text.toUtf8 "cantor-fn-byte-file-list-v3"
 
-cantor.internal.fn.publish : cantor.internal.Store -> (Map Text Bytes -> Either Text (Map Text Bytes)) ->{IO, Exception} cantor.Digest
+cantor.internal.fn.publish : cantor.internal.Store -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) ->{IO, Exception} cantor.Digest
 cantor.internal.fn.publish store f = cantor.internal.uo.publishClosure store cantor.internal.fn.tag f
 
 -- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
 -- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
-cantor.internal.fn.action : (Map Text Bytes -> Either Text (Map Text Bytes)) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
-cantor.internal.fn.action f inputs outputs platform = cantor.ActionSpec.FunctionAction (cantor.internal.uo.digest cantor.internal.fn.tag f) f inputs outputs platform
+cantor.internal.fn.action : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
+cantor.internal.fn.action f inputs outputs platform =
+  execution = cantor.Execution.Function (cantor.internal.uo.digest cantor.internal.fn.tag f) f
+  cantor.ActionSpec.ActionSpec execution inputs outputs [] [] platform false 600 []
 
 -- Runtime identity is trusted launcher/build metadata, never a value supplied by a BUILD file.
 -- In particular, execution does not silently fall back to whichever ucm happens to be on PATH.
@@ -26,7 +28,7 @@ cantor.internal.fn.runtimeIdFor release =
   invalid = release == "" || List.any (s -> Text.contains s release) [",", " ", "\t", "\n", "\r"]
   if invalid then cantor.fail "CANTOR_UCM_RELEASE must be a non-empty UCM release token without commas or whitespace"
   else
-    "cantor-fn-runtime-v2,abi=byte-file-map-v2,ucm=" ++ release
+    "cantor-fn-runtime-v3,abi=byte-file-list-v3,ucm=" ++ release
       ++ ",value=v4,code=v4,cantor=" ++ cantor.internal.version
 
 cantor.internal.fn.runtimeId : '{IO, Exception} Text
@@ -44,9 +46,8 @@ cantor.internal.fn.Publisher.new store = cantor.internal.fn.Publisher.Publisher 
 
 cantor.internal.fn.publishAction : cantor.internal.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
 cantor.internal.fn.publishAction publisher action = match (publisher, action) with
-  (_, cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _) -> action
-  (_, cantor.ActionSpec.EarlyActionSpec _ _ _ _ _ _ _ _) -> action
-  (cantor.internal.fn.Publisher.Publisher store lock, cantor.ActionSpec.FunctionAction expected f inputs outputs platform) ->
+  (_, cantor.ActionSpec.ActionSpec (cantor.Execution.Command _) _ _ _ _ _ _ _ _) -> action
+  (cantor.internal.fn.Publisher.Publisher store lock, cantor.ActionSpec.ActionSpec (cantor.Execution.Function expected f) inputs outputs _ _ platform _ timeout extra) ->
     declaration = cantor.internal.uo.digest cantor.internal.fn.tag f
     if cantor.internal.Digest.toHex declaration != cantor.internal.Digest.toHex expected then
       cantor.fail "internal error: function declaration ID does not match its function"
@@ -58,20 +59,20 @@ cantor.internal.fn.publishAction publisher action = match (publisher, action) wi
           digest = cantor.internal.fn.publish store f
           (Map.insert hex digest published, digest))
       runtime = cantor.internal.fn.runtimeId()
-      cantor.internal.fn.spec runtime actual inputs outputs platform
+      match cantor.internal.fn.spec runtime actual inputs outputs platform with
+        cantor.ActionSpec.ActionSpec execution refs decls early env p network _ _ ->
+          cantor.ActionSpec.ActionSpec execution refs decls early env p network timeout extra
 
 cantor.internal.fn.publishTarget : cantor.internal.fn.Publisher -> cantor.TargetSpec ->{IO, Exception} cantor.TargetSpec
 cantor.internal.fn.publishTarget publisher target =
   -- A build does not run TestInfo. Its function remains in the raw plan until runTest requests it,
   -- so an unrequested test cannot cause closure traversal or remote-store writes.
   match target with
-    cantor.TargetSpec.AliasTargetSpec _ _ _ _ -> target
-    cantor.TargetSpec.TargetSpec label deps action defaults test ->
-      prepared = cantor.internal.fn.publishAction publisher action
-      cantor.TargetSpec.TargetSpec label deps prepared defaults test
-    cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps action defaults test ->
-      prepared = cantor.internal.fn.publishAction publisher action
-      cantor.TargetSpec.TargetSpecWithFinalDeps label deps finalDeps prepared defaults test
+    cantor.TargetSpec.TargetSpec label deps finalDeps production extra -> match production with
+      cantor.Production.Alias _ _ -> target
+      cantor.Production.Action action defaults test ->
+        prepared = cantor.internal.fn.publishAction publisher action
+        cantor.TargetSpec.TargetSpec label deps finalDeps (cantor.Production.Action prepared defaults test) extra
 
 cantor.internal.fn.digestOfHex : Text ->{Exception} cantor.Digest
 cantor.internal.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf8 hex) with
@@ -82,7 +83,7 @@ cantor.internal.fn.digestOfHex hex = match catch do Bytes.fromBase16 (Text.toUtf
 -- runtime can never silently interpret the same packed value with its own codec.
 cantor.internal.fn.spec : Text -> cantor.Digest -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
 cantor.internal.fn.spec runtime fnDigest inputs outputs platform =
-  cantor.ActionSpec.ActionSpec [cantor.internal.fn.marker, runtime, cantor.internal.Digest.toHex fnDigest] inputs outputs [] platform false 600
+  cantor.ActionSpec.command [cantor.internal.fn.marker, runtime, cantor.internal.Digest.toHex fnDigest] inputs outputs [] platform false 600
 
 -- Internal worker-child protocol. It is a strict canonical byte stream rather than a Unison value:
 -- loading a serialized Map in the parent would put repository-controlled decoding in the worker.
@@ -158,16 +159,25 @@ cantor.internal.fn.stage source destination expected =
       else
         -- Deserialize and install before exposing the destination. Copying the verified bytes avoids
         -- making code serialization after Code.cache_ part of the staging identity.
-        f : Map Text Bytes -> Either Text (Map Text Bytes)
+        f : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
         f = cantor.internal.uo.loadClosure cantor.internal.fn.tag bytes
         cantor.internal.uo.put destination expected bytes
+
+-- A returned path list as the map of the result protocol; a path returned twice must not silently win.
+cantor.internal.fn.collect : Either Text [(Text, Bytes)] -> Either Text (Map Text Bytes)
+cantor.internal.fn.collect = cases
+  Left message -> Left message
+  Right outputs ->
+    paths = List.map at1 outputs
+    if List.size (List.distinct paths) != List.size paths then Left "the function returned an output path more than once"
+    else Right (Map.fromList outputs)
 
 -- Runs the function from an already staged local store. Exact input and output bytes cross a private
 -- file protocol; the worker materializes only declared entries from a successful Right result.
 cantor.internal.fn.runFile : cantor.internal.Store -> Text -> Text -> Text ->{IO, Exception} ()
 cantor.internal.fn.runFile store hex inputPath resultPath =
-  f : Map Text Bytes -> Either Text (Map Text Bytes)
+  f : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
   f = cantor.internal.uo.load store cantor.internal.fn.tag (cantor.internal.fn.digestOfHex hex)
   inputs = cantor.internal.fn.decodeInputs (FilePath.readFile (FilePath inputPath))
-  result = f inputs
+  result = cantor.internal.fn.collect (f (Map.toList inputs))
   FilePath.writeFile (FilePath resultPath) (cantor.internal.fn.encodeResult result)

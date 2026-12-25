@@ -17,9 +17,9 @@ cantor.internal.query.actionOutputs = cantor.ActionSpec.outputPaths
 
 cantor.internal.query.actionArgv : cantor.ActionSpec -> [Text]
 cantor.internal.query.actionArgv = cases
-  cantor.ActionSpec.ActionSpec argv _ _ _ _ _ _ -> argv
-  cantor.ActionSpec.EarlyActionSpec argv _ _ _ _ _ _ _ -> argv
-  cantor.ActionSpec.FunctionAction d _ _ _ _ -> ["cantor:fn-declaration", cantor.internal.Digest.toHex d]
+  cantor.ActionSpec.ActionSpec execution _ _ _ _ _ _ _ _ -> match execution with
+    cantor.Execution.Command argv -> argv
+    cantor.Execution.Function d _ -> ["cantor:fn-declaration", cantor.internal.Digest.toHex d]
 
 cantor.internal.query.sortedLabels : [cantor.TargetSpec] -> [Text]
 cantor.internal.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.internal.label.text (cantor.internal.target.label t)) ts)

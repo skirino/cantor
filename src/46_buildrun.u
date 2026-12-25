@@ -61,6 +61,8 @@ cantor.internal.build.eval repo providerOf f arg =
       record (cantor.internal.build.Read.ReadProvider label ty version found)
       handle resume found with go
     { cantor.Build.fail msg -> _ } -> cantor.internal.failUser msg
+    { cantor.Build.request name _ -> _ } ->
+      cantor.internal.failUser ("BUILD.u requests an unknown operation \"" ++ name ++ "\" (a newer cantor-build is needed)")
   result = handle f arg with go
   (result, TVar.readIO reads)
 

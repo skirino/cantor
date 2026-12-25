@@ -1,14 +1,14 @@
 use lib.base
 use cantor.dsl
 
-shout : Text -> Map Text Bytes -> Either Text (Map Text Bytes)
-shout outputName inputs = match Map.get "f/input.txt" inputs with
+shout : Text -> [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+shout outputName inputs = match Map.get "f/input.txt" (Map.fromList inputs) with
   None -> Left "missing input: f/input.txt"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
     Right text ->
       lines = List.map Text.toLowercase (Text.split ?\n text)
-      Right (Map.fromList [(outputName, Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+      Right [(outputName, Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
 
 targets = targetsOf [
   function here "upper" (shout "out") [src here "input.txt"] ["out"],

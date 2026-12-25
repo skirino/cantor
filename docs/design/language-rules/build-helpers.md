@@ -81,7 +81,7 @@ implemented by these low-level helpers.
 
 ## Function declarations
 
-`cantor.internal.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `FunctionAction` constructor. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
+`cantor.internal.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `cantor.Execution.Function` of the `ActionSpec`. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
 
 Function declaration helpers use the byte-file ABI below; the declaration remains pure and publication supplies its runtime identity.
 
@@ -89,14 +89,14 @@ Function declaration helpers use the byte-file ABI below; the declaration remain
 
 ```unison
 cantor.internal.fn.action :
-  (Map Text Bytes -> Either Text (Map Text Bytes))
+  ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
   -> [cantor.ArtifactRef]
   -> [Text]
   -> Text
   -> cantor.ActionSpec
 
 cantor.dsl.fnAction :
-  (Map Text Bytes -> Either Text (Map Text Bytes))
+  ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
   -> [cantor.ArtifactRef]
   -> [Text]
   -> cantor.ActionSpec
@@ -104,13 +104,13 @@ cantor.dsl.fnAction :
 cantor.dsl.function :
   cantor.dsl.Pkg
   -> Text
-  -> (Map Text Bytes -> Either Text (Map Text Bytes))
+  -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
   -> [cantor.ArtifactRef]
   -> [Text]
   -> cantor.TargetSpec
 ```
 
-The input list fixes the Artifacts visible to the function; their map keys are their canonical repository-relative paths, not independent caller-selected names. The output list declares package-relative paths before execution, which these helpers convert to `RegularFile` `OutputDecl`s. Inputs must likewise resolve to regular files at graph/resolution time. `Right outputs` uses those package-relative keys and succeeds only if every declared output has an entry; missing entries fail, and entries outside that set are ignored. The parent qualifies returned paths and applies the ordinary canonical-output validation. `Left message` is value-level failure with `message` on diagnostic stderr and no successful outputs. These are regular-file bytes; typed values are decoded by ordinary wrapper functions rather than by making the core Action ABI generic. Directory inputs, executable outputs, symlinks, and streaming are not part of this ABI. The parent uses the resolved declaring package (empty at the root) to qualify returned entries. Function staging and protocol maps live in a private area outside the sparse repository root, so this ABI change does not alter the base environment or sealed-store boundary. Because input-map keys change observably, the Function identity moves to `byte-file-map-v2` / `cantor-fn-runtime-v2` and v1 peers are incompatible.
+The input list fixes the Artifacts visible to the function; the function receives them as pairs keyed by their canonical repository-relative paths, sorted by path, not by caller-selected names. The output list declares package-relative paths before execution, which these helpers convert to `RegularFile` `OutputDecl`s. Inputs must likewise resolve to regular files at graph/resolution time. `Right outputs` uses those package-relative keys and succeeds only if every declared output has an entry; missing entries fail, entries outside that set are ignored, and a path returned twice fails the Action. The parent qualifies returned paths and applies the ordinary canonical-output validation. `Left message` is value-level failure with `message` on diagnostic stderr and no successful outputs. These are regular-file bytes; typed values are decoded by ordinary wrapper functions rather than by making the core Action ABI generic. Directory inputs, executable outputs, symlinks, and streaming are not part of this ABI. The parent uses the resolved declaring package (empty at the root) to qualify returned entries. Function staging and protocol maps live in a private area outside the sparse repository root, so this ABI change does not alter the base environment or sealed-store boundary. The function takes and returns lists, so that its type does not depend on `lib.base`'s `Map`; the Function identity is `byte-file-list-v3` / `cantor-fn-runtime-v3`, and peers of earlier ABIs are incompatible. A function Action has no env, network or early outputs.
 
 The function code does not choose the runtime identity: BUILD declarations are pure. Publication/resolution injects the identity of the detected UCM runtime, the code and value codecs, the ABI, and the Cantor executor into the erased argv. The mapping to the Action key and worker check is specified in [Function Actions](../execution/action-spec.md#function-actions-implementation).
 

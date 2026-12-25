@@ -1,5 +1,5 @@
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
 
 -- The typed public information of the externally discovered //ext:tool (its Provider "demo.info" version 1).
 unique type DemoInfo = DemoInfo Text Nat
@@ -14,10 +14,10 @@ info = do
 greeting : cantor.Configuration ->{cantor.Build} cantor.TargetSpec
 greeting _ = match info() with
   DemoInfo name count ->
-    TargetSpec
+    ofAction
       (Label "//app:greeting")
       [Label "//ext:tool"]
-      (ActionSpec
+      (command
         ["/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > app/out.txt"]
         []
         [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]

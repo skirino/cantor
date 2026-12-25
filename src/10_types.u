@@ -41,12 +41,32 @@ unique[cdec6f06b8ccb402da3088a19a5569341] type cantor.ArtifactRef
   | OutputRef cantor.Label Text
   | SubpathRef cantor.ArtifactRef Text cantor.SubpathKind
 
--- Plan-time declaration of an Action: argv, canonical Artifact inputs, package-relative typed
--- outputs, env, platform id, network policy and timeout. EarlyActionSpec adds the eligible subset.
+-- What a place of the vocabulary that may grow carries beyond its typed items (docs/design/distribution/
+-- public-api-compatibility.md). Lists, not Map, here and below: the hash of a public type must not
+-- depend on how lib.base defines a type.
+unique[c6a7d7dbeb30f0e4891d19bcf02b350ab559711663e77c0c3cb6111eca6c5fd4] type cantor.Value
+  = Text Text
+  | Nat Nat
+  | Boolean Boolean
+  | Bytes Bytes
+  | List [cantor.Value]
+  | Record [(Text, cantor.Value)]
+
+-- A command, or a Unison function from the input files to the output files (by path) with the digest
+-- that identifies it in the plan.
+unique[ce566213c8d2569cfaf194747d02c8c0a99f571adb374d2ccc7f93decbcd9ebf] type cantor.Execution
+  = Command [Text]
+  | Function cantor.Digest ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
+
+-- Plan-time declaration of an Action: execution, canonical Artifact inputs, package-relative typed
+-- outputs, the outputs eligible for early publication, env, platform id, network policy, timeout and
+-- the extension items.
 unique[c8484c787665b490e85159bf556e4264b] type cantor.ActionSpec
-  = ActionSpec [Text] [cantor.ArtifactRef] [cantor.OutputDecl] [(Text, Text)] Text Boolean Nat
-  | EarlyActionSpec [Text] [cantor.ArtifactRef] [cantor.OutputDecl] [Text] [(Text, Text)] Text Boolean Nat
-  | FunctionAction cantor.Digest (Map Text Bytes -> Either Text (Map Text Bytes)) [cantor.ArtifactRef] [cantor.OutputDecl] Text
+  = ActionSpec cantor.Execution [cantor.ArtifactRef] [cantor.OutputDecl] [Text] [(Text, Text)] Text Boolean Nat [(Text, cantor.Value)]
+
+-- The interface of an application that runs from its output files without an interpreter being chosen
+-- by the consumer: the entry point and the other outputs it needs.
+unique[ca9eddef6ac674807bb2a951f3051f2dd] type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
 
 -- An immutable regular-file output whose complete contents are already in the shared CAS.
 structural type cantor.internal.EarlyOutputPublication = EarlyOutputPublication Text cantor.Digest
@@ -65,30 +85,40 @@ structural type cantor.internal.ResolvedAction
 structural type cantor.internal.ActionResult
   = ActionResult Nat [(Text, cantor.internal.ResolvedArtifact)] cantor.Digest cantor.Digest
 
--- Common representation of a target. AliasTargetSpec is deliberately not an ActionSpec: aliases
--- have no argv, key, cache entry, worker request or result of their own. Its dependency list is
--- recursively derived from the original ArtifactRef and is also a final-success barrier.
-unique[ca089ec24a2844bbebc7f95f328bf1dcf] type cantor.TestInfo = TestInfo cantor.ActionSpec
+unique[ca089ec24a2844bbebc7f95f328bf1dcf] type cantor.TestInfo = TestInfo cantor.ActionSpec [(Text, cantor.Value)]
 
 cantor.TestInfo.action : cantor.TestInfo -> cantor.ActionSpec
-cantor.TestInfo.action = cases cantor.TestInfo.TestInfo action -> action
+cantor.TestInfo.action = cases cantor.TestInfo.TestInfo action _ -> action
 
+-- What makes the outputs of a target: an Action with the default outputs and test information, or
+-- an alias of an existing Artifact under a package-relative path. An alias is deliberately not an
+-- ActionSpec: it has no argv, key, cache entry, worker request or result of its own.
+unique[cc3025849b540f1b9becd25fbb065ed6fd8ea4a0f601f5dd21de9315ecffa9d4] type cantor.Production
+  = Action cantor.ActionSpec [Text] (Optional cantor.TestInfo)
+  | Alias Text cantor.ArtifactRef
+
+-- A target: label, dependencies (including those its inputs imply), dependencies that stay a
+-- final-success barrier although an input implies them too, production, extension items.
 unique[c10565b19009c4a94a452f5cccdd660db] type cantor.TargetSpec
-  = TargetSpec cantor.Label [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
-  | TargetSpecWithFinalDeps cantor.Label [cantor.Label] [cantor.Label] cantor.ActionSpec [Text] (Optional cantor.TestInfo)
-  | AliasTargetSpec cantor.Label [cantor.Label] Text cantor.ArtifactRef
+  = TargetSpec cantor.Label [cantor.Label] [cantor.Label] cantor.Production [(Text, cantor.Value)]
 
--- The configuration a BUILD.u is evaluated against: the target platform and settings values
--- (e.g. environment variables). BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
-unique[cce24a202cc8b41a28a03c09f728611ee] type cantor.Configuration = Configuration Text (Map Text Text)
+cantor.TargetSpec.label : cantor.TargetSpec -> cantor.Label
+cantor.TargetSpec.label = cases cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+
+-- The configuration a BUILD.u is evaluated against: the target platform, settings values (e.g.
+-- environment variables, one per name) and extension items.
+-- BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
+unique[cce24a202cc8b41a28a03c09f728611ee] type cantor.Configuration = Configuration Text [(Text, Text)] [(Text, cantor.Value)]
 
 cantor.Configuration.platform : cantor.Configuration -> Text
-cantor.Configuration.platform = cases cantor.Configuration.Configuration p _ -> p
+cantor.Configuration.platform = cases cantor.Configuration.Configuration p _ _ -> p
 
 -- A settings value ("env" table of the settings files and --env options), or the default.
 cantor.Configuration.setting : cantor.Configuration -> Text -> Text -> Text
 cantor.Configuration.setting cfg name default = match cfg with
-  cantor.Configuration.Configuration _ env -> Optional.getOrElse default (Map.get name env)
+  cantor.Configuration.Configuration _ env _ -> match List.find (cases (k, _) -> k == name) env with
+    Some (_, value) -> value
+    None -> default
 
 -- Platform used by fixtures and unit tests (BUILD.u files get the platform from the configuration).
 cantor.platform : Text
@@ -120,24 +150,16 @@ cantor.internal.ResolvedArtifact.form : cantor.internal.ResolvedArtifact -> cant
 cantor.internal.ResolvedArtifact.form = cases cantor.internal.ResolvedArtifact.ResolvedArtifact _ f -> f
 
 cantor.ActionSpec.inputs : cantor.ActionSpec -> [cantor.ArtifactRef]
-cantor.ActionSpec.inputs = cases
-  cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ -> inputs
-  cantor.ActionSpec.EarlyActionSpec _ inputs _ _ _ _ _ _ -> inputs
-  cantor.ActionSpec.FunctionAction _ _ inputs _ _ -> inputs
+cantor.ActionSpec.inputs = cases cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ _ _ -> inputs
 
 cantor.ActionSpec.outputs : cantor.ActionSpec -> [cantor.OutputDecl]
-cantor.ActionSpec.outputs = cases
-  cantor.ActionSpec.ActionSpec _ _ outputs _ _ _ _ -> outputs
-  cantor.ActionSpec.EarlyActionSpec _ _ outputs _ _ _ _ _ -> outputs
-  cantor.ActionSpec.FunctionAction _ _ _ outputs _ -> outputs
+cantor.ActionSpec.outputs = cases cantor.ActionSpec.ActionSpec _ _ outputs _ _ _ _ _ _ -> outputs
 
 cantor.ActionSpec.outputPaths : cantor.ActionSpec -> [Text]
 cantor.ActionSpec.outputPaths a = List.map cantor.OutputDecl.path (cantor.ActionSpec.outputs a)
 
 cantor.ActionSpec.earlyOutputs : cantor.ActionSpec -> [Text]
-cantor.ActionSpec.earlyOutputs = cases
-  cantor.ActionSpec.EarlyActionSpec _ _ _ early _ _ _ _ -> early
-  _ -> []
+cantor.ActionSpec.earlyOutputs = cases cantor.ActionSpec.ActionSpec _ _ _ early _ _ _ _ _ -> early
 
 cantor.internal.ResolvedAction.inputs : cantor.internal.ResolvedAction -> [(Text, cantor.internal.ResolvedArtifact)]
 cantor.internal.ResolvedAction.inputs = cases

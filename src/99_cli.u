@@ -208,7 +208,7 @@ cantor.internal.cli.context opts =
         Some n -> if n == 0 then cantor.internal.failUser "max-in-flight must be at least 1" else n
         None -> cantor.internal.failUser ("max-in-flight expects a number: " ++ t)
       None -> cantor.internal.broker.defaultInFlight
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.Configuration platform envSettings) mode frontend mainRoot broker maxInFlight
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) mode frontend mainRoot broker maxInFlight
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]

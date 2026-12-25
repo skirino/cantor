@@ -162,8 +162,8 @@ cantor.tests.macosFunctionContainment = do
       fixture = IO.getEnv "CANTOR_TEST_FUNCTION_FIXTURE"
       worker = cantor.internal.fn.workerExecutable()
       helper = (cantor.internal.containment.executable worker)()
-      emptyFunction : Map Text Bytes -> Either Text (Map Text Bytes)
-      emptyFunction _ = Right Map.empty
+      emptyFunction : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+      emptyFunction _ = Right []
       digest = cantor.internal.fn.publish store emptyFunction
       newSandbox _ =
         cantor.internal.fs.mkdirp (storeRoot ++ "/sandbox")

@@ -21,14 +21,14 @@ mkdir -p "$work/s"
 echo "# interrupt test" > "$work/cantor.toml"
 cat > "$work/s/BUILD.u" <<'XEOF'
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
 
 slow : cantor.TargetSpec
 slow =
-  TargetSpec
+  ofAction
     (Label "//s:slow")
     []
-    (ActionSpec ["/bin/sleep", "28.4271"] [] [] [] cantor.platform false 60)
+    (command ["/bin/sleep", "28.4271"] [] [] [] cantor.platform false 60)
     []
     None
 

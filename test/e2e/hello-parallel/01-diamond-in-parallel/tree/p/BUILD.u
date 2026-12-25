@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 a : cantor.TargetSpec
 a =
-  TargetSpec
+  ofAction
     (Label "//p:a")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo a > p/a.txt"]
       []
       [cantor.OutputDecl.OutputDecl "a.txt" cantor.ArtifactForm.RegularFile]
@@ -19,10 +19,10 @@ a =
 
 b : cantor.TargetSpec
 b =
-  TargetSpec
+  ofAction
     (Label "//p:b")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo b > p/b.txt"]
       []
       [cantor.OutputDecl.OutputDecl "b.txt" cantor.ArtifactForm.RegularFile]
@@ -35,10 +35,10 @@ b =
 
 c : cantor.TargetSpec
 c =
-  TargetSpec
+  ofAction
     (Label "//p:c")
     [Label "//p:a", Label "//p:b"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo c > p/c.txt"]
       []
       [cantor.OutputDecl.OutputDecl "c.txt" cantor.ArtifactForm.RegularFile]

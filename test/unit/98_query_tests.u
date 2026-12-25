@@ -10,14 +10,14 @@ cantor.tests.query = do
   rdepsOfGreeting = cantor.internal.query.sortedLabels (cantor.internal.query.rdeps targets greeting)
   fixtureProblems = cantor.internal.query.validate targets
   mk label deps inputs outs =
-    cantor.TargetSpec.TargetSpec
+    cantor.TargetSpec.ofAction
       (cantor.Label.Label label) (List.map cantor.Label.Label deps)
-      (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 30)
+      (cantor.ActionSpec.command ["/usr/bin/true"] inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 30)
       outs
       None
   treeTarget label path =
-    cantor.TargetSpec.TargetSpec (cantor.Label.Label label) []
-      (cantor.ActionSpec.ActionSpec ["tree"] [] [cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.Tree] [] cantor.platform false 30) [path] None
+    cantor.TargetSpec.ofAction (cantor.Label.Label label) []
+      (cantor.ActionSpec.command ["tree"] [] [cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.Tree] [] cantor.platform false 30) [path] None
   out l n = cantor.ArtifactRef.OutputRef (cantor.Label.Label l) n
   badList =
     [ ("//q:undef", mk "//q:undef" ["//q:ghost"] [] [])
@@ -62,41 +62,41 @@ cantor.tests.repositoryValidation = do
     writeText (repo ++ "/r/é.txt") "decomposed source\n"
     writeText (repo ++ "/lib/source.txt") "indexed source\n"
     packageMk name action defaults test =
-      cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//r:" ++ name)) [] action defaults test
+      cantor.TargetSpec.ofAction (cantor.Label.Label ("//r:" ++ name)) [] action defaults test
     firstAliasLabel = cantor.Label.Label "//r:first-alias"
     secondAliasLabel = cantor.Label.Label "//r:second-alias"
     consumerLabel = cantor.Label.Label "//r:tree-consumer"
     firstAlias = cantor.Target.erase (cantor.Target.aliasAs firstAliasLabel "stage/tree" (cantor.ArtifactRef.SourceRef "r/trees") ())
     secondAlias = cantor.Target.erase (cantor.Target.aliasAs secondAliasLabel "aliasTree" (cantor.ArtifactRef.OutputRef firstAliasLabel "stage/tree") ())
     nested = cantor.ArtifactRef.SubpathRef (cantor.ArtifactRef.OutputRef secondAliasLabel "aliasTree") "a/b" cantor.SubpathKind.DirectorySubpath
-    consumerAction = cantor.ActionSpec.ActionSpec ["tree-consumer"] [nested, cantor.ArtifactRef.SourceRef "r/aliasTree/a/b/child.txt"] [] [] cantor.platform false 30
-    consumer = cantor.TargetSpec.TargetSpec consumerLabel [secondAliasLabel] consumerAction [] None
+    consumerAction = cantor.ActionSpec.command ["tree-consumer"] [nested, cantor.ArtifactRef.SourceRef "r/aliasTree/a/b/child.txt"] [] [] cantor.platform false 30
+    consumer = cantor.TargetSpec.ofAction consumerLabel [secondAliasLabel] consumerAction [] None
     treeTargets =
       Map.fromList
         [ (cantor.internal.label.text firstAliasLabel, firstAlias)
         , (cantor.internal.label.text secondAliasLabel, secondAlias)
         , (cantor.internal.label.text consumerLabel, consumer) ]
     treeFailure = catch do cantor.internal.query.validateRepoIO repo treeTargets
-    testAction = cantor.ActionSpec.ActionSpec ["test-tree"] [cantor.ArtifactRef.SourceRef "r/inputs/tree", cantor.ArtifactRef.SourceRef "r/inputs/tree/file.txt"] [] [] cantor.platform false 30
-    testTarget = packageMk "source-tree-test" (cantor.ActionSpec.ActionSpec ["build"] [] [] [] cantor.platform false 30) [] (Some (cantor.TestInfo.TestInfo testAction))
+    testAction = cantor.ActionSpec.command ["test-tree"] [cantor.ArtifactRef.SourceRef "r/inputs/tree", cantor.ArtifactRef.SourceRef "r/inputs/tree/file.txt"] [] [] cantor.platform false 30
+    testTarget = packageMk "source-tree-test" (cantor.ActionSpec.command ["build"] [] [] [] cantor.platform false 30) [] (Some (cantor.TestInfo.testing testAction))
     testTreeFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label testTarget), testTarget)])
-    foldedOutput = packageMk "folded-parent" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "src/out.txt"] [] cantor.platform false 30) ["src/out.txt"] None
+    foldedOutput = packageMk "folded-parent" (cantor.ActionSpec.command ["folded"] [] [fileDeclaration "src/out.txt"] [] cantor.platform false 30) ["src/out.txt"] None
     foldedFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label foldedOutput), foldedOutput)])
-    decomposedOutput = packageMk "folded-root" (cantor.ActionSpec.ActionSpec ["folded"] [] [fileDeclaration "é.txt"] [] cantor.platform false 30) ["é.txt"] None
+    decomposedOutput = packageMk "folded-root" (cantor.ActionSpec.command ["folded"] [] [fileDeclaration "é.txt"] [] cantor.platform false 30) ["é.txt"] None
     decomposedFailure = catch do cantor.internal.query.validateRepoIO repo (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label decomposedOutput), decomposedOutput)])
-    conflictingTestAction = cantor.ActionSpec.ActionSpec ["test"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
-    conflictingBuildAction = cantor.ActionSpec.ActionSpec ["build"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
-    testConflict = packageMk "test-output-conflict" conflictingBuildAction ["shared.txt"] (Some (cantor.TestInfo.TestInfo conflictingTestAction))
+    conflictingTestAction = cantor.ActionSpec.command ["test"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
+    conflictingBuildAction = cantor.ActionSpec.command ["build"] [] [fileDeclaration "shared.txt"] [] cantor.platform false 30
+    testConflict = packageMk "test-output-conflict" conflictingBuildAction ["shared.txt"] (Some (cantor.TestInfo.testing conflictingTestAction))
     conflicts = cantor.internal.query.validate (Map.fromList [(cantor.internal.label.text (cantor.internal.target.label testConflict), testConflict)])
     libActiveLabel = cantor.Label.Label "//lib:active"
     libCollisionLabel = cantor.Label.Label "//lib:collision"
     libSourceLabel = cantor.Label.Label "//lib:source"
     appLabel = cantor.Label.Label "//app:consumer"
-    outputAction path = cantor.ActionSpec.ActionSpec ["build"] [] [fileDeclaration path] [] cantor.platform false 30
-    libActive = cantor.TargetSpec.TargetSpec libActiveLabel [] (outputAction "one.txt") [] None
-    libCollision = cantor.TargetSpec.TargetSpec libCollisionLabel [] (outputAction "one.txt") [] None
-    libSource = cantor.TargetSpec.TargetSpec libSourceLabel [] (outputAction "source.txt") [] None
-    appConsumer = cantor.TargetSpec.TargetSpec appLabel [libActiveLabel] (cantor.ActionSpec.ActionSpec ["consume"] [] [] [] cantor.platform false 30) [] None
+    outputAction path = cantor.ActionSpec.command ["build"] [] [fileDeclaration path] [] cantor.platform false 30
+    libActive = cantor.TargetSpec.ofAction libActiveLabel [] (outputAction "one.txt") [] None
+    libCollision = cantor.TargetSpec.ofAction libCollisionLabel [] (outputAction "one.txt") [] None
+    libSource = cantor.TargetSpec.ofAction libSourceLabel [] (outputAction "source.txt") [] None
+    appConsumer = cantor.TargetSpec.ofAction appLabel [libActiveLabel] (cantor.ActionSpec.command ["consume"] [] [] [] cantor.platform false 30) [] None
     scopedTargets =
       Map.fromList
         [ (cantor.internal.label.text libActiveLabel, libActive)

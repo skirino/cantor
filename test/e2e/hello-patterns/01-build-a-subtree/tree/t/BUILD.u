@@ -1,21 +1,21 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction TestInfo.testing
 
 pass : cantor.TargetSpec
 pass =
-  TargetSpec
+  ofAction
     (Label "//t:pass")
     []
-    (ActionSpec ["/bin/cp", "t/pass.sh", "t/prog.sh"] [SourceRef "t/pass.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/cp", "t/pass.sh", "t/prog.sh"] [SourceRef "t/pass.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["prog.sh"]
-    (Some (TestInfo (ActionSpec ["/bin/sh", "t/prog.sh"] [OutputRef (Label "//t:pass") "prog.sh"] [] [] cantor.platform false 60)))
+    (Some (testing (command ["/bin/sh", "t/prog.sh"] [OutputRef (Label "//t:pass") "prog.sh"] [] [] cantor.platform false 60)))
 
 lib : cantor.TargetSpec
 lib =
-  TargetSpec
+  ofAction
     (Label "//t:lib")
     []
-    (ActionSpec ["/bin/sh", "-c", "echo lib > t/lib.txt"] [] [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "echo lib > t/lib.txt"] [] [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["lib.txt"]
     None
 

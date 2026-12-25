@@ -5,7 +5,7 @@ unique type cantor.test.Greeting = Greeting Text cantor.ArtifactRef
 
 cantor.tests.target : '{IO, Exception} [Result]
 cantor.tests.target = do
-  action argv inputs outs = cantor.ActionSpec.ActionSpec argv inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 60
+  action argv inputs outs = cantor.ActionSpec.command argv inputs (List.map cantor.test.fileDeclaration outs) [] cantor.platform false 60
   greeter = cantor.Label.Label "//p:greeter"
   g : cantor.Target cantor.test.Greeting
   g = cantor.Target.new greeter [] (action ["/bin/sh", "-c", "echo hi > w.txt"] [] ["w.txt"]) ["w.txt"] None
@@ -18,21 +18,41 @@ cantor.tests.target = do
   loner = cantor.Target.new (cantor.Label.Label "//p:loner") [] (action ["/usr/bin/true"] [cantor.ArtifactRef.SourceRef "p/in.txt"] []) [] None ()
   depsOf = cases
     cantor.TargetSpec.TargetSpec _ ds _ _ _ -> List.map cantor.internal.label.text ds
-    cantor.TargetSpec.TargetSpecWithFinalDeps _ ds _ _ _ _ -> List.map cantor.internal.label.text ds
-    cantor.TargetSpec.AliasTargetSpec _ ds _ _ -> List.map cantor.internal.label.text ds
   overlapping = cantor.Target.new (cantor.Label.Label "//p:barrier") [greeter] (action ["/bin/cat", "in"] [cantor.Target.output g "w.txt"] []) [] None ()
-  selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.TestInfo (action ["/bin/sh"] [cantor.ArtifactRef.OutputRef greeter "prog"] []))) ()
-  fnIdentity = _ -> Right Map.empty
+  selfTest = cantor.Target.new greeter [] (action ["/usr/bin/true"] [] []) [] (Some (cantor.TestInfo.testing (action ["/bin/sh"] [cantor.ArtifactRef.OutputRef greeter "prog"] []))) ()
+  fnIdentity = _ -> Right []
   fnDeclaration = cantor.internal.fn.action fnIdentity [cantor.Target.output g "w.txt", cantor.Target.output g "w.txt"] (List.map cantor.test.fileDeclaration ["out", "extra"]) cantor.platform
   fnUser = cantor.Target.new other [] fnDeclaration ["out", "extra"] None ()
   erasedFn = cantor.Target.erase fnUser
   retainedFn = match cantor.internal.target.action erasedFn with
-    cantor.ActionSpec.FunctionAction _ _ _ _ _ -> true
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Function _ _) _ _ _ _ _ _ _ _ -> true
     _ -> false
   fnQueryPreserved =
     Text.join "," (List.map cantor.ArtifactRef.canonicalPath (cantor.internal.query.actionInputs (cantor.internal.target.action erasedFn))) == "p/w.txt,p/w.txt"
       && Text.join "," (cantor.internal.query.actionOutputs (cantor.internal.target.action erasedFn)) == "out,extra"
-  [ check "an explicit dependency remains a final barrier even when its output is also an input"
+  item = ("newer.item", cantor.Value.Boolean true)
+  plainAction = action ["/usr/bin/true"] [] []
+  extended = match plainAction with
+    cantor.ActionSpec.ActionSpec e i o early env p n t _ -> cantor.ActionSpec.ActionSpec e i o early env p n t [item, item]
+  testedWithItem = Some (cantor.TestInfo.TestInfo plainAction [item])
+  withItems =
+    cantor.TargetSpec.TargetSpec other [] [] (cantor.Production.Action extended [] testedWithItem) [item]
+  problems = cantor.internal.query.targetProblems (Map.fromList [("//p:other", withItems)]) withItems
+  said text = List.contains text problems
+  fnWithEnv = match fnDeclaration with
+    cantor.ActionSpec.ActionSpec e i o early _ p n t x -> cantor.ActionSpec.ActionSpec e i o early [("A", "1")] p n t x
+  fnProblems =
+    bad = cantor.TargetSpec.ofAction other [greeter] fnWithEnv [] None
+    cantor.internal.query.targetProblems (Map.fromList [("//p:other", bad), ("//p:greeter", cantor.Target.spec g)]) bad
+  repeated = cantor.internal.fn.collect (Right [("out", Bytes.empty), ("out", Text.toUtf8 "x")])
+  [ check "an unknown extension item is an error that names it, at every place that has items"
+      (said "//p:other: unknown item \"newer.item\" (a newer cantor-build is needed)"
+        && said "//p:other (action): unknown item \"newer.item\" (a newer cantor-build is needed)"
+        && said "//p:other (test): unknown item \"newer.item\" (a newer cantor-build is needed)")
+  , check "an extension item given twice is reported" (said "//p:other (action): item \"newer.item\" is given twice")
+  , check "a function Action with env is an error" (List.contains "//p:other (action): a function Action has no env, network or early outputs" fnProblems)
+  , check "a function that returns a path twice fails" (Either.isLeft repeated)
+  , check "an explicit dependency remains a final barrier even when its output is also an input"
       (Text.join "," (List.map cantor.internal.label.text (cantor.internal.target.finalDeps (cantor.Target.spec overlapping))) == "//p:greeter")
   , check "the public information is an ordinary value" (wordOf g == "hi")
   , check "erase gives the TargetSpec the engine uses" (cantor.internal.label.text (cantor.internal.target.label (cantor.Target.erase g)) == "//p:greeter")

@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 data : cantor.TargetSpec
 data =
-  TargetSpec
+  ofAction
     (Label "//lib:data")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "lib/source.txt", "lib/data.txt"]
       [SourceRef "lib/source.txt"]
       [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile]
@@ -19,10 +19,10 @@ data =
 
 user : cantor.TargetSpec
 user =
-  TargetSpec
+  ofAction
     (Label "//lib:user")
     [Label "//hello:shout"]
-    (ActionSpec
+    (command
       ["/bin/cp", "hello/shout.txt", "lib/user.txt"]
       [OutputRef (Label "//hello:shout") "shout.txt"]
       [cantor.OutputDecl.OutputDecl "user.txt" cantor.ArtifactForm.RegularFile]

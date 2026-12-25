@@ -7,6 +7,38 @@ use lib.base
 -- The engine core never sees P: BUILD.u returns the TargetSpecs (`spec` / `erase`).
 unique[cc7ed2280304d47e49cbb5e8ba2bba583] type cantor.Target p = Target cantor.TargetSpec p
 
+cantor.ActionSpec.command :
+  [Text] -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> [(Text, Text)] -> Text -> Boolean -> Nat -> cantor.ActionSpec
+cantor.ActionSpec.command argv inputs outputs env platform network timeout =
+  cantor.ActionSpec.earlyCommand argv inputs outputs [] env platform network timeout
+
+-- A command whose named regular-file outputs may be published before it exits.
+cantor.ActionSpec.earlyCommand :
+  [Text] -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> [Text] -> [(Text, Text)] -> Text -> Boolean -> Nat -> cantor.ActionSpec
+cantor.ActionSpec.earlyCommand argv inputs outputs early env platform network timeout =
+  cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) inputs outputs early env platform network timeout []
+
+cantor.TestInfo.testing : cantor.ActionSpec -> cantor.TestInfo
+cantor.TestInfo.testing action = cantor.TestInfo.TestInfo action []
+
+-- A target with its dependencies as given; Target.new derives them from the inputs.
+cantor.TargetSpec.ofAction :
+  cantor.Label -> [cantor.Label] -> cantor.ActionSpec -> [Text] -> Optional cantor.TestInfo -> cantor.TargetSpec
+cantor.TargetSpec.ofAction label deps action defaults test =
+  cantor.TargetSpec.ofActionWithFinalDeps label deps [] action defaults test
+
+cantor.TargetSpec.ofActionWithFinalDeps :
+  cantor.Label -> [cantor.Label] -> [cantor.Label] -> cantor.ActionSpec -> [Text] -> Optional cantor.TestInfo -> cantor.TargetSpec
+cantor.TargetSpec.ofActionWithFinalDeps label deps finalDeps action defaults test =
+  cantor.TargetSpec.TargetSpec label deps finalDeps (cantor.Production.Action action defaults test) []
+
+cantor.TargetSpec.ofAlias : cantor.Label -> [cantor.Label] -> Text -> cantor.ArtifactRef -> cantor.TargetSpec
+cantor.TargetSpec.ofAlias label deps path original =
+  cantor.TargetSpec.TargetSpec label deps [] (cantor.Production.Alias path original) []
+
+cantor.Configuration.of : Text -> [(Text, Text)] -> cantor.Configuration
+cantor.Configuration.of platform env = cantor.Configuration.Configuration platform env []
+
 -- Every original-producing target named by an Artifact reference, recursively through subpaths.
 cantor.internal.ArtifactRef.upstream : cantor.ArtifactRef -> [cantor.Label]
 cantor.internal.ArtifactRef.upstream = cases
@@ -28,7 +60,7 @@ cantor.Target.new :
   cantor.Label -> [cantor.Label] -> cantor.ActionSpec -> [Text] -> Optional cantor.TestInfo -> p -> cantor.Target p
 cantor.Target.new label extraDeps action defaults test info =
   testDeps = match test with
-    Some (cantor.TestInfo.TestInfo a) -> cantor.internal.ActionSpec.upstream a
+    Some (cantor.TestInfo.TestInfo a _) -> cantor.internal.ActionSpec.upstream a
     None -> []
   asText = cases cantor.Label.Label t -> t
   self = asText label
@@ -36,9 +68,7 @@ cantor.Target.new label extraDeps action defaults test info =
   deps = List.map cantor.Label.Label (List.filter (t -> t != self) all)
   -- An explicit/test edge remains a final barrier even when the same target also supplies an input.
   final = List.map cantor.Label.Label (List.distinct (List.filter (t -> t != self) (List.map asText (testDeps ++ extraDeps))))
-  spec =
-    if List.isEmpty final then cantor.TargetSpec.TargetSpec label deps action defaults test
-    else cantor.TargetSpec.TargetSpecWithFinalDeps label deps final action defaults test
+  spec = cantor.TargetSpec.ofActionWithFinalDeps label deps final action defaults test
   cantor.Target.Target spec info
 
 -- A pure graph alias. It has exactly one output and retains all original-producer dependencies as
@@ -48,7 +78,7 @@ cantor.Target.aliasAs label path original info =
   asText = cases cantor.Label.Label t -> t
   self = asText label
   upstream = List.filter (l -> asText l != self) (List.map cantor.Label.Label (List.distinct (List.map asText (cantor.internal.ArtifactRef.upstream original))))
-  spec = cantor.TargetSpec.AliasTargetSpec label upstream path original
+  spec = cantor.TargetSpec.ofAlias label upstream path original
   cantor.Target.Target spec info
 
 -- The common alias spelling uses its target name as the package-relative output path.
@@ -69,10 +99,7 @@ cantor.Target.info : cantor.Target p -> p
 cantor.Target.info = cases cantor.Target.Target _ i -> i
 
 cantor.Target.label : cantor.Target p -> cantor.Label
-cantor.Target.label = cases
-  cantor.Target.Target (cantor.TargetSpec.TargetSpec l _ _ _ _) _ -> l
-  cantor.Target.Target (cantor.TargetSpec.TargetSpecWithFinalDeps l _ _ _ _ _) _ -> l
-  cantor.Target.Target (cantor.TargetSpec.AliasTargetSpec l _ _ _) _ -> l
+cantor.Target.label t = cantor.TargetSpec.label (cantor.Target.spec t)
 
 -- Canonical repository-relative identity of a plan-time reference (no filesystem inspection).
 cantor.ArtifactRef.canonicalPath : cantor.ArtifactRef -> Text

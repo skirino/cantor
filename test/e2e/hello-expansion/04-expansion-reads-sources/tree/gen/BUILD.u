@@ -1,13 +1,13 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec Expansion.Expansion
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction Expansion.Expansion
 
 -- //gen:list copies the names; the expansion adds one target per name.
 list : cantor.TargetSpec
 list =
-  TargetSpec
+  ofAction
     (Label "//gen:list")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "gen/names.txt", "gen/list.txt"]
       [SourceRef "gen/names.txt"]
       [cantor.OutputDecl.OutputDecl "list.txt" cantor.ArtifactForm.RegularFile]
@@ -20,10 +20,10 @@ list =
 
 item : Text -> Text -> cantor.TargetSpec
 item name message =
-  TargetSpec
+  ofAction
     (Label ("//gen:item-" ++ name))
     [Label "//gen:list"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " " ++ message ++ " > gen/item-" ++ name ++ ".txt"]
       []
       [cantor.OutputDecl.OutputDecl ("item-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]

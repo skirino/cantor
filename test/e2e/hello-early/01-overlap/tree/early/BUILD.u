@@ -1,13 +1,13 @@
 use lib.base
-use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 producer : cantor.Configuration -> cantor.TargetSpec
 producer cfg =
   script = "printf immutable > early/a && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" early/a && sleep 2 && /usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/producer-final.txt"
-  TargetSpec
+  ofAction
     (Label "//early:producer")
     []
-    (cantor.ActionSpec.EarlyActionSpec
+    (cantor.ActionSpec.earlyCommand
       ["/bin/sh", "-c", script]
       []
       [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "producer-final.txt" cantor.ArtifactForm.RegularFile]
@@ -21,10 +21,10 @@ producer cfg =
 
 consumer : cantor.Configuration -> cantor.TargetSpec
 consumer cfg =
-  TargetSpec
+  ofAction
     (Label "//early:consumer")
     [Label "//early:producer"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/consumer-start.txt && cat early/a > early/consumed.txt"]
       [OutputRef (Label "//early:producer") "a"]
       [cantor.OutputDecl.OutputDecl "consumer-start.txt" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "consumed.txt" cantor.ArtifactForm.RegularFile]
@@ -37,10 +37,10 @@ consumer cfg =
 
 proof : cantor.Configuration -> cantor.TargetSpec
 proof cfg =
-  TargetSpec
+  ofAction
     (Label "//early:proof")
     [Label "//early:producer", Label "//early:consumer"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "test \"$(cat early/consumer-start.txt)\" -lt \"$(cat early/producer-final.txt)\" && test \"$(cat early/consumed.txt)\" = immutable && printf '%s\\n' 'dependent started before producer completion' > early/proof.txt"]
       [OutputRef (Label "//early:consumer") "consumer-start.txt", OutputRef (Label "//early:producer") "producer-final.txt", OutputRef (Label "//early:consumer") "consumed.txt"]
       [cantor.OutputDecl.OutputDecl "proof.txt" cantor.ArtifactForm.RegularFile]

@@ -4,7 +4,6 @@ use lib.base
 -- (docs/design/execution/direct-execution.md). The engine core knows none of these types.
 
 -- entryPoint: a regular-file output of the target; runtimeRoots: its other default outputs.
-unique[ca9eddef6ac674807bb2a951f3051f2dd] type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
 
 unique[cf955781e6b7f4181b7763937bb19bc94] type cantor.python.Compatibility = { targetPlatform : Text, baseEnvironment : Text, userFacilities : [Text] }
 

@@ -20,7 +20,7 @@ cantor.tests.settings = do
   isUser = cases
     Left e -> cantor.internal.isUserError e
     Right _ -> false
-  cfg = cantor.Configuration.Configuration "macos-arm64" env
+  cfg = cantor.Configuration.of "macos-arm64" (Map.toList env)
   pinsRefused u = isUser (catch do cantor.internal.settings.checkPins libs u)
   [ check "the user file may repeat a pin" (not (pinsRefused (cantor.internal.settings.parse "cantor.user.toml" "[libs]\n\"@a/b/releases/1\" = \"#old\"\n")))
   , check "the user file cannot change or add a pin or the version"

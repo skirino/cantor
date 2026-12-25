@@ -1,21 +1,21 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec TestInfo.TestInfo
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction TestInfo.testing
 
 ok : cantor.TargetSpec
 ok =
-  TargetSpec
+  ofAction
     (Label "//t/sub:ok")
     []
-    (ActionSpec ["/bin/cp", "t/sub/ok.sh", "t/sub/prog.sh"] [SourceRef "t/sub/ok.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/cp", "t/sub/ok.sh", "t/sub/prog.sh"] [SourceRef "t/sub/ok.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["prog.sh"]
-    (Some (TestInfo (ActionSpec ["/bin/sh", "t/sub/prog.sh"] [OutputRef (Label "//t/sub:ok") "prog.sh"] [] [] cantor.platform false 60)))
+    (Some (testing (command ["/bin/sh", "t/sub/prog.sh"] [OutputRef (Label "//t/sub:ok") "prog.sh"] [] [] cantor.platform false 60)))
 
 data : cantor.TargetSpec
 data =
-  TargetSpec
+  ofAction
     (Label "//t/sub:data")
     []
-    (ActionSpec ["/bin/sh", "-c", "echo data > t/sub/data.txt"] [] [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "echo data > t/sub/data.txt"] [] [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["data.txt"]
     None
 

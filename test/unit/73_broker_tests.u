@@ -458,11 +458,11 @@ cantor.tests.brokerEarlyOverlap = do
     config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") engine.CacheMode.Off "early-overlap" "test-base"
     pl = cantor.Label.Label "//broker:producer"
     cl = cantor.Label.Label "//broker:consumer"
-    producerSpec = cantor.ActionSpec.EarlyActionSpec ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30
-    consumerSpec = cantor.ActionSpec.ActionSpec ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] "early-overlap" false 30
+    producerSpec = cantor.ActionSpec.earlyCommand ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30
+    consumerSpec = cantor.ActionSpec.command ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] "early-overlap" false 30
     targets = Map.fromList [
-        (cantor.internal.label.text pl, cantor.TargetSpec.TargetSpec pl [] producerSpec [] None)
-      , (cantor.internal.label.text cl, cantor.TargetSpec.TargetSpec cl [pl] consumerSpec [] None) ]
+        (cantor.internal.label.text pl, cantor.TargetSpec.ofAction pl [] producerSpec [] None)
+      , (cantor.internal.label.text cl, cantor.TargetSpec.ofAction cl [pl] consumerSpec [] None) ]
     producerRequest = cantor.internal.wire.encodeRequest (cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (cantor.internal.engine.resolveFor config pl Map.empty producerSpec)))
     earlyDigest = cantor.internal.cas.put store (Text.toUtf8 "metadata")
     dependentDigest = cantor.internal.cas.put store (Text.toUtf8 "dependent")

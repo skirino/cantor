@@ -1,13 +1,13 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 producer : cantor.Configuration -> cantor.TargetSpec
 producer cfg =
   script = "./rust/toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=metadata=early/liba.rmeta early/a.rs && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" early/liba.rmeta && ./rust/toolchain/bin/rustc --crate-name a --crate-type rlib --edition 2024 --emit=link=early/liba.rlib early/a.rs && sleep 2 && /usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/producer-final.txt"
-  TargetSpec
+  ofAction
     (Label "//early:producer")
     [Label "//rust:toolchain"]
-    (cantor.ActionSpec.EarlyActionSpec
+    (cantor.ActionSpec.earlyCommand
       ["/bin/sh", "-c", script]
       [OutputRef (Label "//rust:toolchain") "toolchain", SourceRef "early/a.rs"]
       [cantor.OutputDecl.OutputDecl "liba.rmeta" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "liba.rlib" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "producer-final.txt" cantor.ArtifactForm.RegularFile]
@@ -22,10 +22,10 @@ producer cfg =
 consumer : cantor.Configuration -> cantor.TargetSpec
 consumer cfg =
   script = "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%.0f\", time * 1000000' > early/consumer-start.txt && ./rust/toolchain/bin/rustc --crate-name b --crate-type rlib --edition 2024 --emit=metadata=early/libb.rmeta --extern a=early/liba.rmeta -L dependency=early early/b.rs"
-  TargetSpec
+  ofAction
     (Label "//early:consumer")
     [Label "//early:producer", Label "//rust:toolchain"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", script]
       [OutputRef (Label "//rust:toolchain") "toolchain", OutputRef (Label "//early:producer") "liba.rmeta", SourceRef "early/b.rs"]
       [cantor.OutputDecl.OutputDecl "libb.rmeta" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "consumer-start.txt" cantor.ArtifactForm.RegularFile]
@@ -39,10 +39,10 @@ consumer cfg =
 proof : cantor.Configuration -> cantor.TargetSpec
 proof _cfg =
   script = "test \"$(cat early/consumer-start.txt)\" -lt \"$(cat early/producer-final.txt)\" && printf '%s\n' 'dependent metadata compilation started before producer completion' > early/proof.txt"
-  TargetSpec
+  ofAction
     (Label "//early:proof")
     [Label "//early:producer", Label "//early:consumer"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", script]
       [OutputRef (Label "//early:consumer") "consumer-start.txt", OutputRef (Label "//early:producer") "producer-final.txt"]
       [cantor.OutputDecl.OutputDecl "proof.txt" cantor.ArtifactForm.RegularFile]

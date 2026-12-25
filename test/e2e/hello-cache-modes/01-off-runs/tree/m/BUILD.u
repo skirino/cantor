@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 t : cantor.TargetSpec
 t =
-  TargetSpec
+  ofAction
     (Label "//m:t")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "m/in.txt", "m/out.txt"]
       [SourceRef "m/in.txt"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]

@@ -13,11 +13,15 @@ use lib.base
 --                  there is no such target or it declares none. A Provider of another type or version is
 --                  an error that names both (docs/spec/language-rules/external-rule-process.md).
 --   fail msg       stops the evaluation with a user error.
+--   request name argument
+--                  any later operation, so that adding one does not change the ability; a name the
+--                  build tool does not know is an error.
 unique[cf607ecc2301842828e9c83a2d4a1fc52] ability cantor.Build where
   readFile : Text -> Optional Text
   listDir : Text -> Optional [Text]
   provider : Text -> Text -> Nat -> Optional Text
   fail : Text -> a
+  request : Text -> cantor.Value -> cantor.Value
 
 -- One read made by an evaluation: what was asked and what came back (the content digest, or the listing).
 unique type cantor.internal.build.Read

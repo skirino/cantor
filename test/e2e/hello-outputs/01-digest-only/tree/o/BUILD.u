@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 lib : cantor.TargetSpec
 lib =
-  TargetSpec
+  ofAction
     (Label "//o:lib")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo from-lib > o/lib.txt"]
       []
       [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile]
@@ -19,10 +19,10 @@ lib =
 
 app : cantor.TargetSpec
 app =
-  TargetSpec
+  ofAction
     (Label "//o:app")
     [Label "//o:lib"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "mkdir -p o/app.runtime/env && cp o/lib.txt o/app.runtime/env/data.txt && printf '#!/bin/sh\\necho hi\\n' > o/app && chmod +x o/app"]
       [OutputRef (Label "//o:lib") "lib.txt"]
       [cantor.OutputDecl.OutputDecl "app" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "app.runtime" cantor.ArtifactForm.Tree]
@@ -35,10 +35,10 @@ app =
 
 data : cantor.TargetSpec
 data =
-  TargetSpec
+  ofAction
     (Label "//o:data")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo data > o/data.txt"]
       []
       [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile]

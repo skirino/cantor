@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 ok : cantor.TargetSpec
 ok =
-  TargetSpec
+  ofAction
     (Label "//f:ok")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "f/in.txt", "f/ok.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "ok.txt" cantor.ArtifactForm.RegularFile]
@@ -19,10 +19,10 @@ ok =
 
 bad : cantor.TargetSpec
 bad =
-  TargetSpec
+  ofAction
     (Label "//f:bad")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo boom 1>&2; exit 3"]
       []
       []
@@ -35,10 +35,10 @@ bad =
 
 dep : cantor.TargetSpec
 dep =
-  TargetSpec
+  ofAction
     (Label "//f:dep")
     [Label "//f:bad"]
-    (ActionSpec
+    (command
       ["/bin/cp", "f/in.txt", "f/dep.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "dep.txt" cantor.ArtifactForm.RegularFile]
@@ -51,10 +51,10 @@ dep =
 
 indep : cantor.TargetSpec
 indep =
-  TargetSpec
+  ofAction
     (Label "//f:indep")
     []
-    (ActionSpec
+    (command
       ["/bin/cp", "f/in.txt", "f/indep.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "indep.txt" cantor.ArtifactForm.RegularFile]

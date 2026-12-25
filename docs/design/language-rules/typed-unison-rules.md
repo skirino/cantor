@@ -28,9 +28,11 @@ ability cantor.Build where
   listDir  : Text -> Optional [Text]      -- sorted by bytes; None if it is not a directory
   provider : Text -> Text -> Nat -> Optional Text   -- label, type, version: the Provider declared by an external discovery, as JSON
   fail     : Text -> a                    -- stops the evaluation with a user error
+  request  : Text -> cantor.Value -> cantor.Value   -- any later operation, by name
 ```
 
 - `BUILD.u` defines `targets : Configuration ->{Build} [TargetSpec]`; the build tool handles the ability against the repository and records every read as the read set (a file with its content digest, a listing with its result, a missing path). Existence checks are `None` results.
+- A later operation is a `request` with a new name, so that adding one does not change the ability. The handler rejects a name it does not know; none is defined yet.
 - **Additions to the graph** are the values that `targets` returns, not an operation. **Memoization** is the instantiation cache validated by the read set, not an operation.
 - **The content of Artifacts for dynamic expansion** is not an operation either: the expansion function receives it as an argument ([dynamic-expansion](dynamic-expansion.md)).
 - Paths are relative to the repository root; absolute paths, `..` and symbolic links that lead outside the repository are errors.

@@ -1,6 +1,6 @@
 -- cantor-import: //nowhere
 use lib.base
-use cantor Label.Label ActionSpec.ActionSpec Target.new
+use cantor Label.Label ActionSpec.command Target.new
 
 -- A rule of this package that takes a Target of another package: it reads the word at plan time into
 -- its command and uses the greeter's file as an input, which makes it depend on //lib:greeter.
@@ -8,7 +8,7 @@ shout : cantor.Target pkg.lib.GreeterInfo -> cantor.Target Nat
 shout g = match cantor.Target.info g with
   pkg.lib.GreeterInfo.GreeterInfo word file ->
     new (Label "//app:shout") []
-      (ActionSpec ["/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > app/out.txt; echo plan-time-word=" ++ word ++ " >> app/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+      (command ["/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > app/out.txt; echo plan-time-word=" ++ word ++ " >> app/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
       ["out.txt"] None (Text.size word)
 
 targets : cantor.Configuration -> [cantor.TargetSpec]

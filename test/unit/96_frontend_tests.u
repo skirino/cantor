@@ -5,7 +5,7 @@ use cantor Digest
 cantor.tests.frontend : '{IO, Exception} [Result]
 cantor.tests.frontend = do
   ts = [cantor.internal.fixture.greeting, cantor.internal.fixture.shout]
-  cfg = cantor.Configuration.Configuration "macos-arm64" Map.empty
+  cfg = cantor.Configuration.of "macos-arm64" []
   same a b = reflection.Value.serialize_v4 (Value.value a) == reflection.Value.serialize_v4 (Value.value b)
   f : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
   f c = ts
@@ -44,11 +44,11 @@ cantor.tests.frontend = do
   exhaustedOk = match exhausted with
     (1, "", _) -> TVar.readIO exhaustedCalls == 2
     _ -> false
-  fnUpper inputs = match Map.get "f/input.txt" inputs with
+  fnUpper inputs = match Map.get "f/input.txt" (Map.fromList inputs) with
     None -> Left "missing input: f/input.txt"
     Some bytes -> match catch do Text.fromUtf8 bytes with
       Left _ -> Left "input is not UTF-8"
-      Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
+      Right text -> Right [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))]
   fnTarget = cantor.dsl.function (cantor.dsl.package "f") "upper" fnUpper [cantor.ArtifactRef.SourceRef "f/input.txt"] ["out"]
   fnTargets = [fnTarget]
   fnf : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
@@ -85,18 +85,18 @@ cantor.tests.expansion = do
     extra name =
       outputPath = name ++ ".txt"
       renameAction action = match action with
-        cantor.ActionSpec.ActionSpec _ inputs _ env p network timeout ->
-          cantor.ActionSpec.ActionSpec ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/" ++ outputPath] inputs [cantor.test.fileDeclaration outputPath] env p network timeout
-        _ -> action
+        cantor.ActionSpec.ActionSpec _ inputs _ _ env p network timeout _ ->
+          cantor.ActionSpec.command ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/" ++ outputPath] inputs [cantor.test.fileDeclaration outputPath] env p network timeout
       match cantor.internal.fixture.shout with
-        cantor.TargetSpec.TargetSpec _ deps a outs t -> cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps (renameAction a) [outputPath] t
-        cantor.TargetSpec.TargetSpecWithFinalDeps _ deps finals a outs t -> cantor.TargetSpec.TargetSpecWithFinalDeps (cantor.Label.Label ("//hello:" ++ name)) deps finals (renameAction a) [outputPath] t
-        cantor.TargetSpec.AliasTargetSpec _ deps aliasPath original -> cantor.TargetSpec.AliasTargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps aliasPath original
-    generatedFn inputs = match Map.get "hello/greeting.txt" inputs with
+        cantor.TargetSpec.TargetSpec _ deps finals (cantor.Production.Action a _ t) extra ->
+          cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps finals (cantor.Production.Action (renameAction a) [outputPath] t) extra
+        cantor.TargetSpec.TargetSpec _ deps finals production extra ->
+          cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps finals production extra
+    generatedFn inputs = match Map.get "hello/greeting.txt" (Map.fromList inputs) with
       None -> Left "missing input: hello/greeting.txt"
       Some bytes -> match catch do Text.fromUtf8 bytes with
         Left _ -> Left "input is not UTF-8"
-        Right text -> Right (Map.fromList [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))])
+        Right text -> Right [("out", Text.toUtf8 (Text.toUppercase text ++ "\n"))]
     generated = cantor.dsl.function (cantor.dsl.package "hello") "generated" generatedFn [cantor.ArtifactRef.OutputRef anchorLabel "greeting.txt"] ["out"]
     generatedLabel = cantor.internal.target.label generated
     fn : Text -> [cantor.TargetSpec]
@@ -116,8 +116,8 @@ cantor.tests.expansion = do
     invalidRunner action =
       cantor.internal.tvar.modify invalidCalls (n -> n + 1)
       runner action
-    conflictingAction = cantor.ActionSpec.ActionSpec ["generated-conflict"] [] [cantor.test.fileDeclaration "greeting.txt"] [] cantor.platform false 30
-    conflicting = cantor.TargetSpec.TargetSpec (cantor.Label.Label "//hello:conflicting") [] conflictingAction ["greeting.txt"] None
+    conflictingAction = cantor.ActionSpec.command ["generated-conflict"] [] [cantor.test.fileDeclaration "greeting.txt"] [] cantor.platform false 30
+    conflicting = cantor.TargetSpec.ofAction (cantor.Label.Label "//hello:conflicting") [] conflictingAction ["greeting.txt"] None
     invalidExpansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" (_ -> [generated, conflicting])
     invalidBatch = catch do cantor.internal.engine.expand config invalidRunner targets [invalidExpansion] progress
     callsAfterInvalid = TVar.readIO invalidCalls
@@ -140,9 +140,9 @@ cantor.tests.expansionEarly = do
     config = cantor.internal.engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     anchorLabel = cantor.Label.Label "//expand-early:anchor"
     generatedLabel = cantor.Label.Label "//expand-early:generated"
-    anchorSpec = cantor.ActionSpec.EarlyActionSpec ["anchor"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
-    anchor = cantor.TargetSpec.TargetSpec anchorLabel [] anchorSpec [] None
-    generated = cantor.TargetSpec.TargetSpec generatedLabel [] (cantor.ActionSpec.ActionSpec ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
+    anchorSpec = cantor.ActionSpec.earlyCommand ["anchor"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
+    anchor = cantor.TargetSpec.ofAction anchorLabel [] anchorSpec [] None
+    generated = cantor.TargetSpec.ofAction generatedLabel [] (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
     targets = Map.fromList [(cantor.internal.label.text anchorLabel, anchor)]
     expansion = cantor.Expansion.Expansion anchorLabel "a" (_text -> [generated])
     release = Promise.new()

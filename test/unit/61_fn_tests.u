@@ -4,45 +4,43 @@ use lib.base
 cantor.tests.fnAction : '{IO, Exception} [Result]
 cantor.tests.fnAction = do
   cantor.test.withStore cases store ->
-    shout : Map Text Bytes -> Either Text (Map Text Bytes)
-    shout inputs = match Map.get "in" inputs with
+    shout : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+    shout inputs = match Map.get "in" (Map.fromList inputs) with
       None -> Left "missing input: in"
       Some bytes -> match catch do Text.fromUtf8 bytes with
         Left _ -> Left "input is not UTF-8"
         Right text ->
           lines = List.map Text.toUppercase (Text.split ?\n text)
-          Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
-    other : Map Text Bytes -> Either Text (Map Text Bytes)
-    other inputs = match Map.get "in" inputs with
+          Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
+    other : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+    other inputs = match Map.get "in" (Map.fromList inputs) with
       None -> Left "missing input: in"
       Some bytes -> match catch do Text.fromUtf8 bytes with
         Left _ -> Left "input is not UTF-8"
         Right text ->
           lines = List.map (l -> l ++ "!") (Text.split ?\n text)
-          Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
-    binary : Map Text Bytes -> Either Text (Map Text Bytes)
-    binary inputs = Right (Map.fromList
-      [ ("first", Optional.getOrElse Bytes.empty (Map.get "a" inputs))
-      , ("second", Optional.getOrElse Bytes.empty (Map.get "b" inputs))
-      , ("../undeclared-escape", Text.toUtf8 "must not be written")
-      , ("/undeclared-absolute", Text.toUtf8 "must not be written") ])
-    emptyFunction : Map Text Bytes -> Either Text (Map Text Bytes)
-    emptyFunction _ = Right Map.empty
-    refusing : Map Text Bytes -> Either Text (Map Text Bytes)
+          Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
+    binary : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+    binary inputs =
+      entry name = Optional.getOrElse Bytes.empty (Map.get name (Map.fromList inputs))
+      Right [("first", entry "a"), ("second", entry "b"), ("../undeclared-escape", Text.toUtf8 "must not be written"), ("/undeclared-absolute", Text.toUtf8 "must not be written")]
+    emptyFunction : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+    emptyFunction _ = Right []
+    refusing : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
     refusing _ = Left "intentional Function Action value failure"
-    looping : Map Text Bytes -> Either Text (Map Text Bytes)
+    looping : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
     looping inputs = looping inputs
     -- The object tag is not a type check: a hostile closure can carry an unexpected effect.
     -- Publishing this value directly verifies that even it cannot raise in the parent worker.
-    crashing : Map Text Bytes ->{Exception} Either Text (Map Text Bytes)
+    crashing : [(Text, Bytes)] ->{Exception} Either Text [(Text, Bytes)]
     crashing _ = cantor.fail "intentional Function Action crash"
-    hungry : Map Text Bytes -> Either Text (Map Text Bytes)
-    hungry _ = Right (Map.fromList [("out", Text.toUtf8 (Text.repeat 1100000000 "x"))])
-    leaking : Map Text Bytes ->{IO} Either Text (Map Text Bytes)
+    hungry : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+    hungry _ = Right [("out", Text.toUtf8 (Text.repeat 1100000000 "x"))]
+    leaking : [(Text, Bytes)] ->{IO} Either Text [(Text, Bytes)]
     leaking _ =
       _ = IO.Process.call "/bin/sh" ["-c", "(trap '' TERM; while :; do sleep 60; done) & # cantor-fn-action-leak-61"]
-      Right (Map.fromList [("out", Text.toUtf8 "returned\n")])
-    audit : Map Text Bytes ->{IO} Either Text (Map Text Bytes)
+      Right [("out", Text.toUtf8 "returned\n")]
+    audit : [(Text, Bytes)] ->{IO} Either Text [(Text, Bytes)]
     audit _ =
       writeDenied path = match catch do FilePath.writeFileUtf8 (FilePath path) "attacker" with
         Right _ -> "writable"
@@ -57,7 +55,7 @@ cantor.tests.fnAction = do
         [ writeDenied "in", writeDenied (functionDir ++ "/store/denied"), writeDenied (functionDir ++ "/inputs")
         , writeDenied (functionDir ++ "/cantor-worker")
         , absent "CANTOR_REMOTE_STORE", absent "CANTOR_S3_ACCESS_KEY", absent "CANTOR_S3_SECRET_KEY", absent "CANTOR_S3_REGION" ]
-      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" report ++ "\n"))])
+      Right [("out", Text.toUtf8 (Text.join "\n" report ++ "\n"))]
     inD = cantor.internal.cas.put store (Text.toUtf8 "ab\ncd")
     fnD = cantor.internal.fn.publish store shout
     otherD = cantor.internal.fn.publish store other
@@ -72,23 +70,23 @@ cantor.tests.fnAction = do
     runtime = cantor.internal.fn.runtimeId()
     declared = cantor.internal.fn.action shout [cantor.ArtifactRef.SourceRef "x"] [cantor.test.fileDeclaration "out"] "macos-arm64"
     declarationNamesDigest = match declared with
-      cantor.ActionSpec.FunctionAction d _ _ _ _ -> cantor.internal.Digest.toHex d == cantor.internal.Digest.toHex (cantor.internal.uo.digest cantor.internal.fn.tag shout)
+      cantor.ActionSpec.ActionSpec (cantor.Execution.Function d _) _ _ _ _ _ _ _ _ -> cantor.internal.Digest.toHex d == cantor.internal.Digest.toHex (cantor.internal.uo.digest cantor.internal.fn.tag shout)
       _ -> false
     publisher = cantor.internal.fn.Publisher.new store
     erased = cantor.internal.fn.publishAction publisher declared
     erasedAgain = cantor.internal.fn.publishAction publisher declared
     erasedOk = match erased with
-      cantor.ActionSpec.ActionSpec [m, r, h] [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ false _ ->
+      cantor.ActionSpec.ActionSpec (cantor.Execution.Command [m, r, h]) [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ _ false _ _ ->
         m == cantor.internal.fn.marker && r == runtime && h == cantor.internal.Digest.toHex fnD
       _ -> false
     -- A cache hit retains the function value and can therefore populate a different execution store.
     secondStore = cantor.internal.Store.local (cantor.internal.Store.root store ++ "/second")
     secondPublisher = cantor.internal.fn.Publisher.new secondStore
     _ = cantor.internal.fn.publishAction secondPublisher declared
-    secondLoaded : Map Text Bytes -> Either Text (Map Text Bytes)
+    secondLoaded : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
     secondLoaded = cantor.internal.uo.load secondStore cantor.internal.fn.tag fnD
-    secondResult = match secondLoaded (Map.fromList [("in", Text.toUtf8 "ab")]) with
-      Right outputs -> Text.fromUtf8 (Optional.getOrElse Bytes.empty (Map.get "out" outputs))
+    secondResult = match secondLoaded [("in", Text.toUtf8 "ab")] with
+      Right outputs -> Text.fromUtf8 (Optional.getOrElse Bytes.empty (Map.get "out" (Map.fromList outputs)))
       _ -> "<failed>"
     (_, secondObjects, _) = cantor.internal.proc.runInherit "/usr/bin/find" [cantor.internal.Store.root secondStore ++ "/unison-objects", "-type", "f"]
     secondStoreHasOneObject = List.size (Text.split ?\n (Text.trim secondObjects)) == 1 && Text.trim secondObjects != ""
@@ -201,7 +199,7 @@ cantor.tests.fnAction = do
     runtimeKey = cantor.internal.Digest.toHex (cantor.internal.ActionKey.of (resolvedForRunEnv 60 (runtime ++ ",different") fnD [("in", inD)] ["out"] []))
     failureLabel = cantor.Label.Label "//fn:refusing"
     failureDeclaration = cantor.internal.fn.action refusing [] [cantor.test.fileDeclaration "out"] "macos-arm64"
-    failureTarget = cantor.TargetSpec.TargetSpec failureLabel [] failureDeclaration ["out"] None
+    failureTarget = cantor.TargetSpec.ofAction failureLabel [] failureDeclaration ["out"] None
     failureTargets = Map.fromList [(cantor.internal.label.text failureLabel, failureTarget)]
     failureConfig = cantor.internal.engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     failureCalls = TVar.newIO 0
@@ -247,6 +245,6 @@ cantor.tests.fnAction = do
     , cantor.test.check "a retained function declaration can publish into a second empty store" (secondResult == "AB\n")
     , cantor.test.check "a retained function publishes as exactly one object" secondStoreHasOneObject
     , cantor.test.check "the Action spec is data: marker, runtime, digest, inputs, and outputs" (match spec fnD with
-        cantor.ActionSpec.ActionSpec [m, r, h] [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ false _ -> m == cantor.internal.fn.marker && r == runtime && h == cantor.internal.Digest.toHex fnD
+        cantor.ActionSpec.ActionSpec (cantor.Execution.Command [m, r, h]) [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ _ false _ _ -> m == cantor.internal.fn.marker && r == runtime && h == cantor.internal.Digest.toHex fnD
         _ -> false)
     ]

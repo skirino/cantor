@@ -1,16 +1,16 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command
 
 fileDeclaration path = cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile
 
 generated =
   cantor.Target.new (Label "//p:generated") []
-    (ActionSpec ["/bin/sh", "-c", "printf 'generated\\n' > p/shared/generated.txt"] [] [fileDeclaration "shared/generated.txt"] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "printf 'generated\\n' > p/shared/generated.txt"] [] [fileDeclaration "shared/generated.txt"] [] cantor.platform false 60)
     ["shared/generated.txt"] None ()
 
 treeProducer =
   cantor.Target.new (Label "//p:tree-producer") []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "mkdir -p p/generated-tree/nested && printf 'tree-root\\n' > p/generated-tree/root.txt && printf 'inner-file\\n' > p/generated-tree/nested/inner.txt"]
       [] [cantor.OutputDecl.OutputDecl "generated-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["generated-tree"] None ()
@@ -26,7 +26,7 @@ treePart =
 
 census =
   cantor.Target.new (Label "//p:census") []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", ": > p/nested/out.txt; : > p/census.txt; find . -print | sort > p/census.txt"]
       [SourceRef "p/shared/source.txt", OutputRef (Label "//p:generated") "shared/generated.txt"]
       [fileDeclaration "census.txt", fileDeclaration "nested/out.txt"] [] cantor.platform false 60)
@@ -34,7 +34,7 @@ census =
 
 verify =
   cantor.Target.new (Label "//p:verify") []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "{ cat p/aliases/file.txt p/aliases/tree/root.txt p/aliases/file-part.txt p/aliases/tree-part/inner.txt; } > p/report.txt && test ! -e p/generated-tree && test ! -e p/shared && if mkdir p/aliases/tree/forbidden 2>/dev/null; then exit 1; fi && if (printf denied > p/aliases/file.txt) 2>/dev/null; then exit 1; fi"]
       [ OutputRef (Label "//p:file-alias") "aliases/file.txt"
       , OutputRef (Label "//p:tree-alias") "aliases/tree"

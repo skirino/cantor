@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 peek : cantor.TargetSpec
 peek =
-  TargetSpec
+  ofAction
     (Label "//s:peek")
     []
-    (ActionSpec
+    (command
       ["/bin/ls", "/Users"]
       []
       []
@@ -19,10 +19,10 @@ peek =
 
 scribble : cantor.TargetSpec
 scribble =
-  TargetSpec
+  ofAction
     (Label "//s:scribble")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo x > /private/tmp/cantor-e2e-must-not-exist"]
       []
       []
@@ -35,10 +35,10 @@ scribble =
 
 clobber : cantor.TargetSpec
 clobber =
-  TargetSpec
+  ofAction
     (Label "//s:clobber")
     []
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "echo changed > s/in.txt"]
       [SourceRef "s/in.txt"]
       []
@@ -68,10 +68,10 @@ loopbackProgram = Text.join "\n" [
 
 loopback : cantor.TargetSpec
 loopback =
-  TargetSpec
+  ofAction
     (Label "//s:loopback")
     []
-    (ActionSpec
+    (command
       ["/usr/bin/python3", "-c", loopbackProgram]
       []
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]

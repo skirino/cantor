@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 t : cantor.TargetSpec
 t =
-  TargetSpec
+  ofAction
     (Label "//other:t")
     []
-    (ActionSpec
+    (command
       ["/usr/bin/true"]
       []
       []

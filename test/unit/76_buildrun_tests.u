@@ -26,6 +26,10 @@ cantor.tests.buildrun = do
     afterAdd = cantor.internal.build.holds repo (_ _ _ -> None) reads
     escape = catch do cantor.internal.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "../x")) ""
     absolute = catch do cantor.internal.build.eval repo (_ _ _ -> None) (p -> Optional.getOrElse "" (cantor.Build.readFile "/etc/hosts")) ""
+    unknownRequest = catch do cantor.internal.build.eval repo (_ _ _ -> None) (_ -> match cantor.Build.request "newer.operation" (cantor.Value.List []) with _ -> "") ""
+    requestNamed = match unknownRequest with
+      Left failure -> Text.contains "unknown operation \"newer.operation\"" (cantor.internal.failureText failure)
+      Right _ -> false
     [ check "the handler returns files, sorted listings, and None for a missing file"
         (out == "a.txt,b.txt|alpha|missing|d")
     , check "hidden entries are not listed" (not (Text.contains ".hidden" out))
@@ -35,4 +39,5 @@ cantor.tests.buildrun = do
     , check "editing a read file breaks the read set" (not afterEdit)
     , check "adding a file to a listed directory breaks the read set" (not afterAdd)
     , check "reading outside the repository is an error" (Either.isLeft escape && Either.isLeft absolute)
+    , check "an unknown request is an error that names it" requestNamed
     ]

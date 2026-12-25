@@ -1,4 +1,6 @@
 cantor.ActionSpec
+cantor.ActionSpec.command
+cantor.ActionSpec.earlyCommand
 cantor.ActionSpec.earlyOutputs
 cantor.ActionSpec.inputs
 cantor.ActionSpec.outputPaths
@@ -11,10 +13,12 @@ cantor.ArtifactRef
 cantor.ArtifactRef.canonicalPath
 cantor.Build
 cantor.Configuration
+cantor.Configuration.of
 cantor.Configuration.platform
 cantor.Configuration.setting
 cantor.Digest
 cantor.DirectExecutionInfo
+cantor.Execution
 cantor.Expansion
 cantor.Expansion.anchor
 cantor.Expansion.expand
@@ -23,6 +27,7 @@ cantor.Label
 cantor.OutputDecl
 cantor.OutputDecl.form
 cantor.OutputDecl.path
+cantor.Production
 cantor.SubpathKind
 cantor.Target
 cantor.Target.aliasAs
@@ -36,8 +41,14 @@ cantor.Target.sourceRepo
 cantor.Target.spec
 cantor.Target.treeSubpath
 cantor.TargetSpec
+cantor.TargetSpec.label
+cantor.TargetSpec.ofAction
+cantor.TargetSpec.ofActionWithFinalDeps
+cantor.TargetSpec.ofAlias
 cantor.TestInfo
 cantor.TestInfo.action
+cantor.TestInfo.testing
+cantor.Value
 cantor.directExecution.decoder
 cantor.directExecution.problem
 cantor.dsl.Cmd

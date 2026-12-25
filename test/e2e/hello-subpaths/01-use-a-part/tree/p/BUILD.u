@@ -1,21 +1,21 @@
 use lib.base
-use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 gen : cantor.TargetSpec
 gen =
-  TargetSpec
+  ofAction
     (Label "//p:gen")
     []
-    (ActionSpec ["/bin/sh", "-c", "mkdir -p p/out/lib p/out/other && echo one > p/out/lib/a.txt && echo two > p/out/other/b.txt"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "mkdir -p p/out/lib p/out/other && echo one > p/out/lib/a.txt && echo two > p/out/other/b.txt"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 
 consumer : cantor.TargetSpec
 consumer =
-  TargetSpec
+  ofAction
     (Label "//p:part")
     [Label "//p:gen"]
-    (ActionSpec ["/bin/sh", "-c", "cat p/out/lib/a.txt > p/got.txt"] [cantor.Target.fileSubpath (OutputRef (Label "//p:gen") "out") "lib/a.txt"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["/bin/sh", "-c", "cat p/out/lib/a.txt > p/got.txt"] [cantor.Target.fileSubpath (OutputRef (Label "//p:gen") "out") "lib/a.txt"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["got.txt"]
     None
 

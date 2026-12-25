@@ -1,12 +1,12 @@
 use lib.base
-use cantor Label.Label ArtifactRef.OutputRef ActionSpec.ActionSpec TargetSpec.TargetSpec
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 shOn : Text -> Text -> Text -> Boolean -> cantor.TargetSpec
 shOn platform name script network =
-  TargetSpec
+  ofAction
     (Label ("//l:" ++ name))
     []
-    (ActionSpec ["/bin/sh", "-c", script] [] [cantor.OutputDecl.OutputDecl (name ++ ".txt") cantor.ArtifactForm.RegularFile] [] platform network 60)
+    (command ["/bin/sh", "-c", script] [] [cantor.OutputDecl.OutputDecl (name ++ ".txt") cantor.ArtifactForm.RegularFile] [] platform network 60)
     [name ++ ".txt"]
     None
 
@@ -22,10 +22,10 @@ hostOs = shOn "host" "host-os" "sleep 6; uname -s > l/host-os.txt" false
 
 mixed : cantor.TargetSpec
 mixed =
-  TargetSpec
+  ofAction
     (Label "//l:mixed")
     [Label "//l:host-os", Label "//l:os"]
-    (ActionSpec
+    (command
       ["/bin/sh", "-c", "cat l/host-os.txt l/os.txt > l/mixed.txt"]
       [OutputRef (Label "//l:host-os") "host-os.txt", OutputRef (Label "//l:os") "os.txt"]
       [cantor.OutputDecl.OutputDecl "mixed.txt" cantor.ArtifactForm.RegularFile]
@@ -50,14 +50,14 @@ workdir = sh "workdir" "{ pwd; echo $TMPDIR; echo $HOME; } > l/workdir.txt" fals
 
 -- Also exercises the isolated loader/executor children and their read-only bubblewrap mounts.
 fnPackage = cantor.dsl.package "l"
-fnUppercase : Map Text Bytes -> Either Text (Map Text Bytes)
-fnUppercase inputs = match Map.get "l/fn-input.txt" inputs with
+fnUppercase : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+fnUppercase inputs = match Map.get "l/fn-input.txt" (Map.fromList inputs) with
   None -> Left "missing input: l/fn-input.txt"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
     Right text ->
       lines = List.map Text.toUppercase (Text.split ?\n text)
-      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+      Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
 fnUpper =
   cantor.dsl.function fnPackage "fn-upper" fnUppercase
     [cantor.dsl.src fnPackage "fn-input.txt"]
