@@ -44,4 +44,4 @@ Create an **account** API token by hand in the dashboard (Manage account → Acc
 
 ## What is verified
 
-`apply` has been run against a real account with provider `cloudflare/cloudflare` 5.30, and its outputs work for builds against R2 (see [the design](../../../docs/design/storage/cloudflare.md)). `destroy` has not been run yet (cantor-8ta).
+`apply` has been run against a real account with provider `cloudflare/cloudflare` 5.30, and its outputs work for builds against R2 (see [the design](../../../docs/design/storage/cloudflare.md)). `destroy` removed everything, including a bucket that still held objects.
