@@ -1,6 +1,6 @@
 provider "cloudflare" {
   # The credential comes from the environment: CLOUDFLARE_API_TOKEN, an account API token that may create R2
-  # buckets and account API tokens (see README.md). It is not written in any file.
+  # buckets, account API tokens and Workers scripts (see README.md). It is not written in any file.
 }
 
 variable "account_id" {

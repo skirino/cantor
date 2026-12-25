@@ -19,3 +19,20 @@ output "CANTOR_S3_REGION" {
   description = "R2 expects the region \"auto\" (the default of the client)."
   value       = "auto"
 }
+
+output "CANTOR_BROKER" {
+  description = "The --broker endpoint; null unless workers_subdomain is set."
+  value       = var.workers_subdomain == null ? null : "wss://${var.broker_name}.${var.workers_subdomain}.workers.dev"
+}
+
+output "CANTOR_BROKER_TOKEN" {
+  description = "For the build tool: `terraform output -raw CANTOR_BROKER_TOKEN`."
+  value       = random_password.broker_client_token.result
+  sensitive   = true
+}
+
+output "CANTOR_WORKER_TOKEN" {
+  description = "For the workers: `terraform output -raw CANTOR_WORKER_TOKEN`."
+  value       = random_password.broker_worker_token.result
+  sensitive   = true
+}
