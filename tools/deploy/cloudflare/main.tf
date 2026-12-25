@@ -1,6 +1,6 @@
 provider "cloudflare" {
-  # The credential comes from the environment: CLOUDFLARE_API_TOKEN, a token that may create R2 buckets and
-  # API tokens (see README.md). It is not written in any file.
+  # The credential comes from the environment: CLOUDFLARE_API_TOKEN, an account API token that may create R2
+  # buckets and account API tokens (see README.md). It is not written in any file.
 }
 
 variable "account_id" {
@@ -29,23 +29,29 @@ resource "cloudflare_r2_bucket" "cantor" {
   force_destroy = true
 }
 
-data "cloudflare_account_api_token_permission_groups_list" "r2_write" {
+# Filtered here and not by the data source's `name`, which wants a URL-encoded value.
+data "cloudflare_account_api_token_permission_groups_list" "all" {
   account_id = var.account_id
-  name       = "Workers R2 Storage Bucket Item Write"
 }
 
 # The credential of the build tool and the workers: read and write of the objects of this one bucket.
 # R2's S3 API credentials are derived from an API token (the token's id is the access key id and the SHA-256
 # of its value is the secret access key), so no separate S3 key resource exists.
-resource "cloudflare_api_token" "r2_objects" {
-  name = "cantor-${var.bucket_name}-objects"
+# The token is owned by the account, not by a user: creating user tokens needs a Terraform token that can
+# create tokens with access to anything its user has.
+resource "cloudflare_account_token" "r2_objects" {
+  account_id = var.account_id
+  name       = "cantor-${var.bucket_name}-objects"
   policies = [{
     effect = "allow"
     permission_groups = [{
-      id = data.cloudflare_account_api_token_permission_groups_list.r2_write.result[0].id
+      id = one([
+        for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.id
+        if group.name == "Workers R2 Storage Bucket Item Write"
+      ])
     }]
-    resources = {
+    resources = jsonencode({
       "com.cloudflare.edge.r2.bucket.${var.account_id}_default_${cloudflare_r2_bucket.cantor.name}" = "*"
-    }
+    })
   }]
 }

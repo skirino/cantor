@@ -5,11 +5,13 @@ Creates what the remote object store needs on Cloudflare, so that it can be test
 | Created | Used as |
 | --- | --- |
 | an **R2 bucket** (default `cantor-test`) | the remote store: `cas/` and `action-cache/` (`CANTOR_REMOTE_STORE`) |
-| an **API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
+| an **account API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
 
 The broker (Worker + Durable Object, `tools/test/miniflare-broker/`) is **not** created here yet: it needs the work of cantor-zc0 (`wss://`, hibernation, deployment). The split planned for it: Terraform for the infrastructure above and for the secrets, `wrangler` for the code of the Worker and its Durable Object migrations.
 
 ## Steps
+
+First, once: enable R2 in the dashboard (it has its own checkout), and create the token below.
 
 ```sh
 cd tools/deploy/cloudflare
@@ -30,14 +32,15 @@ Remove everything with one command: `terraform destroy` (the bucket is deleted t
 
 ## The token that runs Terraform
 
-Create it by hand in the dashboard (My Profile → API Tokens → Create Token → Custom token), with the account permissions **Workers R2 Storage: Edit** and **API Tokens: Edit** (the second lets Terraform create the bucket token). Use it only for `terraform`; do not put it in a file of the repository.
+Create an **account** API token by hand in the dashboard (Manage account → Account API tokens → Create token, starting from scratch), with the account permissions **Workers R2 Storage: Edit** and **Account API Tokens: Edit** (the second lets Terraform create the bucket token). Creating account tokens needs the Super Administrator role or the API Token Provisioning capability. Use it only for `terraform`; do not put it in a file of the repository.
 
 ## State and secrets
 
+- The state is a local file in this directory: run `apply` in a checkout that stays (not a temporary git worktree), or the resources can no longer be destroyed by Terraform.
 - The state holds the **token value** (and so the S3 secret) in clear text. Treat `terraform.tfstate` as a secret: it is ignored by git here (`.gitignore`), and for anything shared use a remote backend with encryption and access control (for example an R2 bucket of its own, or Terraform Cloud) instead of the local file.
 - The outputs `CANTOR_S3_SECRET_KEY` is marked sensitive: it is not printed by `apply`; ask for it with `terraform output -raw`.
 - The secret is not accepted in `cantor.toml` (committed): only the environment variables above.
-- Rotate by `terraform apply -replace=cloudflare_api_token.r2_objects`.
+- Rotate by `terraform apply -replace=cloudflare_account_token.r2_objects`.
 
 ## What is verified
 

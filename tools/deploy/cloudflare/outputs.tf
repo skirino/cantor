@@ -6,12 +6,12 @@ output "CANTOR_REMOTE_STORE" {
 }
 
 output "CANTOR_S3_ACCESS_KEY" {
-  value = cloudflare_api_token.r2_objects.id
+  value = cloudflare_account_token.r2_objects.id
 }
 
 output "CANTOR_S3_SECRET_KEY" {
   description = "SHA-256 of the token value. Sensitive: `terraform output -raw CANTOR_S3_SECRET_KEY`."
-  value       = sha256(cloudflare_api_token.r2_objects.value)
+  value       = sha256(cloudflare_account_token.r2_objects.value)
   sensitive   = true
 }
 
