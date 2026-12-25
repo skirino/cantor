@@ -15,6 +15,8 @@ cantor.tests.s3 = do
   [ cantor.test.check "an epoch time is formatted as a signing date" (cantor.internal.s3.amzDate 1700000000 == "20231114T221320Z")
   , cantor.test.check "the date of a leap day" (cantor.internal.s3.amzDate 1709164800 == "20240229T000000Z")
   , cantor.test.check "the signature matches the AWS worked example" (sig == "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
+  , cantor.test.check "an HTTP date is read back" (Optional.getOrElse 0 (cantor.internal.s3.parseHttpDate "Tue, 14 Nov 2023 22:13:20 GMT") == 1700000000)
+  , cantor.test.check "an HTTP date of a leap day" (Optional.getOrElse 0 (cantor.internal.s3.parseHttpDate "Thu, 29 Feb 2024 00:00:00 GMT") == 1709164800)
   , cantor.test.check "an endpoint is parsed" (match parsed with
       Right r -> cantor.internal.Remote.describe r == "http://127.0.0.1:9000/bucket"
       Left _ -> false)

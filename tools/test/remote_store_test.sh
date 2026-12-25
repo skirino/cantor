@@ -71,6 +71,22 @@ grep -q "dependent started before producer completion" "$work/early/cantor-out/e
   echo "FAIL: remote early output did not overlap correctly"; cat "$work/early.out"; exit 1;
 }
 
+# a bucket that deletes old objects: what is used is rewritten, and what was deleted comes back from the
+# local store of a build that still has it
+refresh() { CANTOR_REMOTE_REFRESH_DAYS="$1" CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/r.out" 2>&1 || { echo "FAIL: build with refresh"; cat "$work/r.out"; exit 1; }; }
+old() { find "$work/store-b/action-cache" -type f -exec touch -t 202001010000 {} +; }
+old; refresh 15
+! grep -q "^COPY " "$work/s3.log" || { echo "FAIL: a new object was rewritten"; exit 1; }
+old; refresh 0
+grep -q "^COPY cas/" "$work/s3.log" && grep -q "^COPY action-cache/" "$work/s3.log" || { echo "FAIL: nothing was rewritten"; cat "$work/s3.log"; exit 1; }
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/cas/" >/dev/null
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/action-cache/" >/dev/null
+old; refresh 15
+grep -q "\[cached\]  //hello:shout" "$work/r.out" || { echo "FAIL: the local result was not used"; cat "$work/r.out"; exit 1; }
+rm -rf cantor-out
+CANTOR_STORE="$work/store-r" "$DEV/bin/cantor" build //hello:shout >"$work/r2.out" 2>&1 || { echo "FAIL: build after the repair"; cat "$work/r2.out"; exit 1; }
+grep -q "\[cached\]  //hello:shout" "$work/r2.out" && grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: the deleted objects were not uploaded again"; cat "$work/r2.out"; exit 1; }
+
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
 grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }

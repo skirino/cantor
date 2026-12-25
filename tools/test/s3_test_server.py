@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 bucket, access, secret = sys.argv[1:4]
 region = sys.argv[4] if len(sys.argv) > 4 else "auto"
 objects = {}
+modified = {}
 saved = {}
 
 
@@ -65,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
         print(self.command, key, status, flush=True)
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
+        if status == 200 and self.command in ("GET", "HEAD"):
+            self.send_header("Last-Modified", self.date_time_string(modified.get(key, time.time())))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -78,10 +81,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith(prefix):
             return self.reply(404)
         key = self.path[len(prefix):]
+        source = self.headers.get("x-amz-copy-source")
+        if self.command == "PUT" and source is not None:
+            if source != "/" + bucket + "/" + key or key not in objects:
+                return self.reply(404)
+            modified[key] = time.time()
+            print("COPY", key, flush=True)
+            return self.reply(200)
         if self.command == "PUT":
             if self.headers.get("if-none-match") == "*" and key in objects:
                 return self.reply(412)
             objects[key] = body
+            modified[key] = time.time()
             return self.reply(200)
         if key not in objects:
             return self.reply(404)
@@ -96,6 +107,11 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 2:
             return self.reply(404)
         operation, object_key = parts
+        if operation == "__test-expire":
+            # what a lifecycle rule does: every object under the prefix disappears
+            for k in [k for k in objects if k.startswith(object_key)]:
+                del objects[k]
+            return self.reply(200)
         if object_key not in objects and not (operation == "__test-restore" and object_key in saved):
             return self.reply(404)
         if operation == "__test-corrupt":

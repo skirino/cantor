@@ -105,6 +105,16 @@ Reference: [Workers local development](https://developers.cloudflare.com/workers
 - R2's effective latency, the effect of bulking, and the operation of bucket placement / jurisdiction.
 - Whether the handling of failures and retries in [scheduling](../../spec/execution/scheduling.md#abnormal-cases) holds on Durable Objects (evictions, restarts).
 
+## Expiry of the remote store
+
+R2 lifecycle rules select by age since the last write and by key prefix; there is no last-access condition. A cache is therefore bounded by expiring old objects and rewriting the ones in use.
+
+- The bucket deletes `cas/`, `action-cache/`, `packs/`, `pack-indexes/` and `pack-chunks/` objects after `remote_cache_days`. `unison-objects/` is kept: a legacy code object is not looked at again while the envelope that needs it is.
+- With `CANTOR_REMOTE_REFRESH_DAYS` set, a `HEAD` or `GET` that finds an object at least that old copies it onto itself (`CopyObject`, which sets a new modification time). Unset, nothing is rewritten. It must be well below the expiry.
+- A hit in the local directory makes no request by itself. So that what such a build relies on stays in the bucket (a worker reads the inputs of the next Action there), an entry that was not used for a day is checked against the bucket: missing objects are uploaded from the local directory, and if neither has one the Action runs again.
+- A pack counts as available only with every chunk its index names, since a chunk shared with an older tree can expire first. A missing chunk is then a cache miss.
+- Limits: within a day of the last use of a local entry the bucket is not asked, so a bucket that was emptied or replaced meanwhile is not noticed until then. An object fetched by a worker is refreshed; one that only local directories use is refreshed once a day at most.
+
 ## Setting it up (Terraform)
 
 `tools/deploy/cloudflare/` (README there) creates the R2 bucket and an account API token limited to its objects, and outputs `CANTOR_REMOTE_STORE`, `CANTOR_S3_ACCESS_KEY` and `CANTOR_S3_SECRET_KEY` (the secret is the SHA-256 of the token value, as R2's S3 API defines it). The same module deploys the Worker + Durable Object broker and generates its tokens (cantor-zc0). The state holds the token values: see the README for its protection.

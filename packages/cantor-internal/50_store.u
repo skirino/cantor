@@ -112,11 +112,6 @@ cantor.internal.pack.key d = cantor.internal.Store.objectKey "packs" (Digest.con
 cantor.internal.pack.indexKey : cantor.Digest -> Text
 cantor.internal.pack.indexKey d = cantor.internal.Store.objectKey "pack-indexes" (Digest.content d)
 
-cantor.internal.pack.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
-cantor.internal.pack.has store d = match cantor.internal.Store.remote store with
-  None -> false
-  Some r -> if cantor.internal.s3.has r (cantor.internal.pack.indexKey d) then true else cantor.internal.s3.has r (cantor.internal.pack.key d)
-
 cantor.internal.pack.get : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
 cantor.internal.pack.get store d = match cantor.internal.Store.remote store with
   None -> None
@@ -132,7 +127,8 @@ cantor.internal.pack.putObject key r bytes =
 cantor.internal.pack.put : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
 cantor.internal.pack.put store d bytes = match cantor.internal.Store.remote store with
   None -> ()
-  Some r -> cantor.internal.pack.putObject (cantor.internal.pack.indexKey d) r bytes
+  -- overwritten, not create-only: an index left from another chunk size may name chunks that are gone
+  Some r -> cantor.internal.s3.put r (cantor.internal.pack.indexKey d) false bytes
 
 cantor.internal.pack.putLegacy : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
 cantor.internal.pack.putLegacy store d bytes = match cantor.internal.Store.remote store with

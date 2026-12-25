@@ -24,6 +24,7 @@ export CANTOR_REMOTE_STORE="$(terraform output -raw CANTOR_REMOTE_STORE)"
 export CANTOR_S3_ACCESS_KEY="$(terraform output -raw CANTOR_S3_ACCESS_KEY)"
 export CANTOR_S3_SECRET_KEY="$(terraform output -raw CANTOR_S3_SECRET_KEY)"
 export CANTOR_S3_REGION=auto
+export CANTOR_REMOTE_REFRESH_DAYS="$(terraform output -raw CANTOR_REMOTE_REFRESH_DAYS)"
 ```
 
 An externally started `cantor-worker` also needs `CANTOR_UCM_RELEASE`: set it from the `ucm` line in the **worker installation's own** `share/VERSION` (or from `.ucm-release` beside a development build), not from the build tool host. Function Actions require this metadata and perform no `PATH`-based UCM discovery at execution time; non-Function work does not. See [External worker runtime identity](../../../docs/design/distribution/broker.md#external-worker-runtime-identity) for startup examples and the Linux container rule.
@@ -31,6 +32,10 @@ An externally started `cantor-worker` also needs `CANTOR_UCM_RELEASE`: set it fr
 The variables can be kept in `terraform.tfvars` (ignored by git) instead of `-var`.
 
 Remove everything with one command: `terraform destroy` (the bucket is deleted together with its objects: `force_destroy`; it is a cache, everything in it is rebuilt by the next build).
+
+## Expiry of cached objects
+
+The bucket deletes objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). `unison-objects/` is not expired. This bounds the age of what is stored, not its size.
 
 ## The broker
 

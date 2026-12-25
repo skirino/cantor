@@ -368,7 +368,7 @@ cantor.internal.cli.withLocalPool session f =
   containerCmd =
     [ "/usr/bin/env", "docker", "run", "-i", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
     , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ engine.Config.baseEnvironment config
-    , "-e", "CANTOR_REMOTE_STORE", "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
+    , "-e", "CANTOR_REMOTE_STORE", "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_REMOTE_REFRESH_DAYS", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
     , cantor.internal.container.workerImage(), "/cantor/cantor-worker" ]
   -- the container shares the store through the VM's mount of the home directory: check that it sees it
   if onContainer then

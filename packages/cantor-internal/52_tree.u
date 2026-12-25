@@ -164,6 +164,18 @@ cantor.internal.tree.pack.legacyWriter = do
     Right "1" -> true
     _ -> false
 
+-- Whether a pack of the tree can be restored: an index is no use without every chunk it names, and the
+-- chunks, shared between trees, can expire before it.
+cantor.internal.pack.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.internal.pack.has store d = match cantor.internal.Store.remote store with
+  None -> false
+  Some r -> match cantor.internal.s3.get r (cantor.internal.pack.indexKey d) with
+    None -> cantor.internal.s3.has r (cantor.internal.pack.key d)
+    Some bytes ->
+      (_, chunks) = cantor.internal.tree.pack.decodeIndex bytes
+      present = cases (chunk, _) -> cantor.internal.s3.has r (cantor.internal.pack.chunkKey chunk)
+      List.all (b -> b) (cantor.internal.par.map present chunks)
+
 -- A pack has no second path/mode directory: the manifest defines the entry order and interpretation.
 cantor.internal.tree.pack.encode : cantor.internal.Store -> [(Text, cantor.Digest)] ->{IO, Exception} Bytes
 cantor.internal.tree.pack.encode store entries =
@@ -311,7 +323,8 @@ cantor.internal.tree.pack.installChunked store entries index =
 -- representation; its caller can retain the per-file remote fallback.
 cantor.internal.tree.pack.install : cantor.internal.Store -> cantor.Digest -> [(Text, cantor.Digest)] ->{IO, Exception} Boolean
 cantor.internal.tree.pack.install store d entries =
-  match cantor.internal.pack.get store d with
+  -- a pack that lost a chunk is left aside: the members may still be there one by one
+  match (if cantor.internal.pack.has store d then cantor.internal.pack.get store d else None) with
     None -> false
     Some bytes ->
       (magic, _) = cantor.internal.codec.readText bytes

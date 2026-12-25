@@ -188,9 +188,9 @@ cantor.internal.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\
         None -> body
     (status, decoded)
 
--- One signed request. extra: more headers to send (lowercase names), e.g. if-none-match.
-cantor.internal.s3.request : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} (Nat, Bytes)
-cantor.internal.s3.request remote method key extra body =
+-- One signed request, giving the raw response. extra: more headers to send (lowercase names), e.g. if-none-match.
+cantor.internal.s3.requestRaw : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} Bytes
+cantor.internal.s3.requestRaw remote method key extra body =
   (host, port, secure, bucket, region, access, secret) = match remote with
     cantor.internal.Remote.Remote h p s b r a k -> (h, p, s, b, r, a, k)
   hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
@@ -204,24 +204,87 @@ cantor.internal.s3.request remote method key extra body =
   authorization = "AWS4-HMAC-SHA256 Credential=" ++ credential ++ ", SignedHeaders=" ++ Text.join ";" (List.map (cases (n, _) -> n) headers) ++ ", Signature=" ++ signed
   headerLines = Text.join "" (List.map (cases (n, v) -> n ++ ": " ++ v ++ "\r\n") headers)
   head = method ++ " " ++ uri ++ " HTTP/1.1\r\n" ++ headerLines ++ "authorization: " ++ authorization ++ "\r\ncontent-length: " ++ Nat.toText (Bytes.size body) ++ "\r\nconnection: close\r\n\r\n"
-  raw = cantor.internal.s3.exchange remote (Text.toUtf8 head Bytes.++ body)
-  cantor.internal.s3.parseResponse raw
+  cantor.internal.s3.exchange remote (Text.toUtf8 head Bytes.++ body)
+
+-- "Fri, 25 Dec 2026 15:30:10 GMT" in seconds since 1970 (the inverse of `civil`)
+cantor.internal.s3.parseHttpDate : Text -> Optional Nat
+cantor.internal.s3.parseHttpDate text =
+  months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  match List.filter (w -> w != "") (Text.split ?\s text) with
+    [_, day, monthName, year, time, _] ->
+      month = List.head (List.filterMap (cases (i, n) -> if n == monthName then Some (i + 1) else None) (List.indexed months |> List.map (cases (n, i) -> (i, n))))
+      match (Nat.fromText day, month, Nat.fromText year, List.map Nat.fromText (Text.split ?: time)) with
+        (Some d, Some m, Some y, [Some h, Some mi, Some sec]) ->
+          y' = if m <= 2 then cantor.internal.s3.sub y 1 else y
+          era = y' / 400
+          yoe = Nat.mod y' 400
+          doy = (153 * Nat.mod (m + 9) 12 + 2) / 5 + cantor.internal.s3.sub d 1
+          doe = cantor.internal.s3.sub (yoe * 365 + yoe / 4) (yoe / 100) + doy
+          Some (cantor.internal.s3.sub (era * 146097 + doe) 719468 * 86400 + h * 3600 + mi * 60 + sec)
+        _ -> None
+    _ -> None
+
+cantor.internal.s3.lastModified : Bytes -> Optional Nat
+cantor.internal.s3.lastModified raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
+  None -> None
+  Some i ->
+    lines = Text.split ?\n (replaceAll "\r" "" (Text.fromUtf8 (Bytes.take i raw)))
+    List.head (List.filterMap (line -> match Text.split ?: line with
+      n +: rest ->
+        if Text.toLowercase n == "last-modified" then cantor.internal.s3.parseHttpDate (Text.trim (Text.join ":" rest))
+        else None
+      [] -> None) lines)
+
+-- (status, body)
+cantor.internal.s3.request : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} (Nat, Bytes)
+cantor.internal.s3.request remote method key extra body =
+  cantor.internal.s3.parseResponse (cantor.internal.s3.requestRaw remote method key extra body)
+
+-- The age from which an object that is used is rewritten, when the bucket deletes old objects
+-- (docs/design/storage/cloudflare.md). Unset: nothing is rewritten.
+cantor.internal.s3.refreshSeconds : '{IO, Exception} Optional Nat
+cantor.internal.s3.refreshSeconds = do
+  match IO.getEnv.impl "CANTOR_REMOTE_REFRESH_DAYS" with
+    Left _ -> None
+    Right "" -> None
+    Right text -> match Nat.fromText text with
+      Some days -> Some (days * 86400)
+      None -> cantor.fail "CANTOR_REMOTE_REFRESH_DAYS must be a natural number"
 
 cantor.internal.s3.failStatus : cantor.internal.Remote -> Text -> Text -> Nat -> Bytes ->{Exception} a
 cantor.internal.s3.failStatus remote what key status body =
   cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
 
+-- Copies an old object onto itself, which makes it new for the bucket's expiry. False if it is gone.
+cantor.internal.s3.keep : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} Boolean
+cantor.internal.s3.keep remote key response =
+  match (cantor.internal.s3.refreshSeconds(), cantor.internal.s3.lastModified response) with
+    (Some limit, Some modified) ->
+      if cantor.internal.s3.sub (cantor.internal.s3.now()) modified < limit then true
+      else
+        bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ -> b
+        source = [("x-amz-copy-source", "/" ++ bucket ++ "/" ++ key), ("x-amz-metadata-directive", "REPLACE")]
+        (status, reply) = cantor.internal.s3.request remote "PUT" key source Bytes.empty
+        if status == 200 then true
+        else if status == 404 then false
+        else cantor.internal.s3.failStatus remote "PUT (copy)" key status reply
+    _ -> true
+
 cantor.internal.s3.has : cantor.internal.Remote -> Text ->{IO, Exception} Boolean
 cantor.internal.s3.has remote key =
-  (status, body) = cantor.internal.s3.request remote "HEAD" key [] Bytes.empty
-  if status == 200 then true
+  response = cantor.internal.s3.requestRaw remote "HEAD" key [] Bytes.empty
+  (status, body) = cantor.internal.s3.parseResponse response
+  if status == 200 then cantor.internal.s3.keep remote key response
   else if status == 404 then false
   else cantor.internal.s3.failStatus remote "HEAD" key status body
 
 cantor.internal.s3.get : cantor.internal.Remote -> Text ->{IO, Exception} Optional Bytes
 cantor.internal.s3.get remote key =
-  (status, body) = cantor.internal.s3.request remote "GET" key [] Bytes.empty
-  if status == 200 then Some body
+  response = cantor.internal.s3.requestRaw remote "GET" key [] Bytes.empty
+  (status, body) = cantor.internal.s3.parseResponse response
+  if status == 200 then
+    _ = cantor.internal.s3.keep remote key response
+    Some body
   else if status == 404 then None
   else cantor.internal.s3.failStatus remote "GET" key status body
 
@@ -230,5 +293,11 @@ cantor.internal.s3.put : cantor.internal.Remote -> Text -> Boolean -> Bytes ->{I
 cantor.internal.s3.put remote key createOnly body =
   extra = if createOnly then [("if-none-match", "*")] else []
   (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
-  if status == 200 || status == 204 || (createOnly && status == 412) then ()
+  if status == 200 || status == 204 then ()
+  else if createOnly && status == 412 then
+    -- the object that is already there may be about to expire
+    if Optional.isSome (cantor.internal.s3.refreshSeconds()) then
+      if cantor.internal.s3.has remote key then ()
+      else cantor.internal.s3.put remote key createOnly body
+    else ()
   else cantor.internal.s3.failStatus remote "PUT" key status reply

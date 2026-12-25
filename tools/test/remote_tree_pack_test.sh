@@ -201,7 +201,7 @@ fi
 grep -q 'tree pack: trailing bytes' "$work/trailing-second.out" || { echo "FAIL: the second restore did not revalidate the pack" >&2; cat "$work/trailing-second.out"; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$index_key" >/dev/null
 
-# A corrupt or absent committed chunk is an error, not a signal to reinterpret data as an unpacked tree.
+# A corrupt committed chunk is an error, not a signal to reinterpret data as an unpacked tree.
 chunk_key="$(awk '/^GET pack-chunks\/.* 200$/ {print $2; exit}' "$work/pack-b.requests")"
 [ -n "$chunk_key" ] || { echo "FAIL: no chunk key for fault injection" >&2; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-corrupt/$chunk_key" >/dev/null || { echo "FAIL: could not corrupt $chunk_key" >&2; tail -n 20 "$work/s3.log"; exit 1; }
@@ -212,13 +212,19 @@ fi
 grep -q 'content does not match digest' "$work/corrupt.out" || { echo "FAIL: corrupt-chunk diagnostic missing" >&2; cat "$work/corrupt.out"; exit 1; }
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$chunk_key" >/dev/null
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-remove/$chunk_key" >/dev/null
-if CANTOR_TREE_PACKS=1 CANTOR_STORE="$work/store-missing-chunk" "$DEV/bin/cantor" build //pack:packed > "$work/missing-chunk.out" 2>&1; then
-  echo "FAIL: a missing chunk was accepted" >&2; exit 1
-fi
-grep -q 'chunk is not in the store' "$work/missing-chunk.out" || { echo "FAIL: missing-chunk diagnostic missing" >&2; cat "$work/missing-chunk.out"; exit 1; }
+# A pack whose chunk was deleted (an expiry) is not used. The members that //pack:legacy uploaded one by one
+# still make the result available; without one of them it is no hit, and the Action uploads the chunk again.
+rm -rf cantor-out
+CANTOR_TREE_PACKS=1 CANTOR_STORE="$work/store-chunkless" "$DEV/bin/cantor" build //pack:packed > "$work/chunkless.out" 2>&1 || { echo "FAIL: no restore from the members" >&2; cat "$work/chunkless.out"; exit 1; }
+grep -q '\[cached\]  //pack:packed' "$work/chunkless.out" && [ "$(cat cantor-out/pack/packed/packed-tree/lib/deep/f39.txt)" = 39 ] || { echo "FAIL: wrong restore from the members" >&2; cat "$work/chunkless.out"; exit 1; }
+/usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-remove/$blob7" >/dev/null
+CANTOR_TREE_PACKS=1 CANTOR_STORE="$work/store-missing-chunk" "$DEV/bin/cantor" build //pack:packed > "$work/missing-chunk.out" 2>&1 || { echo "FAIL: a missing chunk was not rebuilt" >&2; cat "$work/missing-chunk.out"; exit 1; }
+grep -q '\[ran\]     //pack:packed' "$work/missing-chunk.out" || { echo "FAIL: a pack with a missing chunk was a hit" >&2; cat "$work/missing-chunk.out"; exit 1; }
+/usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$blob7" >/dev/null
 /usr/bin/curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-restore/$chunk_key" >/dev/null
 
-for store in store-corrupt-member store-oversized-magic store-trailing store-corrupt store-missing-chunk; do
+for store in store-corrupt-member store-oversized-magic store-trailing store-corrupt store-chunkless; do
+  [ -d "$work/$store/pack-staging" ] || continue
   leftovers="$(find "$work/$store/pack-staging" -mindepth 1 -print -quit)"
   [ -z "$leftovers" ] || { echo "FAIL: rejected restore left staged data in $store: $leftovers" >&2; exit 1; }
 done

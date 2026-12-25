@@ -36,3 +36,8 @@ output "CANTOR_WORKER_TOKEN" {
   value       = random_password.broker_worker_token.result
   sensitive   = true
 }
+
+output "CANTOR_REMOTE_REFRESH_DAYS" {
+  description = "A used object older than this is rewritten, well before the bucket would delete it."
+  value       = floor(var.remote_cache_days / 2)
+}

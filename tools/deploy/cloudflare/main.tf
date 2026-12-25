@@ -55,3 +55,30 @@ resource "cloudflare_account_token" "r2_objects" {
     })
   }]
 }
+
+# The cache does not grow without bound: objects are deleted a number of days after they were written.
+# R2 knows nothing of reads, so the client rewrites an old object that it uses (CANTOR_REMOTE_REFRESH_DAYS).
+variable "remote_cache_days" {
+  description = "Days after which an object of the remote store is deleted, unless a build rewrote it."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.remote_cache_days >= 4 && floor(var.remote_cache_days) == var.remote_cache_days
+    error_message = "remote_cache_days must be a whole number of at least 4."
+  }
+}
+
+# unison-objects/ is not listed: some of its objects are not looked at again while others still need them.
+resource "cloudflare_r2_bucket_lifecycle" "cantor" {
+  account_id  = var.account_id
+  bucket_name = cloudflare_r2_bucket.cantor.name
+  rules = [for prefix in ["cas/", "action-cache/", "packs/", "pack-indexes/", "pack-chunks/"] : {
+    id         = "expire-${trimsuffix(prefix, "/")}"
+    enabled    = true
+    conditions = { prefix = prefix }
+    delete_objects_transition = {
+      condition = { type = "Age", max_age = var.remote_cache_days * 86400 }
+    }
+  }]
+}
