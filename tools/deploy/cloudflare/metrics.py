@@ -59,7 +59,9 @@ def schema():
 
 def selection(types, dataset):
     """The fields to ask of a dataset, or None if the schema has no such dataset."""
-    row = next((types[fields[dataset]] for fields in types.values() if dataset in fields), None)
+    # the account's `settings` has a field of the same name for each dataset: take the type that holds rows
+    candidates = (types.get(fields[dataset], {}) for fields in types.values() if dataset in fields)
+    row = next((c for c in candidates if any(g in c for g in GROUPS + ["dimensions"])), None)
     if row is None:
         return None
     parts = []
