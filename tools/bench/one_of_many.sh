@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
-export CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_LIB_DIR="$ROOT/packages"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 CANTOR="$DEV/bin/cantor"
 [ "$#" -gt 0 ] || set -- 10 60

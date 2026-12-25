@@ -5,17 +5,6 @@ use cantor Digest
 -- forms are explicit; timeout and scheduling remain excluded. The versioned input root has its own
 -- domain separator from file and tree manifests.
 
-cantor.internal.canon.nat : Nat -> Bytes
-cantor.internal.canon.nat n = Bytes.encodeNat64be n
-
-cantor.internal.canon.text : Text -> Bytes
-cantor.internal.canon.text t =
-  b = Text.toUtf8 t
-  cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
-
-cantor.internal.canon.bytes : Bytes -> Bytes
-cantor.internal.canon.bytes b = cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
-
 cantor.internal.canon.bool : Boolean -> Bytes
 cantor.internal.canon.bool b = cantor.internal.canon.nat (if b then 1 else 0)
 

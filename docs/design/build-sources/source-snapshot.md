@@ -4,7 +4,7 @@ Corresponding spec: [source artifact](../../spec/artifacts/source-artifacts.md#s
 
 Requirements satisfied: the content of sources / config observed by one build is consistent. A scan or copy of the whole repository is not required.
 
-## Implementation (`src/80_engine.u`, `src/85_frontend.u`, `src/99_cli.u`)
+## Implementation (`packages/cantor-internal/80_engine.u`, `packages/cantor-internal/85_frontend.u`, `packages/cantor-internal/99_cli.u`)
 
 - **Source inputs**: when the engine resolves Action inputs (`resolveRecording`), it records (canonical path, digest) for each `SourceRef`. At the end of a build, and again after the CLI has written the outputs, it recomputes them, and if any differs or is gone, the build fails with `source changed during the build: <path> (build again)`. All builds of one command (expansion anchors, main build, tests) share the record.
 - **Output declarations**: the package-local path index asks only about candidate output roots, their parents, and nested-package prefixes.

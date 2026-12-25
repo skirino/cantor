@@ -1,0 +1,55 @@
+use lib.base
+
+cantor.ArtifactForm.equal : cantor.ArtifactForm -> cantor.ArtifactForm -> Boolean
+cantor.ArtifactForm.equal a b = match (a, b) with
+  (cantor.ArtifactForm.RegularFile, cantor.ArtifactForm.RegularFile) -> true
+  (cantor.ArtifactForm.Tree, cantor.ArtifactForm.Tree) -> true
+  _ -> false
+
+cantor.ArtifactForm.isRegularFile : cantor.ArtifactForm -> Boolean
+cantor.ArtifactForm.isRegularFile = cases
+  cantor.ArtifactForm.RegularFile -> true
+  _ -> false
+
+cantor.ArtifactForm.isTree : cantor.ArtifactForm -> Boolean
+cantor.ArtifactForm.isTree = cases
+  cantor.ArtifactForm.Tree -> true
+  _ -> false
+
+cantor.TestInfo.action : cantor.TestInfo -> cantor.ActionSpec
+cantor.TestInfo.action = cases cantor.TestInfo.TestInfo action _ -> action
+
+cantor.TargetSpec.label : cantor.TargetSpec -> cantor.Label
+cantor.TargetSpec.label = cases cantor.TargetSpec.TargetSpec l _ _ _ _ -> l
+
+cantor.Configuration.platform : cantor.Configuration -> Text
+cantor.Configuration.platform = cases cantor.Configuration.Configuration p _ _ -> p
+
+-- A settings value ("env" table of the settings files and --env options), or the default.
+cantor.Configuration.setting : cantor.Configuration -> Text -> Text -> Text
+cantor.Configuration.setting cfg name default = match cfg with
+  cantor.Configuration.Configuration _ env _ -> match List.find (cases (k, _) -> k == name) env with
+    Some (_, value) -> value
+    None -> default
+
+-- Platform used by fixtures and unit tests (BUILD.u files get the platform from the configuration).
+cantor.platform : Text
+cantor.platform = "macos-arm64"
+
+cantor.OutputDecl.path : cantor.OutputDecl -> Text
+cantor.OutputDecl.path = cases cantor.OutputDecl.OutputDecl p _ -> p
+
+cantor.OutputDecl.form : cantor.OutputDecl -> cantor.ArtifactForm
+cantor.OutputDecl.form = cases cantor.OutputDecl.OutputDecl _ f -> f
+
+cantor.ActionSpec.inputs : cantor.ActionSpec -> [cantor.ArtifactRef]
+cantor.ActionSpec.inputs = cases cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ _ _ -> inputs
+
+cantor.ActionSpec.outputs : cantor.ActionSpec -> [cantor.OutputDecl]
+cantor.ActionSpec.outputs = cases cantor.ActionSpec.ActionSpec _ _ outputs _ _ _ _ _ _ -> outputs
+
+cantor.ActionSpec.outputPaths : cantor.ActionSpec -> [Text]
+cantor.ActionSpec.outputPaths a = List.map cantor.OutputDecl.path (cantor.ActionSpec.outputs a)
+
+cantor.ActionSpec.earlyOutputs : cantor.ActionSpec -> [Text]
+cantor.ActionSpec.earlyOutputs = cases cantor.ActionSpec.ActionSpec _ _ _ early _ _ _ _ _ -> early

@@ -1,6 +1,6 @@
 # Sandbox implementation (macOS, Linux)
 
-Corresponding specs: [input isolation](../../spec/hermeticity/input-isolation.md), [network fetching](../../spec/hermeticity/network-fetch.md), [input protection](../../spec/execution/action-semantics.md#input-protection-and-writable-locations). Implementation: `src/60_worker.u`. This is provisional (not final).
+Corresponding specs: [input isolation](../../spec/hermeticity/input-isolation.md), [network fetching](../../spec/hermeticity/network-fetch.md), [input protection](../../spec/execution/action-semantics.md#input-protection-and-writable-locations). Implementation: `packages/cantor-internal/60_worker.u`. This is provisional (not final).
 
 ## Approach
 
@@ -52,7 +52,7 @@ not alternative Artifact namespaces.
 
 ## Linux (bubblewrap)
 
-Implementation: `src/60_worker.u` (`cantor.internal.bwrap.args`), `tools/linux-worker/`. The worker runs an Action's command under `/usr/bin/bwrap`.
+Implementation: `packages/cantor-internal/60_worker.u` (`cantor.internal.bwrap.args`), `tools/linux-worker/`. The worker runs an Action's command under `/usr/bin/bwrap`.
 
 ```text
 bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net]

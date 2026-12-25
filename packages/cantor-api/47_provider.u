@@ -1,0 +1,16 @@
+use lib.base
+use lib.unison_json_1_4_2.core Json
+
+-- For a BUILD.u (and rule libraries): the typed Provider that the external discovery declared for `label`.
+-- `decoder` reads the value with @unison/json's Decoder. A missing Provider, a Provider of another type or
+-- version (raised by the build tool, naming both) and a value that does not decode are errors.
+--   info = cantor.provider.require "//ext:tool" "demo.info" 1 do
+--     Info (Decoder.object.at! "name" Decoder.text) (Decoder.object.at! "count" Decoder.nat)
+cantor.provider.require : Text -> Text -> Nat -> '{lib.unison_json_1_4_2.Decoder} a ->{cantor.Build} a
+cantor.provider.require label ty version decoder =
+  what = "the Provider " ++ ty ++ " version " ++ Nat.toText version ++ " of " ++ label
+  match cantor.Build.provider label ty version with
+    None -> cantor.Build.fail (what ++ " is not declared (is the target discovered by a DISCOVER.json, and does it declare a provider?)")
+    Some text -> match lib.unison_json_1_4_2.Decoder.tryRun decoder text with
+      Left e -> cantor.Build.fail (what ++ " is malformed: " ++ lib.unison_json_1_4_2.Decoder.DecodingFailure.toText e)
+      Right v -> v

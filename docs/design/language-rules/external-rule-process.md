@@ -25,7 +25,7 @@ The `attributes` of `python.library` version 1 contain `sources`, an array of st
 
 A kind-specific adapter translates such attributes into the common `ArtifactRef` form; source paths are repository-relative and generated output declarations are package-relative. The common IR does not retain an arbitrary input name.
 
-## First implementation (`src/47_json.u`, `src/83_discovery.u`)
+## First implementation (`packages/cantor-internal/47_json.u`, `packages/cantor-internal/83_discovery.u`)
 
 **Declaring and running.** A package with a `DISCOVER.json` is discovered by an external process (it may also have a `BUILD.u`; the targets are merged, and a duplicate label is an error):
 
@@ -44,7 +44,7 @@ macOS's `sh` writes here-documents to `/var/tmp`, which the sandbox forbids, so 
 
 **The JSON.** `protocol_version` (1), `targets`, and `read_set` are required, and unknown fields are errors at every level.
 
-- Parsing uses `@unison/json` (pinned in `tools/dev.sh`); `src/47_json.u` adds the strictness checks: numbers are non-negative integers, and duplicate keys, leading zeros, and characters after the value are errors. One leniency cannot be checked afterwards: a trailing comma in an array is accepted.
+- Parsing uses `@unison/json` (pinned in `tools/dev.sh`); `packages/cantor-internal/47_json.u` adds the strictness checks: numbers are non-negative integers, and duplicate keys, leading zeros, and characters after the value are errors. One leniency cannot be checked afterwards: a trailing comma in an array is accepted.
 - `read_set` is what the process says it read: `files`, `directories` (their listings are recorded), and `missing` paths. The build tool records the digests itself, adds the tool and `DISCOVER.json`, and reuses the result only while every read holds.
 - A file that the process reads but does not report goes unnoticed (the sandbox keeps it inside the repository, not inside its report). This trust is the price of an external process; Unison rules use the engine-mediated `cantor.Build` handler instead.
 
@@ -67,7 +67,7 @@ Not done: further kinds from rule libraries (the Provider declaration is below),
 
 ## Declaration of the Provider (cantor-5h5)
 
-Implementation: `src/83_discovery.u` (the declaration), `src/11_build.u` and `src/46_buildrun.u` (the `provider` and `fail` operations and their read), `src/85_frontend.u` (the lookup), `src/47_json.u` (`cantor.provider.require`). Checked by `cantor.tests.discovery` and the e2e case `hello-external-provider`.
+Implementation: `packages/cantor-internal/83_discovery.u` (the declaration), `packages/cantor-internal/11_build.u` and `packages/cantor-internal/46_buildrun.u` (the `provider` and `fail` operations and their read), `packages/cantor-internal/85_frontend.u` (the lookup), `packages/cantor-internal/47_json.u` (`cantor.provider.require`). Checked by `cantor.tests.discovery` and the e2e case `hello-external-provider`.
 
 - **The declaration.** A target may have `"provider": {"type": "<name>", "version": <n>, "value": <JSON>}` (all three required, no other field; `version` 1 or more; `type` a non-empty name such as `python.library`; `value` any JSON that passes the checks of `47_json.u`: non-negative integers, strings, booleans, null, arrays, objects). It is stored with the discovery result (the discovery cache entry is v2) as `(label, (type, version, value as compact JSON text))`.
 - **The type is named, not shipped.** The JSON does not carry a Unison type. The rule library that understands `demo.info` version 1 reads the value with `@unison/json`'s `Decoder`; the type is therefore static in the rule, as the spec requires, and the declaration only says which Provider this is.

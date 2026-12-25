@@ -25,7 +25,6 @@ cantor.internal.net.readFrame s = match cantor.internal.net.readExactly s 8 with
 cantor.internal.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
 cantor.internal.net.writeFrame s payload = Socket.send s (cantor.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
 
-
 -- ---------------------------------------------------------------------------------------------
 -- WebSocket client (RFC 6455), just enough to talk to a broker that runs as a Worker: a binary message in
 -- each direction (fragments are joined), ws:// and wss:// (TLS with the certificate checks of the Unison

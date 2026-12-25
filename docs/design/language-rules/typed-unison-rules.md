@@ -20,7 +20,7 @@ generated <- codeGenerator GeneratorSpec
 
 ## Build ability
 
-Implementation: `src/11_build.u` (the ability), `src/46_buildrun.u` (the handler and the read set).
+Implementation: `packages/cantor-internal/11_build.u` (the ability), `packages/cantor-internal/46_buildrun.u` (the handler and the read set).
 
 ```unison
 ability cantor.Build where

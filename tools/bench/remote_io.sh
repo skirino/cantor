@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
-export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker" CANTOR_FRONTEND_CODEBASE="$DEV/codebase" CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker" CANTOR_FRONTEND_CODEBASE="$DEV/codebase" CANTOR_LIB_DIR="$ROOT/packages"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 latency="${1:-30}"
 tree_files="${BENCH_TREE_FILES:-200}"

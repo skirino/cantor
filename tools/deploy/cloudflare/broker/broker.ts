@@ -1,5 +1,5 @@
 // The cantor broker as a Worker + one Durable Object (docs/design/distribution/broker.md).
-// Same messages and rules as src/62_broker.u; the transport differs: every connection is a WebSocket
+// Same messages and rules as packages/cantor-internal/62_broker.u; the transport differs: every connection is a WebSocket
 // and each WebSocket message is one frame (the Unison TCP frame without its length prefix).
 //
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
@@ -28,7 +28,7 @@ interface Env {
 
 const PROTOCOL_VERSION = 7;
 const MAX_ATTEMPTS = 3;
-// a peer that has pinged and then sends nothing for this long is gone (src/62_broker.u: Heartbeat)
+// a peer that has pinged and then sends nothing for this long is gone (packages/cantor-internal/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
 
 const enc = new TextEncoder();

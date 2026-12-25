@@ -65,7 +65,7 @@ selected subpath digest enters a consumer's input root. The base and intended su
 validated at graph freezing from `OutputDecl` and alias forms; a missing/wrong actual object still
 fails before submission. See [path domains and resolution](../artifacts/canonical-paths.md).
 
-- Extraction uses the selected base manifest (`cantor.internal.tree.subpath`, `src/52_tree.u`). A file part
+- Extraction uses the selected base manifest (`cantor.internal.tree.subpath`, `packages/cantor-internal/52_tree.u`). A file part
   includes its executable bit; a directory part is a tree consisting only of descendants of that
   directory. A tree alias retains the original root digest.
 - The execution-time dependency remains on the producer of the whole base tree. An alias additionally
@@ -90,24 +90,24 @@ The variables that [the environment an Action sees](../../spec/hermeticity/input
 
 ## Case and Unicode of paths
 
-Implementation: `src/41_pathrules.u`. Realisation of the [rules for paths and labels](../../spec/artifacts/paths.md):
+Implementation: `packages/cantor-internal/21_pathrules.u`. Realisation of the [rules for paths and labels](../../spec/artifacts/paths.md):
 
 - **Fold**: a path is compared by its *folded* form: every code point is decomposed canonically (NFD), then the text is lower-cased. The decomposition table (862 entries: Latin, Greek, Cyrillic, Latin Extended Additional, Greek Extended, Hiragana, Katakana) is generated from the Unicode database with Python's `unicodedata` and embedded as one text; Hangul syllables are decomposed by the algorithm. Other scripts compare as they are, and the order of several combining marks is not normalised (documented limits; extend the table when a case needs it).
 - **Collision**: two different spellings with the same fold. Every directory prefix counts too (`Src/a.c` and `src/b.c` name the directory in two spellings). The same path twice is not a collision. The error is a user error that names both paths.
-- **Where it is checked**: package-local generated/alias output declarations against the source snapshot and the frozen declaration trie (`src/80_engine.u`); canonical inputs and known tree roots again when an Action is resolved (`cantor.internal.engine.resolveRecording`); resolved entries in the worker (`cantor.internal.worker.materialize`); files of a directory stored as a tree (`cantor.internal.tree.put`); and listings returned by `cantor.Build.listDir`. Dynamic additions validate against both their batch and the frozen package index before commit.
+- **Where it is checked**: package-local generated/alias output declarations against the source snapshot and the frozen declaration trie (`packages/cantor-internal/80_engine.u`); canonical inputs and known tree roots again when an Action is resolved (`cantor.internal.engine.resolveRecording`); resolved entries in the worker (`cantor.internal.worker.materialize`); files of a directory stored as a tree (`cantor.internal.tree.put`); and listings returned by `cantor.Build.listDir`. Dynamic additions validate against both their batch and the frozen package index before commit.
 - **Round trip**: nothing normalises a name: the bytes that the file system returns are stored in the manifests and written back as they are. On APFS the names are preserved as created, so NFC and NFD names survive (`test/e2e/hello-paths`: composed `é`, decomposed `ï` and `が`, an emoji, through a tree output and an input tree). Older HFS+ volumes, which store names decomposed, are not handled specially.
 - **Tree overlays**: the initial model rejects every equality/ancestry overlap between an input tree root and another input occurrence or own output, rather than merging separate trees and then trying to diagnose collisions. The static form comes from source-snapshot inspection, `OutputDecl`, alias forwarding, and `DirectorySubpath`; repeated occurrences of one tree are retained for this check rather than deduplicated away. Case/folding conflicts wholly inside each resolved tree are still checked before placement; a filesystem that changes names independently remains outside the model.
 
 
-## Implementation in the first vertical slice (`src/10_types.u`, `src/30_actionkey.u`)
+## Implementation in the first vertical slice (`packages/cantor-types/00_types.u`, `packages/cantor-internal/10_types.u`, `packages/cantor-internal/30_actionkey.u`)
 
 The first vertical slice adopted the following shapes. They are provisional (not final).
 
 - Types that cross process or storage boundaries (`Digest`, `ActionSpec`, `ResolvedAction`, `ActionResult`, etc.) are `structural type`s. The hash is determined by structure alone, and they can be decoded with the same declaration in a different codebase (investigation: [Unison capabilities](../../development/spikes/unison-capabilities.md)). Types used only inside one process (`Label`, `Store`, etc.) are `unique type`s.
-- **Caution**: a `structural type` with the same structure is **the same type even if the names differ** (the same hash). For example, all types that merely wrap one `Text` are the same type. If a type that should be distinguished is made `structural`, a mix-up of types cannot be detected, and UCM cannot tell the two apart either. In fact, `Label` and `Store` became the same type, and UCM rewrote and deleted the loaded `src/80_engine.u`.
+- **Caution**: a `structural type` with the same structure is **the same type even if the names differ** (the same hash). For example, all types that merely wrap one `Text` are the same type. If a type that should be distinguished is made `structural`, a mix-up of types cannot be detected, and UCM cannot tell the two apart either. In fact, `Label` and `Store` became the same type, and UCM rewrote and deleted the loaded `packages/cantor-internal/80_engine.u`.
 - `ActionSpec` has argv, `[ArtifactRef]` inputs, package-relative `OutputDecl` paths/forms, environment variables, platform, network, and timeout. An input reference is a source path, an exact declared output or alias of a label, or an explicit file/directory tree subpath; no input includes a sandbox destination. `TargetSpec.production` distinguishes an ordinary Action from a pure alias. The platform text remains a selector: `host` selects the build-tool host and is used for build-time tools; every other value selects the configuration's target, which preserves the existing `cantor.platform` spelling in rules. Validation of a public attribute belongs to its rule or adapter (the command helpers and external JSON accept `host` and `target`).
-- During resolution (`src/80_engine.u`), a host selector becomes the detected host platform plus its base-environment identifier; a target Action gets those of the configuration. The full identifier is carried in `ResolvedAction`. `cantor.internal.broker.Client.run` dispatches from that field rather than from a build-wide argument, so Actions with different platforms can share one client and dependency graph. The full identifier also enters the Action key.
-- A local Linux-container build starts a host worker group in addition to its target container workers (`src/99_cli.u`). An external broker needs the corresponding host and target workers registered by its operator.
+- During resolution (`packages/cantor-internal/80_engine.u`), a host selector becomes the detected host platform plus its base-environment identifier; a target Action gets those of the configuration. The full identifier is carried in `ResolvedAction`. `cantor.internal.broker.Client.run` dispatches from that field rather than from a build-wide argument, so Actions with different platforms can share one client and dependency graph. The full identifier also enters the Action key.
+- A local Linux-container build starts a host worker group in addition to its target container workers (`packages/cantor-internal/99_cli.u`). An external broker needs the corresponding host and target workers registered by its operator.
 - `ResolvedAction` (the Action object) resolves inputs to `(canonical repository path, file/tree digest)` entries, qualifies declarations to canonical output paths, and has the Action protocol version. Subpaths and aliases preserve the exact selected/original content digest, with the alias or subpath canonical path retained separately.
 - **Timeout** (default 600 s in the command helpers, Function Actions and external discovery answers): the worker takes one monotonic deadline, counted from receiving the job (`cantor.internal.worker.executeSince`). Child processes (commands, Function stages, the built-in fetch) are run with that deadline and are contained and torn down when it passes (exit 124). Stages that run in the worker (obtaining the inputs, collecting outputs and storing them) run in a thread that is given up on and killed at the deadline (`cantor.internal.proc.within`). Two limits are not the Action's deadline: the Action object, which holds the timeout, is obtained within a fixed 60 s; and an attempt that has already failed may take 10 s past the deadline to store its stdout and stderr (kept only locally if that fails). The time spent on the Action object counts against the deadline.
 - The Action key is the SHA-256 of stable semantic `ResolvedAction` material excluding the timeout, arranged in canonical length-prefixed fields in a fixed order. Inputs are sorted by canonical repository path, output paths/forms and early eligibility are package-qualified and sorted, and environment variables are sorted by name. A nat is an 8-byte big-endian. Alias bindings themselves have no Action key or cache entry.
@@ -120,11 +120,11 @@ Of the file attributes, the **executable bit (owner's x)** is included in the di
 - The **file digest** is the content digest (32 bytes) with a 1-byte marker added only when the executable bit is set. The CAS is keyed by content only (the same content is one blob regardless of mode). The mode is carried with the digest (inputs, outputs, Action key). Therefore, changing the mode changes the key of the Actions that take that file as an input.
 - When placing inputs, the worker grants execute permission if the digest has the executable bit. When collecting outputs, it looks at the actual executable bit of the file and adds the marker.
 - Source files also have their actual executable bit examined. The executable bit is also restored for outputs extracted to the user's side (`cantor-out/`).
-- `cantor.internal.Digest.executable`, `isExecutable`, and `content` are the operations (`src/20_digest.u`).
+- `cantor.internal.Digest.executable`, `isExecutable`, and `content` are the operations (`packages/cantor-internal/20_digest.u`).
 
 ## Implementation of ArtifactTree (directory)
 
-This is provisional (not final). Implementation: `src/52_tree.u`, `src/54_acache.u`.
+This is provisional (not final). Implementation: `packages/cantor-internal/52_tree.u`, `packages/cantor-internal/54_acache.u`.
 
 - **Output**: `OutputDecl.form` determines collection. A `RegularFile` declaration must have a regular file at the declared path and is collected as before; a `Tree` declaration must have a directory and is collected as a tree. A missing root, different actual kind, or symlink root is an unsuccessful Action rather than implicit reclassification.
 - **Tree digest**: The digest of the manifest (a list of (path, file digest) arranged in path order, including the executable bit) with the tree marker (`2`) added. The manifest is stored in the CAS as a blob. The same set of files gives the same digest. If a file's content or executable bit differs, the digest differs too.
@@ -136,7 +136,7 @@ This is provisional (not final). Implementation: `src/52_tree.u`, `src/54_acache
 
 ## Function Actions (implementation)
 
-Implementation: `src/57_fn.u`, the Function Action case in `src/60_worker.u`, and the two internal subcommands in `src/62_broker.u`. The plan-time declaration and publication boundary are described in [Helpers that make a BUILD.u short](../language-rules/build-helpers.md#function-declarations).
+Implementation: `packages/cantor-internal/57_fn.u`, the Function Action case in `packages/cantor-internal/60_worker.u`, and the two internal subcommands in `packages/cantor-internal/62_broker.u`. The plan-time declaration and publication boundary are described in [Helpers that make a BUILD.u short](../language-rules/build-helpers.md#function-declarations).
 
 ### Byte-file ABI and runtime identity (decided)
 

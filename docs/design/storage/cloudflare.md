@@ -59,7 +59,7 @@ Including scaling up to 10,000 to 100,000 targets and measuring it, at least the
 - The effect of worker cold start and ephemeral disk
 - Behavior including cloud-side resource limits, failures, and authentication
 
-## First implementation: S3 client (`src/49_s3.u`, `src/50_store.u`, `src/54_acache.u`)
+## First implementation: S3 client (`packages/cantor-internal/49_s3.u`, `packages/cantor-internal/50_store.u`, `packages/cantor-internal/54_acache.u`)
 
 - The build tool and the workers talk to R2 (or any S3-compatible service) through the S3 API: path-style addressing, AWS Signature Version 4, HTTP/1.1 with one connection per request, TLS for `https` (Unison's `Tls`). The Unison base library has no HTTP client, so this is a small one.
 - Configuration is the environment, identical for the build tool and every worker: `CANTOR_REMOTE_STORE=http(s)://host[:port]/bucket`, `CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`, `CANTOR_S3_REGION` (default `auto`, what R2 expects). The credentials are deliberately not a `cantor.toml` setting (the file is committed). The Linux worker container receives the variables.
@@ -68,7 +68,7 @@ Including scaling up to 10,000 to 100,000 targets and measuring it, at least the
 - Verified against `tools/test/s3_test_server.py`, a test server that verifies the signatures (`tools/test/remote_store_test.sh`), and against the worked example of the AWS documentation for the signature. Checked against R2 over TLS (2026-12-25, macOS build host) with the `hello-basic`, `hello-outputs` and early-output fixtures: each second build with an empty local store hit the cache, a wrong secret was answered with 403, and a repeated `PUT` with `If-None-Match: *` with 412. No client change was needed. Tree packs and a Linux worker container have not been run against R2.
 - A small object (up to 256 KB) is uploaded with one create-only `PUT`, without a `HEAD` first (cantor-xfw); the requests of a tree's files run with a bound (`CANTOR_IO_JOBS`).
 
-## Tree packs (`src/52_tree.u`)
+## Tree packs (`packages/cantor-internal/52_tree.u`)
 
 For a remote store, a tree with at least 32 file/symlink entries uses a pack; a local-only store and a smaller tree retain the per-file path. `CANTOR_TREE_PACKS=0` disables packs for measurements and a compatible rollout. The tree manifest and every Artifact/Action digest remain unchanged.
 

@@ -59,13 +59,6 @@ cantor.internal.engine.cacheStore config key result = match cantor.internal.engi
   cantor.internal.engine.CacheMode.ReadWrite -> cantor.internal.acache.store (cantor.internal.engine.Config.store config) key result
   _ -> ()
 
--- ---------------------------------------------------------------------------------------------
--- Labels: //package:name
--- ---------------------------------------------------------------------------------------------
-
-cantor.internal.label.text : cantor.Label -> Text
-cantor.internal.label.text = cases cantor.Label.Label t -> t
-
 -- Label grammar (docs/spec/planning/query-resolution.md):
 --   label   = "//" package ":" name
 --   package = ""  (the repository root)  |  segment ("/" segment)*
@@ -811,7 +804,6 @@ cantor.internal.engine.materialize config target report =
         if Digest.isExecutable d then cantor.internal.fs.setExecutable dest else ()
       (path, form, dest))
     (cantor.internal.engine.defaultArtifacts target report)
-
 
 -- ---------------------------------------------------------------------------------------------
 -- Static graph and path validation

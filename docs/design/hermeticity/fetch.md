@@ -1,10 +1,10 @@
 # Network fetching and toolchain implementation
 
-Corresponding spec: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md). Implementation: `src/58_http.u`, `src/88_fetch.u`, `test/e2e/rust-hello/`, `test/e2e/hello-toolchain/`. This is provisional (not final).
+Corresponding spec: [Network fetching and obtaining toolchains](../../spec/hermeticity/network-fetch.md). Implementation: `packages/cantor-internal/58_http.u`, `packages/cantor-api/88_fetch.u`, `test/e2e/rust-hello/`, `test/e2e/hello-toolchain/`. This is provisional (not final).
 
 ## The fetch Action (built-in, form (a))
 
-Implementation: `src/58_http.u` (the client and the Action's execution), `src/88_fetch.u` (the spec), `src/60_worker.u` (the dispatch).
+Implementation: `packages/cantor-internal/58_http.u` (the client and the Action's execution), `packages/cantor-api/88_fetch.u` (the spec), `packages/cantor-internal/60_worker.u` (the dispatch).
 
 `cantor.fetch.spec url sha256 file platform` creates an `ActionSpec` with exactly one `RegularFile` package-relative `OutputDecl` and the network policy allowed whose argv is data: `["cantor:fetch", url, sha256]`. Resolution package-qualifies that declaration and the built-in worker writes exactly that canonical output destination, not a consumer-selected sandbox path. `cantor.fetch.specExecutable` adds a fourth element `"executable"`: the file is written with the executable bit (a tool that is a single binary; inputs are otherwise not executable, and the bit is part of the digest).
 

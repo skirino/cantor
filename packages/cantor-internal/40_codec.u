@@ -113,6 +113,7 @@ cantor.internal.codec.decodeActionResult b =
 -- Canonical Action objects are deliberately new records, never a reinterpretation of sandbox names.
 cantor.internal.codec.resolvedMagic : Text
 cantor.internal.codec.resolvedMagic = "cantor-action-object-v3"
+
 cantor.internal.codec.resolvedEarlyMagic : Text
 cantor.internal.codec.resolvedEarlyMagic = "cantor-action-object-v4"
 

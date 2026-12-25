@@ -4,10 +4,10 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ## Layout
 
-- `src/*.u`: Unison sources of the product. These files are the **authoritative source**. They are loaded in file name order (`00_`, `10_`, and so on), so a definition must be in a file that sorts before the files that use it.
-- `test/unit/*.u`: the Unison unit tests and their helpers (`cantor.tests.*`, `cantor.test.*`, fixtures). They are loaded after all of `src/` and nothing in `src/` refers to them. The names only matter where one test file uses a helper of another (`test/unit/00_smoke_tests.u` has `cantor.test.check`, `test/unit/50_store_tests.u` has `withStore`). The packaged codebase is built from `src/` alone.
+- `packages/<name>/*.u`: Unison sources of the product, one directory per package ([layout](../design/distribution/public-api-compatibility.md#source-layout)). These files are the **authoritative source**. Packages are loaded in the order of their dependencies (`package.toml`) and files within a package in name order, so a definition must come before its uses.
+- `test/unit/*.u`: the Unison unit tests and their helpers (`cantor.tests.*`, `cantor.test.*`, fixtures). They are loaded after all packages, and nothing in the packages refers to them. The names only matter where one test file uses a helper of another (`test/unit/00_smoke_tests.u` has `cantor.test.check`, `test/unit/50_store_tests.u` has `withStore`). The packaged codebase is built from the packages alone.
 - `tools/macos/proc_manage/*.c`: trusted macOS launchd supervisor and coalition containment helpers. `test/native/*.c` contains the detachment and TERM-resistance fixtures. On macOS, `tools/dev.sh build` compiles the helpers into `.cantor-dev/bin/` and the ordinary fixture into `.cantor-dev/test-bin/`; the Function-only fixture is development infrastructure and is not packaged.
-- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `src/*.u` and `test/unit/*.u` at any time.
+- `.cantor-dev/` (not tracked by git): the development codebase (a UCM project) and generated artifacts. It can be recreated from `packages/*/*.u` and `test/unit/*.u` at any time.
 - `tools/dev.sh`: the development script.
 
 ## Commands
@@ -15,10 +15,11 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | Command | Content |
 | --- | --- |
 | `tools/dev.sh setup` | Creates the development codebase (installs the pinned `@unison/base` and `@unison/json`: `BASE_RELEASE` and `JSON_RELEASE` in `tools/dev.sh`). |
-| `tools/dev.sh sync` | Loads `src/*.u`, then `test/unit/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: `src/` only). |
+| `tools/dev.sh sync` | Loads the packages, then `test/unit/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: packages only). |
+| `tools/dev.sh check-packages` | Compiles each package with only its dependencies ([dependency check](../design/distribution/public-api-compatibility.md#dependency-check)). |
 | `tools/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*` in `CANTOR_TEST_JOBS` (default 4) parallel UCM processes, each on its own copy of the codebase. If any fail, the exit status is 1. When a job fails or times out, the suite it was in is printed (`test job N stopped in …`). |
 | `tools/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. Unchanged sources are not rebuilt ([caching](#build-caching)). |
-| `tools/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>-base<release>-json<release>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Changing a pinned release makes a new template (and the names `lib.unison_json_<version>` in `src/` change with it). |
+| `tools/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>-base<release>-json<release>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Changing a pinned release makes a new template (and the names `lib.unison_json_<version>` in `packages/` change with it). |
 | `tools/ci.sh` | **Run before committing** ([what it does](#ci)). |
 | `tools/test/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
 | `python3 tools/test/containment_death_test.py "$PWD"` | On macOS, kills a real worker, per-Action supervisor, and persistent recovery service in separate external scenarios and requires independent empty coalition censuses. The coordinator is deliberately not a `cantor.tests.*` suite because it must outlive the tested worker. `tools/ci.sh` runs it on macOS after `tools/dev.sh build`. |
@@ -27,13 +28,13 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ### Build caching
 
-- `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hashes of the template and of the files loaded so far; checkpoints every 8 files and after the last `src/` file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it. Unchanged sources take 1 s instead of 110 s.
+- `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hashes of the template and of the files loaded so far; checkpoints every 8 files and after the last package file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it. Unchanged sources take 1 s instead of 110 s.
 - `sync` and the bundles are skipped when the sources are unchanged (stamps `synced` and `bin/.built` in `.cantor-dev/`; `reset` removes them).
-- Bundles are also shared between dev directories in `~/.cache/cantor-dev/bundles/`, keyed by `src/`, the UCM release, and the pinned libraries (`CANTOR_BUNDLE_CACHE`, `CANTOR_BUNDLE_CACHE_KEEP`=10).
+- Bundles are also shared between dev directories in `~/.cache/cantor-dev/bundles/`, keyed by the package sources, the UCM release, and the pinned libraries (`CANTOR_BUNDLE_CACHE`, `CANTOR_BUNDLE_CACHE_KEEP`=10).
 
 ### CI
 
-`tools/ci.sh` checks that there are no untracked files in `src/`, `test/`, and `tools/`, recreates the codebase from `src/*.u` and `test/unit/*.u`, and runs the tests and e2e cases.
+`tools/ci.sh` checks that there are no untracked files in `packages/`, `test/`, and `tools/`, recreates the codebase from the packages and `test/unit/*.u`, checks the package dependencies, and runs the tests and e2e cases.
 
 - It prints the time of every stage; `tools/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`) and ranks the slowest.
 - Run it under `caffeinate -i` on a laptop: a sleeping machine stops it.
@@ -49,10 +50,10 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 - Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Put them in `test/unit/` (a file named after the source file it tests, `test/unit/<NN>_<name>_tests.u`). Definitions whose names start with `cantor.tests.` are run automatically.
 - The entry points are `cantor.main` (the build tool) and `cantor.worker.main` (the worker).
-- Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in `src/` or an ambiguous name (`ambiguous`), run `reset` and retry.
-- `tools/dev.sh sync` makes UCM load a **copy** of `src/*.u`. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so `src/` is not loaded directly.
+- Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in the sources or an ambiguous name (`ambiguous`), run `reset` and retry.
+- `tools/dev.sh sync` makes UCM load a **copy** of the sources. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so the sources are not loaded directly.
 - A `structural type` is the same type if its structure is the same. Make a type you want to distinguish a `unique type` ([ActionSpec composition](../design/execution/action-spec.md)).
-- **Run `tools/ci.sh` before committing**. If previously loaded definitions remain in the codebase, tests can pass even when a file is missing from `src/`.
+- **Run `tools/ci.sh` before committing**. If previously loaded definitions remain in the codebase, tests can pass even when a file is missing from the packages.
 
 ## How to use the first vertical slice
 
@@ -60,7 +61,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 export CANTOR_WORKER_BIN=.cantor-dev/bin/cantor-worker
 export CANTOR_UCM_RELEASE="$(cat .cantor-dev/bin/.ucm-release)" # exact UCM release used for the bundles
 export CANTOR_FRONTEND_CODEBASE=.cantor-dev/codebase   # UCM codebase holding cantor's definitions
-export CANTOR_LIB_DIR=src                              # sources of cantor's library (used for the bundle cache key)
+export CANTOR_LIB_DIR=packages                              # sources of cantor's library (used for the bundle cache key)
 .cantor-dev/bin/cantor build //hello:shout   # launcher. The main binary is cantor-bin. Exit status: design/execution/cli.md
 ```
 
@@ -76,7 +77,7 @@ On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) con
 
 | Operation | Content |
 | --- | --- |
-| `tools/linux-worker/build.sh` | Builds the base image and the worker image. Run again after changing `src/`. |
+| `tools/linux-worker/build.sh` | Builds the base image and the worker image. Run again after changing `packages/`. |
 | `tools/test/linux_worker_test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
 | `CANTOR_E2E_LINUX=1 tools/test/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`test/e2e/hello-linux/env`). |
 

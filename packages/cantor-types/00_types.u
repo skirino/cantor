@@ -1,0 +1,128 @@
+use lib.base
+
+unique[c7f8b99d050db4df0b07f0993fc30eede] type cantor.Digest = Digest Bytes
+
+-- `unique`, not `structural`: a structural type with the same shape as another (e.g. any single-Text
+-- wrapper) is the *same type* with the same hash, so Label and Store would be indistinguishable.
+unique[cd57b4d37ed4e4d6c9b0797276692bb3c] type cantor.Label = Label Text
+
+-- The intended shape of an Artifact, independent of a particular digest or filesystem object.
+unique[ca6a898894d93493d907a4442579192fd] type cantor.ArtifactForm = RegularFile | Tree
+
+-- A package-relative output declaration. Package qualification happens only during resolution.
+unique[c5fe18ddc942049ec8e0cfef774ba39ac] type cantor.OutputDecl = OutputDecl Text cantor.ArtifactForm
+
+unique[cd9314cb26f2d42d4a2850056129c7d86] type cantor.SubpathKind = FileSubpath | DirectorySubpath
+
+-- Reference to an Artifact in a plan. A SubpathRef never extends an OutputRef's path text: its base,
+-- selected path and intended kind remain explicit in the frozen graph and Action identity.
+unique[cdec6f06b8ccb402da3088a19a5569341] type cantor.ArtifactRef
+  = SourceRef Text
+  | OutputRef cantor.Label Text
+  | SubpathRef cantor.ArtifactRef Text cantor.SubpathKind
+
+-- What a place of the vocabulary that may grow carries beyond its typed items (docs/design/distribution/
+-- public-api-compatibility.md). Lists, not Map, here and below: the hash of a public type must not
+-- depend on how lib.base defines a type.
+unique[c6a7d7dbeb30f0e4891d19bcf02b350ab559711663e77c0c3cb6111eca6c5fd4] type cantor.Value
+  = Text Text
+  | Nat Nat
+  | Boolean Boolean
+  | Bytes Bytes
+  | List [cantor.Value]
+  | Record [(Text, cantor.Value)]
+
+-- A command, or a Unison function from the input files to the output files (by path) with the digest
+-- that identifies it in the plan.
+unique[ce566213c8d2569cfaf194747d02c8c0a99f571adb374d2ccc7f93decbcd9ebf] type cantor.Execution
+  = Command [Text]
+  | Function cantor.Digest ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
+
+-- Plan-time declaration of an Action: execution, canonical Artifact inputs, package-relative typed
+-- outputs, the outputs eligible for early publication, env, platform id, network policy, timeout and
+-- the extension items.
+unique[c8484c787665b490e85159bf556e4264b] type cantor.ActionSpec
+  = ActionSpec cantor.Execution [cantor.ArtifactRef] [cantor.OutputDecl] [Text] [(Text, Text)] Text Boolean Nat [(Text, cantor.Value)]
+
+-- The interface of an application that runs from its output files without an interpreter being chosen
+-- by the consumer: the entry point and the other outputs it needs.
+unique[ca9eddef6ac674807bb2a951f3051f2dd] type cantor.DirectExecutionInfo = { entryPoint : Text, runtimeRoots : [Text] }
+
+unique[ca089ec24a2844bbebc7f95f328bf1dcf] type cantor.TestInfo = TestInfo cantor.ActionSpec [(Text, cantor.Value)]
+
+-- What makes the outputs of a target: an Action with the default outputs and test information, or
+-- an alias of an existing Artifact under a package-relative path. An alias is deliberately not an
+-- ActionSpec: it has no argv, key, cache entry, worker request or result of its own.
+unique[cc3025849b540f1b9becd25fbb065ed6fd8ea4a0f601f5dd21de9315ecffa9d4] type cantor.Production
+  = Action cantor.ActionSpec [Text] (Optional cantor.TestInfo)
+  | Alias Text cantor.ArtifactRef
+
+-- A target: label, dependencies (including those its inputs imply), dependencies that stay a
+-- final-success barrier although an input implies them too, production, extension items.
+unique[c10565b19009c4a94a452f5cccdd660db] type cantor.TargetSpec
+  = TargetSpec cantor.Label [cantor.Label] [cantor.Label] cantor.Production [(Text, cantor.Value)]
+
+-- The configuration a BUILD.u is evaluated against: the target platform, settings values (e.g.
+-- environment variables, one per name) and extension items.
+-- BUILD.u defines `targets : cantor.Configuration -> [cantor.TargetSpec]`.
+unique[cce24a202cc8b41a28a03c09f728611ee] type cantor.Configuration = Configuration Text [(Text, Text)] [(Text, cantor.Value)]
+
+-- What a BUILD.u may do while it is evaluated: read the repository as it is now. Nothing else (no
+-- IO, no process, no network). The build tool handles these operations (src/46_buildrun.u) and
+-- records every read, so that a cached evaluation can be validated later.
+--   readFile path  the content of a repository file, None if it does not exist (UTF-8 text)
+--   listDir path   the names in a directory, sorted by bytes; None if it is not a directory.
+--                  Entries starting with "." and "cantor-out" are not listed.
+-- Paths are relative to the repository root; absolute paths and ".." are errors.
+--   provider label type version
+--                  the public information (the Provider) that the external discovery of the target's package
+--                  declared for `label`, as JSON text, if it declared one of this type and version; None if
+--                  there is no such target or it declares none. A Provider of another type or version is
+--                  an error that names both (docs/spec/language-rules/external-rule-process.md).
+--   fail msg       stops the evaluation with a user error.
+--   request name argument
+--                  any later operation, so that adding one does not change the ability; a name the
+--                  build tool does not know is an error.
+unique[cf607ecc2301842828e9c83a2d4a1fc52] ability cantor.Build where
+  readFile : Text -> Optional Text
+  listDir : Text -> Optional [Text]
+  provider : Text -> Text -> Nat -> Optional Text
+  fail : Text -> a
+  request : Text -> cantor.Value -> cantor.Value
+
+-- A dynamic graph expansion point (see docs/spec/planning/dynamic-graph.md). It belongs to the
+-- target `anchor`, which must exist before the expansion is evaluated. When `anchor` is built,
+-- the content of its declared output `path` (UTF-8 text, usually JSON, at most 100 MB) is passed
+-- to the function, which returns targets to add to the graph. The function may also read the
+-- repository through the Build ability (which files can depend on the content). Added targets may depend on any
+-- target of the graph; the graph never changes in any other way, and added targets cannot have
+-- expansion points themselves.
+unique[c22cecf65de6d40d98cafe150bfc5d31e] type cantor.Expansion = Expansion cantor.Label Text (Text ->{cantor.Build} [cantor.TargetSpec])
+
+-- Target<P>: a target together with its typed public information (the Provider), as an ordinary
+-- value (docs/design/model/provider-and-action.md). A rule is an ordinary function that returns a
+-- `Target P`; a rule that uses it takes a `Target P` and reads the information with `info`, so the
+-- Unison type checker (UCM, when BUILD.u is compiled) checks that what is passed is what is expected.
+-- The engine core never sees P: BUILD.u returns the TargetSpecs (`spec` / `erase`).
+unique[cc7ed2280304d47e49cbb5e8ba2bba583] type cantor.Target p = Target cantor.TargetSpec p
+
+-- The package a BUILD.u belongs to, as its path ("" is the root package).
+unique[ccc1abff07fe6472d95acab2cb9eacd5a] type cantor.dsl.Pkg = Pkg Text
+
+-- A command with what it needs. Defaults: no inputs, no environment variables, no network, 60 seconds.
+unique[c53759281b9ca486598d8f2ca153f0006] type cantor.dsl.Cmd =
+  { argv : [Text]
+  , inputs : [cantor.ArtifactRef]
+  , outputs : [cantor.OutputDecl]
+  , earlyOutputs : [Text]
+  , env : [(Text, Text)]
+  , network : Boolean
+  , timeout : Nat
+  , platform : Optional Text
+  , test : Optional cantor.ActionSpec
+  , after : [cantor.Label]
+  }
+
+-- What a BUILD.u provides: `targets` and, optionally, `expansions` (dynamic graph expansion points).
+unique[cb83f1ad82e0d473989a4c67ceca09981] type cantor.frontend.Package
+  = Package (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) (cantor.Configuration -> [cantor.Expansion])

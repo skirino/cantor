@@ -25,7 +25,7 @@ Which branch a library is installed in, and what `BUILD.u` can name, are in [man
 3. Do not compile unless the comparison passes. UCM does not detect a mismatch (spike), so this is the only check.
 4. To add or update a version, the user writes the entry with any value and copies the line that the error prints.
 
-## Implementation (`src/45_settings.u`, `src/85_frontend.u`)
+## Implementation (`packages/cantor-internal/45_settings.u`, `packages/cantor-internal/85_frontend.u`)
 
 - Read `[libs]` of `cantor.toml`. `cantor.user.toml` may only repeat its entries; `--experimental-lib RELEASE=#HASH` changes them for one run, and the build says so. Only releases of the form `@user/project/releases/version` are accepted (a branch or `latest` is a usage error).
 - Before the first compile of an environment, `cantor.internal.frontend.ensureStore` installs and checks each pin (`cantor.internal.frontend.ensureLib`). The name for `@unison/base/releases/3.0.0` is `lib.unison_base_3_0_0`.

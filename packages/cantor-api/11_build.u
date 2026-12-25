@@ -1,0 +1,10 @@
+use lib.base
+
+cantor.Expansion.anchor : cantor.Expansion -> cantor.Label
+cantor.Expansion.anchor = cases cantor.Expansion.Expansion a _ _ -> a
+
+cantor.Expansion.path : cantor.Expansion -> Text
+cantor.Expansion.path = cases cantor.Expansion.Expansion _ p _ -> p
+
+cantor.Expansion.expand : cantor.Expansion -> Text ->{cantor.Build} [cantor.TargetSpec]
+cantor.Expansion.expand = cases cantor.Expansion.Expansion _ _ f -> f

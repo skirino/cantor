@@ -31,7 +31,6 @@ cantor.internal.platform.baseEnvironment = do
 cantor.internal.platform.fullId : Text -> Text -> Text
 cantor.internal.platform.fullId platform baseEnvironment = platform ++ "+" ++ baseEnvironment
 
-
 -- The default number of local workers: the CPUs of this machine, at most 8 (each is a sandboxed process
 -- per Action); 1 when the CPU count cannot be read.
 cantor.internal.platform.defaultJobs : '{IO, Exception} Nat

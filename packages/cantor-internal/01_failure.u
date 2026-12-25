@@ -1,8 +1,5 @@
 use lib.base
 
-cantor.fail : Text ->{Exception} a
-cantor.fail msg = Exception.raiseGeneric msg ()
-
 -- Errors caused by what the user asked for (unknown target, invalid label, bad arguments).
 -- They map to their own exit status, distinct from build failures.
 unique type cantor.internal.UserError = UserError

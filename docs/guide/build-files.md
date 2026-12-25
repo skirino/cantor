@@ -1,6 +1,6 @@
 # Writing a BUILD.u
 
-A package is a directory with a `BUILD.u`. It is a Unison file that lists the targets of the package; `cantor build //hello:shout` builds one of them. The helpers below are ordinary functions (`src/13_dsl.u`, `src/89_dsl_tools.u`, design: [build helpers](../design/language-rules/build-helpers.md)): nothing in them is special to the engine, and you can always write a `TargetSpec` out by hand.
+A package is a directory with a `BUILD.u`. It is a Unison file that lists the targets of the package; `cantor build //hello:shout` builds one of them. The helpers below are ordinary functions (`packages/cantor-api/13_dsl.u`, `packages/cantor-api/89_dsl_tools.u`, design: [build helpers](../design/language-rules/build-helpers.md)): nothing in them is special to the engine, and you can always write a `TargetSpec` out by hand.
 
 ## A first package
 

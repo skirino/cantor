@@ -13,12 +13,12 @@ The planned replacement of the host UCM, the same-origin checksum and the shared
 ```text
 cantor-<version>/bin/cantor          the launcher (tools/cantor-launcher.sh)
 cantor-<version>/libexec/            cantor-bin, cantor-engine, cantor-broker, cantor-worker (Unison bundles)
-cantor-<version>/lib/*.u             the library sources (their content is part of the BUILD.u bundle cache key)
+cantor-<version>/lib/<package>/*.u   the library sources (their content is part of the BUILD.u bundle cache key)
 cantor-<version>/share/codebase/     the UCM codebase with the cantor definitions (the frontend codebase)
 cantor-<version>/share/VERSION       "cantor <version>" and "ucm <version>"
 ```
 
-The version is `cantor.internal.version` in `src/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
+The version is `cantor.internal.version` in `packages/cantor-internal/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
 
 ### Resident engine entry point (not implemented)
 

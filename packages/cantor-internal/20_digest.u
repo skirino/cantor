@@ -1,8 +1,5 @@
 use lib.base
 
-cantor.internal.Digest.ofBytes : Bytes -> cantor.Digest
-cantor.internal.Digest.ofBytes b = cantor.Digest.Digest (crypto.hashBytes HashAlgorithm.Sha2_256 b)
-
 cantor.internal.Digest.toHex : cantor.Digest -> Text
 cantor.internal.Digest.toHex = cases cantor.Digest.Digest b -> Bytes.toBase16.text b
 

@@ -21,7 +21,7 @@ evaluate in-process (Provider values are passed along while typed)
 - The bundle is cached under the cantor-build version and the content it is compiled from (see [the implementation](#implementation-src85_frontendu)).
 - Measurement (289 definitions, a closure including parts of json and http): the bundle is about 140KB. Loading plus one evaluation takes 0.11 seconds. 1000 evaluations take 0.15 seconds.
 
-## Implementation (`src/85_frontend.u`)
+## Implementation (`packages/cantor-internal/85_frontend.u`)
 
 Provisional (not final).
 

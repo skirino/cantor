@@ -1,6 +1,6 @@
 # Sharing typed definitions between packages (EXPORTS.u)
 
-Corresponding specs: [Generic Action and Provider](../../spec/model/provider-and-action.md), [typed rules](../../spec/language-rules/typed-unison-rules.md). Implementation: `src/85_frontend.u` (`cantor.internal.frontend.segments`, `assemble`, `sourceOf`), tests `cantor.tests.exports` and the e2e case `hello-exports`.
+Corresponding specs: [Generic Action and Provider](../../spec/model/provider-and-action.md), [typed rules](../../spec/language-rules/typed-unison-rules.md). Implementation: `packages/cantor-internal/85_frontend.u` (`cantor.internal.frontend.segments`, `assemble`, `sourceOf`), tests `cantor.tests.exports` and the e2e case `hello-exports`.
 
 A `BUILD.u` is compiled on its own, so a rule in package B cannot call a rule on a `Target P` that package A built unless A's definitions are part of what is compiled. A package therefore exposes them in an **`EXPORTS.u`**.
 

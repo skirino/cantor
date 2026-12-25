@@ -3,7 +3,7 @@
 #   cantor-linux-base:current    the base environment: pinned Debian + bubblewrap + ucm. Its image id
 #                                is part of the platform id (rebuilt only when this directory changes).
 #   cantor-linux-worker:current  the base plus the Linux cantor-worker, bundled from the dev codebase
-#                                (rebuild after every change of src/).
+#                                (rebuild after every change of packages/).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/tools/dev.sh" sync >/dev/null

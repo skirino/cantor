@@ -5,14 +5,14 @@
 #   cold    empty store: every BUILD.u is compiled by UCM
 #   warm    the same again: bundles and instantiations come from plan-cache/
 #   edit    one BUILD.u changed: one compile
-#   lib     a library source file (src/) changed by a comment: the fingerprint changes
+#   lib     a library source file (packages/) changed by a comment: the fingerprint changes
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
 export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
-export CANTOR_LIB_DIR="$ROOT/src"
+export CANTOR_LIB_DIR="$ROOT/packages"
 export CANTOR_UCM="$(command -v ucm || mise which ucm)"
 CANTOR="$DEV/bin/cantor"
 [ "$#" -gt 0 ] || set -- 1 10 30
@@ -63,7 +63,7 @@ for n in "$@"; do
   "$CANTOR" query validate >/dev/null 2>&1; t2=$(now)
   echo "-- edited" >> p1/BUILD.u
   "$CANTOR" query validate >/dev/null 2>&1; t3=$(now)
-  cp "$ROOT"/src/*.u "$libcopy/"; echo "-- changed" >> "$libcopy/00_smoke.u"
+  cp -R "$ROOT"/packages/. "$libcopy/"; echo "-- changed" >> "$libcopy/cantor-internal/00_smoke.u"
   CANTOR_LIB_DIR="$libcopy" "$CANTOR" query validate >/dev/null 2>&1; t4=$(now)
   printf '%-9s %10s %10s %10s %10s\n' "$n" "$(elapsed "$t0" "$t1")" "$(elapsed "$t1" "$t2")" "$(elapsed "$t2" "$t3")" "$(elapsed "$t3" "$t4")"
   cd "$ROOT"; rm -rf "$work" "$libcopy"

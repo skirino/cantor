@@ -7,9 +7,6 @@ use lib.base
 -- Legacy v1 values are an envelope plus per-definition code objects. Function Actions use a v2 pack:
 -- one content-addressed object with the serialized value and its complete canonical code closure.
 
-cantor.internal.uo.envelopeMagic : Text
-cantor.internal.uo.envelopeMagic = "cantor-unison-object-v1"
-
 cantor.internal.uo.closureMagic : Text
 cantor.internal.uo.closureMagic = "cantor-unison-object-v2"
 
@@ -56,10 +53,6 @@ cantor.internal.uo.closure pending acc =
         None -> cantor.internal.uo.closure rest acc
         Some c -> cantor.internal.uo.closure (rest ++ reflection.Code.dependencies c) (acc :+ (l, c))
 
-cantor.internal.uo.envelope : Bytes -> Bytes -> Bytes
-cantor.internal.uo.envelope tag valueBytes =
-  cantor.internal.canon.text cantor.internal.uo.envelopeMagic Bytes.++ cantor.internal.canon.bytes tag Bytes.++ cantor.internal.canon.bytes valueBytes
-
 -- Publishes the envelope of an already serialized value; returns the digest to load it by.
 cantor.internal.uo.putEnvelope : cantor.internal.Store -> Bytes -> Bytes ->{IO, Exception} cantor.Digest
 cantor.internal.uo.putEnvelope store tag valueBytes =
@@ -67,10 +60,6 @@ cantor.internal.uo.putEnvelope store tag valueBytes =
   key = cantor.internal.Digest.ofBytes bytes
   cantor.internal.uo.put store key bytes
   key
-
--- The envelope digest is computable without publishing, so a pure plan can name its function.
-cantor.internal.uo.digest : Bytes -> a -> cantor.Digest
-cantor.internal.uo.digest tag x = cantor.internal.Digest.ofBytes (cantor.internal.uo.envelope tag (reflection.Value.serialize_v4 (Value.value x)))
 
 -- A v2 closure object contains the value and every code definition it can need. The definition key
 -- remains the deterministic link-text lookup key; the inner digest gives a direct integrity check,

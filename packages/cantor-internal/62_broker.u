@@ -24,8 +24,9 @@ cantor.internal.broker.helloClientWith token = cantor.internal.canon.text "hello
 -- Version of the messages between broker, workers and clients. A worker that announces another
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.internal.broker.protocolVersion : Nat
--- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
 cantor.internal.broker.protocolVersion = 6 Nat.+ 1
+
+-- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
 
 -- A worker announces the id of its platform and base environment (cantor.internal.platform.fullId) and the protocol version.
 cantor.internal.broker.helloWorker : Text -> Nat -> Bytes

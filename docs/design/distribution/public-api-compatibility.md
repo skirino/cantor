@@ -41,7 +41,7 @@ packages/
   cantor-rust-rules/
     package.toml          direct dependencies
     *.u                   loaded in file-name order
-    test/*.u              unit tests, not part of the package
+    test/*.u              tests that need only the package's dependencies, if any
 ```
 
 `package.toml` names the direct dependencies, other packages and Share libraries alike:
@@ -59,7 +59,7 @@ A package is compiled where only its dependencies exist, so a reference to anyth
 1. Make an empty codebase branch.
 2. Put only the packages and libraries in `deps` under `lib.`, as a user of the published package has them.
 3. Load the package's `*.u` and `add` them. A failure is a dependency violation.
-4. Run its tests.
+4. Run the tests of its `test/` directory, if it has one. Tests of the assembled whole, which need the engine, are in `test/unit/`.
 
 `deps` alone does not stop someone from adding a dependency, so the check script has its own table of what each package may depend on:
 
@@ -75,18 +75,19 @@ A dependency between rule packages is added to the table when one is needed.
 
 Day-to-day development may still load all packages into one codebase in dependency order; the isolated check is for CI.
 
-### What the split requires
+### The packages so far
 
-- `cantor-api` must not depend on `cantor-internal`, or every rule package would bring the engine with it. What `cantor.dsl` takes from `cantor.internal` today (for example for `fnAction`) moves into `cantor-api` or `cantor-types`, or goes through `Build.request`.
-- Public types and internal definitions that share a file (`src/10_types.u`) are separated, and functions in `cantor-types` move to `cantor-api`.
-- The Python helpers under `cantor.internal.python` move into the Python package under a name of their own; other internal helpers they use, such as the direct-execution checks, get a public form in `cantor-api` or a copy.
+`tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The Rust packages do not exist yet. All packages are still built into the engine together, so `BUILD.u` sees what it saw before.
+
+- A package may hold helpers under `cantor.internal`: the environment of a `BUILD.u` removes those names. `cantor-api` and the Python rules have some, and they get names of their own before publication.
+- `cantor.frontend.write`, the driver appended to a `BUILD.u`, belongs to the engine.
 
 ### Stable identity
 
 - Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
 - A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
 - `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
-- Until the packages are split, the public types and abilities of `src/` carry GUIDs already, and `tools/test/public_types_test.py` (part of CI) compares their hashes with `api/cantor-type-hashes.txt`.
+- Until the packages are split, the public types and abilities of `packages/` carry GUIDs already, and `tools/test/public_types_test.py` (part of CI) compares their hashes with `api/cantor-type-hashes.txt`.
 
 ### Extension slot
 
@@ -97,7 +98,7 @@ unique[<guid>] type cantor.Value
   | Record [(Text, cantor.Value)]
 ```
 
-The types (`src/10_types.u`):
+The types (`packages/cantor-types/00_types.u`):
 
 ```text
 TargetSpec     label deps finalDeps production extra

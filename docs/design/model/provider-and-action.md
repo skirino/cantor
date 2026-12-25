@@ -33,7 +33,7 @@ generated <- codeGenerator GeneratorSpec
 
 `pythonSources (publicInfo lib)` is a reference to public information, not an addition to the Action input.
 
-## Unison realization (`src/12_target.u`)
+## Unison realization (`packages/cantor-api/12_target.u`)
 
 The Haskell shapes above are realized as ordinary Unison values; there is no `Plan` monad. `BUILD.u` evaluates under the `Build` ability only to read the repository ([typed rules](../language-rules/typed-unison-rules.md)).
 

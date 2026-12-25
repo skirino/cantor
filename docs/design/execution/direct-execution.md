@@ -14,7 +14,7 @@ ordinary build reporting supports local invocation without conflating user proce
 uses the [external Python environment model](../../spec/artifacts/external-dependencies.md) without making Python a
 core concept.
 
-**Status:** implemented. The result-mode changes are in the CLI; the helpers are `src/90_python.u`
+**Status:** implemented. The result-mode changes are in the CLI; the helpers are `packages/cantor-python-rules/90_python.u`
 (`cantor.python.environment`, `cantor.python.application`, `cantor.directExecution.problem` and `.decoder`), with the
 acceptance scenarios in `tools/test/python_app_test.sh`. There is no generic `run` command.
 

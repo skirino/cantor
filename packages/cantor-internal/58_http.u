@@ -284,11 +284,6 @@ cantor.internal.http.location raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n")
       n +: rest -> if Text.toLowercase n == "location" then Some (Text.trim (Text.join ":" rest)) else None
       [] -> None) lines)
 
--- The built-in fetch Action: argv = [marker, url, sha256] or [marker, url, sha256, "executable"]. The worker downloads the URL, checks
--- its SHA-256 and writes the file; the result has the shape of a command's (exit code, stdout, stderr).
-cantor.internal.fetch.builtinMarker : Text
-cantor.internal.fetch.builtinMarker = "cantor:fetch"
-
 cantor.internal.fetch.run : Text -> Text -> Text -> Boolean ->{IO} (Nat, Bytes, Bytes)
 cantor.internal.fetch.run url sha256 path executable =
   failed : Text -> (Nat, Bytes, Bytes)

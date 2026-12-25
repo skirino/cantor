@@ -1,6 +1,6 @@
 # Helpers that make a BUILD.u short
 
-Implementation: `src/13_dsl.u` (`cantor.dsl.*`). Checked by the e2e case `hello-dsl`, whose three packages are the ones of `hello-basic`, `hello-test` and `hello-parallel` written with the helpers: the output of every step is the same as that of the original case.
+Implementation: `packages/cantor-api/13_dsl.u` (`cantor.dsl.*`). Checked by the e2e case `hello-dsl`, whose three packages are the ones of `hello-basic`, `hello-test` and `hello-parallel` written with the helpers: the output of every step is the same as that of the original case.
 
 The helpers are ordinary library functions that build the same `TargetSpec` / `ActionSpec` values as writing them out (the engine knows nothing about them), so a rule library can define its own in the same way. They exist because a `BUILD.u` is the first thing a user sees: spelling out a `TargetSpec` costs 15 lines per target.
 
@@ -10,10 +10,10 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | --- | --- |
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
-| `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`src/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
-| `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in under canonical paths and it returns either a diagnostic or output bytes by package-relative declared path (`src/89_dsl_tools.u`) |
+| `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`packages/cantor-api/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
+| `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in under canonical paths and it returns either a diagnostic or output bytes by package-relative declared path (`packages/cantor-api/89_dsl_tools.u`) |
 | `target p "name" cmd` | the target `//hello:name` that runs `cmd`; the dependencies come from the inputs, the default outputs are the package-relative declared outputs |
-| `alias here "n" ref`, `aliasAs here "n" "dir/new" ref` | a pure graph alias at `hello/n` or `hello/dir/new`; exact file/tree/subpath content, no copy Action (`src/13_dsl.u`) |
+| `alias here "n" ref`, `aliasAs here "n" "dir/new" ref` | a pure graph alias at `hello/n` or `hello/dir/new`; exact file/tree/subpath content, no copy Action (`packages/cantor-api/13_dsl.u`) |
 | `fileSubpath ref "dir/file"`, `treeSubpath ref "include"` | an explicit file or directory inside a tree, at the base tree's canonical path plus the tree-relative path; the intended form is frozen |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
 | `copy here (src p "in.txt") "out.txt"` | `/bin/cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
@@ -24,7 +24,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `\|> env "K" "V"`, `timeout n`, `network` | environment, time limit, network policy (defaults: none, 600 s, off) |
 | `\|> onHost` | build-tool host platform and base environment instead of the configuration's target |
 | `\|> testedBy testCmd`, `outputOf p "name" "path"` | the test of the target, which takes the target's outputs |
-| `cantor.python.application here "n" env main modules resources` | a Python application that runs outside the build: the outputs `n` (launcher) and `n.runtime` (interpreter, modules, resources), from an environment wrapped by `cantor.python.environment` (`src/90_python.u`, [direct execution](../execution/direct-execution.md)) |
+| `cantor.python.application here "n" env main modules resources` | a Python application that runs outside the build: the outputs `n` (launcher) and `n.runtime` (interpreter, modules, resources), from an environment wrapped by `cantor.python.environment` (`packages/cantor-python-rules/90_python.u`, [direct execution](../execution/direct-execution.md)) |
 
 ## Before and after
 

@@ -23,10 +23,6 @@ cantor.internal.frontend.targetTypeTag : Bytes
 cantor.internal.frontend.targetTypeTag =
   reflection.Value.serialize_v4 (Value.value (typeLink cantor.Configuration, typeLink cantor.TargetSpec, typeLink cantor.Build, typeLink cantor.Expansion, typeLink cantor.frontend.Package))
 
--- What a BUILD.u provides: `targets` and, optionally, `expansions` (dynamic graph expansion points).
-unique[cb83f1ad82e0d473989a4c67ceca09981] type cantor.frontend.Package
-  = Package (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) (cantor.Configuration -> [cantor.Expansion])
-
 cantor.frontend.Package.targets : cantor.frontend.Package -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
 cantor.frontend.Package.targets = cases cantor.frontend.Package.Package t _ -> t
 
@@ -88,6 +84,7 @@ cantor.internal.frontend.decode bundle =
 -- ---------------------------------------------------------------------------------------------
 
 unique type cantor.internal.frontend.Config = Config Text Text Text [(Text, Text)] (TVar [Text]) (TVar [cantor.internal.build.Read])
+
 -- ucm executable, frontend codebase (contains the cantor definitions), library source directory,
 -- pinned rule libraries (Share release path, namespace hash), the packages whose discovery ran in this process
 -- (a BUILD.u that asks for a Provider can trigger it before the package itself is loaded), and what was
@@ -594,14 +591,26 @@ cantor.internal.frontend.compileChecked config workRoot branch source =
 -- Cache key and package loading
 -- ---------------------------------------------------------------------------------------------
 
+-- The library sources below `dir`, as paths relative to it: a directory per package. Unit tests are
+-- not part of what a BUILD.u can use.
+cantor.internal.frontend.librarySources : Text -> Text ->{IO, Exception} [Text]
+cantor.internal.frontend.librarySources dir under =
+  here = if under == "" then dir else dir ++ "/" ++ under
+  entry name =
+    relative = if under == "" then name else under ++ "/" ++ name
+    if Text.startsWith "." name then []
+    else if FilePath.isDirectory (FilePath (dir ++ "/" ++ relative)) then
+      if name == "test" then [] else cantor.internal.frontend.librarySources dir relative
+    else if Text.endsWith ".u" name && not (Text.endsWith "_tests.u" name) then [relative]
+    else []
+  List.flatMap entry (List.map FilePath.toText (FilePath.directoryContents (FilePath here)))
+
 -- Fingerprint of the library the bundles are built against: the cantor version and the content of
 -- the library sources (sorted by file name).
 cantor.internal.frontend.fingerprint : cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
 cantor.internal.frontend.fingerprint config =
   dir = cantor.internal.frontend.Config.libDir config
-  all = List.map FilePath.toText (FilePath.directoryContents (FilePath dir))
-  -- (the unit tests are not part of what a BUILD.u can use)
-  names = List.sortBy id (List.filter (n -> Text.endsWith ".u" n && not (Text.endsWith "_tests.u" n)) all)
+  names = List.sortBy id (cantor.internal.frontend.librarySources dir "")
   addFile acc n = acc Bytes.++ cantor.internal.canon.text n Bytes.++ cantor.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
   withSources = List.foldLeft addFile (cantor.internal.canon.text cantor.internal.version) names
   addPin acc kv = acc Bytes.++ cantor.internal.canon.text (at1 kv) Bytes.++ cantor.internal.canon.text (at2 kv)

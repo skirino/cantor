@@ -3,17 +3,17 @@
 #   cantor-<version>/bin/cantor        the launcher
 #   cantor-<version>/libexec/          cantor-bin, cantor-broker, cantor-worker (Unison bundles),
 #                                      plus the native containment helpers on macOS
-#   cantor-<version>/lib/*.u           the library sources (their content is part of the bundle cache key)
+#   cantor-<version>/lib/<package>/*.u  the library sources (their content is part of the bundle cache key)
 #   cantor-<version>/share/codebase/   the UCM codebase with the cantor definitions (the frontend codebase)
 #   cantor-<version>/share/VERSION     the cantor version and the UCM version it needs
 # The user needs UCM of that version on the PATH. See docs/design/build-sources/packaging.md.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The shipped codebase has no unit tests: build it from src/ only, in a codebase of its own.
+# The shipped codebase has no unit tests: build it from the packages only, in a codebase of its own.
 DEV="$(mktemp -d)"
 export CANTOR_DEV="$DEV" CANTOR_NO_TESTS=1
 "$ROOT/tools/dev.sh" build >/dev/null
-version="$(sed -n 's/^cantor.internal.version = "\(.*\)"/\1/p' "$ROOT/src/00_smoke.u")"
+version="$(sed -n 's/^cantor.internal.version = "\(.*\)"/\1/p' "$ROOT/packages/cantor-internal/00_smoke.u")"
 # Use the release captured for these exact bundles, not a second execution-time lookup.
 ucm_version="$(cat "$DEV/bin/.ucm-release")"
 case "$ucm_version" in
@@ -31,7 +31,7 @@ for b in cantor-bin cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec
 if [ "$(uname -s)" = Darwin ]; then
   for b in cantor-containment cantor-supervisor; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 fi
-cp "$ROOT"/src/*.u "$d/lib/"
+cp -R "$ROOT"/packages/. "$d/lib/"
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$d/share/codebase"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"
 mkdir -p "$out"
@@ -64,12 +64,12 @@ ucm_sha="$(shasum -a 256 "$ucm_tmp" | awk '{print $1}')"
 ucm_archive="ucm-$(printf '%s' "$ucm_version" | tr -c 'A-Za-z0-9._-' '-')-$platform-$(printf '%.16s' "$ucm_sha").tar.gz"
 mv "$ucm_tmp" "$out/$ucm_archive"
 constant() { sed -n "s/^$1 = \([0-9][0-9]*\)$/\1/p" "$2"; }
-action="$(constant cantor.internal.actionProtocolVersion "$ROOT/src/10_types.u")"
-discovery="$(constant cantor.internal.discovery.protocolVersion "$ROOT/src/83_discovery.u")"
-broker="$(sed -n 's/^cantor.internal.broker.protocolVersion = \(.*\) Nat.+ \(.*\)$/\1 \2/p' "$ROOT/src/62_broker.u" | awk '{print $1 + $2}')"
+action="$(constant cantor.internal.actionProtocolVersion "$ROOT/packages/cantor-internal/10_types.u")"
+discovery="$(constant cantor.internal.discovery.protocolVersion "$ROOT/packages/cantor-internal/83_discovery.u")"
+broker="$(sed -n 's/^cantor.internal.broker.protocolVersion = \(.*\) Nat.+ \(.*\)$/\1 \2/p' "$ROOT/packages/cantor-internal/62_broker.u" | awk '{print $1 + $2}')"
 [ -n "$action" ] && [ -n "$discovery" ] && [ -n "$broker" ] || { echo "package.sh: cannot read the format versions" >&2; exit 1; }
 # the code roots of the shipped codebase, which the frontend compares when it makes an environment from it
-managed="$(python3 -I "$ROOT/tools/managed_hashes.py" "$d/share/codebase" "$ROOT/src/85_frontend.u")" || exit 1
+managed="$(python3 -I "$ROOT/tools/managed_hashes.py" "$d/share/codebase" "$ROOT/packages/cantor-internal/85_frontend.u")" || exit 1
 {
   printf 'format 1\ncantor %s\nplatform %s\n' "$version" "$platform"
   printf 'archive %s sha256:%s\n' "$name-$target.tar.gz" "$(shasum -a 256 "$out/$name-$target.tar.gz" | awk '{print $1}')"

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Dev workflow for the cantor-build Unison project.
 #   tools/dev.sh setup   create the dev codebase (once)
-#   tools/dev.sh reset   delete and recreate the dev codebase (src/*.u is the source of truth)
-#   tools/dev.sh sync    load src/*.u, then test/unit/*.u, into the codebase (CANTOR_NO_TESTS=1: src/ only)
+#   tools/dev.sh reset   delete and recreate the dev codebase (packages/*/*.u is the source of truth)
+#   tools/dev.sh sync    load packages/*/*.u in dependency order, then test/unit/*.u, into the codebase
+#                        (CANTOR_NO_TESTS=1: the packages only)
+#   tools/dev.sh check-packages   compile each package with only its dependencies
 #   tools/dev.sh test    sync, then run all tests (cantor.tests.*)
 #   tools/dev.sh build   sync, then bundle cantor and cantor-worker into .cantor-dev/bin
 set -euo pipefail
@@ -33,6 +35,13 @@ ucm_release() {
 write_ucm_release() {
   printf '%s\n' "$CANTOR_UCM_RELEASE" > "$DEV/bin/.ucm-release.tmp.$$"
   mv -f "$DEV/bin/.ucm-release.tmp.$$" "$DEV/bin/.ucm-release"
+}
+
+# The sources of the packages, dependencies first.
+package_files() {
+  local listed
+  listed="$(python3 -I "$ROOT/tools/packages.py" files)" || return 1
+  printf '%s\n' "$listed"
 }
 
 # Guard against hung transcripts (e.g. a test that blocks on a pipe) with the shared process-tree runner.
@@ -116,7 +125,7 @@ cmd_setup() {
 # Snapshots of the codebase, keyed by the hash of the template and of the files loaded so far: a sync
 # restores the longest prefix that is cached and loads only the rest. The files are loaded in order, so a
 # snapshot after file k is exactly what a full load up to k would leave (a clean slate in content).
-# Checkpoints: every 8 files, after the last src file (that is what a package without tests needs) and at the end.
+# Checkpoints: every 8 files, after the last package file (that is what a package without tests needs) and at the end.
 SYNC_CACHE="${CANTOR_SYNC_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/sync}"
 SYNC_CACHE_KEEP="${CANTOR_SYNC_CACHE_KEEP:-40}"
 
@@ -125,18 +134,27 @@ cmd_sync_load() {
   local tpl key
   tpl="$(template_dir)"; key="$(basename "$tpl")"
   # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
-  # definitions depend on. Load copies, so src/ is never touched.
+  # definitions depend on. Load copies, so the sources are never touched.
   rm -rf "$DEV/load"; mkdir -p "$DEV/load"
-  local files=("$ROOT"/src/*.u) nsrc=${#files[@]}
+  local listed
+  listed="$(package_files)" || return 1
+  local -a files=() copies=()
+  local f
+  while IFS= read -r f; do files+=("$f"); done <<<"$listed"
+  local nsrc=${#files[@]}
   if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
   local n=${#files[@]} i
-  cp "${files[@]}" "$DEV/load/"
+  # (packages can have files of the same name, so a copy is named after its directory as well)
+  for ((i = 0; i < n; i++)); do
+    copies[i]="$DEV/load/$(basename "$(dirname "${files[i]}")")-$(basename "${files[i]}")"
+    cp "${files[i]}" "${copies[i]}"
+  done
   # hashes[k] = the key of the codebase after the first k files
   local -a hashes=()
   # (the "v2" salt retired the snapshots that an earlier dev.sh could have saved after a killed ucm)
   hashes[0]="$(echo "$key v2" | sha256sum | cut -d' ' -f1)"
   for ((i = 1; i <= n; i++)); do
-    hashes[i]="$( { echo "${hashes[i-1]}"; basename "${files[i-1]}"; cat "${files[i-1]}"; } | sha256sum | cut -d' ' -f1)"
+    hashes[i]="$( { echo "${hashes[i-1]}"; echo "${files[i-1]#"$ROOT"/}"; cat "${files[i-1]}"; } | sha256sum | cut -d' ' -f1)"
   done
   mkdir -p "$SYNC_CACHE"
   local start=0
@@ -159,7 +177,7 @@ cmd_sync_load() {
     {
       echo '```ucm'
       for ((i = start; i < end; i++)); do
-        echo "$PROJECT/$BRANCH> load $DEV/load/$(basename "${files[i]}")"
+        echo "$PROJECT/$BRANCH> load ${copies[i]}"
         echo "$PROJECT/$BRANCH> update"
       done
       echo '```'
@@ -276,7 +294,11 @@ cmd_test() {
 # Loading every file into UCM takes a long time, so a stamp of the loaded files (and of whether the tests
 # are included) lets a sync of an unchanged tree be skipped; reset and a failed sync remove it.
 cmd_sync() {
-  local files=("$ROOT"/src/*.u) want stamp="$DEV/synced"
+  local want stamp="$DEV/synced" listed
+  listed="$(package_files)" || return 1
+  local -a files=()
+  local f
+  while IFS= read -r f; do files+=("$f"); done <<<"$listed"
   if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
   want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-${CANTOR_NO_TESTS:-tests}"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ ! -e "$DEV/sync-failed" ] && [ -d "$CB" ]; then
@@ -324,7 +346,7 @@ bundle() {
   echo "built: $out"
 }
 
-# The bundles depend on src/*.u only (not on test/), on the UCM release and on the pinned libraries, and
+# The bundles depend on the package sources only (not on test/), on the UCM release and on the pinned libraries, and
 # `ucm bundle` takes about 40 s each, so a stamp lets the many scripts that call `dev.sh build` skip it.
 cmd_build() {
   cmd_sync
@@ -352,7 +374,12 @@ cmd_build() {
     chmod +x "$DEV/bin/cantor"
   fi
   local stamp="$DEV/bin/.built" want
-  want="$(cat "$ROOT"/src/*.u | sha256sum | cut -d' ' -f1)-ucm=$CANTOR_UCM_RELEASE"
+  local listed
+  listed="$(package_files)" || return 1
+  local -a files=()
+  local f
+  while IFS= read -r f; do files+=("$f"); done <<<"$listed"
+  want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-ucm=$CANTOR_UCM_RELEASE"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
     write_ucm_release
     echo "built: $DEV/bin (up to date)"
@@ -362,10 +389,10 @@ cmd_build() {
   local key
   key="$(basename "$(template_dir)")-$(printf '%s' "$want" | sha256sum | cut -d' ' -f1)"
   bundle cantor-bin cantor.internal.main "$key"
-  if grep -q '^cantor\.internal\.broker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+  if grep -q '^cantor\.internal\.broker\.main' "${files[@]}" 2>/dev/null; then
     bundle cantor-broker cantor.internal.broker.main "$key"
   fi
-  if grep -q '^cantor\.internal\.worker\.main' "$ROOT"/src/*.u 2>/dev/null; then
+  if grep -q '^cantor\.internal\.worker\.main' "${files[@]}" 2>/dev/null; then
     bundle cantor-worker cantor.internal.worker.main "$key"
   fi
   (cd "$BUNDLE_CACHE" && ls -t | tail -n +$((BUNDLE_CACHE_KEEP + 1)) | xargs -r rm -rf)
@@ -374,10 +401,23 @@ cmd_build() {
 }
 
 cmd_reset() {
-  # The dev codebase is derived state (src/*.u is the source of truth); recreate it from scratch.
+  # The dev codebase is derived state (the sources are the source of truth); recreate it from scratch.
   rm -f "$DEV/sync-failed" "$DEV/bin/.built" "$DEV/synced"
   [ -n "$CB" ] && rm -rf "$CB"
   cmd_setup
+}
+
+# Each package compiled where only its dependencies exist: a reference to anything else fails.
+cmd_check_packages() {
+  mkdir -p "$DEV"
+  local tpl cb="$DEV/pkg-codebase" md="$DEV/pkg-check.md"
+  tpl="$(template_dir)"
+  if [ ! -d "$tpl/codebase" ]; then make_template "$tpl"; fi
+  python3 -I "$ROOT/tools/packages.py" transcript > "$md" || return 1
+  rm -rf "$cb"; cp -R "$tpl/codebase" "$cb"
+  run_transcript "$md" "$cb" || { echo "PACKAGE CHECK FAILED" >&2; return 1; }
+  rm -rf "$cb"
+  echo "PACKAGE CHECK OK"
 }
 
 case "${1:-}" in
@@ -386,5 +426,6 @@ case "${1:-}" in
   sync)  cmd_sync ;;
   test)  cmd_test ;;
   build) cmd_build ;;
-  *) echo "usage: $0 {setup|reset|sync|test|build}" >&2; exit 2 ;;
+  check-packages) cmd_check_packages ;;
+  *) echo "usage: $0 {setup|reset|sync|test|build|check-packages}" >&2; exit 2 ;;
 esac

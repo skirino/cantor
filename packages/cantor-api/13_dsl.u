@@ -8,9 +8,6 @@ use lib.base
 --   targets = targetsOf [greeting, shout]
 -- `here` is the package of the BUILD.u: the frontend appends its definition to the file it compiles.
 
--- The package a BUILD.u belongs to, as its path ("" is the root package).
-unique[ccc1abff07fe6472d95acab2cb9eacd5a] type cantor.dsl.Pkg = Pkg Text
-
 cantor.dsl.package : Text -> cantor.dsl.Pkg
 cantor.dsl.package = cantor.dsl.Pkg.Pkg
 
@@ -24,20 +21,6 @@ cantor.dsl.src pkg rel = match pkg with
   cantor.dsl.Pkg.Pkg path ->
     joined = if Text.size path == 0 then rel else Text.join "/" [path, rel]
     cantor.ArtifactRef.SourceRef joined
-
--- A command with what it needs. Defaults: no inputs, no environment variables, no network, 60 seconds.
-unique[c53759281b9ca486598d8f2ca153f0006] type cantor.dsl.Cmd =
-  { argv : [Text]
-  , inputs : [cantor.ArtifactRef]
-  , outputs : [cantor.OutputDecl]
-  , earlyOutputs : [Text]
-  , env : [(Text, Text)]
-  , network : Boolean
-  , timeout : Nat
-  , platform : Optional Text
-  , test : Optional cantor.ActionSpec
-  , after : [cantor.Label]
-  }
 
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
 cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 600 None None []

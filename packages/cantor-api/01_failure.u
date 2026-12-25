@@ -1,0 +1,4 @@
+use lib.base
+
+cantor.fail : Text ->{Exception} a
+cantor.fail msg = Exception.raiseGeneric msg ()

@@ -1,6 +1,6 @@
 # Commands and exit status (implementation)
 
-Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `src/99_cli.u`, `tools/cantor-launcher.sh`. This is provisional (not final).
+Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `packages/cantor-internal/99_cli.u`, `tools/cantor-launcher.sh`. This is provisional (not final).
 
 The resident/non-resident session boundary, lifecycle protocol and output ownership are specified in
 [Resident engine and retained local execution](../planning/resident-engine.md). That design is not yet

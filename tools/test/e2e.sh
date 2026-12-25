@@ -38,7 +38,7 @@ else
   # The frontend runs UCM against the dev codebase (it contains the cantor definitions).
   export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
   E2E_CODEBASE_SOURCE="$DEV/codebase"
-  export CANTOR_LIB_DIR="$ROOT/src"
+  export CANTOR_LIB_DIR="$ROOT/packages"
   export CANTOR_UCM="$(command -v ucm || mise which ucm)"
   CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
   export CANTOR_UCM_RELEASE

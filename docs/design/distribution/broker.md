@@ -6,7 +6,7 @@ The broker handles only job state, leases, routing, and cancellation, independen
 
 The implementation language and execution platform are not requirements. The implementation in use is the Unison broker below; on Cloudflare the TypeScript Worker is the chosen form: with R2 it can run without a recurring fee, within the free allowances. The Unison broker in a container (cantor-0cuy) stays an option if the TypeScript broker reaches a limit. See [Cloudflare](../storage/cloudflare.md).
 
-## First implementation (local; `src/62_broker.u`)
+## First implementation (local; `packages/cantor-internal/62_broker.u`)
 
 This is provisional (not final). The broker is a separate process written in Unison (`cantor-broker`) that listens on TCP.
 
@@ -82,7 +82,7 @@ The worker reads the variable lazily when a Function Action needs its runtime id
 `tools/deploy/cloudflare/broker/broker.ts` is the same broker as a Worker plus one Durable Object, run locally on workerd through Miniflare (`node run.mjs` prints `listening <port>`; types are stripped by Node, so there is no build step). It speaks the protocol of this document with one change of transport: a **WebSocket** per connection, one binary message per frame (the TCP frame without its length prefix; the payload encoding is unchanged). Workers cannot accept raw TCP connections, which is why the transport is the protocol question that this spike settles.
 
 - Checked by `tools/test/miniflare-broker/test.mjs` (raw WebSocket clients and workers: protocol version rejection, no worker for the platform, routing, clients with the same job id, retry when a worker goes away, the attempt limit, lease expiry) and by `tools/test/miniflare_broker_test.sh` (the Unison worker and the Unison build tool through `ws://host:port`, `--broker ws://...`; a build runs, and without a worker it fails with the no-worker error). Both run in `tools/ci.sh`.
-- The Unison side has a small WebSocket client (`src/61_link.u`: `Link` is TCP or WebSocket; the endpoint `ws://host:port` or `wss://host[:port]` (443 by default) selects it). The local Unison broker is unchanged (TCP).
+- The Unison side has a small WebSocket client (`packages/cantor-internal/61_link.u`: `Link` is TCP or WebSocket; the endpoint `ws://host:port` or `wss://host[:port]` (443 by default) selects it). The local Unison broker is unchanged (TCP).
 
 Differences from the Unison broker, and what is open:
 

@@ -2,7 +2,7 @@
 
 # Connection between the build tool and the worker (first vertical slice)
 
-Corresponding specs: [local execution](../../spec/execution/local-execution.md), [broker protocol](../../spec/distribution/broker-protocol.md). Implementation: `src/60_worker.u`. This is provisional (not final).
+Corresponding specs: [local execution](../../spec/execution/local-execution.md), [broker protocol](../../spec/distribution/broker-protocol.md). Implementation: `packages/cantor-internal/60_worker.u`. This is provisional (not final).
 
 ## Temporary deviation
 

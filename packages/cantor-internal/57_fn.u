@@ -8,18 +8,8 @@ use lib.base
 cantor.internal.fn.marker : Text
 cantor.internal.fn.marker = "cantor:fn"
 
-cantor.internal.fn.tag : Bytes
-cantor.internal.fn.tag = Text.toUtf8 "cantor-fn-byte-file-list-v3"
-
 cantor.internal.fn.publish : cantor.internal.Store -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) ->{IO, Exception} cantor.Digest
 cantor.internal.fn.publish store f = cantor.internal.uo.publishClosure store cantor.internal.fn.tag f
-
--- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
--- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
-cantor.internal.fn.action : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
-cantor.internal.fn.action f inputs outputs platform =
-  execution = cantor.Execution.Function (cantor.internal.uo.digest cantor.internal.fn.tag f) f
-  cantor.ActionSpec.ActionSpec execution inputs outputs [] [] platform false 600 []
 
 -- Runtime identity is trusted launcher/build metadata, never a value supplied by a BUILD file.
 -- In particular, execution does not silently fall back to whichever ucm happens to be on PATH.

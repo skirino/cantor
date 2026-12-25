@@ -1,6 +1,6 @@
 # Local disk store implementation (first vertical slice)
 
-Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](../../spec/caching/action-cache-identity.md) (the meaning of an entry). Implementation: `src/40_codec.u`, `src/50_store.u`. This is provisional (not final).
+Corresponding specs: [CAS](../../spec/storage/cas.md), [Action Cache identity](../../spec/caching/action-cache-identity.md) (the meaning of an entry). Implementation: `packages/cantor-internal/40_codec.u`, `packages/cantor-internal/50_store.u`. This is provisional (not final).
 
 ## Layout
 
@@ -37,7 +37,7 @@ Moving or renaming the repository starts a new, empty store; the old one (and a 
 
 ## Retention and GC
 
-Implementation: `src/56_gc.u`, command `cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]` (defaults 30 and 1). Corresponding spec: [retention and GC](../../spec/storage/retention-and-gc.md). It works on the local store only (`CANTOR_STORE`); the remote store has its own lifecycle (for R2, bucket lifecycle rules) and is not touched.
+Implementation: `packages/cantor-internal/56_gc.u`, command `cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]` (defaults 30 and 1). Corresponding spec: [retention and GC](../../spec/storage/retention-and-gc.md). It works on the local store only (`CANTOR_STORE`); the remote store has its own lifecycle (for R2, bucket lifecycle rules) and is not touched.
 
 - **plan-cache/**: `compile/`, `instantiation/` and `discovery/` entries older than the limit are removed one by one (they reference nothing). Leftovers of interrupted runs (`plan-cache/tmp`, `sandbox`, `scratch`, older than a day) are removed too.
 - **action-cache/**: entries older than the limit are removed. Age is the modification time; a hit rewrites the entry if it is more than a day old, so the age says when it was last used (LRU).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run before committing: everything from a clean slate.
-#   1. no untracked files in src/, test/ or tools/ (a file that is not committed is invisible to others)
-#   2. recreate the dev codebase from src/*.u and test/unit/*.u only (no stale definitions)
+#   1. no untracked files in packages/, test/ or tools/ (a file that is not committed is invisible to others)
+#   2. recreate the dev codebase from packages/*/*.u and test/unit/*.u only (no stale definitions)
 #   3. unit tests, launcher and interruption tests
 #   4. end-to-end check with the real executables
 #   5. with CANTOR_CI_LINUX=1: the Linux worker image, its unit tests and hello-linux (docker needed)
@@ -9,14 +9,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-untracked="$(git ls-files --others --exclude-standard src test tools)"
+untracked="$(git ls-files --others --exclude-standard packages test tools)"
 if [ -n "$untracked" ]; then
   echo "CI FAILED: untracked files (git add them or remove them):" >&2
   echo "$untracked" >&2
   exit 1
 fi
 
-before="$(git status --porcelain src test tools)"
+before="$(git status --porcelain packages test tools)"
 stage_log="$(mktemp)"
 stage() {
   local start end
@@ -30,6 +30,7 @@ stage() {
 stage python3 -I "$ROOT/tools/test/public_names_test.py" "$ROOT"
 stage "$ROOT/tools/dev.sh" reset
 stage "$ROOT/tools/dev.sh" build
+stage "$ROOT/tools/dev.sh" check-packages
 stage python3 -I "$ROOT/tools/test/public_types_test.py"
 stage python3 -I "$ROOT/tools/test/api_report_test.py"
 stage python3 -I "$ROOT/tools/api/check.py"
@@ -64,9 +65,9 @@ if [ -n "$leftover" ]; then
   exit 1
 fi
 
-after="$(git status --porcelain src test tools)"
+after="$(git status --porcelain packages test tools)"
 if [ "$before" != "$after" ]; then
-  echo "CI FAILED: src/, test/ or tools/ changed while running (UCM must not rewrite sources):" >&2
+  echo "CI FAILED: packages/, test/ or tools/ changed while running (UCM must not rewrite sources):" >&2
   diff <(echo "$before") <(echo "$after") >&2 || true
   exit 1
 fi

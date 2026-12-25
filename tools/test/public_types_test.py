@@ -3,7 +3,7 @@
 
 usage: public_types_test.py [--update]   (after tools/dev.sh build)
 
-Every public type or ability in src/ has an explicit GUID (`unique[...]`): without one UCM makes up a new
+Every public type or ability in packages/ has an explicit GUID (`unique[...]`): without one UCM makes up a new
 identity in every codebase, and `structural` types of the same shape are one type. Their hashes in the dev codebase are those recorded in
 api/cantor-type-hashes.txt. A changed hash means that rules built against an earlier release no longer
 share the type; record it (--update) only when that is intended.
@@ -24,7 +24,7 @@ DECLARATION = re.compile(r"^((?:unique|structural)(?:\[[^\]]*\])?\s+)?(?:type|ab
 
 public = set((ROOT / "api/cantor.txt").read_text().split())
 declared = {}
-for source in sorted((ROOT / "src").glob("*.u")):
+for source in sorted((ROOT / "packages").glob("*/*.u")):
     for match in DECLARATION.finditer(source.read_text()):
         if match.group(2) in public:
             declared[match.group(2)] = (match.group(1) or "").strip()
