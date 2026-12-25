@@ -6,7 +6,7 @@ Requirements satisfied: the content of sources / config observed by one build is
 
 ## Implementation (`src/80_engine.u`, `src/85_frontend.u`, `src/99_cli.u`)
 
-- **Source inputs**: when the engine resolves Action inputs (`resolveRecording`), it records (canonical path, digest) for each `SourceRef`. At the end it recomputes them, and if any differs or is gone, the build fails with `source changed during the build: <path> (build again)`. All builds of one command (expansion anchors, main build, tests) share the record.
+- **Source inputs**: when the engine resolves Action inputs (`resolveRecording`), it records (canonical path, digest) for each `SourceRef`. At the end of a build, and again after the CLI has written the outputs, it recomputes them, and if any differs or is gone, the build fails with `source changed during the build: <path> (build again)`. All builds of one command (expansion anchors, main build, tests) share the record.
 - **Output declarations**: the package-local path index asks only about candidate output roots, their parents, and nested-package prefixes.
   - It thus finds an existing file or directory even if undeclared as an input (`lstat`-style, so dangling symlinks count), without evaluating unrelated targets or copying the repository.
   - What these checks observe is part of the snapshot: they are run again at the end of the build, and a problem that has appeared since fails it. A change that leaves their answer the same (another file beside an output root) does not.
@@ -18,7 +18,7 @@ Requirements satisfied: the content of sources / config observed by one build is
   - files, directories, and missing paths of an external discovery;
   - reads checked to reuse a cache entry, and the packages matched by a label pattern.
 
-  All must still hold at the end; otherwise the CLI prints `error: <path> changed during the build (build again)` and fails.
+  All must still hold at the end; otherwise the CLI prints `error: <path> changed during the build (build again)` and fails. A query checks its plan reads in the same way after printing.
 - **Symlinks pointing outside the repository**: `cantor.internal.repo.requireInside` obtains the real path with `readlink -f` and checks whether it is under the repository root. This is done for `SourceRef` inputs, `readFile`, and `listDir`.
 - **Listing**: names starting with `.` and `cantor-out` are excluded, and the entries are sorted in byte order (`cantor.internal.build.listing`). `.gitignore` is not interpreted.
 
