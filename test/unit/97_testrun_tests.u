@@ -44,7 +44,7 @@ cantor.tests.testrun = do
       cantor.TargetSpec.ofAction
         fnLabel []
         (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30) []
-        (Some (cantor.TestInfo.testing (cantor.internal.fn.action testFn [cantor.ArtifactRef.SourceRef "t/test-input.txt"] [cantor.test.fileDeclaration "out"] cantor.platform)))
+        (Some (cantor.TestInfo.testing (cantor.api.internal.fn.action testFn [cantor.ArtifactRef.SourceRef "t/test-input.txt"] [cantor.test.fileDeclaration "out"] cantor.platform)))
     fnTargets = Map.insert "//t:fn" fnTarget targets
     script "test-input.txt" "hello"
     p = cantor.Label.Label "//t:pass"
@@ -55,7 +55,7 @@ cantor.tests.testrun = do
       report = engine.build config run targets keepGoing quiet labels
       engine.runTests config run targets report labels
     describe = cases (l, st, _) ->
-      cantor.internal.label.text l ++ " " ++ (match st with
+      cantor.api.internal.label.text l ++ " " ++ (match st with
         engine.TestStatus.TestPassed true -> "passed-cached"
         engine.TestStatus.TestPassed false -> "passed"
         engine.TestStatus.TestFailed -> "failed"

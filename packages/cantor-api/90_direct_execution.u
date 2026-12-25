@@ -1,21 +1,21 @@
 use lib.base
 
 -- A relative path that stays inside the directory it is relative to.
-cantor.internal.directExecution.isConfined : Text -> Boolean
-cantor.internal.directExecution.isConfined path =
+cantor.api.internal.directExecution.isConfined : Text -> Boolean
+cantor.api.internal.directExecution.isConfined path =
   segments = Text.split ?/ path
   path != "" && not (List.any (s -> s == "" || s == "." || s == "..") segments)
 
 -- Two destinations overlap if they are equal or one is inside the other.
-cantor.internal.directExecution.overlap : Text -> Text -> Boolean
-cantor.internal.directExecution.overlap a b = a == b || Text.startsWith (a ++ "/") b || Text.startsWith (b ++ "/") a
+cantor.api.internal.directExecution.overlap : Text -> Text -> Boolean
+cantor.api.internal.directExecution.overlap a b = a == b || Text.startsWith (a ++ "/") b || Text.startsWith (b ++ "/") a
 
-cantor.internal.directExecution.firstOverlap : [Text] -> Optional Text
-cantor.internal.directExecution.firstOverlap = cases
+cantor.api.internal.directExecution.firstOverlap : [Text] -> Optional Text
+cantor.api.internal.directExecution.firstOverlap = cases
   [] -> None
   x +: rest ->
-    if List.any (cantor.internal.directExecution.overlap x) rest then Some x
-    else cantor.internal.directExecution.firstOverlap rest
+    if List.any (cantor.api.internal.directExecution.overlap x) rest then Some x
+    else cantor.api.internal.directExecution.firstOverlap rest
 
 -- What is wrong with `info` for a target with these output declarations and default outputs, if anything.
 -- The adapter of an external rule checks this before it publishes the Provider.
@@ -24,13 +24,13 @@ cantor.directExecution.problem outputs defaults = cases
   cantor.DirectExecutionInfo.DirectExecutionInfo entry roots ->
     paths = entry +: roots
     declared path = List.find (o -> cantor.OutputDecl.path o == path) outputs
-    if not (List.all cantor.internal.directExecution.isConfined paths) then Some "an output path is not a confined relative path"
+    if not (List.all cantor.api.internal.directExecution.isConfined paths) then Some "an output path is not a confined relative path"
     else match List.find (p -> Optional.isNone (declared p)) paths with
       Some p -> Some (p ++ " is not an output of the target")
       None ->
         if not (Optional.exists (o -> cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) (declared entry)) then
           Some ("the entry point " ++ entry ++ " is not a regular file")
-        else match cantor.internal.directExecution.firstOverlap paths with
+        else match cantor.api.internal.directExecution.firstOverlap paths with
           Some p -> Some ("outputs overlap at " ++ p)
           None ->
             if defaults === paths then None

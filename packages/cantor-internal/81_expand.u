@@ -14,7 +14,7 @@ cantor.internal.expansion.maxInputBytes = 100 * 1024 * 1024
 
 cantor.internal.expansion.input : cantor.internal.Store -> Map Text (Map Text cantor.internal.ResolvedArtifact) -> cantor.Expansion ->{IO, Exception} Text
 cantor.internal.expansion.input store outputs expansion =
-  anchor = cantor.internal.label.text (cantor.Expansion.anchor expansion)
+  anchor = cantor.api.internal.label.text (cantor.Expansion.anchor expansion)
   path = cantor.Expansion.path expansion
   where_ = "expansion of " ++ anchor ++ " (" ++ path ++ ")"
   selected = match Map.get anchor outputs with
@@ -84,14 +84,14 @@ cantor.internal.engine.expandRecording sourceReads evaluate config run targets e
     cantor.internal.engine.Report.Report s o _ -> (s, o)
   addAll acc expansion =
     anchorLabel = cantor.Expansion.anchor expansion
-    where_ = "expansion of " ++ cantor.internal.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
+    where_ = "expansion of " ++ cantor.api.internal.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
     input = cantor.internal.expansion.input store outputs expansion
     added = match catch do evaluate (cantor.Expansion.expand expansion) input with
       Right ts -> ts
       Left f -> cantor.internal.failUser (where_ ++ ": " ++ cantor.internal.failureText f)
     addOne m t =
       label = cantor.internal.target.label t
-      key = cantor.internal.label.text label
+      key = cantor.api.internal.label.text label
       if cantor.internal.label.package label != cantor.internal.label.package anchorLabel then
         cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " is not in the package of the anchor")
       else if Map.contains key m then cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " already exists")
@@ -100,10 +100,10 @@ cantor.internal.engine.expandRecording sourceReads evaluate config run targets e
   merged = List.foldLeft addAll targets expansions
   -- Additions become visible only as one fully validated package-local batch. Unrelated packages and
   -- their repository trees are not evaluated merely because they are present in the outer target map.
-  addedTargets = List.filter (t -> not (Map.contains (cantor.internal.label.text (cantor.internal.target.label t)) targets)) (Map.values merged)
+  addedTargets = List.filter (t -> not (Map.contains (cantor.api.internal.label.text (cantor.internal.target.label t)) targets)) (Map.values merged)
   scope = cantor.internal.query.validationScope merged addedTargets
   cantor.internal.query.validateRepoScope (cantor.internal.engine.Config.repo config) scope
-  (merged, List.map (cases (l, _) -> cantor.internal.label.text l) statuses)
+  (merged, List.map (cases (l, _) -> cantor.api.internal.label.text l) statuses)
 
 -- Builds the closure of the roots. If a root is not defined, the expansions are evaluated first.
 cantor.internal.engine.buildExpandingWithEarly :
@@ -132,12 +132,12 @@ cantor.internal.engine.buildExpandingRecording :
   -> [cantor.Label]
   ->{IO, Exception} (cantor.internal.engine.Report, Map Text cantor.TargetSpec)
 cantor.internal.engine.buildExpandingRecording sourceReads evaluate config run targets expansions keepGoing progress roots =
-  allDefined = List.all (l -> Map.contains (cantor.internal.label.text l) targets) roots
+  allDefined = List.all (l -> Map.contains (cantor.api.internal.label.text l) targets) roots
   if allDefined || List.isEmpty expansions then
     (cantor.internal.engine.buildRecording sourceReads config run targets keepGoing progress roots, targets)
   else
     (merged, reported) = cantor.internal.engine.expandRecording sourceReads evaluate config run targets expansions progress
-    quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
+    quiet l s = if List.contains (cantor.api.internal.label.text l) reported then () else progress l s
     (cantor.internal.engine.buildRecording sourceReads config run merged keepGoing quiet roots, merged)
 
 cantor.internal.engine.expand :

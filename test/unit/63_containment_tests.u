@@ -331,7 +331,7 @@ cantor.tests.macosContainment = do
         if copiedTool != 0 then false
         else match catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse discovered) with
           Right ([target], _, _) ->
-            label = cantor.internal.label.text (cantor.internal.target.label target)
+            label = cantor.api.internal.label.text (cantor.internal.target.label target)
             if Text.startsWith "//p:c" label then cantor.test.containmentCensus helper (Text.drop 5 label) == 0 else false
           _ -> false
       identityAbsent = storeRoot ++ "/identity-absent"

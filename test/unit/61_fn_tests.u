@@ -68,9 +68,9 @@ cantor.tests.fnAction = do
     leakD = cantor.internal.fn.publish store leaking
     auditD = cantor.internal.fn.publish store audit
     runtime = cantor.internal.fn.runtimeId()
-    declared = cantor.internal.fn.action shout [cantor.ArtifactRef.SourceRef "x"] [cantor.test.fileDeclaration "out"] "macos-arm64"
+    declared = cantor.api.internal.fn.action shout [cantor.ArtifactRef.SourceRef "x"] [cantor.test.fileDeclaration "out"] "macos-arm64"
     declarationNamesDigest = match declared with
-      cantor.ActionSpec.ActionSpec (cantor.Execution.Function d _) _ _ _ _ _ _ _ _ -> cantor.internal.Digest.toHex d == cantor.internal.Digest.toHex (cantor.internal.uo.digest cantor.internal.fn.tag shout)
+      cantor.ActionSpec.ActionSpec (cantor.Execution.Function d _) _ _ _ _ _ _ _ _ -> cantor.internal.Digest.toHex d == cantor.internal.Digest.toHex (cantor.api.internal.uo.digest cantor.api.internal.fn.tag shout)
       _ -> false
     publisher = cantor.internal.fn.Publisher.new store
     erased = cantor.internal.fn.publishAction publisher declared
@@ -84,7 +84,7 @@ cantor.tests.fnAction = do
     secondPublisher = cantor.internal.fn.Publisher.new secondStore
     _ = cantor.internal.fn.publishAction secondPublisher declared
     secondLoaded : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
-    secondLoaded = cantor.internal.uo.load secondStore cantor.internal.fn.tag fnD
+    secondLoaded = cantor.internal.uo.load secondStore cantor.api.internal.fn.tag fnD
     secondResult = match secondLoaded [("in", Text.toUtf8 "ab")] with
       Right outputs -> Text.fromUtf8 (Optional.getOrElse Bytes.empty (Map.get "out" (Map.fromList outputs)))
       _ -> "<failed>"
@@ -133,7 +133,7 @@ cantor.tests.fnAction = do
       cantor.internal.ActionResult.ActionResult 1 [] _ err -> Text.contains "missing input: in" (cantor.test.textOf store err)
       _ -> false
     -- a digest that names nothing: a failed Action with a message, not a crash
-    absent = run (cantor.internal.Digest.ofBytes (Text.toUtf8 "no such function"))
+    absent = run (cantor.api.internal.Digest.ofBytes (Text.toUtf8 "no such function"))
     absentOk = match absent with
       cantor.internal.ActionResult.ActionResult 1 [] _ e -> Text.contains "no object" (cantor.test.textOf store e)
       _ -> false
@@ -200,9 +200,9 @@ cantor.tests.fnAction = do
     otherIn = cantor.internal.cas.put store (Text.toUtf8 "xy")
     runtimeKey = cantor.internal.Digest.toHex (cantor.internal.ActionKey.of (resolvedForRunEnv 60 (runtime ++ ",different") fnD [("in", inD)] ["out"] []))
     failureLabel = cantor.Label.Label "//fn:refusing"
-    failureDeclaration = cantor.internal.fn.action refusing [] [cantor.test.fileDeclaration "out"] "macos-arm64"
+    failureDeclaration = cantor.api.internal.fn.action refusing [] [cantor.test.fileDeclaration "out"] "macos-arm64"
     failureTarget = cantor.TargetSpec.ofAction failureLabel [] failureDeclaration ["out"] None
-    failureTargets = Map.fromList [(cantor.internal.label.text failureLabel, failureTarget)]
+    failureTargets = Map.fromList [(cantor.api.internal.label.text failureLabel, failureTarget)]
     failureConfig = cantor.internal.engine.Config.default store (cantor.internal.Store.root store ++ "/repo")
     failureCalls = TVar.newIO 0
     failureRunner action =
@@ -241,7 +241,7 @@ cantor.tests.fnAction = do
     , cantor.test.check "another function has another key" (keyOf fnD inD != keyOf otherD inD)
     , cantor.test.check "another input has another key" (keyOf fnD inD != keyOf fnD otherIn)
     , cantor.test.check "the Function runtime and ABI have their own cache identity" (runtimeKey != keyOf fnD inD)
-    , cantor.test.check "a pure declaration has a stable ID distinct from the packed object" (declarationNamesDigest && cantor.internal.Digest.toHex (cantor.internal.uo.digest cantor.internal.fn.tag shout) != cantor.internal.Digest.toHex fnD)
+    , cantor.test.check "a pure declaration has a stable ID distinct from the packed object" (declarationNamesDigest && cantor.internal.Digest.toHex (cantor.api.internal.uo.digest cantor.api.internal.fn.tag shout) != cantor.internal.Digest.toHex fnD)
     , cantor.test.check "the engine-facing declaration is erased to the data Action after publication" erasedOk
     , cantor.test.check "one Publisher reuses the same prepared Action" (Text.join "," (cantor.internal.query.actionArgv erased) == Text.join "," (cantor.internal.query.actionArgv erasedAgain))
     , cantor.test.check "a retained function declaration can publish into a second empty store" (secondResult == "AB\n")

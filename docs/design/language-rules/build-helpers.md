@@ -81,14 +81,14 @@ implemented by these low-level helpers.
 
 ## Function declarations
 
-`cantor.internal.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `cantor.Execution.Function` of the `ActionSpec`. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
+`cantor.api.internal.fn.action` stores both the function value and the digest of its serialized envelope in the plan-only `cantor.Execution.Function` of the `ActionSpec`. This keeps `BUILD.u` evaluation pure and lets instantiation-cache hits retain enough information to publish into the currently selected execution store. The engine publishes only the selected dependency closure, deduplicated by the pure declaration digest. Since collecting serialized code needs IO, that declaration digest is not the executable object reference: publication replaces it with the content digest of the one packed value-plus-closure object. An existing packed object is the durable completion record. Dynamic expansions and test Actions use the same publication boundary. Query-only operations inspect the declaration without publishing it.
 
 Function declaration helpers use the byte-file ABI below; the declaration remains pure and publication supplies its runtime identity.
 
 ### Decided byte-file ABI
 
 ```unison
-cantor.internal.fn.action :
+cantor.api.internal.fn.action :
   ([(Text, Bytes)] -> Either Text [(Text, Bytes)])
   -> [cantor.ArtifactRef]
   -> [Text]

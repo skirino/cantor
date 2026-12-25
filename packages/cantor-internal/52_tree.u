@@ -29,7 +29,7 @@ cantor.internal.tree.manifestMagic = "cantor-tree-v1"
 cantor.internal.tree.encode : [(Text, cantor.Digest)] -> Bytes
 cantor.internal.tree.encode entries =
   sorted = List.sortBy at1 entries
-  cantor.internal.canon.text cantor.internal.tree.manifestMagic Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathDigest sorted
+  cantor.api.internal.canon.text cantor.internal.tree.manifestMagic Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathDigest sorted
 
 cantor.internal.tree.decode : Bytes ->{Exception} [(Text, cantor.Digest)]
 cantor.internal.tree.decode b =
@@ -140,9 +140,9 @@ cantor.internal.tree.pack.chunkBytes = do
 -- Version 2 splits the version 1 logical byte stream without redefining the ArtifactTree manifest.
 cantor.internal.tree.pack.encodeIndex : Nat -> [(cantor.Digest, Nat)] -> Bytes
 cantor.internal.tree.pack.encodeIndex total chunks =
-  cantor.internal.canon.text cantor.internal.tree.pack.indexMagic
-    Bytes.++ cantor.internal.canon.nat total
-    Bytes.++ cantor.internal.canon.list (cases (d, n) -> cantor.internal.canon.digest d Bytes.++ cantor.internal.canon.nat n) chunks
+  cantor.api.internal.canon.text cantor.internal.tree.pack.indexMagic
+    Bytes.++ cantor.api.internal.canon.nat total
+    Bytes.++ cantor.internal.canon.list (cases (d, n) -> cantor.internal.canon.digest d Bytes.++ cantor.api.internal.canon.nat n) chunks
 
 cantor.internal.tree.pack.decodeIndex : Bytes ->{Exception} (Nat, [(cantor.Digest, Nat)])
 cantor.internal.tree.pack.decodeIndex bytes =
@@ -181,7 +181,7 @@ cantor.internal.tree.pack.encode : cantor.internal.Store -> [(Text, cantor.Diges
 cantor.internal.tree.pack.encode store entries =
   read = cases (_, fd) -> FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
   contents = List.map read entries
-  cantor.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.internal.canon.list cantor.internal.canon.bytes contents
+  cantor.api.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.bytes contents
 
 cantor.internal.tree.pack.decode : [(Text, cantor.Digest)] -> Bytes ->{Exception} [Bytes]
 cantor.internal.tree.pack.decode entries bytes =
@@ -358,12 +358,12 @@ cantor.internal.tree.pack.uploadChunked store d entries =
   putFile state fd =
     path = cantor.internal.Store.objectPath "cas" store fd
     size = FilePath.getSize (FilePath path)
-    withPrefix = cantor.internal.tree.pack.appendChunk store limit state (cantor.internal.canon.nat size)
+    withPrefix = cantor.internal.tree.pack.appendChunk store limit state (cantor.api.internal.canon.nat size)
     read h state2 =
       if Handle.isEOF h then state2
       else read h (cantor.internal.tree.pack.appendChunk store limit state2 (Handle.getBytes h 65536))
     Exception.bracket (do FilePath.open (FilePath path) FileMode.Read) (h -> Handle.close h) (h -> read h withPrefix)
-  initial = cantor.internal.tree.pack.appendChunk store limit (Bytes.empty, []) (cantor.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.internal.canon.nat (List.size entries))
+  initial = cantor.internal.tree.pack.appendChunk store limit (Bytes.empty, []) (cantor.api.internal.canon.text cantor.internal.tree.pack.magic Bytes.++ cantor.api.internal.canon.nat (List.size entries))
   (buffer, chunks) = List.foldLeft (acc pair -> putFile acc (at2 pair)) initial entries
   all =
     if Bytes.size buffer > 0 then

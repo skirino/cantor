@@ -185,7 +185,7 @@ cantor.tests.earlyPublicationProtocol = do
     duplicate = catch do cantor.internal.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
     invalidAction = cantor.test.earlyAction ["/usr/bin/true"] [] ["declared"] ["other"] [] 300
     invalidSubset = catch do cantor.internal.worker.execute store invalidAction
-    digest = cantor.internal.Digest.ofBytes bytes
+    digest = cantor.api.internal.Digest.ofBytes bytes
     retained = cantor.internal.cas.get store digest
     cantor.internal.worker.rmrf attempt
     [ cantor.test.check "the file callback acknowledges only after CAS visibility"
@@ -250,7 +250,7 @@ cantor.tests.workerEarlyExecution = do
       match result with
         cantor.internal.ActionResult.ActionResult 1 [] _ err -> cantor.test.textOf store err
         _ -> ""
-    fetchRefused = unsupported [cantor.internal.fetch.builtinMarker, "https://example.invalid/a", "ab12"]
+    fetchRefused = unsupported [cantor.api.internal.fetch.builtinMarker, "https://example.invalid/a", "ab12"]
     functionRefused = unsupported [cantor.internal.fn.marker, "runtime", "closure"]
     [ cantor.test.check "a real command publishes through its sandbox helper before final collection"
         (successOk && Text.join "," successEvents == "a=visible")
@@ -313,10 +313,10 @@ cantor.tests.timeoutTransfers : '{IO, Exception} [Result]
 cantor.tests.timeoutTransfers = do
   cantor.test.withStore cases local ->
     (stalled, _) = cantor.test.stalledStore local ()
-    absent = cantor.internal.Digest.ofBytes (Text.toUtf8 "only in the remote store")
+    absent = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "only in the remote store")
     fileOut name = cantor.internal.ResolvedOutput.ResolvedOutput name cantor.ArtifactForm.RegularFile
     resolved argv inputs outputs =
-      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 2 cantor.internal.finalActionProtocolVersion "" (cantor.internal.Digest.ofBytes Bytes.empty)
+      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 2 cantor.internal.finalActionProtocolVersion "" (cantor.api.internal.Digest.ofBytes Bytes.empty)
     now _ = Duration.countMicrosecondsInt (Clock.monotonic())
     -- (exit code, ended in time)
     timed action =

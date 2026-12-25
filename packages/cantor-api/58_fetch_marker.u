@@ -2,5 +2,5 @@ use lib.base
 
 -- The built-in fetch Action: argv = [marker, url, sha256] or [marker, url, sha256, "executable"]. The worker downloads the URL, checks
 -- its SHA-256 and writes the file; the result has the shape of a command's (exit code, stdout, stderr).
-cantor.internal.fetch.builtinMarker : Text
-cantor.internal.fetch.builtinMarker = "cantor:fetch"
+cantor.api.internal.fetch.builtinMarker : Text
+cantor.api.internal.fetch.builtinMarker = "cantor:fetch"

@@ -5,5 +5,5 @@ use cantor Digest
 -- Labels: //package:name
 -- ---------------------------------------------------------------------------------------------
 
-cantor.internal.label.text : cantor.Label -> Text
-cantor.internal.label.text = cases cantor.Label.Label t -> t
+cantor.api.internal.label.text : cantor.Label -> Text
+cantor.api.internal.label.text = cases cantor.Label.Label t -> t

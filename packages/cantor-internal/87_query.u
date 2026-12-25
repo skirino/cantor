@@ -5,7 +5,7 @@ use lib.base
 cantor.internal.query.refText : cantor.ArtifactRef -> Text
 cantor.internal.query.refText = cases
   cantor.ArtifactRef.SourceRef p -> "source " ++ p
-  cantor.ArtifactRef.OutputRef l n -> cantor.internal.label.text l ++ " " ++ n
+  cantor.ArtifactRef.OutputRef l n -> cantor.api.internal.label.text l ++ " " ++ n
   cantor.ArtifactRef.SubpathRef base p kind ->
     suffix = match kind with
       cantor.SubpathKind.FileSubpath -> "file-subpath"
@@ -22,28 +22,28 @@ cantor.internal.query.actionArgv = cases
     cantor.Execution.Function d _ -> ["cantor:fn-declaration", cantor.internal.Digest.toHex d]
 
 cantor.internal.query.sortedLabels : [cantor.TargetSpec] -> [Text]
-cantor.internal.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.internal.label.text (cantor.internal.target.label t)) ts)
+cantor.internal.query.sortedLabels ts = List.sortBy id (List.map (t -> cantor.api.internal.label.text (cantor.internal.target.label t)) ts)
 
 -- Transitive dependencies of a target (not the target itself), in dependency order.
 cantor.internal.query.deps : Map Text cantor.TargetSpec -> cantor.Label ->{Exception} [cantor.TargetSpec]
 cantor.internal.query.deps targets root =
   all = cantor.internal.engine.closure targets [root]
-  List.filter (t -> cantor.internal.label.text (cantor.internal.target.label t) != cantor.internal.label.text root) all
+  List.filter (t -> cantor.api.internal.label.text (cantor.internal.target.label t) != cantor.api.internal.label.text root) all
 
 cantor.internal.query.rdeps : Map Text cantor.TargetSpec -> cantor.Label -> [cantor.TargetSpec]
 cantor.internal.query.rdeps targets root =
   dependsOn t = match catch do cantor.internal.query.deps targets (cantor.internal.target.label t) with
-    Right ds -> List.any (d -> cantor.internal.label.text (cantor.internal.target.label d) == cantor.internal.label.text root) ds
+    Right ds -> List.any (d -> cantor.api.internal.label.text (cantor.internal.target.label d) == cantor.api.internal.label.text root) ds
     Left _ -> false
   List.filter dependsOn (Map.values targets)
 
 cantor.internal.query.show : cantor.TargetSpec -> Text
 cantor.internal.query.show t =
-  deps = List.map cantor.internal.label.text (cantor.internal.target.deps t)
+  deps = List.map cantor.api.internal.label.text (cantor.internal.target.deps t)
   testLine = match cantor.internal.target.test t with
     Some _ -> "yes"
     None -> "no"
-  header = [ cantor.internal.label.text (cantor.internal.target.label t), "  deps: " ++ Text.join ", " deps ]
+  header = [ cantor.api.internal.label.text (cantor.internal.target.label t), "  deps: " ++ Text.join ", " deps ]
   match cantor.internal.target.optionalAction t with
     None -> match cantor.internal.target.aliasBinding t with
       Some (path, original) -> Text.join "\n" (header ++
@@ -87,9 +87,9 @@ cantor.internal.frontend.loadAll config store repo configuration packages =
           (m, errs) = st
           label = cantor.internal.target.label t
           if cantor.internal.label.package label != package then
-            (m, errs :+ ("target " ++ cantor.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label))
-          else if Map.contains (cantor.internal.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.internal.label.text label))
-          else (Map.insert (cantor.internal.label.text label) t m, errs)
+            (m, errs :+ ("target " ++ cantor.api.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label))
+          else if Map.contains (cantor.api.internal.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.api.internal.label.text label))
+          else (Map.insert (cantor.api.internal.label.text label) t m, errs)
         (targets2, errors2) = List.foldLeft addTarget (targets, errors) ts
         (targets2, expansions ++ exps, statuses :+ (package, status), errors2)
   List.foldLeft step (Map.empty, [], [], []) packages

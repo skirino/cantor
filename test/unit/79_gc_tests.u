@@ -25,8 +25,8 @@ cantor.tests.gc = do
     FilePath.writeFileUtf8 (FilePath earlyMarker) ""
     FilePath.writeFileUtf8 (FilePath (root ++ "/inflight/run-test/.heartbeat")) ""
     -- the entries
-    keyNew = cantor.internal.Digest.ofBytes (Text.toUtf8 "key new")
-    keyOld = cantor.internal.Digest.ofBytes (Text.toUtf8 "key old")
+    keyNew = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key new")
+    keyOld = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key old")
     cantor.internal.acache.store store keyNew (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact kept1), ("b", cantor.test.artifact kept2)] empty empty)
     cantor.internal.acache.store store keyOld (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact goneRef)] empty empty)
     -- plan-cache

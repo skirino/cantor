@@ -11,10 +11,10 @@ cantor.internal.engine.testInfoAction = cantor.TestInfo.action
 
 cantor.internal.engine.requireTests : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} ()
 cantor.internal.engine.requireTests targets labels =
-  check l = match Map.get (cantor.internal.label.text l) targets with
-    None -> cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text l)
+  check l = match Map.get (cantor.api.internal.label.text l) targets with
+    None -> cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text l)
     Some t -> match cantor.internal.target.test t with
-      None -> cantor.internal.failUser ("not a test target (no test info): " ++ cantor.internal.label.text l)
+      None -> cantor.internal.failUser ("not a test target (no test info): " ++ cantor.api.internal.label.text l)
       Some _ -> ()
   List.foreach check labels
 
@@ -65,7 +65,7 @@ cantor.internal.engine.runTestsRecording sourceReads config run targets report l
       Some cantor.internal.engine.Status.Ran -> true
       Some cantor.internal.engine.Status.Cached -> true
       _ -> false
-    spec = match Map.get (cantor.internal.label.text l) targets with
+    spec = match Map.get (cantor.api.internal.label.text l) targets with
       Some t -> match cantor.internal.target.test t with
         Some info -> Some (cantor.internal.engine.testInfoAction info)
         None -> None

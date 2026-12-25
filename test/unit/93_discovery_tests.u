@@ -7,7 +7,7 @@ cantor.tests.discovery = do
   simple = "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}]}"
   doc version targets reads = "{\"protocol_version\": " ++ version ++ ", \"targets\": [" ++ Text.join "," targets ++ "], \"read_set\": " ++ reads ++ "}"
   noReads = "{}"
-  keyOf version = cantor.internal.Digest.toHex (cantor.internal.discovery.cacheKey version "p" (cantor.internal.Digest.ofBytes (Text.toUtf8 "tool")) ["./d.sh"] "macos-arm64")
+  keyOf version = cantor.internal.Digest.toHex (cantor.internal.discovery.cacheKey version "p" (cantor.api.internal.Digest.ofBytes (Text.toUtf8 "tool")) ["./d.sh"] "macos-arm64")
   adapt text = catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse text)
   failsWith needle text = match adapt text with
     Left f -> Text.contains needle (cantor.internal.failureText f)
@@ -27,7 +27,7 @@ cantor.tests.discovery = do
     "{\"files\": [\"p/y.txt\"], \"directories\": [\"p\"], \"missing\": [\"p/none\"]}")
   shape = match good with
     Right ([a, b], _, (files, dirs, missing)) ->
-      Text.join "," (List.map (l -> cantor.internal.label.text l) (cantor.internal.target.deps b)) == "//p:a,//q:z"
+      Text.join "," (List.map (l -> cantor.api.internal.label.text l) (cantor.internal.target.deps b)) == "//p:a,//q:z"
         && List.isEmpty (cantor.internal.target.deps a)
         && Text.join "," files == "p/y.txt" && Text.join "," dirs == "p" && Text.join "," missing == "p/none"
         && Text.join "," (cantor.internal.target.defaultOutputs a) == "o"

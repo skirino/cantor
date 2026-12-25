@@ -1,12 +1,12 @@
 use lib.base
 
-cantor.internal.uo.envelopeMagic : Text
-cantor.internal.uo.envelopeMagic = "cantor-unison-object-v1"
+cantor.api.internal.uo.envelopeMagic : Text
+cantor.api.internal.uo.envelopeMagic = "cantor-unison-object-v1"
 
-cantor.internal.uo.envelope : Bytes -> Bytes -> Bytes
-cantor.internal.uo.envelope tag valueBytes =
-  cantor.internal.canon.text cantor.internal.uo.envelopeMagic Bytes.++ cantor.internal.canon.bytes tag Bytes.++ cantor.internal.canon.bytes valueBytes
+cantor.api.internal.uo.envelope : Bytes -> Bytes -> Bytes
+cantor.api.internal.uo.envelope tag valueBytes =
+  cantor.api.internal.canon.text cantor.api.internal.uo.envelopeMagic Bytes.++ cantor.api.internal.canon.bytes tag Bytes.++ cantor.api.internal.canon.bytes valueBytes
 
 -- The envelope digest is computable without publishing, so a pure plan can name its function.
-cantor.internal.uo.digest : Bytes -> a -> cantor.Digest
-cantor.internal.uo.digest tag x = cantor.internal.Digest.ofBytes (cantor.internal.uo.envelope tag (reflection.Value.serialize_v4 (Value.value x)))
+cantor.api.internal.uo.digest : Bytes -> a -> cantor.Digest
+cantor.api.internal.uo.digest tag x = cantor.api.internal.Digest.ofBytes (cantor.api.internal.uo.envelope tag (reflection.Value.serialize_v4 (Value.value x)))

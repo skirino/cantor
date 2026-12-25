@@ -2,9 +2,9 @@ use lib.base
 
 cantor.tests.codec : '{IO, Exception} [Result]
 cantor.tests.codec = do
-  d1 = cantor.internal.Digest.ofBytes (Text.toUtf8 "o1")
-  d2 = cantor.internal.Digest.ofBytes (Text.toUtf8 "so")
-  d3 = cantor.internal.Digest.ofBytes (Text.toUtf8 "se")
+  d1 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "o1")
+  d2 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "so")
+  d3 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "se")
   artifact = cantor.internal.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile
   r = cantor.internal.ActionResult.ActionResult 3 [("p/out dir/a.txt", artifact), ("p/b.txt", artifact)] d2 d3
   back = cantor.internal.codec.decodeActionResult (cantor.internal.codec.encodeActionResult r)
@@ -12,7 +12,7 @@ cantor.tests.codec = do
   truncated = catch do cantor.internal.codec.decodeActionResult (Bytes.take 10 (cantor.internal.codec.encodeActionResult r))
   wrongForm = cantor.internal.ActionResult.ActionResult 0 [("p/tree", cantor.internal.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.Tree)] d2 d3
   mismatched = catch do cantor.internal.codec.decodeActionResult (cantor.internal.codec.encodeActionResult wrongForm)
-  legacy = catch do cantor.internal.codec.decodeActionResult (cantor.internal.canon.text "cantor-action-result-v1")
+  legacy = catch do cantor.internal.codec.decodeActionResult (cantor.api.internal.canon.text "cantor-action-result-v1")
   [ cantor.test.check "canonical action result round trip" same
   , cantor.test.check "truncated and legacy inputs fail" (Either.isLeft truncated && Either.isLeft legacy)
   , cantor.test.check "a result Artifact form inconsistent with its digest is rejected" (Either.isLeft mismatched)
@@ -20,7 +20,7 @@ cantor.tests.codec = do
 
 cantor.tests.codecResolved : '{IO, Exception} [Result]
 cantor.tests.codecResolved = do
-  d1 = cantor.internal.Digest.ofBytes (Text.toUtf8 "i")
+  d1 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "i")
   inputs = [("p/a b", cantor.internal.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile)]
   outputs = [cantor.internal.ResolvedOutput.ResolvedOutput "p/o" cantor.ArtifactForm.RegularFile]
   a = cantor.internal.ResolvedAction.ResolvedAction ["/bin/cp", "p/a b", "p/o"] inputs outputs [("K", "V")] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
@@ -63,7 +63,7 @@ cantor.tests.codecResolved = do
 
 cantor.tests.resultValidation : '{IO, Exception} [Result]
 cantor.tests.resultValidation = do
-  d = cantor.internal.Digest.ofBytes (Text.toUtf8 "result")
+  d = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "result")
   input = ("p/in", cantor.internal.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile)
   output = cantor.internal.ResolvedOutput.ResolvedOutput "p/out" cantor.ArtifactForm.RegularFile
   action = cantor.internal.ResolvedAction.ResolvedAction ["cmd"] [input] [output] [] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [input])

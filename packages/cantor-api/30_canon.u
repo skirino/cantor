@@ -1,13 +1,13 @@
 use lib.base
 use cantor Digest
 
-cantor.internal.canon.nat : Nat -> Bytes
-cantor.internal.canon.nat n = Bytes.encodeNat64be n
+cantor.api.internal.canon.nat : Nat -> Bytes
+cantor.api.internal.canon.nat n = Bytes.encodeNat64be n
 
-cantor.internal.canon.text : Text -> Bytes
-cantor.internal.canon.text t =
+cantor.api.internal.canon.text : Text -> Bytes
+cantor.api.internal.canon.text t =
   b = Text.toUtf8 t
-  cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
+  cantor.api.internal.canon.nat (Bytes.size b) Bytes.++ b
 
-cantor.internal.canon.bytes : Bytes -> Bytes
-cantor.internal.canon.bytes b = cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
+cantor.api.internal.canon.bytes : Bytes -> Bytes
+cantor.api.internal.canon.bytes b = cantor.api.internal.canon.nat (Bytes.size b) Bytes.++ b

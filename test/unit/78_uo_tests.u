@@ -41,16 +41,16 @@ cantor.tests.unisonObjects = do
     packedBytes = cantor.internal.uo.closureBytes tag fixtureValue entries
     sortedEntries = List.sortBy (cases (definition, _, _) -> cantor.internal.Digest.toHex definition) (List.map cantor.internal.uo.closureEntry entries)
     rawClosure packedEntries =
-      cantor.internal.canon.text cantor.internal.uo.closureMagic
-        Bytes.++ cantor.internal.canon.bytes tag
-        Bytes.++ cantor.internal.canon.bytes fixtureValue
+      cantor.api.internal.canon.text cantor.internal.uo.closureMagic
+        Bytes.++ cantor.api.internal.canon.bytes tag
+        Bytes.++ cantor.api.internal.canon.bytes fixtureValue
         Bytes.++ cantor.internal.canon.list cantor.internal.uo.encodeClosureEntry packedEntries
     duplicateEntries = match sortedEntries with
       entry +: rest -> entry +: (entry +: rest)
       [] -> []
     badCodeEntries = match sortedEntries with
       (definition, _, codeBytes) +: rest ->
-        (definition, cantor.internal.Digest.ofBytes (Text.toUtf8 "wrong code"), codeBytes) +: rest
+        (definition, cantor.api.internal.Digest.ofBytes (Text.toUtf8 "wrong code"), codeBytes) +: rest
       [] -> []
     badCodeBytes = rawClosure badCodeEntries
     packedResults =
@@ -70,7 +70,7 @@ cantor.tests.unisonObjects = do
         incompleteBytes = cantor.internal.uo.closureBytes tag fixtureValue (List.drop 1 entries)
         incomplete = catch do (cantor.internal.uo.loadClosure tag incompleteBytes : Nat -> Text)
         closureWrongTag = catch do (cantor.internal.uo.loadClosure (Text.toUtf8 "other") packedBytes : Nat -> Text)
-        wrongMagic = catch do (cantor.internal.uo.loadClosure tag (cantor.internal.uo.envelope tag fixtureValue) : Nat -> Text)
+        wrongMagic = catch do (cantor.internal.uo.loadClosure tag (cantor.api.internal.uo.envelope tag fixtureValue) : Nat -> Text)
         packedBack : Nat -> Text
         packedBack = cantor.internal.uo.load packedStore tag packedKey
         directBack : Nat -> Text
@@ -81,7 +81,7 @@ cantor.tests.unisonObjects = do
         deterministic =
           packedBytes == shuffledBytes
             && cantor.internal.Digest.toHex packedKey == cantor.internal.Digest.toHex shuffledKey
-            && cantor.internal.Digest.toHex packedKey == cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes packedBytes)
+            && cantor.internal.Digest.toHex packedKey == cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes packedBytes)
         [ check "closure packs have canonical bytes and digests despite shuffled entries" deterministic
         , check "a packed object can be fetched by its digest" gotOk
         , check "a packed object loads unknown fixture code and runs" (packedBack 3 == "circle 3" && packedBack 12 == "rect 12 big")
@@ -107,7 +107,7 @@ cantor.tests.unisonObjects = do
     innerDigestResults =
       withStore cases packedStore ->
         -- Re-root the malformed pack at its own outer digest so only the inner digest check can reject it.
-        badCodeKey = cantor.internal.Digest.ofBytes badCodeBytes
+        badCodeKey = cantor.api.internal.Digest.ofBytes badCodeBytes
         cantor.internal.uo.put packedStore badCodeKey badCodeBytes
         innerTampered = catch do (cantor.internal.uo.load packedStore tag badCodeKey : Nat -> Text)
         innerText = match innerTampered with

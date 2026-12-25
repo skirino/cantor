@@ -11,7 +11,7 @@ cantor.internal.uo.closureMagic : Text
 cantor.internal.uo.closureMagic = "cantor-unison-object-v2"
 
 cantor.internal.uo.codeKey : Text -> cantor.Digest
-cantor.internal.uo.codeKey linkText = cantor.internal.Digest.ofBytes (Text.toUtf8 ("code:" ++ linkText))
+cantor.internal.uo.codeKey linkText = cantor.api.internal.Digest.ofBytes (Text.toUtf8 ("code:" ++ linkText))
 
 -- Create-only: the content under a content digest never changes, and a definition's code is determined
 -- by its hash.
@@ -56,8 +56,8 @@ cantor.internal.uo.closure pending acc =
 -- Publishes the envelope of an already serialized value; returns the digest to load it by.
 cantor.internal.uo.putEnvelope : cantor.internal.Store -> Bytes -> Bytes ->{IO, Exception} cantor.Digest
 cantor.internal.uo.putEnvelope store tag valueBytes =
-  bytes = cantor.internal.uo.envelope tag valueBytes
-  key = cantor.internal.Digest.ofBytes bytes
+  bytes = cantor.api.internal.uo.envelope tag valueBytes
+  key = cantor.api.internal.Digest.ofBytes bytes
   cantor.internal.uo.put store key bytes
   key
 
@@ -66,18 +66,18 @@ cantor.internal.uo.putEnvelope store tag valueBytes =
 -- while the outer object digest authenticates the complete pack.
 cantor.internal.uo.closureEntry : (Text, Bytes) -> (cantor.Digest, cantor.Digest, Bytes)
 cantor.internal.uo.closureEntry = cases (linkText, codeBytes) ->
-  (cantor.internal.uo.codeKey linkText, cantor.internal.Digest.ofBytes codeBytes, codeBytes)
+  (cantor.internal.uo.codeKey linkText, cantor.api.internal.Digest.ofBytes codeBytes, codeBytes)
 
 cantor.internal.uo.encodeClosureEntry : (cantor.Digest, cantor.Digest, Bytes) -> Bytes
 cantor.internal.uo.encodeClosureEntry = cases (definition, codeDigest, codeBytes) ->
-  cantor.internal.canon.digest definition Bytes.++ cantor.internal.canon.digest codeDigest Bytes.++ cantor.internal.canon.bytes codeBytes
+  cantor.internal.canon.digest definition Bytes.++ cantor.internal.canon.digest codeDigest Bytes.++ cantor.api.internal.canon.bytes codeBytes
 
 cantor.internal.uo.closureBytes : Bytes -> Bytes -> [(Text, Bytes)] -> Bytes
 cantor.internal.uo.closureBytes tag valueBytes entries =
   packed = List.sortBy (cases (definition, _, _) -> cantor.internal.Digest.toHex definition) (List.map cantor.internal.uo.closureEntry entries)
-  cantor.internal.canon.text cantor.internal.uo.closureMagic
-    Bytes.++ cantor.internal.canon.bytes tag
-    Bytes.++ cantor.internal.canon.bytes valueBytes
+  cantor.api.internal.canon.text cantor.internal.uo.closureMagic
+    Bytes.++ cantor.api.internal.canon.bytes tag
+    Bytes.++ cantor.api.internal.canon.bytes valueBytes
     Bytes.++ cantor.internal.canon.list cantor.internal.uo.encodeClosureEntry packed
 
 -- Whether the commit record of a completed publication is present where a worker can load it.
@@ -94,7 +94,7 @@ cantor.internal.uo.has store key =
 cantor.internal.uo.putClosure : cantor.internal.Store -> Bytes -> Bytes -> [(Text, Bytes)] ->{IO, Exception} cantor.Digest
 cantor.internal.uo.putClosure store tag valueBytes entries =
   bytes = cantor.internal.uo.closureBytes tag valueBytes entries
-  key = cantor.internal.Digest.ofBytes bytes
+  key = cantor.api.internal.Digest.ofBytes bytes
   if cantor.internal.uo.has store key then key
   else
     cantor.internal.uo.put store key bytes
@@ -116,8 +116,8 @@ cantor.internal.uo.publish : cantor.internal.Store -> Bytes -> a ->{IO, Exceptio
 cantor.internal.uo.publish store tag x =
   v = Value.value x
   valueBytes = reflection.Value.serialize_v4 v
-  bytes = cantor.internal.uo.envelope tag valueBytes
-  key = cantor.internal.Digest.ofBytes bytes
+  bytes = cantor.api.internal.uo.envelope tag valueBytes
+  key = cantor.api.internal.Digest.ofBytes bytes
   if cantor.internal.uo.has store key then key
   else
     pairs = cantor.internal.uo.closure (reflection.Value.dependencies v) []
@@ -153,7 +153,7 @@ cantor.internal.uo.validateClosureEntries previous entries = match entries with
       Some p -> p < hex
     if not unmarked then cantor.fail "unison-objects: a closure entry has an invalid digest"
     else if not ordered then cantor.fail "unison-objects: closure entries are duplicated or not sorted"
-    else if cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes codeBytes) != cantor.internal.Digest.toHex codeDigest then
+    else if cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes codeBytes) != cantor.internal.Digest.toHex codeDigest then
       cantor.fail "unison-objects: a closure code entry does not match its digest"
     else cantor.internal.uo.validateClosureEntries (Some hex) rest
 
@@ -216,7 +216,7 @@ cantor.internal.uo.loadWithCaching : Boolean -> cantor.internal.Store -> Bytes -
 cantor.internal.uo.loadWithCaching caching store tag key = match cantor.internal.uo.getWithCaching caching store key with
   None -> cantor.fail ("unison-objects: no object " ++ cantor.internal.Digest.toHex key)
   Some bytes ->
-    if cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes bytes) != cantor.internal.Digest.toHex key then
+    if cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes bytes) != cantor.internal.Digest.toHex key then
       cantor.fail ("unison-objects: the content does not match its digest " ++ cantor.internal.Digest.toHex key)
     else
       (magic, r0) = cantor.internal.codec.readText bytes
@@ -224,7 +224,7 @@ cantor.internal.uo.loadWithCaching caching store tag key = match cantor.internal
       else
         (gotTag, r1) = cantor.internal.codec.readBytes r0
         (valueBytes, _) = cantor.internal.codec.readBytes r1
-        if magic != cantor.internal.uo.envelopeMagic then cantor.fail "unison-objects: not an object of cantor"
+        if magic != cantor.api.internal.uo.envelopeMagic then cantor.fail "unison-objects: not an object of cantor"
         else if not (gotTag == tag) then cantor.fail "unison-objects: the object is of another type than expected"
         else
           v = reflection.Value.deserialize valueBytes

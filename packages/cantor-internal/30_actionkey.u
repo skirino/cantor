@@ -6,28 +6,28 @@ use cantor Digest
 -- domain separator from file and tree manifests.
 
 cantor.internal.canon.bool : Boolean -> Bytes
-cantor.internal.canon.bool b = cantor.internal.canon.nat (if b then 1 else 0)
+cantor.internal.canon.bool b = cantor.api.internal.canon.nat (if b then 1 else 0)
 
 cantor.internal.canon.list : (a -> Bytes) -> [a] -> Bytes
 cantor.internal.canon.list f xs =
-  List.foldLeft (acc x -> acc Bytes.++ f x) (cantor.internal.canon.nat (List.size xs)) xs
+  List.foldLeft (acc x -> acc Bytes.++ f x) (cantor.api.internal.canon.nat (List.size xs)) xs
 
 cantor.internal.canon.digest : cantor.Digest -> Bytes
-cantor.internal.canon.digest = cases Digest.Digest b -> cantor.internal.canon.nat (Bytes.size b) Bytes.++ b
+cantor.internal.canon.digest = cases Digest.Digest b -> cantor.api.internal.canon.nat (Bytes.size b) Bytes.++ b
 
 cantor.internal.canon.form : cantor.ArtifactForm -> Bytes
 cantor.internal.canon.form = cases
-  cantor.ArtifactForm.RegularFile -> cantor.internal.canon.nat 0
-  cantor.ArtifactForm.Tree -> cantor.internal.canon.nat 1
+  cantor.ArtifactForm.RegularFile -> cantor.api.internal.canon.nat 0
+  cantor.ArtifactForm.Tree -> cantor.api.internal.canon.nat 1
 
 cantor.internal.canon.resolvedInput : (Text, cantor.internal.ResolvedArtifact) -> Bytes
 cantor.internal.canon.resolvedInput = cases (path, artifact) -> match artifact with
   cantor.internal.ResolvedArtifact.ResolvedArtifact digest form ->
-    cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form Bytes.++ cantor.internal.canon.digest digest
+    cantor.api.internal.canon.text path Bytes.++ cantor.internal.canon.form form Bytes.++ cantor.internal.canon.digest digest
 
 cantor.internal.ActionKey.inputRootMaterial : [(Text, cantor.internal.ResolvedArtifact)] -> Bytes
 cantor.internal.ActionKey.inputRootMaterial inputs =
-  cantor.internal.canon.text "cantor-action-input-root-v1"
+  cantor.api.internal.canon.text "cantor-action-input-root-v1"
     Bytes.++ cantor.internal.canon.list cantor.internal.canon.resolvedInput (List.sortBy at1 inputs)
 
 cantor.internal.ActionKey.inputRoot : [(Text, cantor.internal.ResolvedArtifact)] -> cantor.Digest
@@ -39,17 +39,17 @@ cantor.internal.ActionKey.material action =
     sortedInputs = List.sortBy at1 inputs
     sortedOutputs = List.sortBy cantor.internal.ResolvedOutput.path outputs
     sortedEnv = List.sortBy at1 env
-    early = if includeEarly then cantor.internal.canon.list cantor.internal.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
-    encodeOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form -> cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form
-    cantor.internal.canon.nat version
-      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+    early = if includeEarly then cantor.internal.canon.list cantor.api.internal.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
+    encodeOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form -> cantor.api.internal.canon.text path Bytes.++ cantor.internal.canon.form form
+    cantor.api.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
       Bytes.++ cantor.internal.canon.digest inputRoot
       Bytes.++ cantor.internal.canon.list cantor.internal.canon.resolvedInput sortedInputs
       Bytes.++ cantor.internal.canon.list encodeOutput sortedOutputs
       Bytes.++ early
-      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) sortedEnv
-      Bytes.++ cantor.internal.canon.text platform
-      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) sortedEnv
+      Bytes.++ cantor.api.internal.canon.text platform
+      Bytes.++ cantor.api.internal.canon.text declaringPackage
       Bytes.++ cantor.internal.canon.bool network
   match action with
     cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version declaringPackage inputRoot ->

@@ -102,7 +102,7 @@ cantor.tests.expansion = do
     fn : Text -> [cantor.TargetSpec]
     fn text = List.map extra (Text.split ?, text) ++ [generated]
     expansion = cantor.Expansion.Expansion anchorLabel "greeting.txt" fn
-    targets = Map.fromList [(cantor.internal.label.text anchorLabel, anchor)]
+    targets = Map.fromList [(cantor.api.internal.label.text anchorLabel, anchor)]
     progress = noProgress
     (merged, reported) = cantor.internal.engine.expand config runner targets [expansion] progress
     generatedReport = cantor.internal.engine.build config runner merged false progress [generatedLabel]
@@ -126,7 +126,7 @@ cantor.tests.expansion = do
       Right _ -> false
     [ check "an expansion adds the targets computed from the anchor's output"
         (Map.contains "//hello:x" merged && Map.contains "//hello:y" merged && Map.size merged == 4)
-    , check "the anchors were reported by the first phase" (listEq reported [cantor.internal.label.text anchorLabel])
+    , check "the anchors were reported by the first phase" (listEq reported [cantor.api.internal.label.text anchorLabel])
     , check "an added target that already exists is an error" (Either.isLeft dup)
     , check "an undeclared output is an error" (Either.isLeft missingOutput)
     , check "a dynamically expanded function Action is published and executed" generatedRan
@@ -143,7 +143,7 @@ cantor.tests.expansionEarly = do
     anchorSpec = cantor.ActionSpec.earlyCommand ["anchor"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     anchor = cantor.TargetSpec.ofAction anchorLabel [] anchorSpec [] None
     generated = cantor.TargetSpec.ofAction generatedLabel [] (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
-    targets = Map.fromList [(cantor.internal.label.text anchorLabel, anchor)]
+    targets = Map.fromList [(cantor.api.internal.label.text anchorLabel, anchor)]
     expansion = cantor.Expansion.Expansion anchorLabel "a" (_text -> [generated])
     release = Promise.new()
     published = Promise.new()
@@ -164,7 +164,7 @@ cantor.tests.expansionEarly = do
       Left failure -> Exception.raise failure
       Right (m, _reported) -> m
     [ check "dynamic expansion waits for final producer success despite an early expansion Artifact"
-        (waitedForFinal && Map.contains (cantor.internal.label.text generatedLabel) merged)
+        (waitedForFinal && Map.contains (cantor.api.internal.label.text generatedLabel) merged)
     ]
 
 -- A ucm whose lib.install succeeds unless the release is unknown, and whose namespace dump holds one library.
@@ -288,7 +288,7 @@ cantor.tests.queryFinalization = do
   cantor.test.withStore cases store ->
     repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = []\n"
-    reads = [cantor.internal.build.Read.ReadFile "p/BUILD.u" (Some (cantor.internal.Digest.ofBytes (Text.toUtf8 "targets _ = []\n")))]
+    reads = [cantor.internal.build.Read.ReadFile "p/BUILD.u" (Some (cantor.api.internal.Digest.ofBytes (Text.toUtf8 "targets _ = []\n")))]
     unchanged = cantor.internal.cli.finishQuery repo reads 0
     cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = [] -- edited\n"
     [ cantor.test.check "a query over unchanged files keeps its status" (unchanged == 0)

@@ -4,7 +4,8 @@
 usage: packages.py files        the sources of the packages that are built into the engine, in load order
        packages.py transcript   a UCM transcript that compiles each package with only its dependencies
 
-Both fail when a package.toml names a dependency that the table below does not allow.
+Both fail when a package.toml names a dependency that the table below does not allow, or a package defines
+a name in the private namespace of another.
 """
 
 import pathlib
@@ -15,6 +16,17 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PACKAGES = ROOT / "packages"
 
+# The namespaces that the environment of a BUILD.u removes (cantor.internal.frontend.ensureEnvironment), and
+# the packages that may define names in each.
+PRIVATE = {
+    "cantor.internal.": {"cantor-internal"},
+    "cantor.api.internal.": {"cantor-api"},
+    "cantor.python.internal.": {"cantor-python-types", "cantor-python-rules"},
+}
+DEFINITION = re.compile(
+    r"^(?:(?:unique|structural)(?:\[[^\]]*\])?\s+)?(?:type|ability)\s+(cantor\.[\w.']*[\w'])"
+    r"|^(cantor\.[\w.']*[\w'])\s*(?::|(?:\s+[A-Za-z_]\w*)*\s*=(?!=))"
+)
 # The cantor packages each package may depend on. Changing package.toml alone cannot widen it.
 ALLOWED = {
     "cantor-types": set(),
@@ -43,6 +55,14 @@ def load():
         for dep in deps:
             if dep not in LIBRARIES and dep not in ALLOWED[name]:
                 fail(f"{name} must not depend on {dep}")
+    for name in found:
+        for source in sources(name):
+            for line in source.read_text().splitlines():
+                match = DEFINITION.match(line)
+                defined = match and (match.group(1) or match.group(2))
+                for prefix, owners in PRIVATE.items():
+                    if defined and defined.startswith(prefix) and name not in owners:
+                        fail(f"{name} must not define {defined}: {prefix} belongs to {', '.join(sorted(owners))}")
     order = []
 
     def visit(name, path):

@@ -37,10 +37,10 @@ cantor.internal.frontend.encodePackageWith tag package =
   v = Value.value package
   pairs = cantor.internal.frontend.closure (reflection.Value.dependencies v) []
   encoded = List.map (cases (l, c) -> (l, reflection.Code.serialize 4 c)) pairs
-  cantor.internal.canon.text cantor.internal.frontend.bundleMagic
-    Bytes.++ cantor.internal.canon.bytes tag
-    Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 v)
-    Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value encoded))
+  cantor.api.internal.canon.text cantor.internal.frontend.bundleMagic
+    Bytes.++ cantor.api.internal.canon.bytes tag
+    Bytes.++ cantor.api.internal.canon.bytes (reflection.Value.serialize_v4 v)
+    Bytes.++ cantor.api.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value encoded))
 
 cantor.internal.frontend.encodeWith : Bytes -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]) ->{IO, Exception} Bytes
 cantor.internal.frontend.encodeWith tag targets =
@@ -387,7 +387,7 @@ cantor.internal.frontend.newBranch config workRoot branch =
 -- The branch holding one pinned library as installed (this is the only step that uses the network).
 cantor.internal.frontend.ensureStore : cantor.internal.frontend.Config -> Text -> Text -> Text ->{IO, Exception} Text
 cantor.internal.frontend.ensureStore config workRoot release pinned =
-  digest = cantor.internal.Digest.ofBytes (cantor.internal.canon.text release Bytes.++ cantor.internal.canon.text pinned)
+  digest = cantor.api.internal.Digest.ofBytes (cantor.api.internal.canon.text release Bytes.++ cantor.api.internal.canon.text pinned)
   branch = "store-" ++ Text.take 32 (cantor.internal.Digest.toHex digest)
   marker = cantor.internal.frontend.Config.codebase config ++ "/cantor-env/" ++ branch
   if FilePath.exists (FilePath marker) then branch
@@ -457,6 +457,9 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
         cantor.internal.frontend.loadLocals config workRoot branch
         -- what BUILD.u must not name (public names: api/cantor.txt); definitions that use it keep working
         must ["delete.namespace.force cantor.internal"]
+        must ["delete.namespace.force cantor.api.internal"]
+        -- there only when a library of the repository brought it
+        _ = run ["delete.namespace.force cantor.python.internal"]
         -- the unit tests, in a development codebase only
         _ = run ["delete.namespace.force cantor.test"]
         _ = run ["delete.namespace.force cantor.tests"]
@@ -587,7 +590,7 @@ cantor.internal.frontend.assemble segs = match segs with
 cantor.internal.frontend.sourceOf : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} (Bytes, Text, Text)
 cantor.internal.frontend.sourceOf config repo package =
   segs = cantor.internal.frontend.segments repo package
-  present = List.map (cases (path, text) -> cantor.internal.build.Read.ReadFile path (Some (cantor.internal.Digest.ofBytes (Text.toUtf8 text)))) segs
+  present = List.map (cases (path, text) -> cantor.internal.build.Read.ReadFile path (Some (cantor.api.internal.Digest.ofBytes (Text.toUtf8 text)))) segs
   wanted = [cantor.internal.package.path package "BUILD.u", cantor.internal.frontend.exportsPath package]
   absent = List.filter (path -> not (List.contains path (List.map at1 segs))) wanted
   cantor.internal.frontend.observe config (present ++ List.map (path -> cantor.internal.build.Read.ReadFile path None) absent)
@@ -685,19 +688,19 @@ cantor.internal.frontend.fingerprint : cantor.internal.frontend.Config ->{IO, Ex
 cantor.internal.frontend.fingerprint config =
   dir = cantor.internal.frontend.Config.libDir config
   names = List.sortBy id (cantor.internal.frontend.librarySources dir "")
-  addFile acc n = acc Bytes.++ cantor.internal.canon.text n Bytes.++ cantor.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
-  withSources = List.foldLeft addFile (cantor.internal.canon.text cantor.internal.version) names
-  addPin acc kv = acc Bytes.++ cantor.internal.canon.text (at1 kv) Bytes.++ cantor.internal.canon.text (at2 kv)
+  addFile acc n = acc Bytes.++ cantor.api.internal.canon.text n Bytes.++ cantor.api.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
+  withSources = List.foldLeft addFile (cantor.api.internal.canon.text cantor.internal.version) names
+  addPin acc kv = acc Bytes.++ cantor.api.internal.canon.text (at1 kv) Bytes.++ cantor.api.internal.canon.text (at2 kv)
   pinned = List.foldLeft addPin withSources (List.sortBy at1 (cantor.internal.frontend.Config.libs config))
-  addSource acc source = acc Bytes.++ cantor.internal.canon.text (at1 source) Bytes.++ cantor.internal.canon.text (at2 source)
-  addLocal acc lib = List.foldLeft addSource (acc Bytes.++ cantor.internal.canon.text ("path:" ++ at1 lib)) (at2 lib)
+  addSource acc source = acc Bytes.++ cantor.api.internal.canon.text (at1 source) Bytes.++ cantor.api.internal.canon.text (at2 source)
+  addLocal acc lib = List.foldLeft addSource (acc Bytes.++ cantor.api.internal.canon.text ("path:" ++ at1 lib)) (at2 lib)
   material = List.foldLeft addLocal pinned (cantor.internal.frontend.Config.locals config)
-  cantor.internal.Digest.ofBytes material
+  cantor.api.internal.Digest.ofBytes material
 
 cantor.internal.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
 cantor.internal.frontend.cacheKey fingerprint buildSource =
-  material = cantor.internal.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.internal.canon.digest fingerprint Bytes.++ cantor.internal.canon.bytes buildSource
-  cantor.internal.Digest.ofBytes material
+  material = cantor.api.internal.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.internal.canon.digest fingerprint Bytes.++ cantor.api.internal.canon.bytes buildSource
+  cantor.api.internal.Digest.ofBytes material
 
 structural type cantor.internal.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
 
@@ -727,14 +730,14 @@ cantor.internal.frontend.instantiationMagic = "cantor-instantiation-v4-vocabular
 
 cantor.internal.frontend.configurationBytes : cantor.Configuration -> Bytes
 cantor.internal.frontend.configurationBytes = cases cantor.Configuration.Configuration platform env _ ->
-  cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
+  cantor.api.internal.canon.text platform Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) env
 
 cantor.internal.frontend.instantiate :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Digest -> cantor.Configuration -> (cantor.Configuration ->{cantor.Build} [cantor.TargetSpec])
   ->{IO, Exception} [cantor.TargetSpec]
 cantor.internal.frontend.instantiate config store repo bundleKey configuration f =
-  keyBytes = cantor.internal.canon.text "cantor-instantiation-key" Bytes.++ cantor.internal.canon.digest bundleKey Bytes.++ cantor.internal.canon.bytes (cantor.internal.frontend.configurationBytes configuration)
-  key = cantor.internal.Digest.ofBytes keyBytes
+  keyBytes = cantor.api.internal.canon.text "cantor-instantiation-key" Bytes.++ cantor.internal.canon.digest bundleKey Bytes.++ cantor.api.internal.canon.bytes (cantor.internal.frontend.configurationBytes configuration)
+  key = cantor.api.internal.Digest.ofBytes keyBytes
   providerOf = cantor.internal.frontend.providerOf config store repo configuration
   path = cantor.internal.Store.root store ++ "/plan-cache/instantiation/" ++ cantor.internal.Digest.toHex key
   tryCached = do
@@ -758,9 +761,9 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
     _ ->
       (ts, reads) = cantor.internal.build.eval repo providerOf f configuration
       cantor.internal.frontend.observe config reads
-      readsPart = cantor.internal.canon.bytes (cantor.internal.build.encodeReads reads)
-      valuePart = cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
-      entry = cantor.internal.canon.text cantor.internal.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
+      readsPart = cantor.api.internal.canon.bytes (cantor.internal.build.encodeReads reads)
+      valuePart = cantor.api.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value ts))
+      entry = cantor.api.internal.canon.text cantor.internal.frontend.instantiationMagic Bytes.++ readsPart Bytes.++ valuePart
       cantor.internal.fs.writeAtomic path entry
       ts
 
@@ -876,9 +879,9 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
         addTarget acc t =
           label = cantor.internal.target.label t
           if cantor.internal.label.package label != package then
-            cantor.fail ("target " ++ cantor.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label)
-          else if Map.contains (cantor.internal.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.internal.label.text label)
-          else Map.insert (cantor.internal.label.text label) t acc
+            cantor.fail ("target " ++ cantor.api.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label)
+          else if Map.contains (cantor.api.internal.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.api.internal.label.text label)
+          else Map.insert (cantor.api.internal.label.text label) t acc
         all = ts ++ dts
         added = List.foldLeft addTarget targets all
         depPackages = List.map cantor.internal.label.package (List.flatMap cantor.internal.target.deps all)

@@ -23,7 +23,7 @@ cantor.internal.net.readFrame s = match cantor.internal.net.readExactly s 8 with
     Some (n, _) -> cantor.internal.net.readExactly s n
 
 cantor.internal.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
-cantor.internal.net.writeFrame s payload = Socket.send s (cantor.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
+cantor.internal.net.writeFrame s payload = Socket.send s (cantor.api.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
 
 -- ---------------------------------------------------------------------------------------------
 -- WebSocket client (RFC 6455), just enough to talk to a broker that runs as a Worker: a binary message in
@@ -77,7 +77,7 @@ cantor.internal.ws.counter = do Int.truncate0 (IO.deprecated.systemTimeMicroseco
 -- Masking keys need to be unpredictable to intermediaries, not secret: the clock through a hash does.
 cantor.internal.ws.randomBytes : Nat -> Nat ->{IO} Bytes
 cantor.internal.ws.randomBytes salt n =
-  seed = cantor.internal.canon.nat (cantor.internal.ws.counter()) Bytes.++ cantor.internal.canon.nat salt
+  seed = cantor.api.internal.canon.nat (cantor.internal.ws.counter()) Bytes.++ cantor.api.internal.canon.nat salt
   Bytes.take n (crypto.hashBytes HashAlgorithm.Sha2_256 seed)
 
 cantor.internal.ws.readHead : cantor.internal.net.Conn ->{IO} Optional Bytes

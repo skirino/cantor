@@ -52,4 +52,4 @@ cantor.internal.Digest.symlink : cantor.Digest -> cantor.Digest
 cantor.internal.Digest.symlink = cantor.internal.Digest.withMarker 3
 
 cantor.internal.Digest.ofFile : FilePath ->{IO, Exception} cantor.Digest
-cantor.internal.Digest.ofFile path = cantor.internal.Digest.ofBytes (FilePath.readFile path)
+cantor.internal.Digest.ofFile path = cantor.api.internal.Digest.ofBytes (FilePath.readFile path)

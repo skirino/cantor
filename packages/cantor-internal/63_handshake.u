@@ -22,17 +22,17 @@ cantor.internal.resident.messageLimit = 65536
 cantor.internal.resident.encodeClientHello : cantor.internal.resident.ClientHello -> Bytes
 cantor.internal.resident.encodeClientHello = cases
   cantor.internal.resident.ClientHello.ClientHello key instance low high nonce ->
-    cantor.internal.canon.text "cantor-engine/client-hello/v1" Bytes.++ cantor.internal.canon.bytes key
-      Bytes.++ cantor.internal.canon.bytes instance Bytes.++ cantor.internal.canon.nat low
-      Bytes.++ cantor.internal.canon.nat high Bytes.++ cantor.internal.canon.bytes nonce
+    cantor.api.internal.canon.text "cantor-engine/client-hello/v1" Bytes.++ cantor.api.internal.canon.bytes key
+      Bytes.++ cantor.api.internal.canon.bytes instance Bytes.++ cantor.api.internal.canon.nat low
+      Bytes.++ cantor.api.internal.canon.nat high Bytes.++ cantor.api.internal.canon.bytes nonce
 
 cantor.internal.resident.encodeServerHello : cantor.internal.resident.ServerHello -> Bytes
 cantor.internal.resident.encodeServerHello = cases
   cantor.internal.resident.ServerHello.ServerHello protocol key compatibility instance nonce principal capabilities ->
-    cantor.internal.canon.text "cantor-engine/server-hello/v1" Bytes.++ cantor.internal.canon.nat protocol
-      Bytes.++ cantor.internal.canon.bytes key Bytes.++ cantor.internal.canon.text compatibility
-      Bytes.++ cantor.internal.canon.bytes instance Bytes.++ cantor.internal.canon.bytes nonce
-      Bytes.++ cantor.internal.canon.text principal Bytes.++ cantor.internal.canon.list cantor.internal.canon.text capabilities
+    cantor.api.internal.canon.text "cantor-engine/server-hello/v1" Bytes.++ cantor.api.internal.canon.nat protocol
+      Bytes.++ cantor.api.internal.canon.bytes key Bytes.++ cantor.api.internal.canon.text compatibility
+      Bytes.++ cantor.api.internal.canon.bytes instance Bytes.++ cantor.api.internal.canon.bytes nonce
+      Bytes.++ cantor.api.internal.canon.text principal Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text capabilities
 
 cantor.internal.resident.header : Text -> Bytes ->{Exception} Bytes
 cantor.internal.resident.header tag bytes =
@@ -67,18 +67,18 @@ cantor.internal.resident.decodeServerHello bytes =
 
 -- framed(ClientHello) || framed(ServerHelloBody), of the bytes as they were sent
 cantor.internal.resident.transcript : Bytes -> Bytes -> Bytes
-cantor.internal.resident.transcript hello body = cantor.internal.canon.bytes hello Bytes.++ cantor.internal.canon.bytes body
+cantor.internal.resident.transcript hello body = cantor.api.internal.canon.bytes hello Bytes.++ cantor.api.internal.canon.bytes body
 
 cantor.internal.resident.serverAuthenticator : Bytes -> Bytes -> Bytes -> Bytes
 cantor.internal.resident.serverAuthenticator credential hello body =
   crypto.hmacBytes HashAlgorithm.Sha2_256 credential
-    (cantor.internal.canon.text "cantor-engine/server-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body)
+    (cantor.api.internal.canon.text "cantor-engine/server-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body)
 
 cantor.internal.resident.clientAuthenticator : Bytes -> Bytes -> Bytes -> Bytes -> Bytes
 cantor.internal.resident.clientAuthenticator credential hello body server =
   crypto.hmacBytes HashAlgorithm.Sha2_256 credential
-    (cantor.internal.canon.text "cantor-engine/client-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body
-      Bytes.++ cantor.internal.canon.bytes server)
+    (cantor.api.internal.canon.text "cantor-engine/client-authenticator/v1" Bytes.++ cantor.internal.resident.transcript hello body
+      Bytes.++ cantor.api.internal.canon.bytes server)
 
 -- compares digests of both, so that the time taken says nothing about where they differ
 cantor.internal.resident.sameSecret : Bytes -> Bytes -> Boolean

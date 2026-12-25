@@ -49,7 +49,7 @@ cantor.internal.cli.defaultStoreRoot repo =
   script = "cd \"$1\" || exit 1; unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; if prefix=$(git rev-parse --show-prefix 2>/dev/null) && main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') && [ -n \"$main\" ]; then printf 'git\\n%s\\n%s' \"$main\" \"$prefix\"; else printf 'dir\\n%s' \"$(pwd -P)\"; fi"
   (code, identity, err) = cantor.internal.proc.runInherit "/bin/sh" ["-c", script, "sh", repo]
   if code != 0 then cantor.fail ("cannot identify the repository " ++ repo ++ ": " ++ err)
-  else cache ++ "/cantor/store/" ++ cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes (Text.toUtf8 ("cantor-store-v1\n" ++ identity)))
+  else cache ++ "/cantor/store/" ++ cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes (Text.toUtf8 ("cantor-store-v1\n" ++ identity)))
 
 cantor.internal.cli.required : Text ->{IO, Exception} Text
 cantor.internal.cli.required name = match cantor.internal.cli.env name with
@@ -58,12 +58,12 @@ cantor.internal.cli.required name = match cantor.internal.cli.env name with
 
 cantor.internal.cli.statusLine : cantor.Label -> engine.Status -> Text
 cantor.internal.cli.statusLine l = cases
-  engine.Status.Ran -> "[ran]     " ++ cantor.internal.label.text l
-  engine.Status.Cached -> "[cached]  " ++ cantor.internal.label.text l
-  engine.Status.Aliased -> "[alias]   " ++ cantor.internal.label.text l
-  engine.Status.Failed _ -> "[failed]  " ++ cantor.internal.label.text l
-  engine.Status.Skipped -> "[skipped] " ++ cantor.internal.label.text l
-  engine.Status.NotStarted -> "[not started] " ++ cantor.internal.label.text l
+  engine.Status.Ran -> "[ran]     " ++ cantor.api.internal.label.text l
+  engine.Status.Cached -> "[cached]  " ++ cantor.api.internal.label.text l
+  engine.Status.Aliased -> "[alias]   " ++ cantor.api.internal.label.text l
+  engine.Status.Failed _ -> "[failed]  " ++ cantor.api.internal.label.text l
+  engine.Status.Skipped -> "[skipped] " ++ cantor.api.internal.label.text l
+  engine.Status.NotStarted -> "[not started] " ++ cantor.api.internal.label.text l
 
 cantor.internal.cli.frontendLine : (Text, cantor.internal.frontend.Status) -> Text
 cantor.internal.cli.frontendLine = cases (package, s) -> match s with
@@ -146,7 +146,7 @@ cantor.internal.cli.readSettings root =
   read name =
     if FilePath.exists (FilePath (root ++ "/" ++ name)) then
       text = FilePath.readFileUtf8 (FilePath (root ++ "/" ++ name))
-      (Some text, cantor.internal.build.Read.ReadFile name (Some (cantor.internal.Digest.ofBytes (Text.toUtf8 text))))
+      (Some text, cantor.internal.build.Read.ReadFile name (Some (cantor.api.internal.Digest.ofBytes (Text.toUtf8 text))))
     else (None, cantor.internal.build.Read.ReadFile name None)
   (repoText, repoRead) = read "cantor.toml"
   (userText, userRead) = read "cantor.user.toml"
@@ -218,7 +218,7 @@ cantor.internal.cli.context opts =
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
 cantor.internal.cli.matching targets patternPackages =
   matchOne = cases (_, packages) ->
-    List.sortBy cantor.internal.label.text (List.filter (l -> List.contains (cantor.internal.label.package l) packages) (List.map cantor.internal.target.label (Map.values targets)))
+    List.sortBy cantor.api.internal.label.text (List.filter (l -> List.contains (cantor.internal.label.package l) packages) (List.map cantor.internal.target.label (Map.values targets)))
   List.flatMap matchOne patternPackages
 
 cantor.internal.cli.requireMatches : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] ->{Exception} ()
@@ -254,13 +254,13 @@ cantor.internal.cli.prepare args =
         (List.map cantor.internal.label.package explicit ++ List.flatMap at2 patternPackages)
     List.foreach (s -> printLine (cantor.internal.cli.frontendLine s)) frontendStatuses
     List.foreach (label ->
-      if Map.contains (cantor.internal.label.text label) targets then ()
+      if Map.contains (cantor.api.internal.label.text label) targets then ()
       else
         hint =
           if List.any (e -> cantor.internal.label.package (cantor.Expansion.anchor e) == cantor.internal.label.package label) expansions then
             " (a target that an expansion adds can only be selected through a pattern, such as //" ++ cantor.internal.label.package label ++ ":all)"
           else ""
-        cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label ++ hint)) explicit
+        cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text label ++ hint)) explicit
     -- a pattern over a package with expansion points is judged after they are evaluated
     expanding = List.map (e -> cantor.internal.label.package (cantor.Expansion.anchor e)) expansions
     cantor.internal.cli.requireMatches targets (List.filter (cases (_, packages) -> not (List.any (p -> List.contains p expanding) packages)) patternPackages)
@@ -446,9 +446,9 @@ cantor.internal.cli.buildSelected session keep run =
     else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
   cantor.internal.cli.requireMatches targets patterns
   matched = List.filter (keep targets) (cantor.internal.cli.matching targets patterns)
-  given = List.filter (l -> not (List.contains (cantor.internal.label.text l) (List.map cantor.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
+  given = List.filter (l -> not (List.contains (cantor.api.internal.label.text l) (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
   labels = List.distinct (given ++ matched)
-  quiet l s = if List.contains (cantor.internal.label.text l) reported then () else progress l s
+  quiet l s = if List.contains (cantor.api.internal.label.text l) reported then () else progress l s
   report = engine.buildRecording sourceReads config run targets keepGoing quiet labels
   (report, targets, labels, matched)
 
@@ -485,9 +485,9 @@ cantor.internal.cli.outputLine path form dest =
 -- --digest-only: no output is fetched or written, and nothing in cantor-out is touched.
 cantor.internal.cli.reportDigests : Map Text cantor.TargetSpec -> engine.Report -> [cantor.Label] ->{IO, Exception} ()
 cantor.internal.cli.reportDigests targets report built =
-  List.foreach (l -> match Map.get (cantor.internal.label.text l) targets with
+  List.foreach (l -> match Map.get (cantor.api.internal.label.text l) targets with
     Some t ->
-      printLine ("built " ++ cantor.internal.label.text l ++ " (digest only; outputs not materialized)")
+      printLine ("built " ++ cantor.api.internal.label.text l ++ " (digest only; outputs not materialized)")
       List.foreach (cases (path, artifact) ->
         printLine ("  " ++ cantor.internal.cli.formName (cantor.internal.ResolvedArtifact.form artifact) ++ " " ++ path ++ " sha256:"
           ++ cantor.internal.Digest.toHex (cantor.internal.ResolvedArtifact.digest artifact))) (engine.defaultArtifacts t report)
@@ -495,7 +495,7 @@ cantor.internal.cli.reportDigests targets report built =
   if List.isEmpty built then ()
   else
     printLine ("Outputs were not written: files already in cantor-out may be stale, and there is nothing to run from this result. Run cantor build "
-      ++ Text.join " " (List.map cantor.internal.label.text built) ++ " to retrieve the default outputs.")
+      ++ Text.join " " (List.map cantor.api.internal.label.text built) ++ " to retrieve the default outputs.")
 
 cantor.internal.cli.runBuild : cantor.internal.cli.Session ->{IO, Exception} Nat
 cantor.internal.cli.runBuild session =
@@ -509,7 +509,7 @@ cantor.internal.cli.runBuild session =
     Some engine.Status.Cached -> true
     Some engine.Status.Aliased -> true
     _ -> false
-  logOf l = match Map.get (cantor.internal.label.text l) results with
+  logOf l = match Map.get (cantor.api.internal.label.text l) results with
     Some r -> engine.resultLog store r
     None -> ""
   built = List.filter isBuilt selected
@@ -517,7 +517,7 @@ cantor.internal.cli.runBuild session =
     cantor.internal.cli.reportDigests targets report built
   else
     -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
-    retrieve l = match Map.get (cantor.internal.label.text l) targets with
+    retrieve l = match Map.get (cantor.api.internal.label.text l) targets with
       Some t ->
         outputs = engine.materialize config t report
         match engine.statusOf statuses l with
@@ -527,11 +527,11 @@ cantor.internal.cli.runBuild session =
       None -> None
     List.foreach (cases
       Some (l, outputs) ->
-        printLine ("built " ++ cantor.internal.label.text l)
+        printLine ("built " ++ cantor.api.internal.label.text l)
         List.foreach (cases (path, form, dest) -> printLine (cantor.internal.cli.outputLine path form dest)) outputs
       None -> ()) (cantor.internal.par.map retrieve built)
   if cantor.internal.cli.Session.showOutput session then
-    showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.internal.label.text l ++ " ---\n" ++ logOf l)
+    showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ logOf l)
     List.foreach showOut (List.filter isBuilt (List.map cantor.internal.target.label (Map.values targets)))
   else ()
   failures = cantor.internal.cli.failuresOf report
@@ -540,10 +540,10 @@ cantor.internal.cli.runBuild session =
 
 cantor.internal.cli.testLine : cantor.Label -> engine.TestStatus -> Text
 cantor.internal.cli.testLine l = cases
-  engine.TestStatus.TestPassed true -> "[passed]  " ++ cantor.internal.label.text l ++ " (cached)"
-  engine.TestStatus.TestPassed false -> "[passed]  " ++ cantor.internal.label.text l
-  engine.TestStatus.TestFailed -> "[FAILED]  " ++ cantor.internal.label.text l
-  engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.internal.label.text l ++ " (build failed)"
+  engine.TestStatus.TestPassed true -> "[passed]  " ++ cantor.api.internal.label.text l ++ " (cached)"
+  engine.TestStatus.TestPassed false -> "[passed]  " ++ cantor.api.internal.label.text l
+  engine.TestStatus.TestFailed -> "[FAILED]  " ++ cantor.api.internal.label.text l
+  engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.api.internal.label.text l ++ " (build failed)"
 
 cantor.internal.cli.test : [Text] ->{IO, Exception} Nat
 cantor.internal.cli.test args = cantor.internal.cli.withSession args cantor.internal.cli.runTest
@@ -554,12 +554,12 @@ cantor.internal.cli.runTest session =
   store = cantor.internal.cli.Session.store session
   staticTargets = cantor.internal.cli.Session.targets session
   if cantor.internal.cli.Options.digestOnly (cantor.internal.cli.Session.options session) then cantor.internal.failUser "--digest-only applies to build only" else ()
-  explicit = List.filter (l -> not (List.contains (cantor.internal.label.text l) (List.map cantor.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
+  explicit = List.filter (l -> not (List.contains (cantor.api.internal.label.text l) (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
   -- fail before building anything when a label given as an argument is not a test
   engine.requireTests staticTargets explicit
   buildAndTest run =
     -- a pattern selects the tests among the targets it matches; a label given as an argument must be a test
-    isTest targets l = match Map.get (cantor.internal.label.text l) targets with
+    isTest targets l = match Map.get (cantor.api.internal.label.text l) targets with
       Some t -> Optional.isSome (cantor.internal.target.test t)
       None -> true
     (report, targets, tests, _) = cantor.internal.cli.buildSelected session isTest run
@@ -584,8 +584,8 @@ cantor.internal.cli.runTest session =
         cantor.internal.cli.writeLog (logPath l) log
         match status with
           engine.TestStatus.TestFailed ->
-            Handle.putText Handle.stdErr ("error: test failed: " ++ cantor.internal.label.text l ++ " (log: " ++ logPath l ++ ")\n" ++ log)
-          _ -> if showOutput then Handle.putText Handle.stdErr ("--- output of " ++ cantor.internal.label.text l ++ " ---\n" ++ log) else ()
+            Handle.putText Handle.stdErr ("error: test failed: " ++ cantor.api.internal.label.text l ++ " (log: " ++ logPath l ++ ")\n" ++ log)
+          _ -> if showOutput then Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ log) else ()
       None -> ()
   List.foreach show results
   List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) buildFailures
@@ -612,7 +612,7 @@ cantor.internal.cli.partialNote expansions shown =
   anchors = List.filter shown (List.map cantor.Expansion.anchor expansions)
   if List.isEmpty anchors then ()
   else
-    names = List.distinct (List.sortBy id (List.map cantor.internal.label.text anchors))
+    names = List.distinct (List.sortBy id (List.map cantor.api.internal.label.text anchors))
     cantor.internal.cli.notice ("note: the result may be partial: query does not evaluate expansions; unexpanded: " ++ Text.join ", " names)
 
 cantor.internal.cli.query : [Text] ->{IO, Exception} Nat
@@ -633,8 +633,8 @@ cantor.internal.cli.query args =
           label = labelOf t
           (targets, expansions, statuses) = cantor.internal.frontend.loadClosure (cantor.internal.cli.Context.frontend ctx) store repo configuration [label]
           List.foreach cantor.internal.cli.frontendNote statuses
-          if Map.contains (cantor.internal.label.text label) targets then f targets expansions label
-          else cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label)
+          if Map.contains (cantor.api.internal.label.text label) targets then f targets expansions label
+          else cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text label)
         _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
       loadAll : '{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [Text])
       loadAll = do
@@ -646,14 +646,14 @@ cantor.internal.cli.query args =
       depsQuery targets expansions label =
         found = cantor.internal.query.sortedLabels (cantor.internal.query.deps targets label)
         printAll found
-        concerned = cantor.internal.label.text label +: found
-        cantor.internal.cli.partialNote expansions (l -> List.contains (cantor.internal.label.text l) concerned)
+        concerned = cantor.api.internal.label.text label +: found
+        cantor.internal.cli.partialNote expansions (l -> List.contains (cantor.api.internal.label.text l) concerned)
         0
       showQuery targets expansions label =
-        match Map.get (cantor.internal.label.text label) targets with
+        match Map.get (cantor.api.internal.label.text label) targets with
           Some t -> printLine (cantor.internal.query.show t)
           None -> ()
-        cantor.internal.cli.partialNote expansions (l -> cantor.internal.label.text l == cantor.internal.label.text label)
+        cantor.internal.cli.partialNote expansions (l -> cantor.api.internal.label.text l == cantor.api.internal.label.text label)
         0
       answer _ =
         if sub == "deps" then withClosure depsQuery
@@ -663,9 +663,9 @@ cantor.internal.cli.query args =
           prefix = match rest with
             [p] -> p ++ ":"
             _ -> ""
-          all = List.filter (t -> Text.startsWith prefix (cantor.internal.label.text (cantor.internal.target.label t))) (Map.values targets)
+          all = List.filter (t -> Text.startsWith prefix (cantor.api.internal.label.text (cantor.internal.target.label t))) (Map.values targets)
           printAll (cantor.internal.query.sortedLabels all)
-          cantor.internal.cli.partialNote expansions (l -> Text.startsWith prefix (cantor.internal.label.text l))
+          cantor.internal.cli.partialNote expansions (l -> Text.startsWith prefix (cantor.api.internal.label.text l))
           reportErrors errors
           if List.isEmpty errors then 0 else 1
         else if sub == "rdeps" then
@@ -673,12 +673,12 @@ cantor.internal.cli.query args =
           match rest with
             [t] ->
               label = labelOf t
-              if Map.contains (cantor.internal.label.text label) targets then
+              if Map.contains (cantor.api.internal.label.text label) targets then
                 printAll (cantor.internal.query.sortedLabels (cantor.internal.query.rdeps targets label))
                 cantor.internal.cli.partialNote expansions (_ -> true)
                 reportErrors errors
                 if List.isEmpty errors then 0 else 1
-              else cantor.internal.failUser ("undefined target: " ++ cantor.internal.label.text label)
+              else cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text label)
             _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
         else if sub == "validate" then
           (targets, expansions, errors) = loadAll()

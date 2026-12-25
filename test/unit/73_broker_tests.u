@@ -193,7 +193,7 @@ cantor.tests.brokerFailures = do
     missing = Promise.new()
     askMissing = do
       client = cantor.internal.broker.Client.connect "127.0.0.1" port
-      absent = cantor.internal.Digest.ofBytes (Text.toUtf8 "no such action object")
+      absent = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "no such action object")
       cantor.internal.broker.Client.call client "miss+e" 30 (cantor.internal.wire.encodeRequest absent)
     _ = IO.concurrent.fork do Promise.write_ missing (catch askMissing)
     missingText = failureText (Promise.read missing)
@@ -256,7 +256,7 @@ cantor.tests.brokerFailures = do
             Some m ->
               (_, r0) = cantor.internal.codec.readText m
               (id, _) = cantor.internal.codec.readNat r0
-              cantor.internal.net.writeFrame socket (cantor.internal.canon.text "done" Bytes.++ cantor.internal.canon.nat id)
+              cantor.internal.net.writeFrame socket (cantor.api.internal.canon.text "done" Bytes.++ cantor.api.internal.canon.nat id)
               Promise.write_ taken ()
               pause 20000
             None -> ()
@@ -407,7 +407,7 @@ cantor.tests.brokerEarly = do
     truncatedPlatform = "truncated+e"
     truncatedSent = Promise.new()
     truncatedWorker socket _id _request =
-      Socket.send socket (cantor.internal.canon.nat 1000 Bytes.++ Text.toUtf8 "partial")
+      Socket.send socket (cantor.api.internal.canon.nat 1000 Bytes.++ Text.toUtf8 "partial")
       Promise.write_ truncatedSent ()
     _ = spawnWorker truncatedPlatform truncatedWorker
     truncatedRun = Promise.new()
@@ -461,8 +461,8 @@ cantor.tests.brokerEarlyOverlap = do
     producerSpec = cantor.ActionSpec.earlyCommand ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30
     consumerSpec = cantor.ActionSpec.command ["consumer"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] "early-overlap" false 30
     targets = Map.fromList [
-        (cantor.internal.label.text pl, cantor.TargetSpec.ofAction pl [] producerSpec [] None)
-      , (cantor.internal.label.text cl, cantor.TargetSpec.ofAction cl [pl] consumerSpec [] None) ]
+        (cantor.api.internal.label.text pl, cantor.TargetSpec.ofAction pl [] producerSpec [] None)
+      , (cantor.api.internal.label.text cl, cantor.TargetSpec.ofAction cl [pl] consumerSpec [] None) ]
     producerRequest = cantor.internal.wire.encodeRequest (cantor.internal.cas.put store (cantor.internal.codec.encodeResolved (cantor.internal.engine.resolveFor config pl Map.empty producerSpec)))
     earlyDigest = cantor.internal.cas.put store (Text.toUtf8 "metadata")
     dependentDigest = cantor.internal.cas.put store (Text.toUtf8 "dependent")
@@ -506,7 +506,7 @@ cantor.tests.brokerEarlyOverlap = do
     progress = TVar.newIO []
     _ = IO.concurrent.fork do Promise.write_ built (catch do
       engine.buildWithEarly config (cantor.internal.broker.Client.runWithEarly client store) targets true
-        (label _status -> cantor.internal.tvar.modify progress (xs -> xs :+ cantor.internal.label.text label)) [cl])
+        (label _status -> cantor.internal.tvar.modify progress (xs -> xs :+ cantor.api.internal.label.text label)) [cl])
     Promise.read consumerStarted
     overlapOk = List.isEmpty (TVar.readIO progress)
     Promise.write_ releaseProducer ()
@@ -515,7 +515,7 @@ cantor.tests.brokerEarlyOverlap = do
       Right r -> r
     finalOk = match report with
       engine.Report.Report [(lp, engine.Status.Ran), (lc, engine.Status.Ran)] _ _ ->
-        cantor.internal.label.text lp == cantor.internal.label.text pl && cantor.internal.label.text lc == cantor.internal.label.text cl
+        cantor.api.internal.label.text lp == cantor.api.internal.label.text pl && cantor.api.internal.label.text lc == cantor.api.internal.label.text cl
       _ -> false
     [ check "two Unison-broker workers overlap a dependent with the incomplete early producer" overlapOk
     , check "broker overlap still gates every final target on producer success" finalOk

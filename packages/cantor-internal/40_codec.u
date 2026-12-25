@@ -45,7 +45,7 @@ cantor.internal.codec.readPair fa fb bs =
   ((a, b), r2)
 
 cantor.internal.codec.pathDigest : (Text, cantor.Digest) -> Bytes
-cantor.internal.codec.pathDigest = cases (p, d) -> cantor.internal.canon.text p Bytes.++ cantor.internal.canon.digest d
+cantor.internal.codec.pathDigest = cases (p, d) -> cantor.api.internal.canon.text p Bytes.++ cantor.internal.canon.digest d
 
 cantor.internal.codec.readForm : Bytes ->{Exception} (cantor.ArtifactForm, Bytes)
 cantor.internal.codec.readForm b =
@@ -67,14 +67,14 @@ cantor.internal.codec.encodeResolvedArtifact = cases cantor.internal.ResolvedArt
   cantor.internal.canon.digest digest Bytes.++ cantor.internal.canon.form form
 
 cantor.internal.codec.pathArtifact : (Text, cantor.internal.ResolvedArtifact) -> Bytes
-cantor.internal.codec.pathArtifact = cases (p, a) -> cantor.internal.canon.text p Bytes.++ cantor.internal.codec.encodeResolvedArtifact a
+cantor.internal.codec.pathArtifact = cases (p, a) -> cantor.api.internal.canon.text p Bytes.++ cantor.internal.codec.encodeResolvedArtifact a
 
 cantor.internal.codec.readPathArtifact : Bytes ->{Exception} ((Text, cantor.internal.ResolvedArtifact), Bytes)
 cantor.internal.codec.readPathArtifact = cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readResolvedArtifact
 
 cantor.internal.codec.encodeResolvedOutput : cantor.internal.ResolvedOutput -> Bytes
 cantor.internal.codec.encodeResolvedOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form ->
-  cantor.internal.canon.text path Bytes.++ cantor.internal.canon.form form
+  cantor.api.internal.canon.text path Bytes.++ cantor.internal.canon.form form
 
 cantor.internal.codec.readResolvedOutput : Bytes ->{Exception} (cantor.internal.ResolvedOutput, Bytes)
 cantor.internal.codec.readResolvedOutput b =
@@ -91,8 +91,8 @@ cantor.internal.codec.actionResultMagic = "cantor-action-result-v2"
 cantor.internal.codec.encodeActionResult : cantor.internal.ActionResult -> Bytes
 cantor.internal.codec.encodeActionResult = cases
   cantor.internal.ActionResult.ActionResult code outputs out err ->
-    cantor.internal.canon.text cantor.internal.codec.actionResultMagic
-      Bytes.++ cantor.internal.canon.nat code
+    cantor.api.internal.canon.text cantor.internal.codec.actionResultMagic
+      Bytes.++ cantor.api.internal.canon.nat code
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact outputs
       Bytes.++ cantor.internal.canon.digest out
       Bytes.++ cantor.internal.canon.digest err
@@ -120,29 +120,29 @@ cantor.internal.codec.resolvedEarlyMagic = "cantor-action-object-v4"
 cantor.internal.codec.encodeResolved : cantor.internal.ResolvedAction -> Bytes
 cantor.internal.codec.encodeResolved = cases
   cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.internal.canon.text cantor.internal.codec.resolvedMagic
-      Bytes.++ cantor.internal.canon.nat version
-      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+    cantor.api.internal.canon.text cantor.internal.codec.resolvedMagic
+      Bytes.++ cantor.api.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
-      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
-      Bytes.++ cantor.internal.canon.text platform
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) env
+      Bytes.++ cantor.api.internal.canon.text platform
       Bytes.++ cantor.internal.canon.bool network
-      Bytes.++ cantor.internal.canon.nat timeout
-      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.api.internal.canon.nat timeout
+      Bytes.++ cantor.api.internal.canon.text declaringPackage
       Bytes.++ cantor.internal.canon.digest inputRoot
   cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.internal.canon.text cantor.internal.codec.resolvedEarlyMagic
-      Bytes.++ cantor.internal.canon.nat version
-      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text argv
+    cantor.api.internal.canon.text cantor.internal.codec.resolvedEarlyMagic
+      Bytes.++ cantor.api.internal.canon.nat version
+      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
-      Bytes.++ cantor.internal.canon.list cantor.internal.canon.text earlyOutputs
-      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.internal.canon.text k Bytes.++ cantor.internal.canon.text v) env
-      Bytes.++ cantor.internal.canon.text platform
+      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text earlyOutputs
+      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) env
+      Bytes.++ cantor.api.internal.canon.text platform
       Bytes.++ cantor.internal.canon.bool network
-      Bytes.++ cantor.internal.canon.nat timeout
-      Bytes.++ cantor.internal.canon.text declaringPackage
+      Bytes.++ cantor.api.internal.canon.nat timeout
+      Bytes.++ cantor.api.internal.canon.text declaringPackage
       Bytes.++ cantor.internal.canon.digest inputRoot
 
 cantor.internal.codec.decodeResolved : Bytes ->{Exception} cantor.internal.ResolvedAction
@@ -182,7 +182,7 @@ cantor.internal.codec.earlyMagic = "cantor-early-output-v2"
 
 cantor.internal.codec.encodeEarly : cantor.internal.EarlyOutputPublication -> Bytes
 cantor.internal.codec.encodeEarly = cases cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest ->
-  cantor.internal.canon.text cantor.internal.codec.earlyMagic Bytes.++ cantor.internal.canon.text path Bytes.++ cantor.internal.canon.digest digest
+  cantor.api.internal.canon.text cantor.internal.codec.earlyMagic Bytes.++ cantor.api.internal.canon.text path Bytes.++ cantor.internal.canon.digest digest
 
 cantor.internal.codec.decodeEarly : Bytes ->{Exception} cantor.internal.EarlyOutputPublication
 cantor.internal.codec.decodeEarly bytes =

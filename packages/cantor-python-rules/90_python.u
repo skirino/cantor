@@ -11,8 +11,27 @@ cantor.python.environment producer tree interpreter platform baseEnvironment =
   info = cantor.python.EnvironmentInfo.EnvironmentInfo (cantor.Target.output producer tree) interpreter compatibility
   cantor.Target.Target (cantor.Target.spec producer) info
 
-cantor.internal.python.launcher : Text -> Text -> Text -> Text
-cantor.internal.python.launcher name label interpreter =
+-- Copies of helpers of cantor-api: a published package may not use another package's private names.
+cantor.python.internal.labelText : cantor.Label -> Text
+cantor.python.internal.labelText = cases cantor.Label.Label t -> t
+
+cantor.python.internal.isConfined : Text -> Boolean
+cantor.python.internal.isConfined path =
+  segments = Text.split ?/ path
+  path != "" && not (List.any (s -> s == "" || s == "." || s == "..") segments)
+
+cantor.python.internal.overlap : Text -> Text -> Boolean
+cantor.python.internal.overlap a b = a == b || Text.startsWith (a ++ "/") b || Text.startsWith (b ++ "/") a
+
+cantor.python.internal.firstOverlap : [Text] -> Optional Text
+cantor.python.internal.firstOverlap = cases
+  [] -> None
+  x +: rest ->
+    if List.any (cantor.python.internal.overlap x) rest then Some x
+    else cantor.python.internal.firstOverlap rest
+
+cantor.python.internal.launcher : Text -> Text -> Text -> Text
+cantor.python.internal.launcher name label interpreter =
   Text.join "\n"
     [ "#!/bin/sh"
     , "set -u"
@@ -49,8 +68,8 @@ cantor.internal.python.launcher name label interpreter =
     , ""
     ]
 
-cantor.internal.python.bootstrap : Text
-cantor.internal.python.bootstrap =
+cantor.python.internal.bootstrap : Text
+cantor.python.internal.bootstrap =
   Text.join "\n"
     [ "import runpy"
     , "import sys"
@@ -67,19 +86,19 @@ cantor.internal.python.bootstrap =
     ]
 
 -- Names and paths go into the launcher's text, so they are restricted to what needs no quoting.
-cantor.internal.python.isPlain : Text -> Boolean
-cantor.internal.python.isPlain t =
+cantor.python.internal.isPlain : Text -> Boolean
+cantor.python.internal.isPlain t =
   t != "" && List.all (c -> isAlphaNum c || List.contains c [?., ?_, ?-, ?/]) (Text.toCharList t)
 
-cantor.internal.python.layoutProblem : Text -> Text -> [Text] -> [Text] -> Optional Text
-cantor.internal.python.layoutProblem name interpreter modules resources =
-  plain p = cantor.internal.python.isPlain p && cantor.internal.directExecution.isConfined p
+cantor.python.internal.layoutProblem : Text -> Text -> [Text] -> [Text] -> Optional Text
+cantor.python.internal.layoutProblem name interpreter modules resources =
+  plain p = cantor.python.internal.isPlain p && cantor.python.internal.isConfined p
   destinations = ["app/main.py"] ++ List.map (p -> "app/" ++ p) modules ++ List.map (p -> "resources/" ++ p) resources
   if not (plain name) || Text.contains "/" name then Some ("the application name must be made of letters, digits, '.', '_' and '-': " ++ name)
   else if not (plain interpreter) then Some ("the interpreter is not a plain path inside the environment: " ++ interpreter)
-  else match List.find (p -> not (cantor.internal.directExecution.isConfined p)) (modules ++ resources) with
+  else match List.find (p -> not (cantor.python.internal.isConfined p)) (modules ++ resources) with
     Some p -> Some ("a destination must be a relative path without '.' or '..': " ++ p)
-    None -> Optional.map (p -> "two files have overlapping destinations: " ++ p) (cantor.internal.directExecution.firstOverlap destinations)
+    None -> Optional.map (p -> "two files have overlapping destinations: " ++ p) (cantor.python.internal.firstOverlap destinations)
 
 -- The application `name` of the package: the outputs `name` (launcher) and `name.runtime` (a tree with the
 -- interpreter, the bootstrap, app/main.py, the other modules under app/ and the resources under resources/).
@@ -91,7 +110,7 @@ cantor.python.application :
 cantor.python.application pkg name environment main modules resources =
   (tree, interpreter, compatibility) = match cantor.Target.info environment with
     cantor.python.EnvironmentInfo.EnvironmentInfo t i c -> (t, i, c)
-  match cantor.internal.python.layoutProblem name interpreter (List.map at1 modules) (List.map at1 resources) with
+  match cantor.python.internal.layoutProblem name interpreter (List.map at1 modules) (List.map at1 resources) with
     Some problem -> cantor.Build.fail ("python application " ++ name ++ ": " ++ problem)
     None ->
       label = cantor.dsl.Pkg.label pkg name
@@ -118,7 +137,7 @@ cantor.python.application pkg name environment main modules resources =
           ]
       argv =
         [ "/bin/sh", "-c", script, "sh", at name, at runtime, cantor.ArtifactRef.canonicalPath tree
-        , cantor.internal.python.launcher name (cantor.internal.label.text label) interpreter, cantor.internal.python.bootstrap, interpreter ]
+        , cantor.python.internal.launcher name (cantor.python.internal.labelText label) interpreter, cantor.python.internal.bootstrap, interpreter ]
           ++ List.flatMap (cases (dest, ref) -> [cantor.ArtifactRef.canonicalPath ref, dest]) files
       command =
         List.foldLeft (c ref -> cantor.dsl.reads ref c) (cantor.dsl.cmd argv) (tree +: List.map at2 files)

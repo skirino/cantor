@@ -9,7 +9,7 @@ cantor.internal.fn.marker : Text
 cantor.internal.fn.marker = "cantor:fn"
 
 cantor.internal.fn.publish : cantor.internal.Store -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) ->{IO, Exception} cantor.Digest
-cantor.internal.fn.publish store f = cantor.internal.uo.publishClosure store cantor.internal.fn.tag f
+cantor.internal.fn.publish store f = cantor.internal.uo.publishClosure store cantor.api.internal.fn.tag f
 
 -- Runtime identity is trusted launcher/build metadata, never a value supplied by a BUILD file.
 -- In particular, execution does not silently fall back to whichever ucm happens to be on PATH.
@@ -38,7 +38,7 @@ cantor.internal.fn.publishAction : cantor.internal.fn.Publisher -> cantor.Action
 cantor.internal.fn.publishAction publisher action = match (publisher, action) with
   (_, cantor.ActionSpec.ActionSpec (cantor.Execution.Command _) _ _ _ _ _ _ _ _) -> action
   (cantor.internal.fn.Publisher.Publisher store lock, cantor.ActionSpec.ActionSpec (cantor.Execution.Function expected f) inputs outputs _ _ platform _ timeout extra) ->
-    declaration = cantor.internal.uo.digest cantor.internal.fn.tag f
+    declaration = cantor.api.internal.uo.digest cantor.api.internal.fn.tag f
     if cantor.internal.Digest.toHex declaration != cantor.internal.Digest.toHex expected then
       cantor.fail "internal error: function declaration ID does not match its function"
     else
@@ -84,7 +84,7 @@ cantor.internal.fn.resultMagic : Text
 cantor.internal.fn.resultMagic = "cantor-fn-byte-result-v2"
 
 cantor.internal.fn.encodeMap : Map Text Bytes -> Bytes
-cantor.internal.fn.encodeMap m = cantor.internal.canon.list (cases (path, bytes) -> cantor.internal.canon.text path Bytes.++ cantor.internal.canon.bytes bytes) (Map.toList m)
+cantor.internal.fn.encodeMap m = cantor.internal.canon.list (cases (path, bytes) -> cantor.api.internal.canon.text path Bytes.++ cantor.api.internal.canon.bytes bytes) (Map.toList m)
 
 cantor.internal.fn.decodeMap : Bytes ->{Exception} (Map Text Bytes, Bytes)
 cantor.internal.fn.decodeMap bytes =
@@ -92,7 +92,7 @@ cantor.internal.fn.decodeMap bytes =
   (Map.fromList entries, rest)
 
 cantor.internal.fn.encodeInputs : Map Text Bytes -> Bytes
-cantor.internal.fn.encodeInputs inputs = cantor.internal.canon.text cantor.internal.fn.inputMagic Bytes.++ cantor.internal.fn.encodeMap inputs
+cantor.internal.fn.encodeInputs inputs = cantor.api.internal.canon.text cantor.internal.fn.inputMagic Bytes.++ cantor.internal.fn.encodeMap inputs
 
 cantor.internal.fn.decodeInputs : Bytes ->{Exception} Map Text Bytes
 cantor.internal.fn.decodeInputs bytes =
@@ -104,8 +104,8 @@ cantor.internal.fn.decodeInputs bytes =
 
 cantor.internal.fn.encodeResult : Either Text (Map Text Bytes) -> Bytes
 cantor.internal.fn.encodeResult = cases
-  Left message -> cantor.internal.canon.text cantor.internal.fn.resultMagic Bytes.++ cantor.internal.canon.text "left" Bytes.++ cantor.internal.canon.text message
-  Right outputs -> cantor.internal.canon.text cantor.internal.fn.resultMagic Bytes.++ cantor.internal.canon.text "right" Bytes.++ cantor.internal.fn.encodeMap outputs
+  Left message -> cantor.api.internal.canon.text cantor.internal.fn.resultMagic Bytes.++ cantor.api.internal.canon.text "left" Bytes.++ cantor.api.internal.canon.text message
+  Right outputs -> cantor.api.internal.canon.text cantor.internal.fn.resultMagic Bytes.++ cantor.api.internal.canon.text "right" Bytes.++ cantor.internal.fn.encodeMap outputs
 
 cantor.internal.fn.decodeResult : Bytes ->{Exception} Either Text (Map Text Bytes)
 cantor.internal.fn.decodeResult bytes =
@@ -144,13 +144,13 @@ cantor.internal.fn.stage source destination expected =
   match cantor.internal.uo.getWithCaching false source expected with
     None -> cantor.fail ("unison-objects: no object " ++ cantor.internal.Digest.toHex expected)
     Some bytes ->
-      if cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes bytes) != cantor.internal.Digest.toHex expected then
+      if cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes bytes) != cantor.internal.Digest.toHex expected then
         cantor.fail ("unison-objects: the content does not match its digest " ++ cantor.internal.Digest.toHex expected)
       else
         -- Deserialize and install before exposing the destination. Copying the verified bytes avoids
         -- making code serialization after Code.cache_ part of the staging identity.
         f : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
-        f = cantor.internal.uo.loadClosure cantor.internal.fn.tag bytes
+        f = cantor.internal.uo.loadClosure cantor.api.internal.fn.tag bytes
         cantor.internal.uo.put destination expected bytes
 
 -- A returned path list as the map of the result protocol; a path returned twice must not silently win.
@@ -167,7 +167,7 @@ cantor.internal.fn.collect = cases
 cantor.internal.fn.runFile : cantor.internal.Store -> Text -> Text -> Text ->{IO, Exception} ()
 cantor.internal.fn.runFile store hex inputPath resultPath =
   f : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
-  f = cantor.internal.uo.load store cantor.internal.fn.tag (cantor.internal.fn.digestOfHex hex)
+  f = cantor.internal.uo.load store cantor.api.internal.fn.tag (cantor.internal.fn.digestOfHex hex)
   inputs = cantor.internal.fn.decodeInputs (FilePath.readFile (FilePath inputPath))
   result = cantor.internal.fn.collect (f (Map.toList inputs))
   FilePath.writeFile (FilePath resultPath) (cantor.internal.fn.encodeResult result)

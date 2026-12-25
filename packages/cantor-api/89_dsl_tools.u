@@ -7,7 +7,7 @@ use lib.base
 cantor.dsl.fnAction : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [Text] -> cantor.ActionSpec
 cantor.dsl.fnAction f inputs outputs =
   declarations = List.map (path -> cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.RegularFile) outputs
-  cantor.internal.fn.action f inputs declarations cantor.platform
+  cantor.api.internal.fn.action f inputs declarations cantor.platform
 
 cantor.dsl.function : cantor.dsl.Pkg -> Text -> ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [Text] -> cantor.TargetSpec
 cantor.dsl.function pkg name f inputs outputs =
@@ -24,7 +24,7 @@ cantor.dsl.fetch pkg name url sha256 file =
 cantor.dsl.lockedWithOn : Text -> Boolean -> cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
 cantor.dsl.lockedWithOn platform executable pkg name tool file =
   lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
-  (url, sha) = match cantor.mise.locked lock tool (cantor.internal.mise.key platform) with
+  (url, sha) = match cantor.mise.locked lock tool (cantor.api.internal.mise.key platform) with
     Some p -> p
     None -> ("", "")
   fetchSpec = if executable then cantor.fetch.specExecutable else cantor.fetch.spec

@@ -19,7 +19,7 @@ cantor.internal.broker.helloClient = cantor.internal.broker.helloClientWith ""
 
 -- A client announces itself with its token (empty when the broker is open).
 cantor.internal.broker.helloClientWith : Text -> Bytes
-cantor.internal.broker.helloClientWith token = cantor.internal.canon.text "hello-client" Bytes.++ cantor.internal.canon.text token
+cantor.internal.broker.helloClientWith token = cantor.api.internal.canon.text "hello-client" Bytes.++ cantor.api.internal.canon.text token
 
 -- Version of the messages between broker, workers and clients. A worker that announces another
 -- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
@@ -34,10 +34,10 @@ cantor.internal.broker.helloWorker platformId version = cantor.internal.broker.h
 
 cantor.internal.broker.helloWorkerWith : Text -> Nat -> Text -> Bytes
 cantor.internal.broker.helloWorkerWith platformId version token =
-  cantor.internal.canon.text "hello-worker" Bytes.++ cantor.internal.canon.text platformId Bytes.++ cantor.internal.canon.nat version Bytes.++ cantor.internal.canon.text token
+  cantor.api.internal.canon.text "hello-worker" Bytes.++ cantor.api.internal.canon.text platformId Bytes.++ cantor.api.internal.canon.nat version Bytes.++ cantor.api.internal.canon.text token
 
 cantor.internal.broker.rejected : Text -> Bytes
-cantor.internal.broker.rejected reason = cantor.internal.canon.text "rejected" Bytes.++ cantor.internal.canon.text reason
+cantor.internal.broker.rejected reason = cantor.api.internal.canon.text "rejected" Bytes.++ cantor.api.internal.canon.text reason
 
 -- A job is retried on another worker only when its worker is lost, at most this many attempts in all.
 -- (Written as a sum: a bare `3` is the same term as lib.base's Map.internal.delta, and UCM then
@@ -52,36 +52,36 @@ cantor.internal.broker.leaseGrace = 30
 -- lease: seconds from the moment a worker gets the job until the broker gives up on that worker
 cantor.internal.broker.submit : Nat -> Text -> Nat -> Bytes -> Bytes
 cantor.internal.broker.submit id platform lease request =
-  cantor.internal.canon.text "submit" Bytes.++ cantor.internal.canon.nat id Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat lease Bytes.++ cantor.internal.canon.bytes request
+  cantor.api.internal.canon.text "submit" Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.text platform Bytes.++ cantor.api.internal.canon.nat lease Bytes.++ cantor.api.internal.canon.bytes request
 
 cantor.internal.broker.run : Nat -> Bytes -> Bytes
-cantor.internal.broker.run id request = cantor.internal.canon.text "run" Bytes.++ cantor.internal.canon.nat id Bytes.++ cantor.internal.canon.bytes request
+cantor.internal.broker.run id request = cantor.api.internal.canon.text "run" Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.bytes request
 
 -- from a worker: the response of job `id`; to a client: the result of job `id`
 cantor.internal.broker.done : Text -> Nat -> Bytes -> Bytes
-cantor.internal.broker.done tag id response = cantor.internal.canon.text tag Bytes.++ cantor.internal.canon.nat id Bytes.++ cantor.internal.canon.bytes response
+cantor.internal.broker.done tag id response = cantor.api.internal.canon.text tag Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.bytes response
 
 -- to a client, right after its hello: how many jobs it may have in flight at this broker
 cantor.internal.broker.welcome : Nat -> Bytes
-cantor.internal.broker.welcome limit = cantor.internal.canon.text "welcome" Bytes.++ cantor.internal.canon.nat limit
+cantor.internal.broker.welcome limit = cantor.api.internal.canon.text "welcome" Bytes.++ cantor.api.internal.canon.nat limit
 
 -- A local pool asks how many workers of one platform are registered before it submits its first job.
 cantor.internal.broker.workerCountQuery : Text -> Bytes
-cantor.internal.broker.workerCountQuery platform = cantor.internal.canon.text "workers" Bytes.++ cantor.internal.canon.text platform
+cantor.internal.broker.workerCountQuery platform = cantor.api.internal.canon.text "workers" Bytes.++ cantor.api.internal.canon.text platform
 
 cantor.internal.broker.workerCountReply : Nat -> Bytes
-cantor.internal.broker.workerCountReply count = cantor.internal.canon.text "workers" Bytes.++ cantor.internal.canon.nat count
+cantor.internal.broker.workerCountReply count = cantor.api.internal.canon.text "workers" Bytes.++ cantor.api.internal.canon.nat count
 
 -- to a worker: stop the running command (its client went away); the worker stays connected
 cantor.internal.broker.cancel : Bytes
-cantor.internal.broker.cancel = cantor.internal.canon.text "cancel"
+cantor.internal.broker.cancel = cantor.api.internal.canon.text "cancel"
 
 -- to a client: why its waiting jobs wait. platform, workers registered, workers busy, jobs waiting,
 -- other clients with jobs waiting, how many of them are served before this client's next job
 cantor.internal.broker.waiting : Text -> Nat -> Nat -> Nat -> Nat -> Nat -> Bytes
 cantor.internal.broker.waiting platform registered busy queued others ahead =
-  cantor.internal.canon.text "waiting" Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat registered Bytes.++ cantor.internal.canon.nat busy
-    Bytes.++ cantor.internal.canon.nat queued Bytes.++ cantor.internal.canon.nat others Bytes.++ cantor.internal.canon.nat ahead
+  cantor.api.internal.canon.text "waiting" Bytes.++ cantor.api.internal.canon.text platform Bytes.++ cantor.api.internal.canon.nat registered Bytes.++ cantor.api.internal.canon.nat busy
+    Bytes.++ cantor.api.internal.canon.nat queued Bytes.++ cantor.api.internal.canon.nat others Bytes.++ cantor.api.internal.canon.nat ahead
 
 -- A job the broker could not hand to any worker
 cantor.internal.broker.failed : Text -> Nat -> Text -> Bytes
@@ -91,32 +91,32 @@ cantor.internal.broker.failed tag id msg = cantor.internal.broker.done tag id (c
 -- submits the job again (to a new broker) says how many are used, so that the limit holds.
 cantor.internal.broker.started : Nat -> Nat -> Bytes
 cantor.internal.broker.started id attempt =
-  cantor.internal.canon.text "started" Bytes.++ cantor.internal.canon.nat id Bytes.++ cantor.internal.canon.nat attempt
+  cantor.api.internal.canon.text "started" Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.nat attempt
 
 cantor.internal.broker.submitAfter : Nat -> Text -> Nat -> Bytes -> Nat -> Bytes
 cantor.internal.broker.submitAfter id platform lease request used =
-  cantor.internal.broker.submit id platform lease request Bytes.++ cantor.internal.canon.nat used
+  cantor.internal.broker.submit id platform lease request Bytes.++ cantor.api.internal.canon.nat used
 
 -- from a worker that is to be removed: hand it no new job; the broker closes the connection once it has
 -- accepted the result of the job the worker has
 cantor.internal.broker.drain : Bytes
-cantor.internal.broker.drain = cantor.internal.canon.text "drain"
+cantor.internal.broker.drain = cantor.api.internal.canon.text "drain"
 
 -- from a client: how many Actions of a platform it holds back by its limit on jobs in flight. A report, not
 -- a job; it lapses unless it is renewed.
 cantor.internal.broker.held : Text -> Nat -> Bytes
 cantor.internal.broker.held platform count =
-  cantor.internal.canon.text "held" Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat count
+  cantor.api.internal.canon.text "held" Bytes.++ cantor.api.internal.canon.text platform Bytes.++ cantor.api.internal.canon.nat count
 
 -- from an observer (its hello, then one request per observation), and the broker's answer (JSON)
 cantor.internal.broker.helloObserver : Text -> Bytes
-cantor.internal.broker.helloObserver token = cantor.internal.canon.text "hello-observer" Bytes.++ cantor.internal.canon.text token
+cantor.internal.broker.helloObserver token = cantor.api.internal.canon.text "hello-observer" Bytes.++ cantor.api.internal.canon.text token
 
 cantor.internal.broker.observe : Bytes
-cantor.internal.broker.observe = cantor.internal.canon.text "observe"
+cantor.internal.broker.observe = cantor.api.internal.canon.text "observe"
 
 cantor.internal.broker.observation : Text -> Bytes
-cantor.internal.broker.observation json = cantor.internal.canon.text "observation" Bytes.++ cantor.internal.canon.text json
+cantor.internal.broker.observation json = cantor.api.internal.canon.text "observation" Bytes.++ cantor.api.internal.canon.text json
 
 -- ---------------------------------------------------------------------------------------------
 -- Heartbeats: a peer that vanishes without closing its connection. A client or a worker pings the broker
@@ -125,7 +125,7 @@ cantor.internal.broker.observation json = cantor.internal.canon.text "observatio
 -- ---------------------------------------------------------------------------------------------
 
 cantor.internal.broker.ping : Bytes
-cantor.internal.broker.ping = cantor.internal.canon.text "ping"
+cantor.internal.broker.ping = cantor.api.internal.canon.text "ping"
 
 -- (period, silent), microseconds
 unique type cantor.internal.broker.Heartbeat = Heartbeat Nat Nat

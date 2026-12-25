@@ -7,7 +7,7 @@ cantor.tests.acache = do
     out = cantor.internal.cas.put store (Text.toUtf8 "output")
     so = cantor.internal.cas.put store Bytes.empty
     se = cantor.internal.cas.put store Bytes.empty
-    key = cantor.internal.Digest.ofBytes (Text.toUtf8 "key1")
+    key = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key1")
     r1 = cantor.internal.ActionResult.ActionResult 0 [("out.txt", artifact out)] so se
     before = cantor.internal.acache.lookup store key
     cantor.internal.acache.store store key r1

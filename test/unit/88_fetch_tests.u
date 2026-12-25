@@ -202,7 +202,7 @@ cantor.tests.mise = do
   , cantor.test.check "the last section is read up to its end, the first one up to the next header" lin
   , cantor.test.check "a platform without a checksum is not locked" (isNone (pair "aqua:x/y" "linux-arm64"))
   , cantor.test.check "an unknown tool or platform is not locked" (isNone (pair "aqua:z/z" "macos-arm64") && isNone (pair "aqua:x/y" "linux-riscv"))
-  , cantor.test.check "cantor platform ids map to mise platform names" (cantor.internal.mise.key "linux-x86_64" == "linux-x64" && cantor.internal.mise.key "macos-arm64:abc" == "macos-arm64")
+  , cantor.test.check "cantor platform ids map to mise platform names" (cantor.api.internal.mise.key "linux-x86_64" == "linux-x64" && cantor.api.internal.mise.key "macos-arm64:abc" == "macos-arm64")
   ]
 
 -- Hold the response open until the fetch child dies. The request/head signal makes each terminal
@@ -262,7 +262,7 @@ cantor.test.stalledFetchAction body cancel =
   -- Process startup can be slow when every CI stage is running; the blocked-I/O assertion starts at
   -- the server's signal, and all test waits remain bounded so a regression fails instead of hanging.
   timeout = if cancel then 300 else 5
-  action = cantor.internal.ResolvedAction.ResolvedAction [cantor.internal.fetch.builtinMarker, url, Text.repeat 64 "0"] [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+  action = cantor.internal.ResolvedAction.ResolvedAction [cantor.api.internal.fetch.builtinMarker, url, Text.repeat 64 "0"] [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
   cancelled = Promise.new()
   answer = Promise.new()
   _ = IO.concurrent.fork do Promise.write_ answer (catch do cantor.internal.worker.executeCancellable store cancelled action)
@@ -270,7 +270,7 @@ cantor.test.stalledFetchAction body cancel =
   if cancel then Promise.write_ cancelled () else ()
   outcome = cantor.test.awaitFetchAction answer 400
   if Optional.isNone outcome then Promise.write_ cancelled () else ()
-  failedDigest = cantor.internal.Digest.ofBytes Bytes.empty
+  failedDigest = cantor.api.internal.Digest.ofBytes Bytes.empty
   result = Optional.getOrElse (cantor.internal.ActionResult.ActionResult 127 [] failedDigest failedDigest) outcome
   server = cantor.test.awaitFetchServer serverDone 200
   _ = catch do cantor.internal.fs.rmrf root
@@ -284,7 +284,7 @@ cantor.tests.fetchCancellation = do
   (base, done) = cantor.test.serveHttp successResponses
   successRoot = cantor.internal.fs.newTempDirectory()
   successStore = cantor.internal.Store.local successRoot
-  argv = [cantor.internal.fetch.builtinMarker, base ++ "/artifact", cantor.internal.s3.sha256Hex (Text.toUtf8 "hello")]
+  argv = [cantor.api.internal.fetch.builtinMarker, base ++ "/artifact", cantor.internal.s3.sha256Hex (Text.toUtf8 "hello")]
   successful = cantor.internal.worker.execute successStore (cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
   successOk = match successful with
     cantor.internal.ActionResult.ActionResult 0 [("artifact", digest)] _ _ ->
@@ -295,7 +295,7 @@ cantor.tests.fetchCancellation = do
   (mismatchBase, mismatchDone) = cantor.test.serveHttp mismatchResponses
   mismatchRoot = cantor.internal.fs.newTempDirectory()
   mismatchStore = cantor.internal.Store.local mismatchRoot
-  mismatchArgv = [cantor.internal.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
+  mismatchArgv = [cantor.api.internal.fetch.builtinMarker, mismatchBase ++ "/artifact", Text.repeat 64 "0"]
   mismatch = cantor.internal.worker.execute mismatchStore (cantor.internal.ResolvedAction.ResolvedAction mismatchArgv [] (cantor.test.fileOutputs ["artifact"]) [] "macos-arm64" true 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
   mismatchOk = match mismatch with
     cantor.internal.ActionResult.ActionResult 1 [] _ err -> Text.contains "cantor fetch: checksum mismatch" (Text.fromUtf8 (Optional.getOrElse Bytes.empty (cantor.internal.cas.get mismatchStore err)))

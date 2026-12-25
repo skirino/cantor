@@ -95,12 +95,12 @@ cantor.internal.package.path package rel = if package == "" then rel else packag
 
 cantor.internal.label.package : cantor.Label -> Text
 cantor.internal.label.package l =
-  t = Text.drop 2 (cantor.internal.label.text l)
+  t = Text.drop 2 (cantor.api.internal.label.text l)
   Optional.getOrElse t (List.head (Text.split ?: t))
 
 cantor.internal.label.name : cantor.Label -> Text
 cantor.internal.label.name l =
-  t = cantor.internal.label.text l
+  t = cantor.api.internal.label.text l
   Optional.getOrElse t (List.last (Text.split ?: t))
 
 -- ---------------------------------------------------------------------------------------------
@@ -126,7 +126,7 @@ cantor.internal.target.optionalAction t = match cantor.internal.target.productio
 cantor.internal.target.action : cantor.TargetSpec -> cantor.ActionSpec
 cantor.internal.target.action t = match cantor.internal.target.optionalAction t with
   Some a -> a
-  None -> cantor.fail ("internal error: alias target has no Action: " ++ cantor.internal.label.text (cantor.internal.target.label t))
+  None -> cantor.fail ("internal error: alias target has no Action: " ++ cantor.api.internal.label.text (cantor.internal.target.label t))
 
 cantor.internal.target.aliasBinding : cantor.TargetSpec -> Optional (Text, cantor.ArtifactRef)
 cantor.internal.target.aliasBinding t = match cantor.internal.target.production t with
@@ -150,8 +150,8 @@ cantor.internal.target.finalDeps t =
     cantor.TargetSpec.TargetSpec _ _ explicit production _ -> match production with
       cantor.Production.Alias _ _ -> cantor.internal.target.deps t
       cantor.Production.Action action _ _ ->
-        inputs = List.map cantor.internal.label.text (cantor.internal.ActionSpec.upstream action)
-        automatic = List.filter (d -> not (List.contains (cantor.internal.label.text d) inputs)) (cantor.internal.target.deps t)
+        inputs = List.map cantor.api.internal.label.text (cantor.api.internal.ActionSpec.upstream action)
+        automatic = List.filter (d -> not (List.contains (cantor.api.internal.label.text d) inputs)) (cantor.internal.target.deps t)
         if List.isEmpty explicit then automatic else List.distinct (automatic ++ explicit)
 
 cantor.internal.engine.closure : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} [cantor.TargetSpec]
@@ -159,7 +159,7 @@ cantor.internal.engine.closure targets roots =
   -- state: (done in order, finished labels)
   visit : [Text] -> ([cantor.TargetSpec], Set Text) -> cantor.Label ->{Exception} ([cantor.TargetSpec], Set Text)
   visit path state l =
-    key = cantor.internal.label.text l
+    key = cantor.api.internal.label.text l
     (order, finished) = state
     if Set.contains key finished then state
     else if List.contains key path then
@@ -223,11 +223,11 @@ cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel 
           form = if FilePath.isDirectory file then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
           cantor.internal.ResolvedArtifact.ResolvedArtifact d form
       cantor.ArtifactRef.OutputRef label name ->
-        match Map.get (cantor.internal.label.text label) outputs with
-          None -> cantor.fail ("upstream target has not been built: " ++ cantor.internal.label.text label)
+        match Map.get (cantor.api.internal.label.text label) outputs with
+          None -> cantor.fail ("upstream target has not been built: " ++ cantor.api.internal.label.text label)
           Some m -> match Map.get name m with
             Some artifact -> artifact
-            None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.internal.label.text label)
+            None -> cantor.fail ("upstream target has no output " ++ name ++ ": " ++ cantor.api.internal.label.text label)
       cantor.ArtifactRef.SubpathRef base sub kind ->
         if sub == "" || Text.startsWith "/" sub || List.contains ".." (Text.split ?/ sub) then cantor.fail ("unsafe tree subpath: " ++ sub)
         else
@@ -313,7 +313,7 @@ cantor.internal.engine.failureMessage store label = cases cantor.internal.Action
   textOf d = match cantor.internal.cas.get store d with
     Some b -> Text.fromUtf8 b
     None -> ""
-  "action failed (exit " ++ Nat.toText code ++ "): " ++ cantor.internal.label.text label
+  "action failed (exit " ++ Nat.toText code ++ "): " ++ cantor.api.internal.label.text label
     ++ "\n--- stdout ---\n" ++ textOf out ++ "--- stderr ---\n" ++ textOf err
 
 cantor.internal.engine.isBlocking : cantor.internal.engine.Status -> Boolean
@@ -325,7 +325,7 @@ cantor.internal.engine.isBlocking = cases
 
 cantor.internal.engine.statusOf : [(cantor.Label, cantor.internal.engine.Status)] -> cantor.Label -> Optional cantor.internal.engine.Status
 cantor.internal.engine.statusOf statuses label =
-  match List.find (cases (l, _) -> cantor.internal.label.text l == cantor.internal.label.text label) statuses with
+  match List.find (cases (l, _) -> cantor.api.internal.label.text l == cantor.api.internal.label.text label) statuses with
     Some (_, s) -> Some s
     None -> None
 
@@ -379,11 +379,11 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
   cantor.internal.query.validateRepoScope (cantor.internal.engine.Config.repo config) scope
   publisher = cantor.internal.fn.Publisher.new store
   order = List.map (cantor.internal.fn.publishTarget publisher) rawOrder
-  keyOf t = cantor.internal.label.text (cantor.internal.target.label t)
+  keyOf t = cantor.api.internal.label.text (cantor.internal.target.label t)
   promises = List.map (t -> (keyOf t, Promise.new())) order
-  promiseOf label = match List.find (cases (k, _) -> k == cantor.internal.label.text label) promises with
+  promiseOf label = match List.find (cases (k, _) -> k == cantor.api.internal.label.text label) promises with
     Some (_, p) -> p
-    None -> cantor.fail ("internal error: no task for " ++ cantor.internal.label.text label)
+    None -> cantor.fail ("internal error: no task for " ++ cantor.api.internal.label.text label)
   targetOutput t =
     package = cantor.internal.label.package (cantor.internal.target.label t)
     paths = List.map (cantor.internal.package.path package) (match cantor.internal.target.optionalAction t with
@@ -461,7 +461,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
       Right artifact -> (declaredPath, artifact)
       Left message -> cantor.fail message
   outputRef = cases
-    cantor.ArtifactRef.OutputRef label name -> Some (cantor.internal.label.text label, name)
+    cantor.ArtifactRef.OutputRef label name -> Some (cantor.api.internal.label.text label, name)
     cantor.ArtifactRef.SubpathRef base _ _ -> outputRef base
     _ -> None
   addOutput acc pair = match pair with
@@ -600,7 +600,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
     label = cantor.internal.target.label t
     package = cantor.internal.label.package label
     local path = if package == "" then path else Text.drop (Text.size package + 1) path
-    links = match targetOutputOf (cantor.internal.label.text label) with
+    links = match targetOutputOf (cantor.api.internal.label.text label) with
       cantor.internal.engine.TargetOutputs.TargetOutputs ls _ -> ls
     one = cases (path, link) -> match Promise.read (Promise.read link) with
       Right artifact -> Some (local path, artifact)
@@ -609,7 +609,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
 
   computeAlias t original =
     label = cantor.internal.target.label t
-    labelText = cantor.internal.label.text label
+    labelText = cantor.api.internal.label.text label
     connectTarget labelText (ownCells labelText)
     ready = catch do resolveActualOutputs [original]
     match ready with
@@ -633,15 +633,15 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
           Right artifact ->
             List.foreach (cell -> Promise.write_ cell (Right artifact)) (Map.values (ownCells labelText))
             -- Final target success is deliberately separate from early Artifact forwarding.
-            allUpstream = List.map (d -> (cantor.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.deps t)
+            allUpstream = List.map (d -> (cantor.api.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.deps t)
             blocked = List.any (cases (_, o) -> cantor.internal.engine.isBlocking (cantor.internal.engine.Outcome.status o)) allUpstream
             if blocked then cantor.internal.engine.Outcome.Outcome cantor.internal.engine.Status.Skipped None
             else cantor.internal.engine.Outcome.Outcome cantor.internal.engine.Status.Aliased None
 
   computeAction t actionSpec =
     label = cantor.internal.target.label t
-    labelText = cantor.internal.label.text label
-    depOutcomes = List.map (d -> (cantor.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.finalDeps t)
+    labelText = cantor.api.internal.label.text label
+    depOutcomes = List.map (d -> (cantor.api.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.finalDeps t)
     blocked = List.any (cases (_, o) -> cantor.internal.engine.isBlocking (cantor.internal.engine.Outcome.status o)) depOutcomes
     if blocked then
       failTargetOutputs labelText "an ordering or test dependency failed"
@@ -665,7 +665,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
               runShared (cantor.internal.ActionKey.of action) action label labelText
             match attempt with
               Right (result, status) ->
-                allUpstream = List.map (d -> (cantor.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.deps t)
+                allUpstream = List.map (d -> (cantor.api.internal.label.text d, Promise.read (promiseOf d))) (cantor.internal.target.deps t)
                 lateBlocked = List.any (cases (_, o) -> cantor.internal.engine.isBlocking (cantor.internal.engine.Outcome.status o)) allUpstream
                 if lateBlocked then
                   failTargetOutputs labelText "an upstream target did not finish successfully"
@@ -685,7 +685,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
         None -> []
     invalid = invalidActualOutputs refs
     if not (List.isEmpty invalid) then
-      labelText = cantor.internal.label.text (cantor.internal.target.label t)
+      labelText = cantor.api.internal.label.text (cantor.internal.target.label t)
       message = Text.join "; " invalid
       STM.atomically do TVar.write stopped true
       failTargetOutputs labelText message
@@ -703,7 +703,7 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
       outcome = match catch do compute t with
         Right o -> o
         Left f ->
-          _ = catch do failTargetOutputs (cantor.internal.label.text label) (cantor.internal.failureText f)
+          _ = catch do failTargetOutputs (cantor.api.internal.label.text label) (cantor.internal.failureText f)
           cantor.internal.engine.Outcome.Outcome (cantor.internal.engine.Status.Failed (cantor.internal.failureText f)) None
       -- record before waking the dependents and the caller: when every task has finished, every
       -- status has been reported
@@ -769,7 +769,7 @@ cantor.internal.engine.build config run targets keepGoing progress roots =
 -- A built target's default outputs, in declaration order. Nothing is fetched.
 cantor.internal.engine.defaultArtifacts : cantor.TargetSpec -> cantor.internal.engine.Report ->{Exception} [(Text, cantor.internal.ResolvedArtifact)]
 cantor.internal.engine.defaultArtifacts target = cases cantor.internal.engine.Report.Report _ allOutputs _ ->
-  outputs = match Map.get (cantor.internal.label.text (cantor.internal.target.label target)) allOutputs with
+  outputs = match Map.get (cantor.api.internal.label.text (cantor.internal.target.label target)) allOutputs with
     Some m -> Map.toList m
     None -> []
   List.map
@@ -847,7 +847,7 @@ cantor.internal.query.refFormFuel fuel targets ref =
   else match ref with
     cantor.ArtifactRef.SourceRef _ -> None
     cantor.ArtifactRef.OutputRef label path ->
-      match Map.get (cantor.internal.label.text label) targets with
+      match Map.get (cantor.api.internal.label.text label) targets with
         None -> None
         Some target -> match cantor.internal.target.optionalAction target with
           Some action -> Optional.map cantor.OutputDecl.form (List.find (o -> cantor.OutputDecl.path o == path) (cantor.ActionSpec.outputs action))
@@ -880,7 +880,7 @@ cantor.internal.query.outputRefProblem targets ownerLabel deps prefix ref =
     cantor.ArtifactRef.SourceRef p ->
       if cantor.internal.query.pathProblem p then [prefix ++ "source path escapes the repository: " ++ p] else []
     cantor.ArtifactRef.OutputRef l name ->
-      lt = cantor.internal.label.text l
+      lt = cantor.api.internal.label.text l
       notDep = if lt != ownerLabel && not (List.contains lt deps) then [prefix ++ "input refers to " ++ lt ++ ", which is not a dependency"] else []
       noOutput = match Map.get lt targets with
         Some target -> if List.contains name (cantor.internal.query.declaredOutputPaths target) then [] else [prefix ++ lt ++ " has no complete declared output " ++ name]
@@ -929,10 +929,10 @@ cantor.internal.query.extraProblems prefix extra =
 
 cantor.internal.query.actionProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> Text -> cantor.ActionSpec -> [Text]
 cantor.internal.query.actionProblems targets owner what action =
-  ownerLabel = cantor.internal.label.text (cantor.internal.target.label owner)
+  ownerLabel = cantor.api.internal.label.text (cantor.internal.target.label owner)
   package = cantor.internal.label.package (cantor.internal.target.label owner)
   prefix = ownerLabel ++ " (" ++ what ++ "): "
-  deps = List.map cantor.internal.label.text (cantor.internal.target.deps owner)
+  deps = List.map cantor.api.internal.label.text (cantor.internal.target.deps owner)
   inputs = cantor.internal.query.actionInputs action
   outputs = cantor.ActionSpec.outputs action
   outputPaths = List.map cantor.OutputDecl.path outputs
@@ -958,8 +958,8 @@ cantor.internal.query.actionProblems targets owner what action =
 
 cantor.internal.query.targetProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> [Text]
 cantor.internal.query.targetProblems targets t =
-  label = cantor.internal.label.text (cantor.internal.target.label t)
-  undefinedDeps = List.flatMap (d -> if Map.contains (cantor.internal.label.text d) targets then [] else [label ++ ": undefined dependency " ++ cantor.internal.label.text d]) (cantor.internal.target.deps t)
+  label = cantor.api.internal.label.text (cantor.internal.target.label t)
+  undefinedDeps = List.flatMap (d -> if Map.contains (cantor.api.internal.label.text d) targets then [] else [label ++ ": undefined dependency " ++ cantor.api.internal.label.text d]) (cantor.internal.target.deps t)
   testProblems = match cantor.internal.target.test t with
     Some info -> cantor.internal.query.actionProblems targets t "test" (cantor.TestInfo.action info)
     None -> []
@@ -969,7 +969,7 @@ cantor.internal.query.targetProblems targets t =
       Some (path, original) ->
         prefix = label ++ " (alias): "
         (if cantor.internal.query.pathProblem path then [prefix ++ "invalid alias output path: " ++ path] else [])
-          ++ cantor.internal.query.outputRefProblem targets label (List.map cantor.internal.label.text (cantor.internal.target.deps t)) prefix original
+          ++ cantor.internal.query.outputRefProblem targets label (List.map cantor.api.internal.label.text (cantor.internal.target.deps t)) prefix original
       None -> []
   itemProblems =
     ofTarget = match t with cantor.TargetSpec.TargetSpec _ _ _ _ extra -> cantor.internal.query.extraProblems (label ++ ": ") extra
@@ -997,8 +997,8 @@ cantor.internal.query.outputIdentityProblems targets =
       otherProblem other j = match other with
         (otherTarget, otherPath) ->
           if (Nat.>) j index && cantor.internal.query.foldedOverlap path otherPath then
-            Some ("output roots overlap: " ++ cantor.internal.label.text (cantor.internal.target.label target) ++ " " ++ path
-              ++ " and " ++ cantor.internal.label.text (cantor.internal.target.label otherTarget) ++ " " ++ otherPath)
+            Some ("output roots overlap: " ++ cantor.api.internal.label.text (cantor.internal.target.label target) ++ " " ++ path
+              ++ " and " ++ cantor.api.internal.label.text (cantor.internal.target.label otherTarget) ++ " " ++ otherPath)
           else None
       List.filterMap (cases (other, j) -> otherProblem other j) (List.indexed declarations)
   one = cases (pair, index) -> pairProblems pair index
@@ -1025,7 +1025,7 @@ cantor.internal.query.validationScope targets seeds =
 
 cantor.internal.query.validateActive : Map Text cantor.TargetSpec -> [cantor.TargetSpec] -> [Text]
 cantor.internal.query.validateActive targets order =
-  activeMap = Map.fromList (List.map (t -> (cantor.internal.label.text (cantor.internal.target.label t), t)) order)
+  activeMap = Map.fromList (List.map (t -> (cantor.api.internal.label.text (cantor.internal.target.label t), t)) order)
   problems =
     List.flatMap (cantor.internal.query.targetProblems targets) order
       ++ cantor.internal.query.cycleProblems activeMap ++ cantor.internal.query.outputIdentityProblems targets
@@ -1051,7 +1051,7 @@ cantor.internal.query.sourceRepoPathFuel fuel targets ref =
         Some root -> Some (root ++ "/" ++ sub)
         None -> None
     cantor.ArtifactRef.OutputRef label path ->
-      match Map.get (cantor.internal.label.text label) targets with
+      match Map.get (cantor.api.internal.label.text label) targets with
         None -> None
         Some target -> match cantor.internal.target.optionalAction target with
           Some _ -> None
@@ -1077,7 +1077,7 @@ cantor.internal.query.repoTreeProblems repo targets owner action =
   package = cantor.internal.label.package (cantor.internal.target.label owner)
   ownOutputs = List.map (cantor.internal.package.path package) (cantor.ActionSpec.outputPaths action)
   occurrences = List.map (r -> (r, cantor.ArtifactRef.canonicalPath r)) (cantor.ActionSpec.inputs action)
-  prefix = cantor.internal.label.text (cantor.internal.target.label owner) ++ ": "
+  prefix = cantor.api.internal.label.text (cantor.internal.target.label owner) ++ ": "
   one pair index = match pair with
     (ref, root) ->
       form = cantor.internal.query.refFormRepoFuel (Map.size targets + 1) repo targets ref
@@ -1121,7 +1121,7 @@ cantor.internal.query.repositoryOutputPathProblems : Text -> cantor.TargetSpec -
 cantor.internal.query.repositoryOutputPathProblems repo t =
   label = cantor.internal.target.label t
   package = cantor.internal.label.package label
-  owner = cantor.internal.label.text label
+  owner = cantor.api.internal.label.text label
   oneOutput local =
     canonical = cantor.internal.package.path package local
     rootAndParentProblems = cantor.internal.query.sourceOutputProblems repo owner canonical

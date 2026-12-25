@@ -6,7 +6,7 @@ use lib.base
 
 cantor.internal.wire.writeFrame : Handle -> Bytes ->{IO, Exception} ()
 cantor.internal.wire.writeFrame h payload =
-  Handle.putBytes h (cantor.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
+  Handle.putBytes h (cantor.api.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
 
 cantor.internal.wire.readExactly : Handle -> Nat ->{IO, Exception} Optional Bytes
 cantor.internal.wire.readExactly h n =
@@ -746,13 +746,13 @@ cantor.internal.worker.executeSince received store cancel action publish =
         fetchExecutable = cantor.internal.fn.workerExecutable()
         cantor.internal.worker.executeFetch (cantor.internal.Store.root store) fetchExecutable repository attempt url sha256 (repository ++ "/" ++ fetchTo) executable deadline cancel
       else (1, Bytes.empty, Text.toUtf8 "cantor fetch: the network policy of this Action is off\n")
-    earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.internal.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.internal.fn.marker)
+    earlyUnsupported = not (List.isEmpty earlyOutputs) && (Optional.getOrElse "" (List.head argv) == cantor.api.internal.fetch.builtinMarker || Optional.getOrElse "" (List.head argv) == cantor.internal.fn.marker)
     (code, out, err) =
       if Optional.isNone materialized then (stoppedCode(), Bytes.empty, Text.toUtf8 "cantor: the inputs were not obtained within the timeout\n")
       else if earlyUnsupported then (1, Bytes.empty, Text.toUtf8 "early outputs are supported only for ordinary command Actions\n")
       else match argv with
-        [marker, url, sha256] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 false
-        [marker, url, sha256, "executable"] | marker == cantor.internal.fetch.builtinMarker -> fetched url sha256 true
+        [marker, url, sha256] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 false
+        [marker, url, sha256, "executable"] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 true
         [marker, runtime, hex] | marker == cantor.internal.fn.marker ->
           cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt deadline cancel
         marker +: _ | marker == cantor.internal.fn.marker ->
@@ -818,7 +818,7 @@ cantor.internal.worker.executeSince received store cancel action publish =
 -- ---------------------------------------------------------------------------------------------
 
 cantor.internal.wire.encodeRequest : cantor.Digest -> Bytes
-cantor.internal.wire.encodeRequest d = cantor.internal.canon.text "cantor-run-v1" Bytes.++ cantor.internal.canon.digest d
+cantor.internal.wire.encodeRequest d = cantor.api.internal.canon.text "cantor-run-v1" Bytes.++ cantor.internal.canon.digest d
 
 cantor.internal.wire.decodeRequest : Bytes ->{Exception} cantor.Digest
 cantor.internal.wire.decodeRequest b =
@@ -830,8 +830,8 @@ cantor.internal.wire.decodeRequest b =
 
 cantor.internal.wire.encodeResponse : Either Text cantor.internal.ActionResult -> Bytes
 cantor.internal.wire.encodeResponse = cases
-  Right r -> cantor.internal.canon.text "ok" Bytes.++ cantor.internal.codec.encodeActionResult r
-  Left msg -> cantor.internal.canon.text "error" Bytes.++ cantor.internal.canon.text msg
+  Right r -> cantor.api.internal.canon.text "ok" Bytes.++ cantor.internal.codec.encodeActionResult r
+  Left msg -> cantor.api.internal.canon.text "error" Bytes.++ cantor.api.internal.canon.text msg
 
 cantor.internal.wire.decodeResponse : Bytes ->{Exception} Either Text cantor.internal.ActionResult
 cantor.internal.wire.decodeResponse b =
@@ -993,7 +993,7 @@ cantor.internal.containment.root storeRoot = storeRoot ++ "/containment-v1"
 
 cantor.internal.containment.serviceLabel : Text -> Text -> Text
 cantor.internal.containment.serviceLabel root helper =
-  hash = cantor.internal.Digest.toHex (cantor.internal.Digest.ofBytes (Text.toUtf8 (root ++ "\n" ++ helper)))
+  hash = cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes (Text.toUtf8 (root ++ "\n" ++ helper)))
   "local.cantor.recovery." ++ Text.take 24 hash
 
 -- Workers of different installations can share a store, each with a service of its own: their

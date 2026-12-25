@@ -1,11 +1,11 @@
 use lib.base
 
-cantor.internal.fn.tag : Bytes
-cantor.internal.fn.tag = Text.toUtf8 "cantor-fn-byte-file-list-v3"
+cantor.api.internal.fn.tag : Bytes
+cantor.api.internal.fn.tag = Text.toUtf8 "cantor-fn-byte-file-list-v3"
 
 -- A BUILD.u keeps the function itself and a pure declaration ID in the plan. Walking a code closure
 -- needs IO, so publication replaces the declaration ID with the actual one-object content digest.
-cantor.internal.fn.action : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
-cantor.internal.fn.action f inputs outputs platform =
-  execution = cantor.Execution.Function (cantor.internal.uo.digest cantor.internal.fn.tag f) f
+cantor.api.internal.fn.action : ([(Text, Bytes)] -> Either Text [(Text, Bytes)]) -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> Text -> cantor.ActionSpec
+cantor.api.internal.fn.action f inputs outputs platform =
+  execution = cantor.Execution.Function (cantor.api.internal.uo.digest cantor.api.internal.fn.tag f) f
   cantor.ActionSpec.ActionSpec execution inputs outputs [] [] platform false 600 []

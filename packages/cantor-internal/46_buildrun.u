@@ -20,7 +20,7 @@ cantor.internal.build.fileDigest repo path =
   if FilePath.exists (FilePath full) && not (FilePath.isDirectory (FilePath full)) then
     cantor.internal.repo.requireInside repo full
     bytes = FilePath.readFile (FilePath full)
-    Some (cantor.internal.Digest.ofBytes bytes, bytes)
+    Some (cantor.api.internal.Digest.ofBytes bytes, bytes)
   else None
 
 cantor.internal.build.listing : Text -> Text ->{IO, Exception} Optional [Text]
@@ -100,17 +100,17 @@ cantor.internal.build.holds repo providerOf reads =
 cantor.internal.build.encodeRead : cantor.internal.build.Read -> Bytes
 cantor.internal.build.encodeRead = cases
   cantor.internal.build.Read.ReadFile path d ->
-    cantor.internal.canon.nat 0 Bytes.++ cantor.internal.canon.text path Bytes.++ (match d with
-      Some x -> cantor.internal.canon.nat 1 Bytes.++ cantor.internal.canon.digest x
-      None -> cantor.internal.canon.nat 0)
+    cantor.api.internal.canon.nat 0 Bytes.++ cantor.api.internal.canon.text path Bytes.++ (match d with
+      Some x -> cantor.api.internal.canon.nat 1 Bytes.++ cantor.internal.canon.digest x
+      None -> cantor.api.internal.canon.nat 0)
   cantor.internal.build.Read.ListDir path names ->
-    cantor.internal.canon.nat 1 Bytes.++ cantor.internal.canon.text path Bytes.++ (match names with
-      Some l -> cantor.internal.canon.nat 1 Bytes.++ cantor.internal.canon.list cantor.internal.canon.text l
-      None -> cantor.internal.canon.nat 0)
+    cantor.api.internal.canon.nat 1 Bytes.++ cantor.api.internal.canon.text path Bytes.++ (match names with
+      Some l -> cantor.api.internal.canon.nat 1 Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text l
+      None -> cantor.api.internal.canon.nat 0)
   cantor.internal.build.Read.ReadProvider label ty version found ->
-    cantor.internal.canon.nat 2 Bytes.++ cantor.internal.canon.text label Bytes.++ cantor.internal.canon.text ty Bytes.++ cantor.internal.canon.nat version Bytes.++ (match found with
-      Some t -> cantor.internal.canon.nat 1 Bytes.++ cantor.internal.canon.text t
-      None -> cantor.internal.canon.nat 0)
+    cantor.api.internal.canon.nat 2 Bytes.++ cantor.api.internal.canon.text label Bytes.++ cantor.api.internal.canon.text ty Bytes.++ cantor.api.internal.canon.nat version Bytes.++ (match found with
+      Some t -> cantor.api.internal.canon.nat 1 Bytes.++ cantor.api.internal.canon.text t
+      None -> cantor.api.internal.canon.nat 0)
 
 cantor.internal.build.readRead : Bytes ->{Exception} (cantor.internal.build.Read, Bytes)
 cantor.internal.build.readRead b =

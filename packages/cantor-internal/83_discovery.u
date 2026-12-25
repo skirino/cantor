@@ -196,8 +196,8 @@ cantor.internal.discovery.adapt package platform j =
   else
     parsed = List.map (cantor.internal.discovery.target package platform) (cantor.internal.discovery.array "targets" (cantor.internal.discovery.get top "targets"))
     targets = List.map at1 parsed
-    providers = List.filterMap (cases (t, p) -> Optional.map (x -> (cantor.internal.label.text (cantor.internal.target.label t), x)) p) parsed
-    labels = List.map (t -> cantor.internal.label.text (cantor.internal.target.label t)) targets
+    providers = List.filterMap (cases (t, p) -> Optional.map (x -> (cantor.api.internal.label.text (cantor.internal.target.label t), x)) p) parsed
+    labels = List.map (t -> cantor.api.internal.label.text (cantor.internal.target.label t)) targets
     List.foreach (l -> if List.size (List.filter (x -> x == l) labels) > 1 then cantor.fail ("the discovery returned target " ++ l ++ " more than once") else ()) labels
     rs = cantor.internal.discovery.object "read_set" (cantor.internal.discovery.get top "read_set")
     cantor.internal.discovery.checkKeys "read_set" rs [] ["files", "directories", "missing"]
@@ -306,10 +306,10 @@ cantor.internal.discovery.reads repo package tool = cases (files, directories, m
 -- read the same output differently.
 cantor.internal.discovery.cacheKey : Text -> Text -> cantor.Digest -> [Text] -> Text -> cantor.Digest
 cantor.internal.discovery.cacheKey version package toolDigest command platform =
-  cantor.internal.Digest.ofBytes
-    (cantor.internal.canon.text "cantor-discovery-key-v2" Bytes.++ cantor.internal.canon.text version Bytes.++ cantor.internal.canon.text package
-      Bytes.++ cantor.internal.canon.digest toolDigest Bytes.++ cantor.internal.canon.list cantor.internal.canon.text command
-      Bytes.++ cantor.internal.canon.text platform Bytes.++ cantor.internal.canon.nat cantor.internal.discovery.protocolVersion)
+  cantor.api.internal.Digest.ofBytes
+    (cantor.api.internal.canon.text "cantor-discovery-key-v2" Bytes.++ cantor.api.internal.canon.text version Bytes.++ cantor.api.internal.canon.text package
+      Bytes.++ cantor.internal.canon.digest toolDigest Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text command
+      Bytes.++ cantor.api.internal.canon.text platform Bytes.++ cantor.api.internal.canon.nat cantor.internal.discovery.protocolVersion)
 
 -- Some (targets, providers, true if from the cache) when the package has a DISCOVER.json.
 -- `observe` is given what was read of the source tree, also for a result that is reused.
@@ -356,7 +356,7 @@ cantor.internal.discovery.load observe store repo package configuration =
         reads = cantor.internal.discovery.reads repo package tool reported
         observe reads
         entry =
-          cantor.internal.canon.text cantor.internal.discovery.cacheMagic Bytes.++ cantor.internal.canon.bytes (cantor.internal.build.encodeReads reads)
-            Bytes.++ cantor.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value (targets, providers)))
+          cantor.api.internal.canon.text cantor.internal.discovery.cacheMagic Bytes.++ cantor.api.internal.canon.bytes (cantor.internal.build.encodeReads reads)
+            Bytes.++ cantor.api.internal.canon.bytes (reflection.Value.serialize_v4 (Value.value (targets, providers)))
         cantor.internal.fs.writeAtomic path entry
         Some (targets, providers, false)
