@@ -4,4 +4,4 @@
 [ran]     //python:environment
 [ran]     //python:validate
 built //python:validate
-  $WORK/cantor-out/python/validate/validation.txt
+  file validation.txt -> $WORK/cantor-out/python/validate/validation.txt

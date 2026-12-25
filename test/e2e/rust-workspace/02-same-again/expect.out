@@ -11,4 +11,4 @@
 [cached]  //ws:app
 [cached]  //ws:app-run
 built //ws:app-run
-  $WORK/cantor-out/ws/app-run/app-out.txt
+  file app-out.txt -> $WORK/cantor-out/ws/app-run/app-out.txt

@@ -4,4 +4,4 @@
 [cached]  //rust:toolchain
 [cached]  //rust:hello
 built //rust:hello
-  $WORK/cantor-out/rust/hello/hello
+  file hello -> $WORK/cantor-out/rust/hello/hello

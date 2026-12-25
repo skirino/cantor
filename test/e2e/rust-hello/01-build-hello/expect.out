@@ -4,4 +4,4 @@
 [ran]     //rust:toolchain
 [ran]     //rust:hello
 built //rust:hello
-  $WORK/cantor-out/rust/hello/hello
+  file hello -> $WORK/cantor-out/rust/hello/hello
