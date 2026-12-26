@@ -109,7 +109,7 @@ A pin is the complete namespace hash (`namespaceHash` in the UCM codebase API). 
 
 ## Public names of cantor
 
-`BUILD.u` can name what is listed in `api/cantor.txt` (with constructors and record accessors of those types): the types and helpers of the rule vocabulary, and the two names the appended driver needs (`cantor.frontend.write`, `cantor.frontend.Package`). Every other definition is under `cantor.internal`, which the environment branch deletes; the unit tests (`cantor.test`, `cantor.tests`) are deleted too. A new definition outside `cantor.internal` is public, so `tools/test/public_names_test.py` fails when the definitions and the list differ.
+`BUILD.u` can name every definition of cantor outside `cantor.internal`: the types and helpers of the rule vocabulary, and the two names the appended driver needs (`cantor.frontend.write`, `cantor.frontend.Package`). The environment branch deletes `cantor.internal` and the unit tests (`cantor.test`, `cantor.tests`), so a new definition is public unless it is put there. No list of names is kept; the [API report](../distribution/public-api-compatibility.md#report-and-baseline) shows what a release adds or removes.
 
 ## Verified with UCM 2.0.2
 

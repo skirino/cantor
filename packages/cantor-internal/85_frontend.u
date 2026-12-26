@@ -455,7 +455,7 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
           ()
         List.foreach prune (listed())
         cantor.internal.frontend.loadLocals config workRoot branch
-        -- what BUILD.u must not name (public names: api/cantor.txt); definitions that use it keep working
+        -- what BUILD.u must not name (every other name is public); definitions that use it keep working
         must ["delete.namespace.force cantor.internal"]
         must ["delete.namespace.force cantor.api.internal"]
         -- there only when a library of the repository brought it

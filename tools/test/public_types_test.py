@@ -22,12 +22,12 @@ DEV = pathlib.Path(os.environ.get("CANTOR_DEV", ROOT / ".cantor-dev"))
 RECORD = ROOT / "api/cantor-type-hashes.txt"
 DECLARATION = re.compile(r"^((?:unique|structural)(?:\[[^\]]*\])?\s+)?(?:type|ability)\s+(cantor\.[\w.']*[\w'])", re.M)
 
-public = set((ROOT / "api/cantor.txt").read_text().split())
-public |= set((ROOT / "api/cantor-python.txt").read_text().split())
+# public: every name outside cantor.internal (which the environment of a BUILD.u removes) and the unit tests
+PRIVATE = ("cantor.internal.", "cantor.test.", "cantor.tests.")
 declared = {}
 for source in sorted((ROOT / "packages").glob("*/*.u")):
     for match in DECLARATION.finditer(source.read_text()):
-        if match.group(2) in public:
+        if not match.group(2).startswith(PRIVATE):
             declared[match.group(2)] = (match.group(1) or "").strip()
 
 unpinned = [name for name, modifier in sorted(declared.items()) if not modifier.startswith("unique[")]

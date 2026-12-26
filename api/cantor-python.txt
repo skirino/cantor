@@ -1,5 +1,0 @@
-cantor.python.ApplicationInfo
-cantor.python.Compatibility
-cantor.python.EnvironmentInfo
-cantor.python.application
-cantor.python.environment
