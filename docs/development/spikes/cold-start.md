@@ -54,6 +54,7 @@ Measured to decide whether to go on with the resident engine (cantor-g29m). Repo
 
 - **Starting the process takes about 1 s**, and it follows the size of the compiled code: `cantor-broker` (26 MB file) 0.16 s, `cantor-worker` (30 MB) 0.59 s, `cantor-bin` (36 MB) 0.96 s; a bundle that only prints a line (24 MB) 0.02 s.
 - A build of one target is almost all startup.
-- For the whole repository, loading a cached package costs about 45 ms and checking and writing a cached target about 15 ms.
+- Loading cached packages is cheap. A second measurement timed it directly: `query targets`, which loads every package and does nothing else, took 1.12 s for 30 packages and 1.39 s for 100, against 1.01 s for `version`; the frontend steps summed to about 0.1 s and 0.4 s. (An earlier version of this note put it at 45 ms a package by reading `query validate` as loading; that was wrong.)
+- The rest of the time of the whole repository is in what comes after loading: `query validate` 2.1 s and 5.4 s, so about 1 s and 4 s of graph validation; `build //...` 3.0 s and 8.8 s. How the build's time divides between validation, cache checks and writing outputs has not been measured.
 
-A resident engine keeps loaded packages, so it could save at most the loading: under 1 s for 30 packages, about 4 s for 100, nothing for one target. It does not remove the startup while the command line is `cantor-bin` itself, and checking the read sets, the cache lookups and writing the outputs remain.
+A resident engine keeps loaded packages, so it could save at most about 0.1 s for 30 packages and 0.4 s for 100. It does not keep graph validation across sessions (design), it does not remove the startup while the command line is `cantor-bin` itself, and the cache lookups and output writing remain. Retaining loaded packages was therefore not implemented.
