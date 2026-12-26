@@ -40,3 +40,20 @@ What one compile costs (single package, same machine):
 - **No daemon for now**: the process start is half of the per-package cost, and the earlier measurement of a resident `ucm mcp` (0.6 s per evaluation, `ucm-integration.md`) did not beat it. Revisit if packages are in the hundreds and the compile time is still the complaint (compile together in one process per worker, with copies of the codebase, was not conclusive here).
 
 Not measured: more than 30 packages, a larger BUILD.u, a slower disk.
+
+## Warm builds, and what a resident engine could save (2026-12-26)
+
+Measured to decide whether to go on with the resident engine (cantor-g29m). Repositories of N packages of three small targets each (`tools/bench/cold_start.sh` layout), everything cached, median of 7 runs, macOS arm64 with a load average of 4 to 7. Times in seconds.
+
+| packages | `version` | `query validate` | `build //...` | build of one target |
+|---|---|---|---|---|
+| 1 | 0.96 | 1.01 | 1.08 | 1.07 |
+| 10 | 0.97 | 1.32 | 1.74 | 1.08 |
+| 30 | 0.97 | 2.08 | 3.25 | 1.07 |
+| 100 | 0.97 | 5.43 | 9.79 | 1.09 |
+
+- **Starting the process takes about 1 s**, and it follows the size of the compiled code: `cantor-broker` (26 MB file) 0.16 s, `cantor-worker` (30 MB) 0.59 s, `cantor-bin` (36 MB) 0.96 s; a bundle that only prints a line (24 MB) 0.02 s.
+- A build of one target is almost all startup.
+- For the whole repository, loading a cached package costs about 45 ms and checking and writing a cached target about 15 ms.
+
+A resident engine keeps loaded packages, so it could save at most the loading: under 1 s for 30 packages, about 4 s for 100, nothing for one target. It does not remove the startup while the command line is `cantor-bin` itself, and checking the read sets, the cache lookups and writing the outputs remain.
