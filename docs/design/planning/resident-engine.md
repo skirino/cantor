@@ -224,6 +224,15 @@ reusing the incumbent records. Repeated acquisition does not repeatedly spawn or
 is an authenticated `stop`/`kill` if the incumbent resumes, later replacement only after the authoritative proof
 above, or the user's explicit `--no-resident` route.
 
+**First implementation** (`packages/cantor-internal/64_engine_service.u`, `tools/test/engine_service_test.sh`):
+`cantor engine serve` runs an engine in the foreground from the same executable, `status` and `stop` talk to
+it; builds do not use it. The key has the canonical root, the directory's device and inode, the user id, the
+cantor and UCM releases, the digest of the executable and the release closure digest. The port is in the
+readiness record. Unauthenticated connections are limited to 16 and 10 seconds. There is no native handle
+that proves an engine dead, so records that a killed engine left are kept and a new one is refused until
+the directory is removed by hand (cantor-3g2u). Starting on demand, a separate `cantor-engine`
+entry point, `kill`, and sessions over the connection are not implemented.
+
 ### Mutual authentication and authorization handshake
 
 The local transport is TCP on the loopback interface, which is what the Unison base library offers; a

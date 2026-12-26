@@ -259,7 +259,7 @@ if [ "$bin" = "$here/cantor-bin" ] && [ -f "$here/.ucm-release" ]; then
 fi
 status_file="$(mktemp)"
 trap 'rm -f "$status_file"' EXIT
-CANTOR_EXIT_FILE="$status_file" "$bin" "$@"
+CANTOR_BIN="$bin" CANTOR_EXIT_FILE="$status_file" "$bin" "$@"
 rc=$?
 if [ -s "$status_file" ]; then exit "$(cat "$status_file")"; fi
 # No status was written: the program was killed or crashed.

@@ -40,6 +40,7 @@ if [ "$(uname -s)" = Darwin ]; then stage python3 "$ROOT/tools/test/containment_
 stage "$ROOT/tools/test/launcher_test.sh"
 stage "$ROOT/tools/test/interrupt_test.sh"
 stage "$ROOT/tools/test/pool_args_test.sh"
+stage "$ROOT/tools/test/engine_service_test.sh"
 stage "$ROOT/tools/test/external_broker_test.sh"
 stage "$ROOT/tools/test/remote_store_test.sh"
 stage "$ROOT/tools/test/remote_tree_pack_test.sh"

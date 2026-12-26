@@ -756,6 +756,26 @@ cantor.internal.cli.setExit code = match cantor.internal.cli.env "CANTOR_EXIT_FI
     ()
   None -> ()
 
+cantor.internal.cli.engine : [Text] ->{IO, Exception} Nat
+cantor.internal.cli.engine args =
+  repo _ =
+    cwd = FilePath.toText (FilePath.getCurrentDirectory())
+    match cantor.internal.root.find cwd with
+      Some r -> r
+      None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+  report what =
+    match cantor.internal.resident.request (repo()) what with
+      Some reply -> printLine ("engine: " ++ reply)
+      None -> printLine "engine: not running"
+    0
+  match args with
+    ["serve"] ->
+      cantor.internal.resident.serve (repo())
+      0
+    ["status"] -> report "status"
+    ["stop"] -> report "stop"
+    _ -> cantor.internal.failUser cantor.internal.resident.usage
+
 cantor.internal.cli.run : [Text] ->{IO, Exception} Nat
 cantor.internal.cli.run args = match args with
   ["version"] ->
@@ -765,6 +785,7 @@ cantor.internal.cli.run args = match args with
   "test" +: rest -> cantor.internal.cli.test rest
   "query" +: rest -> cantor.internal.cli.query rest
   "gc" +: rest -> cantor.internal.cli.gc rest
+  "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 
 cantor.internal.main : '{IO, Exception} ()

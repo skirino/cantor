@@ -28,6 +28,9 @@ resident session has been accepted, including on startup, authentication, or acq
 external broker is never silently replaced by a local pool. Explicit `--no-resident` is the recovery route
 when an ambiguous resident incumbent remains quarantined; that route does not disturb the incumbent.
 
+`cantor engine status` and `stop` exist, with an experimental foreground `cantor engine serve`; builds do
+not use the engine yet ([first implementation](../planning/resident-engine.md#runtime-records-startup-and-discovery)).
+
 ```text
 cantor engine status
 cantor engine stop

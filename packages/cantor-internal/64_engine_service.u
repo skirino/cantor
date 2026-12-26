@@ -1,0 +1,245 @@
+use lib.base
+
+-- The resident engine as a service (docs/design/planning/resident-engine.md): where its records are, how
+-- it is found and proven, and the lifecycle commands. It accepts no build session yet.
+
+-- what the records of one engine are filed under, and the key that the handshake names
+unique type cantor.internal.resident.Identity = Identity Text Bytes
+
+cantor.internal.resident.protocolVersion : Nat
+cantor.internal.resident.protocolVersion = 1
+
+-- handshakes that have not finished, and how long one may take
+cantor.internal.resident.unprovenLimit : Nat
+cantor.internal.resident.unprovenLimit = 16
+
+cantor.internal.resident.handshakeSeconds : Nat
+cantor.internal.resident.handshakeSeconds = 10
+
+cantor.internal.resident.env : Text ->{IO} Optional Text
+cantor.internal.resident.env name = match catch do IO.getEnv name with
+  Right value | value != "" -> Some value
+  _ -> None
+
+cantor.internal.resident.output : Text -> [Text] ->{IO, Exception} Text
+cantor.internal.resident.output script args =
+  (code, out, err) = cantor.internal.proc.runInherit "/bin/sh" (["-c", script, "sh"] ++ args)
+  if code == 0 then Text.trim out else cantor.fail ("engine: " ++ Text.trim err)
+
+-- The engine key of a checkout: its canonical root, the file system's identity of that directory, the
+-- user, the cantor and UCM releases, and the executable and release closure that run.
+cantor.internal.resident.identity : Text ->{IO, Exception} cantor.internal.resident.Identity
+cantor.internal.resident.identity repo =
+  root = cantor.internal.resident.output "cd \"$1\" && pwd -P" [repo]
+  file = cantor.internal.resident.output "stat -c '%d %i' \"$1\" 2>/dev/null || /usr/bin/stat -f '%d %i' \"$1\"" [root]
+  user = cantor.internal.resident.output "id -u" []
+  executable = match cantor.internal.resident.env "CANTOR_BIN" with
+    Some path -> cantor.internal.Digest.toHex (cantor.internal.Digest.ofFile (FilePath path))
+    None -> cantor.internal.failUser "CANTOR_BIN is not set (run through the cantor launcher)"
+  fields =
+    [ root, file, user, cantor.internal.version
+    , Optional.getOrElse "" (cantor.internal.resident.env "CANTOR_UCM_RELEASE")
+    , executable
+    , Optional.getOrElse "" (cantor.internal.resident.env "CANTOR_CLOSURE_DIGEST") ]
+  key = cantor.internal.canon.list cantor.api.internal.canon.text fields
+  cantor.internal.resident.Identity.Identity (cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes key)) key
+
+-- The directory of an engine's records, below the per-user runtime root.
+cantor.internal.resident.directory : cantor.internal.resident.Identity ->{IO, Exception} Text
+cantor.internal.resident.directory = cases
+  cantor.internal.resident.Identity.Identity name _ ->
+    base = match cantor.internal.resident.env "XDG_RUNTIME_DIR" with
+      Some dir | Text.startsWith "/" dir -> dir ++ "/cantor"
+      _ ->
+        cache = match cantor.internal.resident.env "XDG_CACHE_HOME" with
+          Some dir | Text.startsWith "/" dir -> dir
+          _ -> Optional.getOrElse "" (cantor.internal.resident.env "HOME") ++ "/.cache"
+        cache ++ "/cantor/run"
+    base ++ "/engines/" ++ name
+
+-- Creates the directory for its owner only, and refuses one that somebody else owns or can read.
+cantor.internal.resident.createPrivate : Text ->{IO, Exception} ()
+cantor.internal.resident.createPrivate dir =
+  _ = cantor.internal.resident.output "umask 077 && mkdir -p \"$1\" && [ -O \"$1\" ] && chmod 700 \"$1\"" [dir]
+  ()
+
+cantor.internal.resident.writeSecret : Text -> Text ->{IO, Exception} ()
+cantor.internal.resident.writeSecret path content =
+  _ = cantor.internal.resident.output "umask 077 && printf '%s' \"$2\" > \"$1.new\" && mv \"$1.new\" \"$1\"" [path, content]
+  ()
+
+cantor.internal.resident.randomHex : '{IO, Exception} Text
+cantor.internal.resident.randomHex = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 32))
+
+-- (instance, port, credential), if the directory holds a ready engine's records
+cantor.internal.resident.records : Text ->{IO, Exception} Optional (Text, Text, Text)
+cantor.internal.resident.records dir =
+  read name = Text.trim (Text.fromUtf8 (FilePath.readFile (FilePath (dir ++ "/" ++ name))))
+  if not (FilePath.exists (FilePath (dir ++ "/ready"))) then None
+  else match Text.words (read "ready") with
+    [instance, port] -> Some (instance, port, read "credential")
+    _ -> cantor.fail ("engine: unreadable records in " ++ dir)
+
+-- A frame of a peer that has not proven anything: its length is bounded before it is read.
+cantor.internal.resident.readFrame : Socket ->{IO, Exception} Bytes
+cantor.internal.resident.readFrame socket =
+  broken _ = cantor.fail "engine: the connection was closed or sent a broken message"
+  header = match cantor.internal.net.readExactly socket 8 with
+    Some bytes -> bytes
+    None -> broken()
+  length = match Bytes.decodeNat64be header with
+    Some (n, _) -> n
+    None -> broken()
+  if length > cantor.internal.resident.messageLimit then cantor.fail "engine: message too long"
+  else match cantor.internal.net.readExactly socket length with
+    Some payload -> payload
+    None -> broken()
+
+cantor.internal.resident.send : Socket -> Text ->{IO, Exception} ()
+cantor.internal.resident.send socket text = cantor.internal.net.writeFrame socket (Text.toUtf8 text)
+
+cantor.internal.resident.receive : Socket ->{IO, Exception} Text
+cantor.internal.resident.receive socket = Text.fromUtf8 (cantor.internal.resident.readFrame socket)
+
+-- The server's side of one connection: the handshake, then one request.
+cantor.internal.resident.serveConnection :
+  cantor.internal.resident.Identity -> Text -> Bytes -> TVar Nat -> Promise () -> Socket ->{IO, Exception} ()
+cantor.internal.resident.serveConnection identity instance credential unproven stopping socket =
+  (key, principal) = match identity with
+    cantor.internal.resident.Identity.Identity name k -> (k, name)
+  proven = TVar.newIO false
+  settle _ = STM.atomically do
+    if TVar.read proven then () else
+      TVar.write proven true
+      waiting = TVar.read unproven
+      TVar.write unproven (waiting Nat.- 1)
+  _ = IO.concurrent.fork do
+    _ = catch do
+      IO.concurrent.sleepMicroseconds (cantor.internal.resident.handshakeSeconds * 1000000)
+      if TVar.readIO proven then () else Socket.close socket
+    ()
+  result = catch do
+    hello = cantor.internal.resident.readFrame socket
+    instanceBytes = Text.toUtf8 instance
+    version = cantor.internal.resident.protocolVersion
+    protocol = match cantor.internal.resident.acceptHello key instanceBytes version version hello with
+      Right p -> p
+      Left reason -> cantor.fail reason
+    nonce = IO.randomBytes cantor.internal.resident.nonceBytes
+    answerHello = cantor.internal.resident.ServerHello.ServerHello protocol key cantor.internal.version instanceBytes nonce principal ["status", "stop"]
+    body = cantor.internal.resident.encodeServerHello answerHello
+    cantor.internal.net.writeFrame socket body
+    cantor.internal.net.writeFrame socket (cantor.internal.resident.serverAuthenticator credential hello body)
+    answer = cantor.internal.resident.readFrame socket
+    if not (cantor.internal.resident.clientProven credential hello body answer) then cantor.fail "engine: the client did not prove itself"
+    else
+      settle()
+      match cantor.internal.resident.receive socket with
+        "status" -> cantor.internal.resident.send socket ("instance " ++ Text.take 16 instance ++ ", no active sessions")
+        "stop" ->
+          _ = Promise.write stopping ()
+          cantor.internal.resident.send socket "stopping"
+          -- the reply is read before the program ends: wait for the client to close
+          _ = catch do cantor.internal.resident.receive socket
+          ()
+        _ -> cantor.internal.resident.send socket "unknown request"
+  settle()
+  _ = catch do Socket.close socket
+  match result with
+    Right () -> ()
+    Left failure -> Exception.raise failure
+
+cantor.internal.resident.acceptLoop :
+  (Socket ->{IO, Exception} ()) -> TVar Nat -> ListeningServerSocket ->{IO} ()
+cantor.internal.resident.acceptLoop serve unproven listening =
+  match catch do Socket.accept listening with
+    Left _ -> ()
+    Right socket ->
+      admitted = STM.atomically do
+        n = TVar.read unproven
+        if n >= cantor.internal.resident.unprovenLimit then false
+        else
+          TVar.write unproven (n + 1)
+          true
+      if admitted then
+        _ = IO.concurrent.fork do
+          _ = catch do serve socket
+          ()
+        ()
+      else
+        _ = catch do Socket.close socket
+        ()
+      cantor.internal.resident.acceptLoop serve unproven listening
+
+-- Runs an engine for the checkout until it is told to stop. It refuses to start when records of another
+-- one exist: nothing proves that their owner is gone.
+cantor.internal.resident.serve : Text ->{IO, Exception} ()
+cantor.internal.resident.serve repo =
+  identity = cantor.internal.resident.identity repo
+  dir = cantor.internal.resident.directory identity
+  cantor.internal.resident.createPrivate dir
+  if IO.Process.call "/bin/mkdir" [dir ++ "/lock"] != 0 then
+    cantor.internal.failUser ("an engine of this checkout is running, or ended without removing its records: " ++ dir
+      ++ " (see `cantor engine status`; remove the directory only if no cantor-bin of it is running)")
+  else
+    instance = cantor.internal.resident.randomHex()
+    secret = cantor.internal.resident.randomHex()
+    (listening, port) = cantor.internal.broker.listen "127.0.0.1" "0"
+    cantor.internal.resident.writeSecret (dir ++ "/credential") secret
+    cantor.internal.resident.writeSecret (dir ++ "/ready") (instance ++ " " ++ Nat.toText port)
+    stopping = Promise.new()
+    unproven = TVar.newIO 0
+    connection = cantor.internal.resident.serveConnection identity instance (Text.toUtf8 secret) unproven stopping
+    _ = IO.concurrent.fork do cantor.internal.resident.acceptLoop connection unproven listening
+    -- whoever started the engine waits for this line, also through a pipe or a file
+    Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
+    printLine "engine ready"
+    Promise.read stopping
+    -- the record that others connect by goes first, the lock that keeps another engine out last
+    List.foreach (name -> FilePath.removeFile (FilePath (dir ++ "/" ++ name))) ["ready", "credential"]
+    _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]
+    -- lets the connection that asked for this finish its reply
+    IO.concurrent.sleepMicroseconds 200000
+
+-- One request to the engine of the checkout. None: there is no engine.
+cantor.internal.resident.request : Text -> Text ->{IO, Exception} Optional Text
+cantor.internal.resident.request repo what =
+  identity = cantor.internal.resident.identity repo
+  dir = cantor.internal.resident.directory identity
+  unresponsive reason =
+    cantor.fail ("the engine does not answer (" ++ reason ++ "); its records are left as they are: " ++ dir)
+  match cantor.internal.resident.records dir with
+    None ->
+      if FilePath.exists (FilePath (dir ++ "/lock")) then unresponsive "it is not ready"
+      else None
+    Some (instance, port, secret) ->
+      key = match identity with
+        cantor.internal.resident.Identity.Identity _ k -> k
+      exchange = do
+        socket = Socket.client (HostName "127.0.0.1") (Port port)
+        _ = IO.concurrent.fork do
+          _ = catch do
+            IO.concurrent.sleepMicroseconds (cantor.internal.resident.handshakeSeconds * 1000000)
+            Socket.close socket
+          ()
+        version = cantor.internal.resident.protocolVersion
+        nonce = IO.randomBytes cantor.internal.resident.nonceBytes
+        greeting = cantor.internal.resident.ClientHello.ClientHello key (Text.toUtf8 instance) version version nonce
+        hello = cantor.internal.resident.encodeClientHello greeting
+        cantor.internal.net.writeFrame socket hello
+        body = cantor.internal.resident.readFrame socket
+        authenticator = cantor.internal.resident.readFrame socket
+        proof = match cantor.internal.resident.answerServer (Text.toUtf8 secret) hello body authenticator with
+          Right p -> p
+          Left reason -> cantor.fail reason
+        cantor.internal.net.writeFrame socket proof
+        cantor.internal.resident.send socket what
+        reply = cantor.internal.resident.receive socket
+        _ = catch do Socket.close socket
+        reply
+      match catch exchange with
+        Right reply -> Some reply
+        Left failure -> unresponsive (cantor.internal.failureText failure)
+
+cantor.internal.resident.usage : Text
+cantor.internal.resident.usage = "usage: cantor engine serve|status|stop (experimental: builds do not use the engine yet)"
