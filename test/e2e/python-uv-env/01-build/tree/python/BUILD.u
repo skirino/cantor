@@ -26,6 +26,9 @@ environment tool =
     , "test -x \"$python_prefix/bin/python3.13\""
     , "test ! -e \"$python_prefix/pyvenv.cfg\""
     , "/bin/cp -R \"$python_prefix/.\" python/python"
+      -- the Linux build of CPython has terminfo entries that differ only in case (2621A, 2621a), which a
+      -- tree output may not hold (docs/spec/artifacts/paths.md); the system's terminfo serves instead
+    , "/bin/rm -rf python/python/share/terminfo"
     ]
   target here "environment"
     (sh script |> needs tool "uv" |> reads (src here "pyproject.toml")
