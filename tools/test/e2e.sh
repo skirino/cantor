@@ -195,7 +195,11 @@ jobs_max="${E2E_JOBS:-4}"
 res="$(mktemp -d)"
 for c in "${cases[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do wait -n || true; done
-  ( run_case "$c" > "$res/$c.log" 2>&1; cat "$res/$c.log" ) &
+  (
+    # not `run_case || ...`: that would switch `set -e` off inside it. A case that dies still shows its log.
+    trap 'rc=$?; cat "$res/$c.log"; [ "$rc" -eq 0 ] || { echo "  FAIL: case $c stopped with status $rc"; echo 1 > "$res/$c.failures"; }' EXIT
+    run_case "$c" > "$res/$c.log" 2>&1
+  ) &
 done
 wait
 failures=0
@@ -203,9 +207,9 @@ for f in "$res"/*.failures; do [ -e "$f" ] && failures=$((failures + $(cat "$f")
 rm -rf "$res"
 
 echo "slowest cases (seconds):"
-grep '^case ' "$timings" | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
+{ grep '^case ' "$timings" || true; } | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
 echo "slowest steps (seconds):"
-grep '^step ' "$timings" | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
+{ grep '^step ' "$timings" || true; } | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'
 echo "total: $(elapsed "$e2e_start" "$(now)")s"
 rm -f "$timings"
 
