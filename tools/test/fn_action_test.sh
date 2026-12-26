@@ -59,7 +59,7 @@ after_gets="$(grep -c '^GET unison-objects/' "$work/s3.log" || true)"
 [ "$((after_gets - before_gets))" = "1" ] || { echo "FAIL: cold closure loading used $((after_gets - before_gets)) object GETs instead of one"; grep '^GET unison-objects/' "$work/s3.log"; exit 1; }
 
 # A semantic edit creates another function digest, another key and another execution.
-sed -i 's/Text.toUppercase/Text.toLowercase/' f/BUILD.u
+sed -i.bak 's/Text.toUppercase/Text.toLowercase/' f/BUILD.u && rm f/BUILD.u.bak
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper >"$work/edited.out" 2>&1 || { echo "FAIL: edited function build"; cat "$work/edited.out"; exit 1; }
 grep -q '\[ran\]     //f:upper' "$work/edited.out" || { echo "FAIL: editing the function did not change the Action key"; cat "$work/edited.out"; exit 1; }
 printf 'xy\nzz\n' >"$work/expected"
