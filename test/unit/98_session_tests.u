@@ -1,0 +1,32 @@
+use lib.base
+
+cantor.tests.session : '{IO, Exception} [Result]
+cantor.tests.session = do
+  seen = TVar.newIO []
+  sink envelope = match envelope with
+    cantor.internal.session.Envelope.Envelope i s n (cantor.internal.session.Event.Waiting text) ->
+      STM.atomically do TVar.write seen (TVar.read seen :+ (i ++ " " ++ s ++ " " ++ Nat.toText n ++ " " ++ text))
+    _ -> ()
+  wait text = cantor.internal.session.Event.Waiting text
+  open _ = cantor.internal.session.start "i" "s" sink
+  one = open()
+  cantor.internal.session.emit one (wait "a")
+  cantor.internal.session.emit one (wait "b")
+  early = catch do cantor.internal.session.finish one cantor.internal.session.Outcome.Success false
+  cantor.internal.session.ready one
+  cantor.internal.session.emit one (wait "late")
+  first = cantor.internal.session.finish one cantor.internal.session.Outcome.Success false
+  again = catch do cantor.internal.session.finish one cantor.internal.session.Outcome.Success false
+  statusOf client changed cancel =
+    h = open()
+    if cancel then cantor.internal.session.cancel h else ()
+    cantor.internal.session.ready h
+    cantor.internal.session.Outcome.status (cantor.internal.session.finish h client changed)
+  [ cantor.test.check "events carry the identity and a sequence, and none follows the results" (TVar.readIO seen === ["i s 0 a", "i s 1 b"])
+  , cantor.test.check "finish needs complete results" (Either.isLeft early)
+  , cantor.test.check "the client's outcome is final" (cantor.internal.session.Outcome.status first == 0)
+  , cantor.test.check "there is one final outcome" (Either.isLeft again)
+  , cantor.test.check "an edited source keeps a success from being one" (statusOf cantor.internal.session.Outcome.Success true false == 1)
+  , cantor.test.check "a test failure stays one" (statusOf cantor.internal.session.Outcome.TestFailure true false == 3)
+  , cantor.test.check "a cancelled session is interrupted" (statusOf cantor.internal.session.Outcome.Success false true == 4)
+  ]

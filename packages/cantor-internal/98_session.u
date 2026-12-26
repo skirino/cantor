@@ -1,0 +1,101 @@
+use lib.base
+
+-- The lifecycle of one build session, the same for a build that runs in the CLI and one that a resident
+-- engine runs (docs/design/planning/resident-engine.md, ownership and the common session driver): events
+-- carry the session's identity and a sequence number, results are not success until the client has
+-- finished its own work and the observations have been checked again, and there is one final outcome.
+
+unique type cantor.internal.session.Event
+  = Frontend Text cantor.internal.frontend.Status
+  | Target cantor.Label cantor.internal.engine.Status
+  | Waiting Text
+
+unique type cantor.internal.session.Envelope = Envelope Text Text Nat cantor.internal.session.Event
+
+cantor.internal.session.Envelope.event : cantor.internal.session.Envelope -> cantor.internal.session.Event
+cantor.internal.session.Envelope.event = cases cantor.internal.session.Envelope.Envelope _ _ _ e -> e
+
+unique type cantor.internal.session.Outcome
+  = Success
+  | BuildFailure
+  | TestFailure
+  | UserError
+  | Interrupted
+  | EngineFailure
+
+-- The exit status of the CLI (docs/design/execution/cli.md); losing the engine is a build failure.
+cantor.internal.session.Outcome.status : cantor.internal.session.Outcome -> Nat
+cantor.internal.session.Outcome.status = cases
+  cantor.internal.session.Outcome.Success -> 0
+  cantor.internal.session.Outcome.BuildFailure -> 1
+  cantor.internal.session.Outcome.TestFailure -> 3
+  cantor.internal.session.Outcome.UserError -> 2
+  cantor.internal.session.Outcome.Interrupted -> 4
+  cantor.internal.session.Outcome.EngineFailure -> 1
+
+cantor.internal.session.Outcome.ofStatus : Nat -> cantor.internal.session.Outcome
+cantor.internal.session.Outcome.ofStatus n =
+  if n == 0 then cantor.internal.session.Outcome.Success
+  else if n == 2 then cantor.internal.session.Outcome.UserError
+  else if n == 3 then cantor.internal.session.Outcome.TestFailure
+  else if n == 4 then cantor.internal.session.Outcome.Interrupted
+  else cantor.internal.session.Outcome.BuildFailure
+
+unique type cantor.internal.session.Phase = Running | Ready | Finished
+
+-- instance, session id, (phase, number of the next event), cancellation, where the events go
+unique type cantor.internal.session.Handle
+  = Handle Text Text (MVar (cantor.internal.session.Phase, Nat)) (Promise ()) (cantor.internal.session.Envelope ->{IO, Exception} ())
+
+cantor.internal.session.start : Text -> Text -> (cantor.internal.session.Envelope ->{IO, Exception} ()) ->{IO} cantor.internal.session.Handle
+cantor.internal.session.start instance session sink =
+  cantor.internal.session.Handle.Handle instance session (MVar.new (cantor.internal.session.Phase.Running, 0)) (Promise.new()) sink
+
+-- 128 random bits, to name an engine instance or a session
+cantor.internal.session.newId : '{IO, Exception} Text
+cantor.internal.session.newId = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
+
+-- Delivers an event in order; one that comes after the results are ready is dropped.
+cantor.internal.session.emit : cantor.internal.session.Handle -> cantor.internal.session.Event ->{IO, Exception} ()
+cantor.internal.session.emit sess event = match sess with
+  cantor.internal.session.Handle.Handle instance session state _ sink ->
+    MVar.modify state (cases
+      (cantor.internal.session.Phase.Running, n) ->
+        sink (cantor.internal.session.Envelope.Envelope instance session n event)
+        ((cantor.internal.session.Phase.Running, n + 1), ())
+      other -> (other, ()))
+
+-- The results are complete; this is not yet success.
+cantor.internal.session.ready : cantor.internal.session.Handle ->{IO, Exception} ()
+cantor.internal.session.ready = cases
+  cantor.internal.session.Handle.Handle _ _ state _ _ ->
+    MVar.modify state (cases
+      (cantor.internal.session.Phase.Running, n) -> ((cantor.internal.session.Phase.Ready, n), ())
+      _ -> cantor.fail "session: the results are already complete")
+
+cantor.internal.session.cancel : cantor.internal.session.Handle ->{IO} ()
+cantor.internal.session.cancel = cases
+  cantor.internal.session.Handle.Handle _ _ _ cancelled _ ->
+    _ = Promise.write cancelled ()
+    ()
+
+cantor.internal.session.isCancelled : cantor.internal.session.Handle ->{IO} Boolean
+cantor.internal.session.isCancelled = cases
+  cantor.internal.session.Handle.Handle _ _ _ cancelled _ -> Optional.isSome (Promise.tryRead cancelled)
+
+-- The one final outcome. `client` is the outcome of what the client did with the results, `changed` the
+-- check of the observations, made after that: an edited source keeps a success from being one.
+cantor.internal.session.finish :
+  cantor.internal.session.Handle -> cantor.internal.session.Outcome -> Boolean ->{IO, Exception} cantor.internal.session.Outcome
+cantor.internal.session.finish sess client changed = match sess with
+  cantor.internal.session.Handle.Handle _ _ state _ _ ->
+    cancelled = cantor.internal.session.isCancelled sess
+    MVar.modify state (cases
+      (cantor.internal.session.Phase.Ready, n) ->
+        outcome =
+          if cancelled then cantor.internal.session.Outcome.Interrupted
+          else match client with
+            cantor.internal.session.Outcome.Success | changed -> cantor.internal.session.Outcome.BuildFailure
+            _ -> client
+        ((cantor.internal.session.Phase.Finished, n), outcome)
+      _ -> cantor.fail "session: finish needs complete results and happens once")

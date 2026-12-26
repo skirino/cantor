@@ -110,6 +110,11 @@ the engine. Failure of finalization can leave already written outputs, as the cu
 it never turns them into a successful build report. This design adds no cross-invocation atomic output
 transaction or new concurrent-writer semantics.
 
+The lifecycle of a session (identity and sequence of events, results that are not yet success, one final
+outcome, cancellation) is in `packages/cantor-internal/98_session.u`, and `build` and `test` present their
+progress from its events. `query`, the request and result forms of the driver, and the resident adapter are
+still to come.
+
 `query` uses the same start/finalize path but does not acquire workers or execute build Actions. `version`,
 `gc`, and lifecycle administration remain direct CLI operations. An external discovery tool still runs
 locally, on the platform of the build tool, under its existing input-isolation rules, with its process owned by the session;
@@ -171,8 +176,9 @@ ${XDG_CACHE_HOME:-$HOME/.cache}/cantor/run/engines/      otherwise
 
 The fallback is only a location convention, not a persistent trust anchor. The user-private ancestors and
 each engine directory are created with owner-only permissions. An engine directory is named by a digest of
-the versioned `EngineKey`, not the raw repository path. It contains a Unix-domain socket, an ownership/locking
-record, a random instance credential, and a readiness record written atomically. It contains no source
+the versioned `EngineKey`, not the raw repository path. It contains an ownership/locking
+record, a random instance credential, and a readiness record (with the loopback port the engine listens on)
+written atomically. It contains no source
 bundle, Action object, output, session credential, or persistent cache root.
 
 A starter atomically claims a creation lock, confirms that no live or ambiguous incumbent owns that key,
@@ -220,8 +226,13 @@ above, or the user's explicit `--no-resident` route.
 
 ### Mutual authentication and authorization handshake
 
-The local transport is an owner-only Unix-domain socket whose adapter obtains the peer OS principal. A
-known loopback port or pathname alone is not authorization. Administrative commands from lifecycle CLI
+The local transport is TCP on the loopback interface, which is what the Unison base library offers; a
+Unix-domain socket with the peer's OS principal would need a helper process of its own, and no process is
+added for that. A known port or pathname alone is not authorization: the accepted principal is whoever can
+read the instance credential in the owner-only runtime directory, proven by the handshake. Another user of
+the machine can connect to the port, so the engine bounds the number and duration of unauthenticated
+connections; a process that takes over the port of a dead engine learns nothing, because a client verifies
+the server before it sends any proof. Administrative commands from lifecycle CLI
 processes use the same checks as build clients. The exchange is versioned, canonical, length-bounded data,
 not Unison code. **The raw instance credential is never transmitted in either direction.** It remains in
 the owner-only runtime record and is used locally only as an HMAC key.
@@ -263,11 +274,11 @@ including the server authenticator.
 The client first checks the actual key, actual instance, selected protocol, and compatibility locally and
 verifies `serverAuthenticator` with the credential from its private expected-instance record. Only after
 all checks pass does it send `ClientAuth`; an impostor therefore receives no client authenticator when it
-cannot prove knowledge of the credential. The server checks `ClientAuth`, the peer OS principal, its
+cannot prove knowledge of the credential. The server checks `ClientAuth`, its
 current checkout identity, and resource policy before accepting any request. The authenticators authorize
 this connection only: they are not credentials for another nonce, instance, key, protocol, or connection.
 
-The messages, the two authenticators and both sides' checks are implemented without a transport or a service (`packages/cantor-internal/63_handshake.u`, `cantor.tests.engineHandshake`; cantor-g29m). The checks of the peer principal, the checkout identity and resource policy belong to the service.
+The messages, the two authenticators and both sides' checks are implemented without a transport or a service (`packages/cantor-internal/63_handshake.u`, `cantor.tests.engineHandshake`; cantor-g29m). The checks of the checkout identity and resource policy belong to the service.
 
 Any missing, different, replayed, downgraded/unknown, or unauthenticated required field closes the
 pre-authorization connection without accepting a request. This includes a valid-looking authenticator
@@ -700,7 +711,7 @@ Required tests include:
   key, expected/actual instance ID, compatibility report, capabilities, and either nonce; every downgrade,
   mismatch, or missing/unknown field fails closed. Captured server/client authenticators replayed on a
   fresh connection with new nonces fail, including an otherwise valid old lifecycle authenticator. Also
-  cover bad peer principals, incompatible CLI/runtime/release, and prove that no request precedes complete
+  cover clients without the credential, incompatible CLI/runtime/release, and prove that no request precedes complete
   mutual authentication.
 - **Service identity and recovery:** cover checkout move/replacement, stale/corrupt readiness, crash before
   and after acceptance, and an unrelated process at an old endpoint. Requests for an old instance cannot
