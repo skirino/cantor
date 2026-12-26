@@ -64,6 +64,9 @@ cantor.tests.bwrap = do
   , check "inputs are bound read-only below the fixed path, from below the real one" (Text.contains "--ro-bind|/store/sandbox/Xq3/in|/sandbox/in|--ro-bind|/store/sandbox/Xq3/d/sub|/sandbox/d/sub" atText)
   , check "the real store path is not the working directory of the Action" (not (Text.contains "--chdir|/store" atText))
   , check "no network unless the policy allows it" (List.contains "--unshare-net" noNet && not (List.contains "--unshare-net" withNet))
+  , check "the resolver configuration that /etc links to is mounted only with network access"
+      (Text.contains "--ro-bind-try|/run/systemd/resolve/stub-resolv.conf|/run/systemd/resolve/stub-resolv.conf" (Text.join "|" withNet)
+        && not (List.contains "--ro-bind-try" noNet))
   , check "the canonical Action has separate fixed repository and private mounts with exact read-only inputs"
       (Text.contains "--bind|/store/sandbox/Xq3/repository|/sandbox|--bind|/store/sandbox/Xq3/private|/cantor-action" actionText
         && Text.contains "--ro-bind|/store/sandbox/Xq3/repository/p/in|/sandbox/p/in" actionText
