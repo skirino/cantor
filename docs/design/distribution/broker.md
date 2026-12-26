@@ -92,7 +92,21 @@ Differences from the Unison broker, and what is open:
 - Latency there: a consumer of an early output started 2.2 to 2.9 s after the publication (three runs). The `hello-early` fixture allows 2 s, so its proof fails through this broker although the Actions overlap.
 - A second `terraform apply` that changed the Worker's code succeeded (the migration was not rejected), and a worker started before it served a build afterwards without being restarted.
 - Cost and limits there, from the GraphQL Analytics API (`tools/deploy/cloudflare/metrics.py`) for 2026-12-25, the day of these small builds: the Worker had 20 requests (Free plan: 100,000 a day), no errors, and at most 1.2 ms of CPU time (Free plan: 10 ms). The plan costs nothing. The account's Worker is reported as `__unknown__`, and the counts were not reconciled with the connections made.
-- The Durable Object datasets returned no data (and the dashboard showed none), so its CPU time, duration and requests are unmeasured. One object that is active all day at 128 MB is about 11,000 GB-s, within the plan's 13,000 GB-s a day.
+- The Durable Object datasets returned no data that day (nor did the dashboard); they did for the next one.
+- Larger builds (2026-12-26, client and 8 workers on one macOS arm64 host, R2 as the store): 100 one-file Actions took 46 s with `-j 32`, 1000 took 188 s with `-j 200` (above the limit of 128 jobs in flight per connection); none failed. `test/e2e/hello-early` passed there in three runs with all its Actions executed.
+- Usage on that UTC day, those builds and nine runs of `hello-early` together, against the daily limits of the Free plan ([pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [limits](https://developers.cloudflare.com/durable-objects/platform/limits/), read 2026-12-26):
+
+  | | Measured | Limit |
+  | --- | --- | --- |
+  | Worker requests (one per connection) | 63 | 100,000 |
+  | Durable Object requests: 63 connections and 2,673 incoming messages at 20:1 | about 197 | 100,000 |
+  | Durable Object duration (375 s active at 128 MB) | 48 GB-s | 13,000 GB-s |
+  | CPU time of the object, in total | 0.43 s | 30 s, renewed by each incoming message |
+  | CPU time of the Worker, largest | 1.4 ms | 10 ms |
+  | Memory of the object, largest | 4.1 MB | 128 MB |
+
+  No CPU or memory limit was exceeded, and at most 9 WebSockets were open. The dataset counts every one of the 63 object requests as an error, with the status `clientDisconnected` or `responseStreamDisconnected`; no build failed, so this is taken to be how the closing of the connections is reported (not verified).
+- What follows for one broker object: it cannot use up the duration alone (a whole day active is about 11,000 GB-s), though workers that stay connected keep it active and leave little of that allowance for other objects of the account. A connected idle peer pings every 10 s, about 430 billed requests a day. R2's free allowances run out well before the broker's ([Cloudflare deployment](../../../tools/deploy/cloudflare/README.md)).
 - Not measured there: limits (message size, connections per object), cold start, a large build, a restart of the object during a build.
 - It checks the same bearer tokens as the Unison broker ([authentication](#authentication-cantor-06y)). The deployment (`tools/deploy/cloudflare/broker.tf`, SQLite-backed Durable Object) sets `REQUIRE_TOKENS`, with which the Worker answers 503 until both token secrets exist.
 - Cancellation, protocol version of clients and the base-environment question are as listed under "Not implemented" below.
