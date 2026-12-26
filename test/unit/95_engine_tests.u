@@ -331,9 +331,9 @@ cantor.tests.engineEarlyLocalWorkers = do
     built = Promise.new()
     _ = IO.concurrent.fork do
       Promise.write_ built (catch do engine.buildWithEarly config runner targets false cantor.test.noProgress [cl])
-    Promise.read published
-    Promise.read consumerStarted
-    overlapped = not (TVar.readIO producerExited)
+    -- bounded: a publication that never comes must fail the test, not hang it
+    reached = cantor.test.awaitFetchSignal published 2400 && cantor.test.awaitFetchSignal consumerStarted 2400
+    overlapped = reached && not (TVar.readIO producerExited)
     Promise.write_ release ()
     report = match Promise.read built with
       Left failure -> Exception.raise failure
