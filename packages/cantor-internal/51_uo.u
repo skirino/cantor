@@ -23,7 +23,7 @@ cantor.internal.uo.put store key bytes =
     None -> ()
     Some r ->
       objectKey = cantor.internal.Store.objectKey "unison-objects" key
-      if cantor.internal.s3.has r objectKey then () else cantor.internal.s3.put r objectKey true bytes
+      cantor.internal.s3.upload r objectKey bytes
 
 cantor.internal.uo.get : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional Bytes
 cantor.internal.uo.get = cantor.internal.uo.getWithCaching true

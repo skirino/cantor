@@ -7,8 +7,8 @@ use lib.base
 --   CANTOR_S3_ACCESS_KEY, CANTOR_S3_SECRET_KEY, CANTOR_S3_REGION (default "auto", which R2 expects)
 -- The credentials are not accepted anywhere else (not in cantor.toml, which is committed).
 
--- host, port, TLS, bucket, region, access key, secret key
-unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text
+-- host, port, TLS, bucket, region, access key, secret key, the directory of the upload records (see `seen`)
+unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text (Optional Text)
 
 cantor.internal.Remote.parse : Text -> Text -> Text -> Text ->{Exception} cantor.internal.Remote
 cantor.internal.Remote.parse url region access secret =
@@ -28,7 +28,7 @@ cantor.internal.Remote.parse url region access secret =
             Some n -> (h, n)
             None -> bad()
           _ -> bad()
-        cantor.internal.Remote.Remote host port secure bucket region access secret
+        cantor.internal.Remote.Remote host port secure bucket region access secret None
     _ -> bad()
 
 -- None when CANTOR_REMOTE_STORE is not set.
@@ -46,7 +46,7 @@ cantor.internal.Remote.fromEnv = do
       Some (cantor.internal.Remote.parse url (Optional.getOrElse "auto" (env "CANTOR_S3_REGION")) (need "CANTOR_S3_ACCESS_KEY") (need "CANTOR_S3_SECRET_KEY"))
 
 cantor.internal.Remote.describe : cantor.internal.Remote -> Text
-cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ ->
+cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ _ ->
   (if secure then "https://" else "http://") ++ host ++ ":" ++ Nat.toText port ++ "/" ++ bucket
 
 -- ---------------------------------------------------------------------------------------------
@@ -128,7 +128,7 @@ cantor.internal.s3.crlf = Text.toUtf8 "\r\n"
 -- Sends the request and reads the response until the server closes the connection.
 cantor.internal.s3.exchange : cantor.internal.Remote -> Bytes ->{IO, Exception} Bytes
 cantor.internal.s3.exchange remote request =
-  (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ -> (h, p, s)
+  (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ _ -> (h, p, s)
   socket = Socket.client (HostName host) (Port (Nat.toText port))
   readAll : (Nat ->{IO, Exception} Bytes) -> Bytes -> Bytes
   readAll receive acc = match catch do receive 65536 with
@@ -192,7 +192,7 @@ cantor.internal.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\
 cantor.internal.s3.requestRaw : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} Bytes
 cantor.internal.s3.requestRaw remote method key extra body =
   (host, port, secure, bucket, region, access, secret) = match remote with
-    cantor.internal.Remote.Remote h p s b r a k -> (h, p, s, b, r, a, k)
+    cantor.internal.Remote.Remote h p s b r a k _ -> (h, p, s, b, r, a, k)
   hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
   uri = "/" ++ bucket ++ "/" ++ key
   payloadHash = cantor.internal.s3.sha256Hex body
@@ -251,6 +251,110 @@ cantor.internal.s3.refreshSeconds = do
       Some days -> Some (days * 86400)
       None -> cantor.fail "CANTOR_REMOTE_REFRESH_DAYS must be a natural number"
 
+cantor.internal.fs.mkdirp : Text ->{IO, Exception} ()
+cantor.internal.fs.mkdirp path =
+  parts = List.filter (p -> p != "") (Text.split ?/ path)
+  go prefix rest = match rest with
+    [] -> ()
+    p +: more ->
+      cur = prefix ++ "/" ++ p
+      -- another thread may create it between the check and the call
+      if not (FilePath.exists (FilePath cur)) then
+        match catch do FilePath.createDirectory (FilePath cur) with
+          Left f -> if FilePath.exists (FilePath cur) then () else Exception.raise f
+          Right _ -> ()
+      else ()
+      go cur more
+  go (if Text.startsWith "/" path then "" else ".") parts
+
+cantor.internal.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
+cantor.internal.fs.writeAtomic path bytes =
+  dir = Text.join "/" (dropLast (Text.split ?/ path))
+  cantor.internal.fs.mkdirp dir
+  tmpDir = FilePath.createTempDirectory (FilePath dir)
+  tmp = FilePath.toText tmpDir ++ "/blob"
+  FilePath.writeFile (FilePath tmp) bytes
+  FilePath.renameFile (FilePath tmp) (FilePath path)
+  FilePath.removeDirectory tmpDir
+
+-- Seconds since the file was last written (modification time; the store never changes a file in place,
+-- it writes a new one and renames it).
+cantor.internal.fs.ageSeconds : Text ->{IO, Exception} Nat
+cantor.internal.fs.ageSeconds path =
+  now = Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
+  modified = FilePath.getTimestamp.deprecated.v1 path
+  Int.truncate0 (Nat.toInt now Int.- Nat.toInt modified)
+
+-- ---------------------------------------------------------------------------------------------
+-- Upload records
+-- ---------------------------------------------------------------------------------------------
+
+-- <root>/remote-seen/<bucket identity>/<key> holds the hash of what was uploaded, so that it is not sent again
+-- (an upload is a Class A operation even when it is refused). Its age says when the bucket was last known to
+-- have the object. A record is only an optimisation: failing to write or remove one is not an error.
+
+-- Without records when the bucket cannot be asked for its identity; the requests of the build then report why.
+cantor.internal.Remote.recording : Text -> cantor.internal.Remote ->{IO} cantor.internal.Remote
+cantor.internal.Remote.recording root = cases
+  remote@(cantor.internal.Remote.Remote h p s b r a k _) ->
+    match catch do cantor.internal.s3.bucketId remote with
+      Left _ -> remote
+      Right id ->
+        scope = cantor.internal.s3.sha256Hex (Text.toUtf8 (cantor.internal.Remote.describe remote ++ "\n" ++ a ++ "\n" ++ id))
+        cantor.internal.Remote.Remote h p s b r a k (Some (root ++ "/remote-seen/" ++ scope))
+
+-- A random value kept in the bucket (no lifecycle rule covers it): a bucket that was emptied or replaced
+-- has another one, which voids the records made before.
+cantor.internal.s3.bucketId : cantor.internal.Remote ->{IO, Exception} Text
+cantor.internal.s3.bucketId remote =
+  key = "bucket-id"
+  read = do cantor.internal.s3.request remote "GET" key [] Bytes.empty
+  (status, body) = read()
+  if status == 200 then Text.fromUtf8 body
+  else if status == 404 then
+    fresh = cantor.internal.s3.hex (IO.randomBytes 16)
+    (put, reply) = cantor.internal.s3.request remote "PUT" key [("if-none-match", "*")] (Text.toUtf8 fresh)
+    if put == 200 then fresh
+    else
+      (again, existing) = read()
+      if again == 200 then Text.fromUtf8 existing else cantor.internal.s3.failStatus remote "PUT" key put reply
+  else cantor.internal.s3.failStatus remote "GET" key status body
+
+cantor.internal.s3.record : cantor.internal.Remote -> Text -> Optional Text
+cantor.internal.s3.record = cases
+  cantor.internal.Remote.Remote _ _ _ _ _ _ _ dir -> key -> Optional.map (d -> d ++ "/" ++ key) dir
+
+-- True while these bytes need not be sent again. Bounded by a day, like the check of a local Action result, and
+-- by the refresh age, so that an object in use is still looked at in time to be kept.
+cantor.internal.s3.seen : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} Boolean
+cantor.internal.s3.seen remote key body = match cantor.internal.s3.record remote key with
+  None -> false
+  Some path ->
+    ttl = match cantor.internal.s3.refreshSeconds() with
+      Some limit | limit < 86400 -> limit
+      _ -> 86400
+    match catch do
+      if cantor.internal.fs.ageSeconds path < ttl then
+        Text.fromUtf8 (FilePath.readFile (FilePath path)) == cantor.internal.s3.sha256Hex body
+      else false
+    with
+      Right same -> same
+      Left _ -> false
+
+cantor.internal.s3.remember : cantor.internal.Remote -> Text -> Bytes ->{IO} ()
+cantor.internal.s3.remember remote key body = match cantor.internal.s3.record remote key with
+  None -> ()
+  Some path ->
+    _ = catch do cantor.internal.fs.writeAtomic path (Text.toUtf8 (cantor.internal.s3.sha256Hex body))
+    ()
+
+cantor.internal.s3.forget : cantor.internal.Remote -> Text ->{IO} ()
+cantor.internal.s3.forget remote key = match cantor.internal.s3.record remote key with
+  None -> ()
+  Some path ->
+    _ = catch do FilePath.removeFile (FilePath path)
+    ()
+
 cantor.internal.s3.failStatus : cantor.internal.Remote -> Text -> Text -> Nat -> Bytes ->{Exception} a
 cantor.internal.s3.failStatus remote what key status body =
   cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
@@ -262,12 +366,14 @@ cantor.internal.s3.keep remote key response =
     (Some limit, Some modified) ->
       if cantor.internal.s3.sub (cantor.internal.s3.now()) modified < limit then true
       else
-        bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ -> b
+        bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ _ -> b
         source = [("x-amz-copy-source", "/" ++ bucket ++ "/" ++ key), ("x-amz-metadata-directive", "REPLACE")]
         (status, reply) = cantor.internal.s3.request remote "PUT" key source Bytes.empty
         -- 429: the object is being written by someone else just now (R2 limits the writes of one key)
         if status == 200 || status == 429 then true
-        else if status == 404 then false
+        else if status == 404 then
+          cantor.internal.s3.forget remote key
+          false
         else cantor.internal.s3.failStatus remote "PUT (copy)" key status reply
     _ -> true
 
@@ -276,7 +382,9 @@ cantor.internal.s3.has remote key =
   response = cantor.internal.s3.requestRaw remote "HEAD" key [] Bytes.empty
   (status, body) = cantor.internal.s3.parseResponse response
   if status == 200 then cantor.internal.s3.keep remote key response
-  else if status == 404 then false
+  else if status == 404 then
+    cantor.internal.s3.forget remote key
+    false
   else cantor.internal.s3.failStatus remote "HEAD" key status body
 
 cantor.internal.s3.get : cantor.internal.Remote -> Text ->{IO, Exception} Optional Bytes
@@ -286,24 +394,36 @@ cantor.internal.s3.get remote key =
   if status == 200 then
     _ = cantor.internal.s3.keep remote key response
     Some body
-  else if status == 404 then None
+  else if status == 404 then
+    cantor.internal.s3.forget remote key
+    None
   else cantor.internal.s3.failStatus remote "GET" key status body
 
 -- createOnly: do not overwrite an object that exists (the content is the same by construction)
 cantor.internal.s3.put : cantor.internal.Remote -> Text -> Boolean -> Bytes ->{IO, Exception} ()
 cantor.internal.s3.put remote key createOnly body =
-  extra = if createOnly then [("if-none-match", "*")] else []
-  go retries =
-    (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
-    if status == 200 || status == 204 then ()
-    else if createOnly && status == 412 then
-      -- the object that is already there may be about to expire
-      if Optional.isSome (cantor.internal.s3.refreshSeconds()) then
-        if cantor.internal.s3.has remote key then () else go retries
-      else ()
-    else if status == 429 && retries > 0 then
-      -- R2 limits the writes of one key: another process or thread is writing it
-      sleepMicroseconds 1000000
-      go (cantor.internal.s3.sub retries 1)
-    else cantor.internal.s3.failStatus remote "PUT" key status reply
-  go 3
+  if cantor.internal.s3.seen remote key body then ()
+  else
+    extra = if createOnly then [("if-none-match", "*")] else []
+    go retries =
+      (status, reply) = cantor.internal.s3.request remote "PUT" key extra body
+      if status == 200 || status == 204 then ()
+      else if createOnly && status == 412 then
+        -- the object that is already there may be about to expire
+        if Optional.isSome (cantor.internal.s3.refreshSeconds()) then
+          if cantor.internal.s3.has remote key then () else go retries
+        else ()
+      else if status == 429 && retries > 0 then
+        -- R2 limits the writes of one key: another process or thread is writing it
+        sleepMicroseconds 1000000
+        go (cantor.internal.s3.sub retries 1)
+      else cantor.internal.s3.failStatus remote "PUT" key status reply
+    go 3
+    cantor.internal.s3.remember remote key body
+
+-- Looks for the object before sending it, for bytes that should not be sent for nothing.
+cantor.internal.s3.upload : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} ()
+cantor.internal.s3.upload remote key body =
+  if cantor.internal.s3.seen remote key body then ()
+  else if cantor.internal.s3.has remote key then cantor.internal.s3.remember remote key body
+  else cantor.internal.s3.put remote key true body

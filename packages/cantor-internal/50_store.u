@@ -21,7 +21,9 @@ cantor.internal.Store.local root = cantor.internal.Store.Store root None
 
 -- The remote store, if CANTOR_REMOTE_STORE names one.
 cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.open root = cantor.internal.Store.Store root (cantor.internal.Remote.fromEnv())
+cantor.internal.Store.open root =
+  remote = Optional.map (cantor.internal.Remote.recording root) (cantor.internal.Remote.fromEnv())
+  cantor.internal.Store.Store root remote
 
 -- A new directory inside the system's temporary directory. createTempDirectory takes a name prefix, which it
 -- resolves in that directory: the directory itself as the prefix names a sibling of it when it does not end in
@@ -29,32 +31,6 @@ cantor.internal.Store.open root = cantor.internal.Store.Store root (cantor.inter
 cantor.internal.fs.newTempDirectory : '{IO, Exception} Text
 cantor.internal.fs.newTempDirectory = do
   FilePath.toText (FilePath.createTempDirectory (FilePath "cantor-"))
-
-cantor.internal.fs.mkdirp : Text ->{IO, Exception} ()
-cantor.internal.fs.mkdirp path =
-  parts = List.filter (p -> p != "") (Text.split ?/ path)
-  go prefix rest = match rest with
-    [] -> ()
-    p +: more ->
-      cur = prefix ++ "/" ++ p
-      -- another thread may create it between the check and the call
-      if not (FilePath.exists (FilePath cur)) then
-        match catch do FilePath.createDirectory (FilePath cur) with
-          Left f -> if FilePath.exists (FilePath cur) then () else Exception.raise f
-          Right _ -> ()
-      else ()
-      go cur more
-  go (if Text.startsWith "/" path then "" else ".") parts
-
-cantor.internal.fs.writeAtomic : Text -> Bytes ->{IO, Exception} ()
-cantor.internal.fs.writeAtomic path bytes =
-  dir = Text.join "/" (dropLast (Text.split ?/ path))
-  cantor.internal.fs.mkdirp dir
-  tmpDir = FilePath.createTempDirectory (FilePath dir)
-  tmp = FilePath.toText tmpDir ++ "/blob"
-  FilePath.writeFile (FilePath tmp) bytes
-  FilePath.renameFile (FilePath tmp) (FilePath path)
-  FilePath.removeDirectory tmpDir
 
 -- The key of an object in the bucket, and its path under the local root, are the same relative name.
 cantor.internal.Store.objectKey : Text -> cantor.Digest -> Text
@@ -64,14 +40,6 @@ cantor.internal.Store.objectKey kind d =
 
 cantor.internal.Store.objectPath : Text -> cantor.internal.Store -> cantor.Digest -> Text
 cantor.internal.Store.objectPath kind store d = cantor.internal.Store.root store ++ "/" ++ cantor.internal.Store.objectKey kind d
-
--- Seconds since the file was last written (modification time; the store never changes a file in place,
--- it writes a new one and renames it).
-cantor.internal.fs.ageSeconds : Text ->{IO, Exception} Nat
-cantor.internal.fs.ageSeconds path =
-  now = Int.truncate0 (IO.deprecated.systemTimeMicroseconds() / +1000000)
-  modified = FilePath.getTimestamp.deprecated.v1 path
-  Int.truncate0 (Nat.toInt now Int.- Nat.toInt modified)
 
 cantor.internal.cas.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
 cantor.internal.cas.has store d =
@@ -103,7 +71,7 @@ cantor.internal.cas.upload store d bytes =
       -- one request instead of a HEAD and a PUT. A large one is looked for first, so that its bytes are not sent
       -- for nothing.
       if Bytes.size bytes <= cantor.internal.cas.smallObject then cantor.internal.s3.put r key true bytes
-      else if cantor.internal.s3.has r key then () else cantor.internal.s3.put r key true bytes
+      else cantor.internal.s3.upload r key bytes
 
 -- Stored locally, and in the remote store when there is one (create-only: the key is the content).
 cantor.internal.cas.put : cantor.internal.Store -> Bytes ->{IO, Exception} cantor.Digest
@@ -129,7 +97,7 @@ cantor.internal.pack.get store d = match cantor.internal.Store.remote store with
 cantor.internal.pack.putObject : Text -> cantor.internal.Remote -> Bytes ->{IO, Exception} ()
 cantor.internal.pack.putObject key r bytes =
   if Bytes.size bytes <= cantor.internal.cas.smallObject then cantor.internal.s3.put r key true bytes
-  else if cantor.internal.s3.has r key then () else cantor.internal.s3.put r key true bytes
+  else cantor.internal.s3.upload r key bytes
 
 cantor.internal.pack.put : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
 cantor.internal.pack.put store d bytes = match cantor.internal.Store.remote store with
@@ -152,7 +120,7 @@ cantor.internal.pack.chunkPut store bytes =
     None -> cantor.fail "tree pack: chunks need a remote store"
     Some r ->
       key = cantor.internal.pack.chunkKey d
-      if not (cantor.internal.s3.has r key) then cantor.internal.s3.put r key true bytes else ()
+      cantor.internal.s3.upload r key bytes
       d
 
 cantor.internal.pack.chunkGet : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Bytes

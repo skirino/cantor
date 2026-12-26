@@ -43,11 +43,11 @@ R2 gives, per month and for Standard storage, 10 GB-month, 1 million Class A ope
 
 | Build | Class A | Class B |
 | --- | --- | --- |
-| nothing cached | 800 | 699 |
-| cached in the bucket, empty local store | 300 | 1,008 |
-| cached in the local store | 300 | 300 |
+| nothing cached | 303 | 210 |
+| cached in the bucket, empty local store | 100 | 809 |
+| cached in the local store | 0 | 1 |
 
-Class A runs out first: the last row is about 3,300 such builds a month, and a build of 10,000 Actions would take about 100 times as much if it scales linearly. Stored bytes depend on the size of the outputs and are not estimated here; look at the bucket's metrics.
+A build does not send again what its local store recorded as sent ([design](../../../docs/design/storage/cloudflare.md)), so builds on a machine or CI runner that keeps its store cost almost nothing. Builds that start with an empty store are what counts: about 10,000 of the middle row or 3,300 of the first fit in a month (Class A), and a build of 10,000 Actions would take about 100 times as much if it scales linearly. Stored bytes depend on the size of the outputs and are not estimated here; look at the bucket's metrics.
 
 ## The broker
 

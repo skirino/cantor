@@ -4,6 +4,7 @@ use lib.base
 -- docs/design/storage/local-store.md):
 --   plan-cache/   entries older than `keepSeconds` are removed, one by one (regenerable, references nothing)
 --   action-cache/ entries older than `keepSeconds` are removed (age = since written or last used)
+--   remote-seen/  records older than a day are removed
 --   cas/          a blob is kept if a remaining Action Cache entry refers to it (through its outputs, trees,
 --                 stdout and stderr) or if it is younger than `graceSeconds`; the others are removed
 -- The remote store is not touched. unison-objects/ has no roots yet and is kept.
@@ -151,6 +152,9 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   staleInFlight = List.filter staleRun inFlightRuns
   if dryRun then () else List.foreach cantor.internal.fs.rmrf staleInFlight
   totalLeftN = leftN + List.size staleInFlight
+  -- upload records (49_s3.u) say nothing after a day; not reported
+  seenKinds = List.flatMap cantor.internal.gc.oneLevel (cantor.internal.gc.oneLevel (root ++ "/remote-seen"))
+  _ = cantor.internal.gc.removeOlder dryRun 86400 (List.flatMap cantor.internal.gc.twoLevel seenKinds)
   -- action-cache: old entries go
   entries = cantor.internal.gc.twoLevel (root ++ "/action-cache")
   (acN, acBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds entries

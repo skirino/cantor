@@ -73,6 +73,18 @@ grep -q "dependent started before producer completion" "$work/early/cantor-out/e
 
 # a bucket that deletes old objects: what is used is rewritten, and what was deleted comes back from the
 # local store of a build that still has it
+# what a build has sent is not sent again, whether it found the bucket empty or not
+rm -rf cantor-out
+CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/w.out" 2>&1 || { echo "FAIL: warm build"; cat "$work/w.out"; exit 1; }
+puts() { grep -cE '^PUT (cas|unison-objects|packs|pack-indexes|pack-chunks)/' "$work/s3.log" || true; }
+before="$(puts)"
+CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/w.out" 2>&1 || { echo "FAIL: second warm build"; cat "$work/w.out"; exit 1; }
+[ "$(puts)" = "$before" ] || { echo "FAIL: a warm build sent objects again"; cat "$work/s3.log"; exit 1; }
+# a bucket that was emptied or replaced is noticed, and gets the objects again
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/" >/dev/null
+CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/w.out" 2>&1 || { echo "FAIL: build with an emptied bucket"; cat "$work/w.out"; exit 1; }
+[ "$(puts)" -gt "$before" ] || { echo "FAIL: nothing was sent to the emptied bucket"; cat "$work/s3.log"; exit 1; }
+
 refresh() { CANTOR_REMOTE_REFRESH_DAYS="$1" CANTOR_STORE="$work/store-b" "$DEV/bin/cantor" build //hello:shout >"$work/r.out" 2>&1 || { echo "FAIL: build with refresh"; cat "$work/r.out"; exit 1; }; }
 old() { find "$work/store-b/action-cache" -type f -exec touch -t 202001010000 {} +; }
 old; refresh 15
