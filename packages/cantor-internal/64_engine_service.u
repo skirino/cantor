@@ -171,16 +171,46 @@ cantor.internal.resident.acceptLoop serve unproven listening =
         ()
       cantor.internal.resident.acceptLoop serve unproven listening
 
--- Runs an engine for the checkout until it is told to stop. It refuses to start when records of another
--- one exist: nothing proves that their owner is gone.
+-- Whether nothing listens on the port any more. An engine keeps its port open for as long as it owns its
+-- records, and a paused or overloaded one still does, so only a refused connection says that it is gone.
+cantor.internal.resident.gone : Text ->{IO, Exception} Boolean
+cantor.internal.resident.gone port =
+  match catch do Socket.client (HostName "127.0.0.1") (Port port) with
+    Right socket ->
+      _ = catch do Socket.close socket
+      false
+    Left failure -> Text.contains "Connection refused" (cantor.internal.failureText failure)
+
+-- Removes the records and the lock of an engine that is gone. Under a lock of its own, so that two that
+-- start at once do not remove what the other one has just created.
+cantor.internal.resident.clearGone : Text ->{IO, Exception} ()
+cantor.internal.resident.clearGone dir =
+  takeover = dir ++ "/takeover"
+  if IO.Process.call "/bin/mkdir" [takeover] != 0 then ()
+  else
+    result = catch do
+      match cantor.internal.resident.records dir with
+        Some (_, port, _) | cantor.internal.resident.gone port ->
+          List.foreach (name -> FilePath.removeFile (FilePath (dir ++ "/" ++ name))) ["ready", "credential"]
+          _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]
+          ()
+        _ -> ()
+    _ = IO.Process.call "/bin/rmdir" [takeover]
+    match result with
+      Right () -> ()
+      Left failure -> Exception.raise failure
+
+-- Runs an engine for the checkout until it is told to stop. It refuses to start while another one may
+-- still own the records: only a refused connection on the recorded port shows that it is gone.
 cantor.internal.resident.serve : Text ->{IO, Exception} ()
 cantor.internal.resident.serve repo =
   identity = cantor.internal.resident.identity repo
   dir = cantor.internal.resident.directory identity
   cantor.internal.resident.createPrivate dir
+  cantor.internal.resident.clearGone dir
   if IO.Process.call "/bin/mkdir" [dir ++ "/lock"] != 0 then
-    cantor.internal.failUser ("an engine of this checkout is running, or ended without removing its records: " ++ dir
-      ++ " (see `cantor engine status`; remove the directory only if no cantor-bin of it is running)")
+    cantor.internal.failUser ("an engine of this checkout is running or starting: " ++ dir
+      ++ " (see `cantor engine status`; if no cantor-bin of it is running, remove the directory)")
   else
     instance = cantor.internal.resident.randomHex()
     secret = cantor.internal.resident.randomHex()
@@ -212,6 +242,7 @@ cantor.internal.resident.request repo what =
     None ->
       if FilePath.exists (FilePath (dir ++ "/lock")) then unresponsive "it is not ready"
       else None
+    Some (_, port, _) | cantor.internal.resident.gone port -> None
     Some (instance, port, secret) ->
       key = match identity with
         cantor.internal.resident.Identity.Identity _ k -> k

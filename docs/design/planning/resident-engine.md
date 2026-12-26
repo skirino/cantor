@@ -228,9 +228,11 @@ above, or the user's explicit `--no-resident` route.
 `cantor engine serve` runs an engine in the foreground from the same executable, `status` and `stop` talk to
 it; builds do not use it. The key has the canonical root, the directory's device and inode, the user id, the
 cantor and UCM releases, the digest of the executable and the release closure digest. The port is in the
-readiness record. Unauthenticated connections are limited to 16 and 10 seconds. There is no native handle
-that proves an engine dead, so records that a killed engine left are kept and a new one is refused until
-the directory is removed by hand (cantor-3g2u). Starting on demand, a separate `cantor-engine`
+readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
+open for as long as it owns its records, and a paused process still does. Unison offers no process handle
+or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
+by the next `serve`; anything else (no answer, a wrong proof) leaves them.
+Starting on demand, a separate `cantor-engine`
 entry point, `kill`, and sessions over the connection are not implemented.
 
 ### Mutual authentication and authorization handshake

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The resident engine as a service (docs/design/planning/resident-engine.md): status and stop, one owner per
-# checkout, nothing for a client without the credential, and records of an engine that is gone are kept.
+# checkout, nothing for a client without the credential, a paused engine is not replaced
+# and a dead one is.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/lib/proc.sh"
@@ -52,11 +53,22 @@ server=""
 [ -z "$(ls -A "$dir")" ] || fail "records left after stop"
 status && grep -qx "engine: not running" "$work/status.out" || fail "status after stop" "$work/status.out"
 
-# an engine that was killed: its records stay, and no other engine takes its place
+# a paused engine still owns its records: it does not answer, and no other engine takes its place
 start
-kill_tree "$server" KILL; wait "$server" 2>/dev/null || true; server=""
-if status; then fail "status of a dead engine succeeded" "$work/status.out"; fi
+kill_tree "$server" STOP
+if status; then fail "status of a paused engine succeeded" "$work/status.out"; fi
 grep -q "does not answer" "$work/status.out" || fail "no explanation" "$work/status.out"
-if "$cantor" engine serve >"$work/second.out" 2>&1; then fail "a dead engine's records were taken over"; fi
-[ -f "$dir/ready" ] || fail "the records were removed"
+if "$cantor" engine serve >"$work/second.out" 2>&1; then fail "a paused engine was replaced"; fi
+kill_tree "$server" CONT
+status || fail "status after the engine resumed" "$work/status.out"
+
+# a killed engine: nothing listens on its port, so it is not running and another one takes its place
+kill_tree "$server" KILL; wait "$server" 2>/dev/null || true; server=""
+status && grep -qx "engine: not running" "$work/status.out" || fail "status of a dead engine" "$work/status.out"
+[ -f "$dir/ready" ] || fail "status removed the records"
+start
+status && grep -q "^engine: instance" "$work/status.out" || fail "status of the replacement" "$work/status.out"
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop of the replacement"
+wait "$server" || fail "the replacement failed" "$work/serve.out"
+server=""
 echo "ENGINE SERVICE OK"

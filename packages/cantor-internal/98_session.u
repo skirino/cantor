@@ -9,6 +9,8 @@ unique type cantor.internal.session.Event
   = Frontend Text cantor.internal.frontend.Status
   | Target cantor.Label cantor.internal.engine.Status
   | Waiting Text
+  | QueryItem Text
+  | Diagnostic Text
 
 unique type cantor.internal.session.Envelope = Envelope Text Text Nat cantor.internal.session.Event
 

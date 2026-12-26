@@ -289,9 +289,9 @@ cantor.tests.queryFinalization = do
     repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = []\n"
     reads = [cantor.internal.build.Read.ReadFile "p/BUILD.u" (Some (cantor.api.internal.Digest.ofBytes (Text.toUtf8 "targets _ = []\n")))]
-    unchanged = cantor.internal.cli.finishQuery repo reads 0
+    unchanged = cantor.internal.cli.finishQuery (cantor.internal.cli.localSession()) repo reads 0
     cantor.test.writeText (repo ++ "/p/BUILD.u") "targets _ = [] -- edited\n"
     [ cantor.test.check "a query over unchanged files keeps its status" (unchanged == 0)
-    , cantor.test.check "an edit of a file it read fails it" (cantor.internal.cli.finishQuery repo reads 0 == 1)
-    , cantor.test.check "a failure keeps its own status" (cantor.internal.cli.finishQuery repo reads 2 == 2)
+    , cantor.test.check "an edit of a file it read fails it" (cantor.internal.cli.finishQuery (cantor.internal.cli.localSession()) repo reads 0 == 1)
+    , cantor.test.check "a failure keeps its own status" (cantor.internal.cli.finishQuery (cantor.internal.cli.localSession()) repo reads 2 == 2)
     ]
