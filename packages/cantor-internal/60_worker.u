@@ -323,6 +323,10 @@ cantor.internal.sandbox.profileWithAccess dir inputPaths readPaths executables n
   base =
     [ "(version 1)"
     , "(allow default)"
+    -- OS services reached over Mach IPC (securityd, the pasteboard, ...) act for the user who runs the
+    -- worker. Only the lookup of user names is left (docs/design/hermeticity/sandbox.md).
+    , "(deny mach-lookup)"
+    , "(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\"))"
     , "(deny file-write*)"
     , "(allow file-write* (subpath " ++ q dir ++ ") (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (regex #\"^/dev/tty\") (regex #\"^/dev/fd/\"))"
     , "(deny file-read-data (subpath \"/Users\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/opt\") (subpath \"/usr/local\") (subpath \"/Volumes\"))"
@@ -330,7 +334,10 @@ cantor.internal.sandbox.profileWithAccess dir inputPaths readPaths executables n
   readPathsAllowed = List.map (p -> "(allow file-read-data (subpath " ++ q p ++ "))") readPaths
   executablesAllowed = List.map (p -> "(allow file-read-data (literal " ++ q p ++ "))") executables
   readOnly = List.map (p -> "(deny file-write* (subpath " ++ q p ++ "))") inputPaths
-  net = if network then [] else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
+  net =
+    -- with the network, certificates are verified by the system (without it, trustd could reach out for them)
+    if network then [ "(allow mach-lookup (global-name \"com.apple.trustd.agent\"))" ]
+    else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
   Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ net) ++ "\n"
 
 cantor.internal.worker.functionReservedEnv : [Text]

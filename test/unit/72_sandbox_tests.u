@@ -41,7 +41,11 @@ cantor.tests.sandbox = do
     loopbackOk = match loopback with
       cantor.internal.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> textOf store (cantor.internal.ResolvedArtifact.digest d) == "200"
       _ -> false
+    askServices = exec ["/usr/bin/security", "list-keychains"] [] []
+    userName = exec ["/usr/bin/id", "-un"] [] []
     [ check "an undeclared host file cannot be read" (code readHost != 0)
+    , check "a service of the operating system cannot be asked" (code askServices != 0)
+    , check "the user name can be looked up" (code userName == 0)
     , check "an undeclared host directory cannot be listed" (code listHost != 0)
     , check "files outside the sandbox cannot be written" (code writeOutside != 0 && not (FilePath.exists (FilePath (root ++ "/outside.txt"))))
     , check "an input file cannot be modified" (code writeInput != 0)

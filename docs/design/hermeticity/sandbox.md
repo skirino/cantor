@@ -35,6 +35,9 @@ not alternative Artifact namespaces.
 ```text
 (version 1)
 (allow default)
+(deny mach-lookup)
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow mach-lookup (global-name "com.apple.trustd.agent"))   ; only when the network access policy is true
 (deny file-write*)
 (allow file-write* (subpath <attempt>) /dev/null etc.)
 (deny file-read-data (subpath "/Users") "/private/tmp" "/private/var/folders" "/opt" "/usr/local" "/Volumes")
@@ -44,6 +47,7 @@ not alternative Artifact namespaces.
 (allow network* (remote ip "localhost:*") (local ip "localhost:*"))
 ```
 
+- OS services reached over Mach IPC cannot be looked up, so an Action cannot ask them to act for the user who runs the worker (keychain service, pasteboard and so on). The directory service stays, for user name lookups. With the network, `trustd` too, because programs that verify certificates through the system fail without it; without the network it stays denied, since it can fetch from outside. A program that needs another service fails ([spike](../../development/spikes/macos-volunteer-protection.md)).
 - Writes are possible only inside the sandbox directory, and input files cannot be written (including modification, deletion, and rename).
 - Reads of undeclared host files are forbidden under user data, temp, `/opt`, `/usr/local`, and volumes. `/usr`, `/bin`, `/System`, and `/Library`, which the OS provides, can be read as the base environment. `file-read-metadata` is allowed (for path resolution).
 - By default, the network cannot connect outside, and loopback can be used. If the Action's network policy is true, there is no restriction.

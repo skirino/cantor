@@ -28,3 +28,11 @@ macOS 26 (Darwin 25.5), arm64. The probes ran under `sandbox-exec` with small pr
 ## Recommendation
 
 Add `(deny mach-lookup)` with an allow list that starts with the directory service to the Action profile, for every Action on macOS rather than only volunteer ones, so that a build does not depend on where it runs. Because an Action that uses another service would start to fail, this is a change of behaviour to decide, and to try first on the builds that matter. A dedicated user remains the stronger boundary and is independent of it.
+
+## Decision and follow-up (2026-12-26)
+
+The denial was added to the profile of every Action on macOS; a dedicated OS user was left for when volunteer workers are built (cantor-z6ha).
+
+- A dummy Keychain item, added with `security add-generic-password` and removed afterwards, could **not** be read by `security find-generic-password` under the old profile or the new one, also when the keychain file was named: presumably because `/Users` cannot be read. Only the `security` tool was tried, not a program that calls the Keychain APIs.
+- `curl` and name resolution work under the new profile. A client that verifies certificates through the system (`nscurl`) fails unless `com.apple.trustd.agent` can be looked up, so Actions with network access are allowed that one service.
+
