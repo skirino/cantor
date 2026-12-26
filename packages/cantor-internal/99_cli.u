@@ -164,9 +164,8 @@ cantor.internal.cli.readSettings root =
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
 type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : engine.CacheMode, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat }
 
-cantor.internal.cli.context : cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
-cantor.internal.cli.context opts =
-  cwd = FilePath.toText (FilePath.getCurrentDirectory())
+cantor.internal.cli.context : cantor.internal.session.Handle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
+cantor.internal.cli.context sess cwd opts =
   repo = match cantor.internal.root.find cwd with
     Some r -> r
     None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
@@ -201,7 +200,7 @@ cantor.internal.cli.context opts =
   if Map.toList (cantor.internal.cli.Options.experimentalLibs opts) === [] then ()
   else
     environment = Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint frontend))
-    cantor.internal.cli.notice ("[experimental] library pins were changed on the command line (environment " ++ environment ++ "): the build of the committed pins is not reproduced")
+    cantor.internal.cli.diagnostic sess ("[experimental] library pins were changed on the command line (environment " ++ environment ++ "): the build of the committed pins is not reproduced")
   broker = match cantor.internal.cli.Options.broker opts with
     Some b -> Some b
     None -> cantor.internal.Settings.broker settings
@@ -232,12 +231,12 @@ cantor.internal.cli.matchedExpansions expansions patternPackages =
   packages = List.flatMap at2 patternPackages
   List.filter (e -> List.contains (cantor.internal.label.package (cantor.Expansion.anchor e)) packages) expansions
 
-cantor.internal.cli.prepare : cantor.internal.session.Handle -> [Text] ->{IO, Exception} cantor.internal.cli.Session
-cantor.internal.cli.prepare sess args =
+cantor.internal.cli.prepare : cantor.internal.session.Handle -> Text -> [Text] ->{IO, Exception} cantor.internal.cli.Session
+cantor.internal.cli.prepare sess cwd args =
   opts = cantor.internal.cli.parseOptions args
   if List.isEmpty (cantor.internal.cli.Options.labels opts) then cantor.internal.failUser cantor.internal.cli.usage
   else
-    ctx = cantor.internal.cli.context opts
+    ctx = cantor.internal.cli.context sess cwd opts
     absolute = List.map (t -> cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t) (cantor.internal.cli.Options.labels opts)
     patterns = List.flatMap (t -> Optional.toList (cantor.internal.pattern.parse t)) absolute
     explicit = List.flatMap (t -> match cantor.internal.pattern.parse t with
@@ -311,11 +310,11 @@ cantor.internal.cli.editedPlanSource repo observed patterns =
 -- A query is not successful if what it read of the source tree is not so any more when it ends.
 cantor.internal.cli.finishQuery : cantor.internal.session.Handle -> Text -> [cantor.internal.build.Read] -> Nat ->{IO, Exception} Nat
 cantor.internal.cli.finishQuery sess repo observed code =
-  cantor.internal.session.ready sess
   edited = cantor.internal.cli.editedPlanSource repo observed []
   match edited with
-    Some path -> Handle.putText Handle.stdErr ("error: " ++ path ++ " changed during the query (run it again)\n")
+    Some path -> cantor.internal.cli.diagnostic sess ("error: " ++ path ++ " changed during the query (run it again)")
     None -> ()
+  cantor.internal.session.ready sess
   cantor.internal.session.Outcome.status (cantor.internal.session.finish sess (cantor.internal.session.Outcome.ofStatus code) (Optional.isSome edited))
 
 -- A session of this process: the non-resident route, whose events are rendered as they come.
@@ -325,12 +324,10 @@ cantor.internal.cli.localSession = do
   cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) render
 
 -- Runs `f` on a prepared session and always removes the scratch store.
-cantor.internal.cli.withSession : [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
-cantor.internal.cli.withSession args f =
-  sess = cantor.internal.cli.localSession()
-  session = cantor.internal.cli.prepare sess args
+cantor.internal.cli.withSession : cantor.internal.session.Handle -> Text -> [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
+cantor.internal.cli.withSession sess cwd args f =
+  session = cantor.internal.cli.prepare sess cwd args
   result = catch do f session
-  cantor.internal.session.ready sess
   config = cantor.internal.cli.Session.config session
   repo = engine.Config.repo config
   -- after the outputs were written: everything the result was made from has to hold still
@@ -343,8 +340,9 @@ cantor.internal.cli.withSession args f =
     Left e -> Exception.raise e
     Right n ->
       match edited with
-        Some p -> Handle.putText Handle.stdErr ("error: " ++ p ++ " changed during the build (build again)\n")
+        Some p -> cantor.internal.cli.diagnostic sess ("error: " ++ p ++ " changed during the build (build again)")
         None -> ()
+      cantor.internal.session.ready sess
       outcome = cantor.internal.session.finish sess (cantor.internal.session.Outcome.ofStatus n) (Optional.isSome edited)
       cantor.internal.session.Outcome.status outcome
 
@@ -355,6 +353,7 @@ cantor.internal.cli.render = cases
   cantor.internal.session.Event.Target label status -> printLine (cantor.internal.cli.statusLine label status)
   cantor.internal.session.Event.Waiting line -> cantor.internal.cli.notice line
   cantor.internal.session.Event.QueryItem line -> printLine line
+  cantor.internal.session.Event.Output line -> printLine line
   cantor.internal.session.Event.Diagnostic line -> Handle.putText Handle.stdErr (line ++ "\n")
 
 -- What the broker reports while jobs wait, as an event of the session (a report that cannot be delivered
@@ -505,8 +504,8 @@ cantor.internal.cli.writeLog path log =
   cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
   FilePath.writeFileUtf8 (FilePath path) log
 
-cantor.internal.cli.build : [Text] ->{IO, Exception} Nat
-cantor.internal.cli.build args = cantor.internal.cli.withSession args cantor.internal.cli.runBuild
+cantor.internal.cli.build : cantor.internal.session.Handle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.build sess cwd args = cantor.internal.cli.withSession sess cwd args cantor.internal.cli.runBuild
 
 cantor.internal.cli.formName : cantor.ArtifactForm -> Text
 cantor.internal.cli.formName form = if cantor.ArtifactForm.isTree form then "tree" else "file"
@@ -517,18 +516,18 @@ cantor.internal.cli.outputLine path form dest =
   "  " ++ cantor.internal.cli.formName form ++ " " ++ path ++ " -> " ++ dest ++ slash
 
 -- --digest-only: no output is fetched or written, and nothing in cantor-out is touched.
-cantor.internal.cli.reportDigests : Map Text cantor.TargetSpec -> engine.Report -> [cantor.Label] ->{IO, Exception} ()
-cantor.internal.cli.reportDigests targets report built =
+cantor.internal.cli.reportDigests : cantor.internal.session.Handle -> Map Text cantor.TargetSpec -> engine.Report -> [cantor.Label] ->{IO, Exception} ()
+cantor.internal.cli.reportDigests sess targets report built =
   List.foreach (l -> match Map.get (cantor.api.internal.label.text l) targets with
     Some t ->
-      printLine ("built " ++ cantor.api.internal.label.text l ++ " (digest only; outputs not materialized)")
+      cantor.internal.cli.out sess ("built " ++ cantor.api.internal.label.text l ++ " (digest only; outputs not materialized)")
       List.foreach (cases (path, artifact) ->
-        printLine ("  " ++ cantor.internal.cli.formName (cantor.internal.ResolvedArtifact.form artifact) ++ " " ++ path ++ " sha256:"
+        cantor.internal.cli.out sess ("  " ++ cantor.internal.cli.formName (cantor.internal.ResolvedArtifact.form artifact) ++ " " ++ path ++ " sha256:"
           ++ cantor.internal.Digest.toHex (cantor.internal.ResolvedArtifact.digest artifact))) (engine.defaultArtifacts t report)
     None -> ()) built
   if List.isEmpty built then ()
   else
-    printLine ("Outputs were not written: files already in cantor-out may be stale, and there is nothing to run from this result. Run cantor build "
+    cantor.internal.cli.out sess ("Outputs were not written: files already in cantor-out may be stale, and there is nothing to run from this result. Run cantor build "
       ++ Text.join " " (List.map cantor.api.internal.label.text built) ++ " to retrieve the default outputs.")
 
 cantor.internal.cli.runBuild : cantor.internal.cli.Session ->{IO, Exception} Nat
@@ -548,7 +547,7 @@ cantor.internal.cli.runBuild session =
     None -> ""
   built = List.filter isBuilt selected
   if cantor.internal.cli.Options.digestOnly (cantor.internal.cli.Session.options session) then
-    cantor.internal.cli.reportDigests targets report built
+    cantor.internal.cli.reportDigests (cantor.internal.cli.Session.lifecycle session) targets report built
   else
     -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
     retrieve l = match Map.get (cantor.api.internal.label.text l) targets with
@@ -561,15 +560,15 @@ cantor.internal.cli.runBuild session =
       None -> None
     List.foreach (cases
       Some (l, outputs) ->
-        printLine ("built " ++ cantor.api.internal.label.text l)
-        List.foreach (cases (path, form, dest) -> printLine (cantor.internal.cli.outputLine path form dest)) outputs
+        cantor.internal.cli.out (cantor.internal.cli.Session.lifecycle session) ("built " ++ cantor.api.internal.label.text l)
+        List.foreach (cases (path, form, dest) -> cantor.internal.cli.out (cantor.internal.cli.Session.lifecycle session) (cantor.internal.cli.outputLine path form dest)) outputs
       None -> ()) (cantor.internal.par.map retrieve built)
   if cantor.internal.cli.Session.showOutput session then
     showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ logOf l)
     List.foreach showOut (List.filter isBuilt (List.map cantor.internal.target.label (Map.values targets)))
   else ()
   failures = cantor.internal.cli.failuresOf report
-  List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) failures
+  List.foreach (m -> cantor.internal.cli.diagnostic (cantor.internal.cli.Session.lifecycle session) ("error: " ++ m)) failures
   if List.isEmpty failures then 0 else 1
 
 cantor.internal.cli.testLine : cantor.Label -> engine.TestStatus -> Text
@@ -579,8 +578,8 @@ cantor.internal.cli.testLine l = cases
   engine.TestStatus.TestFailed -> "[FAILED]  " ++ cantor.api.internal.label.text l
   engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.api.internal.label.text l ++ " (build failed)"
 
-cantor.internal.cli.test : [Text] ->{IO, Exception} Nat
-cantor.internal.cli.test args = cantor.internal.cli.withSession args cantor.internal.cli.runTest
+cantor.internal.cli.test : cantor.internal.session.Handle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.test sess cwd args = cantor.internal.cli.withSession sess cwd args cantor.internal.cli.runTest
 
 cantor.internal.cli.runTest : cantor.internal.cli.Session ->{IO, Exception} Nat
 cantor.internal.cli.runTest session =
@@ -611,7 +610,7 @@ cantor.internal.cli.runTest session =
   showOutput = cantor.internal.cli.Session.showOutput session
   logPath l = cantor.internal.cli.outDir config l ++ "/test.log"
   show = cases (l, status, result) ->
-    printLine (cantor.internal.cli.testLine l status)
+    cantor.internal.cli.out (cantor.internal.cli.Session.lifecycle session) (cantor.internal.cli.testLine l status)
     match result with
       Some r ->
         log = engine.resultLog store r
@@ -622,7 +621,7 @@ cantor.internal.cli.runTest session =
           _ -> if showOutput then Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ log) else ()
       None -> ()
   List.foreach show results
-  List.foreach (m -> Handle.putText Handle.stdErr ("error: " ++ m ++ "\n")) buildFailures
+  List.foreach (m -> cantor.internal.cli.diagnostic (cantor.internal.cli.Session.lifecycle session) ("error: " ++ m)) buildFailures
   isFailed = cases (_, st, _) -> match st with
     engine.TestStatus.TestFailed -> true
     _ -> false
@@ -635,6 +634,9 @@ cantor.internal.cli.runTest session =
 
 cantor.internal.cli.queryUsage : Text
 cantor.internal.cli.queryUsage = "usage: cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate"
+
+cantor.internal.cli.out : cantor.internal.session.Handle -> Text ->{IO, Exception} ()
+cantor.internal.cli.out sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Output line)
 
 cantor.internal.cli.diagnostic : cantor.internal.session.Handle -> Text ->{IO, Exception} ()
 cantor.internal.cli.diagnostic sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Diagnostic line)
@@ -652,14 +654,13 @@ cantor.internal.cli.partialNote sess expansions shown =
     names = List.distinct (List.sortBy id (List.map cantor.api.internal.label.text anchors))
     cantor.internal.cli.diagnostic sess ("note: the result may be partial: query does not evaluate expansions; unexpanded: " ++ Text.join ", " names)
 
-cantor.internal.cli.query : [Text] ->{IO, Exception} Nat
-cantor.internal.cli.query args =
+cantor.internal.cli.query : cantor.internal.session.Handle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.query sess cwd args =
   opts = cantor.internal.cli.parseOptions args
-  sess = cantor.internal.cli.localSession()
   match cantor.internal.cli.Options.labels opts with
     [] -> cantor.internal.failUser cantor.internal.cli.queryUsage
     sub +: rest ->
-      ctx = cantor.internal.cli.context opts
+      ctx = cantor.internal.cli.context sess cwd opts
       store = cantor.internal.Store.open (cantor.internal.cli.Context.mainRoot ctx)
       repo = cantor.internal.cli.Context.repo ctx
       configuration = cantor.internal.cli.Context.configuration ctx
@@ -782,20 +783,66 @@ cantor.internal.cli.engine args =
     0
   match args with
     ["serve"] ->
-      cantor.internal.resident.serve (repo())
+      cantor.internal.resident.serve (repo()) cantor.internal.cli.engineSession
       0
     ["status"] -> report "status"
     ["stop"] -> report "stop"
     _ -> cantor.internal.failUser cantor.internal.resident.usage
+
+cantor.internal.cli.isSessionCommand : Text -> Boolean
+cantor.internal.cli.isSessionCommand command = List.contains command ["build", "test", "query"]
+
+-- build, test and query, in whichever process the session runs
+cantor.internal.cli.runCommand : cantor.internal.session.Handle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.runCommand sess cwd = cases
+  "build" +: rest -> cantor.internal.cli.build sess cwd rest
+  "test" +: rest -> cantor.internal.cli.test sess cwd rest
+  "query" +: rest -> cantor.internal.cli.query sess cwd rest
+  _ -> cantor.internal.failUser cantor.internal.cli.usage
+
+-- One session of the resident engine: the events go to the client as they come, and the exit status is
+-- what the same command would end with.
+cantor.internal.cli.engineSession : (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.engineSession send cwd args =
+  forward envelope = match cantor.internal.session.Envelope.event envelope with
+    cantor.internal.session.Event.Frontend package status -> send "o" (cantor.internal.cli.frontendLine (package, status))
+    cantor.internal.session.Event.Target label status -> send "o" (cantor.internal.cli.statusLine label status)
+    cantor.internal.session.Event.Waiting line -> send "e" line
+    cantor.internal.session.Event.QueryItem line -> send "o" line
+    cantor.internal.session.Event.Output line -> send "o" line
+    cantor.internal.session.Event.Diagnostic line -> send "e" line
+  sess = cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) forward
+  match catch do cantor.internal.cli.runCommand sess cwd args with
+    Right code -> code
+    Left failure ->
+      send "e" ("error: " ++ cantor.internal.failureText failure)
+      if cantor.internal.isUserError failure then 2 else 1
+
+-- `--resident` (experimental): the engine of the checkout runs the session and this process shows it.
+-- There is no fallback to running it here.
+cantor.internal.cli.runResident : [Text] ->{IO, Exception} Nat
+cantor.internal.cli.runResident args =
+  cwd = FilePath.toText (FilePath.getCurrentDirectory())
+  repo = match cantor.internal.root.find cwd with
+    Some r -> r
+    None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+  cantor.internal.resident.refuseCredentials()
+  show kind line =
+    if kind == "o" then printLine line else Handle.putText Handle.stdErr (line ++ "\n")
+  match cantor.internal.resident.runSession repo cwd args show with
+    Some code -> code
+    None -> cantor.internal.failUser "no engine of this checkout and environment is running (start one with `cantor engine serve`, or leave out --resident)"
 
 cantor.internal.cli.run : [Text] ->{IO, Exception} Nat
 cantor.internal.cli.run args = match args with
   ["version"] ->
     printLine ("cantor " ++ cantor.internal.version)
     0
-  "build" +: rest -> cantor.internal.cli.build rest
-  "test" +: rest -> cantor.internal.cli.test rest
-  "query" +: rest -> cantor.internal.cli.query rest
+  command +: rest | cantor.internal.cli.isSessionCommand command ->
+    if List.contains "--resident" rest then cantor.internal.cli.runResident (command +: List.filter (a -> a != "--resident") rest)
+    else
+      cwd = FilePath.toText (FilePath.getCurrentDirectory())
+      cantor.internal.cli.runCommand (cantor.internal.cli.localSession()) cwd (command +: rest)
   "gc" +: rest -> cantor.internal.cli.gc rest
   "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage

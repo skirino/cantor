@@ -11,6 +11,7 @@ unique type cantor.internal.session.Event
   | Waiting Text
   | QueryItem Text
   | Diagnostic Text
+  | Output Text
 
 unique type cantor.internal.session.Envelope = Envelope Text Text Nat cantor.internal.session.Event
 

@@ -8,6 +8,12 @@ source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 cantor="$DEV/bin/cantor"
+export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
+export CANTOR_FRONTEND_CODEBASE="$DEV/codebase"
+export CANTOR_LIB_DIR="$ROOT/packages"
+export CANTOR_UCM="$(command -v ucm || mise which ucm)"
+CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
+export CANTOR_UCM_RELEASE
 
 work="$(cd "$(mktemp -d)" && pwd -P)"
 export XDG_CACHE_HOME="$work/cache"
@@ -35,6 +41,40 @@ dir="$(echo "$XDG_CACHE_HOME"/cantor/run/engines/*)"
 [ "$(ls -ld "$dir" | cut -c1-10)" = "drwx------" ] || fail "the directory is not private"
 for f in credential ready; do [ "$(ls -l "$dir/$f" | cut -c1-10)" = "-rw-------" ] || fail "$f is not private"; done
 if "$cantor" engine serve >"$work/second.out" 2>&1; then fail "a second engine started"; fi
+
+# build, test and query run by the engine give what they give here, with the same exit status
+cp -R "$ROOT"/test/e2e/hello-basic/01-first-build/tree/hello "$ROOT"/test/e2e/hello-test/01-pass/tree/t .
+run() { # run <name> <args...>: the exit status goes to $code, the streams to <name>.out and <name>.err
+  local name="$1"; shift
+  code=0; "$cantor" "$@" >"$work/$name.out" 2>"$work/$name.err" || code=$?
+}
+run first build --resident //hello:shout
+[ "$code" = 0 ] && grep -q "^built //hello:shout$" "$work/first.out" || fail "resident build" "$work/first.err"
+run cached build --resident //hello:shout
+run here build //hello:shout
+[ "$code" = 0 ] && diff "$work/cached.out" "$work/here.out" >&2 || fail "a resident build differs from a build here"
+run tested test --resident //t:pass
+[ "$code" = 0 ] && grep -q "^\[passed\]  //t:pass" "$work/tested.out" || fail "resident test" "$work/tested.err"
+run queried query deps --resident //hello:shout
+run asked query deps //hello:shout
+diff "$work/queried.out" "$work/asked.out" >&2 || fail "a resident query differs"
+run missing build --resident //hello:nothing
+[ "$code" = 2 ] && grep -q "undefined target" "$work/missing.err" || fail "an undefined target: $code" "$work/missing.err"
+# from a directory inside the repository
+(cd hello && "$cantor" build --resident :shout >"$work/relative.out" 2>&1) || fail "a relative label" "$work/relative.out"
+# two sessions at once, each with its own output
+"$cantor" build --resident //hello:shout >"$work/one.out" 2>&1 & one=$!
+"$cantor" test --resident //t:pass >"$work/two.out" 2>&1 & two=$!
+wait "$one" || fail "the first of two sessions" "$work/one.out"
+wait "$two" || fail "the second of two sessions" "$work/two.out"
+grep -q "//t:" "$work/one.out" && fail "the sessions' outputs are mixed" "$work/one.out"
+grep -q "//hello:" "$work/two.out" && fail "the sessions' outputs are mixed" "$work/two.out"
+status && grep -q "no active sessions" "$work/status.out" || fail "a session stayed" "$work/status.out"
+# an environment with credentials, or another environment, does not use this engine
+code=0; CANTOR_BROKER_TOKEN=x "$cantor" build --resident //hello:shout >"$work/token.out" 2>&1 || code=$?
+[ "$code" = 2 ] && grep -q "credentials" "$work/token.out" || fail "credentials were not refused: $code" "$work/token.out"
+code=0; CANTOR_STORE="$work/other-store" "$cantor" build --resident //hello:shout >"$work/env.out" 2>&1 || code=$?
+[ "$code" = 2 ] && grep -q "no engine of this checkout and environment" "$work/env.out" || fail "another environment: $code" "$work/env.out"
 
 # a peer without the credential: garbage, then an over-long frame; the engine stays and keeps its secret
 port="$(cut -d' ' -f2 "$dir/ready")"

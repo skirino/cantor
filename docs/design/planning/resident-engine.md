@@ -226,14 +226,27 @@ above, or the user's explicit `--no-resident` route.
 
 **First implementation** (`packages/cantor-internal/64_engine_service.u`, `tools/test/engine_service_test.sh`):
 `cantor engine serve` runs an engine in the foreground from the same executable, `status` and `stop` talk to
-it; builds do not use it. The key has the canonical root, the directory's device and inode, the user id, the
+it; `build`, `test` and `query` use it only with `--resident`, and never fall back to running here. The key has the canonical root, the directory's device and inode, the user id, the
 cantor and UCM releases, the digest of the executable and the release closure digest. The port is in the
 readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
 open for as long as it owns its records, and a paused process still does. Unison offers no process handle
 or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
 by the next `serve`; anything else (no answer, a wrong proof) leaves them.
-Starting on demand, a separate `cantor-engine`
-entry point, `kill`, and sessions over the connection are not implemented.
+
+Differences from this design in the first implementation:
+
+- **Engines are partitioned by environment.** An engine runs with the environment it was started in, which
+  its child processes (UCM, broker, workers, discovery) inherit; the environment variables that a build
+  reads are part of the key. Passing them per session would need every read to be a session value and a way
+  to give a child process variables without putting secrets on its command line.
+- **No credentials.** With S3 or broker tokens in the environment, neither `serve` nor `--resident` runs: a
+  service does not keep a session's credentials.
+- **The engine writes the outputs and logs** under `cantor-out`; the CLI shows the lines and the exit status.
+- A client that goes away is noticed only when the engine next sends it something, and running Actions are
+  not cancelled. `stop` is refused while sessions are active.
+
+Starting on demand, a separate `cantor-engine` entry point, `kill`, cancellation and retained values are not
+implemented.
 
 ### Mutual authentication and authorization handshake
 
