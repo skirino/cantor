@@ -34,8 +34,9 @@
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
   instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
 - When the work is done, propagate the changes to other branches (typically `main` branch)
-  if needed, then remove the worktree while keeping the change as a branch. Do this proactively
-  on your own, without waiting for a human instruction.
+  if needed, then remove the worktree. Once the change is in `main`, delete the topic branch
+  too; a branch whose change is not in `main` yet is kept. Do this proactively on your own,
+  without waiting for a human instruction.
 
 ## Git repository
 
