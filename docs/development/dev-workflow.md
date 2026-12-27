@@ -42,9 +42,29 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ### Notes
 
-- UCM's version is pinned in `mise.toml`. If `ucm` is not on `PATH`, use `mise exec -- ucm`.
+- UCM is a [self-built one](#self-built-ucm) on `PATH`, not installed by `mise`.
 - `tools/dev.sh build` records the normalized build-time release in `.cantor-dev/bin/.ucm-release` and rebuilds bundles when that release changes. The launcher and test scripts export it as `CANTOR_UCM_RELEASE`; export the same sidecar value when starting `cantor-worker` directly. It is required lazily for Function publication/execution, not for non-Function work, and is never inferred with an execution-time `PATH` fallback.
 - The environment variable `CANTOR_DEV` changes the location of `.cantor-dev/`.
+
+## Self-built UCM
+
+Until a UCM release decodes compiled programs efficiently ([cold start](spikes/cold-start.md#what-the-startup-is-decoding-the-compiled-program-2026-12-26-to-2026-12-27)), use release/2.0.2 with one more commit. The commit puts
+
+```haskell
+{-# OPTIONS_GHC -fexpose-all-unfoldings -fspecialise-aggressively #-}
+```
+
+at the top of `Serialize`, `Serialize/Get`, `MCode/Serialize`, `ANF/Serialize`, `ANF/Serialize/CodeV4`, `ANF/Serialize/ValueV5` (under `unison-runtime/src/Unison/Runtime/`) and of `Standalone` (branch `decode-alloc` of the local clone of `unison`).
+
+In that clone, with stack 3.9.3:
+
+```sh
+stack clean unison-cli-main unison-runtime   # the version strings are embedded at compile time and are not rebuilt by a branch switch
+stack build :unison :unisonrt --ghc-options=-O2 --local-bin-path <dir>/unison --copy-bins
+printf '#!/bin/sh\nexec "$(dirname "$0")/unison/unison" "$@"\n' > <dir>/ucm && chmod +x <dir>/ucm
+```
+
+Put `<dir>` on `PATH` and check that `ucm version` names the commit that was built. This is the layout of the official releases (`ucm` and `unison/` beside it, no links), which `tools/package.sh` requires.
 
 ## Rules
 

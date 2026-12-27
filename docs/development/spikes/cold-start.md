@@ -58,3 +58,37 @@ Measured to decide whether to go on with the resident engine (cantor-g29m). Repo
 - The rest of the time of the whole repository is in what comes after loading: `query validate` 2.1 s and 5.4 s, so about 1 s and 4 s of graph validation; `build //...` 3.0 s and 8.8 s. How the build's time divides between validation, cache checks and writing outputs has not been measured.
 
 A resident engine keeps loaded packages, so it could save at most about 0.1 s for 30 packages and 0.4 s for 100. It does not keep graph validation across sessions (design), it does not remove the startup while the command line is `cantor-bin` itself, and the cache lookups and output writing remain. Retaining loaded packages was therefore not implemented.
+
+## What the startup is: decoding the compiled program (2026-12-26 to 2026-12-27)
+
+Issue: cantor-uugl. UCM release/2.0.2, macOS arm64.
+
+### Cause
+
+Startup is the deserialisation of the compiled program in UCM's runtime. A `.uc` with an altered version string is decoded and rejected without running, and that alone allocates 3.055 GB of the 3.108 GB of a full `cantor-worker` start (`.uc` 6.2 MB, maximum residency 53 MB): about 500 bytes allocated per byte of code. All code of a bundle is decoded whatever it goes on to run, so every child mode of `cantor-worker` pays it too. It does not depend on the launch method (`bundle` and `run.compiled` are alike; JIT off).
+
+The decoders in `unison-runtime` are polymorphic over their monad and were not specialised by GHC. Adding
+
+```haskell
+{-# OPTIONS_GHC -fexpose-all-unfoldings -fspecialise-aggressively #-}
+```
+
+to the modules of the decoders removes almost all of the allocation.
+
+### Effect
+
+The same `.uc`, release/2.0.2 with and without the pragma:
+
+| program | allocation | time |
+|---|---|---|
+| `cantor-bin` | 5.39 GB -> 0.29 GB | 2.1 s -> 0.34 s |
+| `cantor-worker` | 3.08 GB -> 0.175 GB | 1.2 s -> 0.21 s |
+| `cantor-broker` | 0.72 GB -> 0.045 GB | 0.25 s -> 0.07 s |
+
+With bundles made by the specialised build, `cantor version` takes 0.19 s (median of 5; 0.96 s in the table above, measured on another day under another load). The unit tests, e2e cases and test scripts of `tools/ci.sh` pass with it on macOS arm64.
+
+### What we do until a release has it
+
+- cantor-build uses a self-built UCM: release/2.0.2 plus the pragma ([how to build it](../dev-workflow.md#self-built-ucm)).
+- The change was proposed upstream as [unisonweb/unison#6456](https://github.com/unisonweb/unison/pull/6456), against trunk.
+- Self-built bundles are not minified and are several times larger (`cantor-bin` 121 MB; 36 MB with the release).

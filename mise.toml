@@ -1,4 +1,6 @@
 [tools]
-# Currently we use a self-compiled version of modified unison on PATH.
+# UCM is not installed by mise for now: use a self-built release/2.0.2 with faster decoding of
+# compiled programs, on PATH (docs/development/dev-workflow.md#self-built-ucm).
+# Return to mise once a release has the change (https://github.com/unisonweb/unison/pull/6456).
 # unison = "release/2.0.2"
 node = "26.15.0"
