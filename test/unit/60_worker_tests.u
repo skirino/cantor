@@ -98,11 +98,14 @@ cantor.tests.worker = do
     -- kill it, but closing the capture handles at the deadline must still let the worker finish.
     -- The command waits until the child has detached: a shell that exits at once would have it killed with
     -- the Action's process group before it left the group.
+    -- The owner ends by itself: nothing is certain to kill it, since after setsid its command line is its
+    -- own and a kill by the marker of the outer command misses it.
+    detachedOwner = "trap \"\" TERM; : > detached; sleep 60; : cantor-worker-detached-leak-60"
     detachCommand =
       if FilePath.exists (FilePath "/usr/bin/setsid") then
-        "/usr/bin/setsid /bin/sh -c 'trap \"\" TERM; : > detached; while :; do :; done' & while [ ! -e detached ]; do sleep 0.05; done # cantor-worker-detached-leak-60"
+        "/usr/bin/setsid /bin/sh -c '" ++ detachedOwner ++ "' & while [ ! -e detached ]; do sleep 0.05; done"
       else
-        "set -m 2>/dev/null; (trap '' TERM; : > detached; while :; do :; done) & while [ ! -e detached ]; do sleep 0.05; done # cantor-worker-detached-leak-60"
+        "set -m 2>/dev/null; /bin/sh -c '" ++ detachedOwner ++ "' & while [ ! -e detached ]; do sleep 0.05; done"
     detached = cantor.internal.proc.runCancellable [] ["/bin/sh", "-c", detachCommand] [] descendantDir 2 (Promise.new())
     _ = IO.Process.call "/usr/bin/pkill" ["-KILL", "-f", "cantor-worker-detached-leak-60"]
     detachedDrainOk = match detached with
