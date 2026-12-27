@@ -7,7 +7,7 @@ use cantor engine
 -- Options: -k|--keep-going, --cache=rw|ro|off (Action Cache: read-write (default), read-only, off),
 --   --show-output (print the stdout/stderr of the actions of built targets),
 --   --digest-only (build: report the default outputs' digests; nothing is written to cantor-out)
---   cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
+--   cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | validate
 --   cantor version
 -- Environment: CANTOR_WORKER_BIN (required, path of cantor-worker), CANTOR_STORE (default: per repository in the user's cache),
 --   CANTOR_UCM (default ucm), CANTOR_FRONTEND_CODEBASE (required: a UCM codebase with the cantor definitions),
@@ -639,8 +639,18 @@ cantor.internal.cli.runTest session =
 -- query (read-only: no Action is run, no worker is started)
 -- ---------------------------------------------------------------------------------------------
 
+-- The argument of `query targets`: a pattern, or a package (which stands for //package:all)
+cantor.internal.cli.targetsPattern : Text ->{Exception} cantor.internal.Pattern
+cantor.internal.cli.targetsPattern t =
+  match cantor.internal.pattern.parse t with
+    Some pattern -> pattern
+    None ->
+      package = Text.drop 2 t
+      if Text.startsWith "//" t && cantor.internal.label.validPackage package then cantor.internal.Pattern.PackageAll package
+      else cantor.internal.failUser cantor.internal.cli.queryUsage
+
 cantor.internal.cli.queryUsage : Text
-cantor.internal.cli.queryUsage = "usage: cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate"
+cantor.internal.cli.queryUsage = "usage: cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | validate"
 
 cantor.internal.cli.out : cantor.internal.session.Handle -> Text ->{IO, Exception} ()
 cantor.internal.cli.out sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Output line)
@@ -706,15 +716,22 @@ cantor.internal.cli.query sess cwd args =
         if sub == "deps" then withClosure depsQuery
         else if sub == "show" then withClosure showQuery
         else if sub == "targets" then
-          (targets, expansions, errors) = loadAll()
-          prefix = match rest with
-            [p] -> p ++ ":"
-            _ -> ""
-          all = List.filter (t -> Text.startsWith prefix (cantor.api.internal.label.text (cantor.internal.target.label t))) (Map.values targets)
-          printAll (cantor.internal.query.sortedLabels all)
-          cantor.internal.cli.partialNote sess expansions (l -> Text.startsWith prefix (cantor.api.internal.label.text l))
-          reportErrors errors
-          if List.isEmpty errors then 0 else 1
+          selected = match rest with
+            [] -> cantor.internal.Pattern.Subtree ""
+            [t] -> cantor.internal.cli.targetsPattern (cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t)
+            _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
+          repoPackages = cantor.internal.repo.packages repo
+          packages = Set.fromList (cantor.internal.pattern.packages repoPackages selected)
+          if not (List.any (p -> Set.contains p packages) repoPackages) then
+            cantor.internal.failUser ("there is no package at " ++ Optional.getOrElse "" (List.head rest))
+          else
+            (targets, expansions, errors) = loadAll()
+            shown l = Set.contains (cantor.internal.label.package l) packages
+            all = List.filter (t -> shown (cantor.internal.target.label t)) (Map.values targets)
+            printAll (cantor.internal.query.sortedLabels all)
+            cantor.internal.cli.partialNote sess expansions shown
+            reportErrors errors
+            if List.isEmpty errors then 0 else 1
         else if sub == "rdeps" then
           (targets, expansions, errors) = loadAll()
           match rest with

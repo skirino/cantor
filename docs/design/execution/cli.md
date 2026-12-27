@@ -13,7 +13,7 @@ than giving the resident route different query, result or materialization semant
 cantor build [options] <label or pattern>...
 cantor test  [options] <label or pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
-cantor query targets [//package] | deps <label> | rdeps <label> | show <label> | validate
+cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | validate
 cantor version
 ```
 
@@ -59,7 +59,7 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 
 | query | Content |
 | --- | --- |
-| `targets [//package]` | List the labels of the targets in the whole repository (or in that package) |
+| `targets [//package \| //dir/... \| //package:all]` | List the labels of the targets in the whole repository, or those the argument selects (`//package` is `//package:all`). An argument that is neither, or that names no package, is a usage error |
 | `deps <label>` | Labels of the transitive dependencies (excluding the target itself) |
 | `rdeps <label>` | Targets in the whole repository that (transitively) depend on the target |
 | `show <label>` | The target dependencies and standard information; an ordinary target shows inputs, `OutputDecl` paths/forms, and canonical-path previews, a tree subpath shows its base/kind/path, and an alias shows its original Artifact and own canonical path rather than a synthetic command |
