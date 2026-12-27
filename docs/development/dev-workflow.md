@@ -87,7 +87,7 @@ stack build :unison :unisonrt --ghc-options=-O2 --local-bin-path <dir>/unison --
 printf '#!/bin/sh\nexec "$(dirname "$0")/unison/unison" "$@"\n' > <dir>/ucm && chmod +x <dir>/ucm
 ```
 
-Put `<dir>` on `PATH` and check that `ucm version` names the commit that was built. This is the layout of the official releases (`ucm` and `unison/` beside it, no links), which `tools/package.sh` requires.
+Put `<dir>` on `PATH` and check that `ucm version` names the commit that was built. This is the layout of the official releases (`ucm` and `unison/` beside it, no links); `tools/package.sh` also takes a directory with the two binaries in it.
 
 ## Rules
 

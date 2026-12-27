@@ -39,9 +39,18 @@ tar -C "$stage" -czf "$out/$name-$target.tar.gz" "$name"
 # the checksum next to the archive: the launcher of another version checks the download against it
 (cd "$out" && shasum -a 256 "$name-$target.tar.gz" > "$name-$target.tar.gz.sha256")
 # UCM as a member of the closure: the directory of the UCM that compiled these bundles (the `ucm` script and
-# `unison/` beside it, as the official releases are laid out; CANTOR_UCM_DIR for another place).
+# `unison/` beside it, as the official releases are laid out; CANTOR_UCM_DIR for another place). A directory with
+# the `unison` and `unisonrt` binaries themselves (a self-built UCM, `ucm` linking to one) is laid out that way
+# here, because a closure record cannot list links.
 ucm_bin="${CANTOR_UCM:-$(mise which ucm 2>/dev/null || command -v ucm)}"
 ucm_dir="${CANTOR_UCM_DIR:-$(dirname "$(readlink -f "$ucm_bin")")}"
+if [ -f "$ucm_dir/unison" ] && [ -x "$ucm_dir/unison" ] && [ -x "$ucm_dir/unisonrt" ]; then
+  mkdir -p "$stage/ucm-layout/unison"
+  cp "$ucm_dir/unison" "$ucm_dir/unisonrt" "$stage/ucm-layout/unison/"
+  printf '#!/bin/sh\nexec "$(dirname "$0")/unison/unison" "$@"\n' > "$stage/ucm-layout/ucm"
+  chmod +x "$stage/ucm-layout/ucm"
+  ucm_dir="$stage/ucm-layout"
+fi
 [ -x "$ucm_dir/ucm" ] && [ -d "$ucm_dir/unison" ] || { echo "package.sh: $ucm_dir is not a UCM installation (set CANTOR_UCM_DIR)" >&2; exit 1; }
 found="$("$ucm_dir/ucm" version 2>/dev/null | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
 [ "$found" = "$ucm_version" ] || { echo "package.sh: $ucm_dir is UCM $found, the bundles were built with $ucm_version" >&2; exit 1; }
