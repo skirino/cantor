@@ -441,6 +441,48 @@ ok("a client of another or of no protocol version is rejected");
   ok("an observer with its token sees demand, slots and totals");
 }
 
+// provisionable pools: a job for a pooled platform waits for the pool, also after the last worker left
+{
+  const pooled = await startBroker({ waitSeconds: 1, pools: "pooled, other", provisionSeconds: 3 });
+  const c = await client(pooled.port);
+  submit(c, 1, "pooled", 60, enc.encode("a"));
+  await settle(1500); // longer than the no-worker time
+  const w = await worker("pooled", 8, pooled.port);
+  const run = parseRun(await w.next());
+  done(w, run.id, enc.encode("ok"));
+  assert.equal(dec.decode((await resultOf(c)).response), "ok");
+  w.close();
+  await settle(200);
+  submit(c, 2, "pooled", 60, enc.encode("b"));
+  assert.match(errorText((await resultOf(c)).response), /the pool did not provide a worker for platform pooled \(waited 3s\)/);
+  submit(c, 3, "unlisted", 60, enc.encode("c"));
+  assert.match(errorText((await resultOf(c)).response), /no worker is registered for platform unlisted \(waited 1s\)/);
+  const o = await connect(pooled.port);
+  o.send(concat([text("hello-observer"), text("")]));
+  o.send(text("observe"));
+  const r = new Reader(await o.next());
+  assert.equal(r.text(), "observation");
+  assert.deepEqual(JSON.parse(r.text()).pools.map((p) => [p.platform, p.provisionable]), [["other", true], ["pooled", true]]);
+  o.close(); c.close();
+  await pooled.mf.dispose();
+  ok("a pooled platform waits for its pool; others fail after the no-worker time");
+}
+
+// jobs that waited behind the only worker fail when it is lost and none comes
+{
+  const w = await worker("p-lost");
+  const c = await client();
+  submit(c, 1, "p-lost", 60, enc.encode("a"));
+  submit(c, 2, "p-lost", 60, enc.encode("b"));
+  parseRun(await w.next());
+  await settle(1500);
+  w.close();
+  const failed = [await resultOf(c), await resultOf(c)];
+  for (const f of failed) assert.match(errorText(f.response), /no worker is registered for platform p-lost/);
+  c.close();
+  ok("waiting jobs of a lost platform fail after the no-worker time");
+}
+
 // a deployment serves nobody until both token lists are set
 for (const [clientTokens, workerTokens, status] of [["", "", 503], ["c", "", 503], ["c", "w", 426]]) {
   const deployed = await startBroker({ requireTokens: "1", clientTokens, workerTokens });

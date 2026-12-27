@@ -63,7 +63,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Memory use for large single files (cantor-oiea).
 
 **Sharing and remote execution**
-- TypeScript broker: provisionable pools (cantor-7h2r).
 - Execution requirements and worker capabilities beyond the platform id (cantor-pkyp).
 - Workers still get write access to `unison-objects/` in the remote store (cantor-1w0q).
 - Developer machines as volunteer workers, including credentials per machine and capacity classes (cantor-z6ha).

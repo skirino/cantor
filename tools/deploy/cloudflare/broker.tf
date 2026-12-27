@@ -12,6 +12,18 @@ variable "workers_subdomain" {
   default     = null
 }
 
+variable "broker_pools" {
+  description = "Platform ids that something outside the broker can start workers for: their jobs wait for one."
+  type        = list(string)
+  default     = []
+}
+
+variable "broker_provision_seconds" {
+  description = "How long a job for a platform of broker_pools waits for a worker."
+  type        = number
+  default     = 600
+}
+
 # Workers take JavaScript. broker.ts uses only TypeScript syntax that can be erased, so Node can strip it
 # and there is no bundler or package to install (Node 22.13 or later).
 data "external" "broker_js" {
@@ -51,6 +63,8 @@ resource "cloudflare_workers_script" "broker" {
     { type = "durable_object_namespace", name = "BROKER", class_name = "Broker" },
     # a deployed broker is public: it serves nobody without both token lists
     { type = "plain_text", name = "REQUIRE_TOKENS", text = "1" },
+    { type = "plain_text", name = "POOLS", text = join(",", var.broker_pools) },
+    { type = "plain_text", name = "PROVISION_SECONDS", text = tostring(var.broker_provision_seconds) },
     { type = "secret_text", name = "CLIENT_TOKENS", text = random_password.broker_client_token.result },
     { type = "secret_text", name = "WORKER_TOKENS", text = random_password.broker_worker_token.result },
     { type = "secret_text", name = "OBSERVER_TOKENS", text = random_password.broker_observer_token.result },

@@ -5,14 +5,14 @@ import { stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 
-export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3, clientTokens = "", workerTokens = "", observerTokens = "", requireTokens = "" } = {}) {
+export async function startBroker({ port = 0, waitSeconds = 5, limit = 128, reportSeconds = 3, clientTokens = "", workerTokens = "", observerTokens = "", requireTokens = "", pools = "", provisionSeconds = 600 } = {}) {
   const source = readFileSync(fileURLToPath(new URL("../../deploy/cloudflare/broker/broker.ts", import.meta.url)), "utf8");
   const mf = new Miniflare({
     modules: true,
     script: stripTypeScriptTypes(source),
     compatibilityDate: "2025-01-01",
     durableObjects: { BROKER: "Broker" },
-    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds), CLIENT_TOKENS: clientTokens, WORKER_TOKENS: workerTokens, OBSERVER_TOKENS: observerTokens, REQUIRE_TOKENS: requireTokens },
+    bindings: { WAIT_SECONDS: String(waitSeconds), LIMIT: String(limit), REPORT_SECONDS: String(reportSeconds), CLIENT_TOKENS: clientTokens, WORKER_TOKENS: workerTokens, OBSERVER_TOKENS: observerTokens, REQUIRE_TOKENS: requireTokens, POOLS: pools, PROVISION_SECONDS: String(provisionSeconds) },
     host: "127.0.0.1",
     port,
   });

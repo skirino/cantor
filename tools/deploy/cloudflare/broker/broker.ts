@@ -27,6 +27,9 @@ interface Env {
   WORKER_TOKENS?: string;
   // who may read the demand observations (a credential of its own)
   OBSERVER_TOKENS?: string;
+  // platform ids (comma separated) that something outside can start workers for, and how long a job waits for one
+  POOLS?: string;
+  PROVISION_SECONDS?: string;
   // set for a deployment: without both token lists nothing is served
   REQUIRE_TOKENS?: string;
 }
@@ -121,6 +124,8 @@ export class Broker {
   waitSeconds: number;
   limit: number; // jobs in flight per connection
   reportSeconds: number;
+  pools: Set<string>;
+  provisionSeconds: number;
   clientTokens: Set<string> | null = null; // SHA-256 hashes (hex); null: open
   workerTokens: Set<string> | null = null;
   observerTokens: Set<string> | null = null;
@@ -135,6 +140,8 @@ export class Broker {
     this.waitSeconds = Number(env.WAIT_SECONDS ?? "5");
     this.limit = Number(env.LIMIT ?? "128");
     this.reportSeconds = Number(env.REPORT_SECONDS ?? "3");
+    this.pools = new Set((env.POOLS ?? "").split(",").map((p) => p.trim()).filter((p) => p !== ""));
+    this.provisionSeconds = Number(env.PROVISION_SECONDS ?? "600");
     this.tokensReady = this.loadTokens(env);
   }
 
@@ -355,17 +362,20 @@ export class Broker {
   }
 
   // If no worker is registered for the platform within the waiting time, the queued job fails
-  // (workers that are only busy are waited for).
+  // (workers that are only busy are waited for). A platform with a pool gets the pool's time.
   watchNoWorker(job: Job) {
+    const pooled = this.pools.has(job.platform);
+    const seconds = pooled ? this.provisionSeconds : this.waitSeconds;
     setTimeout(() => {
       const q = this.queues.get(job.platform) ?? [];
       const queued = q.some((j) => j.key === job.key);
       if (queued && this.registered(job.platform) === 0) {
         this.queues.set(job.platform, q.filter((j) => j.key !== job.key));
         this.totals.failed_by_service += 1;
-        this.reply(job, failedResponse(`no worker is registered for platform ${job.platform} (waited ${this.waitSeconds}s)`));
+        const why = pooled ? "the pool did not provide a worker" : "no worker is registered";
+        this.reply(job, failedResponse(`${why} for platform ${job.platform} (waited ${seconds}s)`));
       }
-    }, this.waitSeconds * 1000);
+    }, seconds * 1000);
   }
 
   // Among the connections that have jobs queued for the platform, the one served least recently
@@ -425,7 +435,7 @@ export class Broker {
     const held = [...this.clients]
       .flatMap((c) => [...c.held].map(([platform, h]) => ({ platform, ...h })))
       .filter((h) => now - h.at < SILENT_MS);
-    const platforms = new Set([...queued, ...held, ...workers].map((x) => x.platform));
+    const platforms = new Set([...[...queued, ...held, ...workers].map((x) => x.platform), ...this.pools]);
     const pools = [...platforms].sort().map((platform) => {
       const waiting = queued.filter((x) => x.platform === platform);
       const q = waiting.length;
@@ -438,8 +448,8 @@ export class Broker {
         platform, queued: q, running: r, held: h,
         slots: { registered, idle: Math.max(0, here.length - r), busy: r, draining },
         oldest_waiting_seconds: Math.floor(Math.max(0, ...waiting.map((x) => now - x.job.queuedAt)) / 1000),
-        provisionable: false,
-        unsatisfiable: q + h > 0 && registered === 0,
+        provisionable: this.pools.has(platform),
+        unsatisfiable: q + h > 0 && registered === 0 && !this.pools.has(platform),
       };
     });
     return { at_unix_seconds: Math.floor(now / 1000), complete: now - this.startedAt >= SILENT_MS, pools, totals: this.totals };
@@ -468,6 +478,10 @@ export class Broker {
     if (conn.kind !== "worker" || (wasClosed && !conn.current)) return;
     clearTimeout(conn.leaseTimer);
     this.workers.get(conn.platform)?.delete(conn);
+    // jobs that wait for the platform may have outlived the waiting time they started with
+    if (this.registered(conn.platform) === 0) {
+      for (const waiting of this.queues.get(conn.platform) ?? []) this.watchNoWorker(waiting);
+    }
     const job = conn.current;
     conn.current = undefined;
     if (!job) return;
