@@ -783,11 +783,13 @@ cantor.internal.cli.gc args =
   root = cantor.internal.cli.storeRootOf repo
   (lines, bytes) = cantor.internal.gc.run root (keep * 86400) (grace * 86400) dryRun
   List.foreach (l -> printLine l) lines
+  (toolN, toolBytes) = cantor.internal.gc.tools (root ++ "/tools") (keep * 86400) dryRun
+  printLine (cantor.internal.gc.line "tools" dryRun toolN)
   (closureN, closureBytes) = match cantor.internal.cli.userCache() with
     Some cache -> cantor.internal.gc.closures (cache ++ "/cantor/closures") (keep * 86400) dryRun
     None -> (0, 0)
   printLine (cantor.internal.gc.line "closures" dryRun closureN)
-  Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText (bytes + closureBytes) ++ " bytes\n")
+  Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText (bytes + toolBytes + closureBytes) ++ " bytes\n")
   0
 
 cantor.internal.cli.setExit : Nat ->{IO} ()

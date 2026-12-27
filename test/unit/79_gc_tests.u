@@ -174,3 +174,24 @@ cantor.tests.gcEarlyPublicationRace = do
     , check "an abandoned lock does not run the protected operation" (not (TVar.readIO lockRan))
     , check "an abandoned lock is not stolen" (FilePath.isDirectory (FilePath orphaned))
     ]
+
+cantor.tests.gcTools : '{IO, Exception} [Result]
+cantor.tests.gcTools = do
+  dir = cantor.internal.fs.newTempDirectory() ++ "/tools"
+  make name =
+    cantor.internal.fs.mkdirp (dir ++ "/" ++ name)
+    FilePath.writeFileUtf8 (FilePath (dir ++ "/" ++ name ++ "/used")) ""
+  exists name = FilePath.exists (FilePath (dir ++ "/" ++ name))
+  make "unused"
+  cantor.test.makeOld (dir ++ "/unused/used")
+  make "recent"
+  cantor.internal.fs.mkdirp (dir ++ "/abc.tmp.1")
+  cantor.test.makeOld (dir ++ "/abc.tmp.1")
+  cantor.internal.fs.mkdirp (dir ++ "/def.tmp.2")
+  (dry, _) = cantor.internal.gc.tools dir 86400 true
+  keptByDryRun = exists "unused"
+  (removed, _) = cantor.internal.gc.tools dir 86400 false
+  [ cantor.test.check "a dry run removes no tool" (dry == 2 && keptByDryRun)
+  , cantor.test.check "gc removes unused tools and old interrupted installations" (removed == 2 && not (exists "unused") && not (exists "abc.tmp.1"))
+  , cantor.test.check "gc keeps a recently used tool and a fresh installation" (exists "recent" && exists "def.tmp.2")
+  ]

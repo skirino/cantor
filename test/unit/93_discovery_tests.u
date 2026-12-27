@@ -88,8 +88,15 @@ cantor.tests.discoveryPins = do
   present = match installed "python/bin/python3" with
     Right (_, program) -> Text.endsWith "/python/bin/python3" program
     Left _ -> false
+  -- listens and never answers
+  (_, port) = cantor.internal.broker.listen "127.0.0.1" "0"
+  cantor.internal.fs.mkdirp (root ++ "/stalled")
+  stalled = match catch do cantor.internal.discovery.fetch root (root ++ "/stalled") ("http://127.0.0.1:" ++ Nat.toText port ++ "/tool") sum (root ++ "/stalled/tool") false 2 with
+    Left f -> Text.contains "did not finish in 2s" (cantor.internal.failureText f)
+    Right _ -> false
   result =
-    [ ok "pins of the tool and of the interpreter are read" pinned
+    [ ok "a stalled download of a tool ends with an error" stalled
+    , ok "pins of the tool and of the interpreter are read" pinned
     , ok "a tool outside the repository by its path is an error" (declFails "must be pinned" "{\"command\": [\"/usr/bin/jq\"]}")
     , ok "a tool name looked up on PATH is an error" (declFails "a path inside the repository" "{\"command\": [\"jq\"]}")
     , ok "a lock entry is found, quoted or not" (found "aqua:x/y" None && found "python" (Some "python/bin/python3"))

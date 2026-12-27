@@ -38,11 +38,11 @@ A kind-specific adapter translates such attributes into the common `ArtifactRef`
 **What may run** (cantor-jdkz). `command[0]` is a path inside the repository or a pin; `interpreter`, when given, is a pin and runs `command[0]`. A pin is `{"tool": <name of a mise.lock entry>, "path": <program in the archive>}`; `path` is required for an archive and refused for a single file. A path outside the repository and a name to look up on `PATH` are errors. Without `interpreter`, a script of the repository may only have `#!/bin/sh`: any other `#!` line would pick a program of the host.
 
 - The entry of the platform of the build tool is used (`url` and a `sha256` checksum in `mise.lock` at the repository root; a missing one is an error). mise is not run.
-- The file is fetched by the build tool with the code of the built-in fetch, verified, unpacked with `/usr/bin/tar` if it is an archive, and kept in `<store>/tools/<sha256>/`. That happens only when the discovery runs, also in a query; a cached discovery result needs no tool.
+- The file is fetched by the build tool as a fetch Action would (a child process, ended after 600 s), verified, unpacked with `/usr/bin/tar` if it is an archive, and kept in `<store>/tools/<sha256>/`. That happens only when the discovery runs, also in a query; a cached discovery result needs no tool.
 - The tool's directory is readable and not writable in the sandbox.
 - The sha256 and the path in the archive (or the content digest of a repository file) of the interpreter and the tool are in the cache key, and `mise.lock` is in the read set.
 
-Limits against the [toolchain rules](../../spec/hermeticity/network-fetch.md#obtaining-toolchains) and the [base environment](../../spec/execution/platform.md#base-environment): `/bin/sh`, `/usr/bin/tar` and whatever a script calls under `/usr/bin:/bin` are the host's and are not part of the key, as for Actions today; `.zip` archives are recognised but only unpack where `tar` reads them (macOS); the fetch has no deadline of its own; `cantor gc` does not collect `<store>/tools/`.
+Limits against the [toolchain rules](../../spec/hermeticity/network-fetch.md#obtaining-toolchains) and the [base environment](../../spec/execution/platform.md#base-environment): `/bin/sh`, `/usr/bin/tar` and whatever a script calls under `/usr/bin:/bin` are the host's and are not part of the key, as for Actions today; `.zip` archives are recognised but only unpack where `tar` reads them (macOS).
 
 The build tool runs the discovery locally:
 

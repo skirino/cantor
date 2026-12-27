@@ -80,7 +80,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - A changed `[libs]` pin recompiles every `BUILD.u`, used or not (cantor-01zr).
 
 **Planning**
-- External discovery: kinds besides `cantor.command`, typed targets, wider Provider values (cantor-ipxj). Fetch deadline and `gc` of pinned discovery tools (cantor-l3r6).
+- External discovery: kinds besides `cantor.command`, typed targets, wider Provider values (cantor-ipxj).
 - A statically declared target cannot depend on a target added by dynamic expansion (cantor-zk88). No separate cache of expansion results: not planned.
 - Loading packages is one at a time (cached ones cost little, [measurements](spikes/cold-start.md)): not planned unless a profile asks for it.
 - A definition-hash cache key and module-level reuse inside a `BUILD.u`: not planned (the resident engine's identity is cantor-4i1p).

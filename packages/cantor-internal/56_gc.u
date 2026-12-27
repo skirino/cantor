@@ -200,6 +200,23 @@ cantor.internal.gc.kilobytes path =
   (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/du" ["-sk", path]
   Optional.getOrElse 0 (Optional.flatMap Nat.fromText (List.head (Text.split ?\t out)))
 
+-- Pinned discovery tools (<store>/tools/<sha256>/): those not used for `keepSeconds`, and interrupted
+-- installations after a day. (removed, bytes)
+cantor.internal.gc.tools : Text -> Nat -> Boolean ->{IO, Exception} (Nat, Nat)
+cantor.internal.gc.tools dir keepSeconds dryRun =
+  stale name =
+    path = dir ++ "/" ++ name
+    if not (FilePath.isDirectory (FilePath path)) then false
+    else if Text.contains ".tmp." name then cantor.internal.fs.ageSeconds path > 86400
+    else cantor.internal.gc.lastUsedSeconds path > keepSeconds
+  step acc name =
+    (n, total) = acc
+    path = dir ++ "/" ++ name
+    bytes = cantor.internal.gc.kilobytes path * 1024
+    if dryRun then () else cantor.internal.fs.rmrf path
+    (n + 1, total + bytes)
+  List.foldLeft step (0, 0) (List.filter stale (cantor.internal.gc.names dir))
+
 -- (removed, bytes). Leftovers of the launcher (interrupted installations, releases that failed
 -- verification) and codebases the frontend moved aside go by age as well.
 cantor.internal.gc.closures : Text -> Nat -> Boolean ->{IO, Exception} (Nat, Nat)

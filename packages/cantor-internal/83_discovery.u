@@ -279,8 +279,22 @@ cantor.internal.discovery.locked lock host name inside =
         (false, Some _) -> cantor.internal.failUser (name ++ " is a single file: it has no \"path\"")
         _ -> cantor.internal.discovery.Locked.Locked url hex inside
 
+-- How long fetching a tool may take: the default time limit of an Action
+cantor.internal.discovery.fetchSeconds : Nat
+cantor.internal.discovery.fetchSeconds = 600
+
+-- The fetch runs in a child process, as for a fetch Action: the deadline stops a stalled download.
+cantor.internal.discovery.fetch : Text -> Text -> Text -> Text -> Text -> Boolean -> Nat ->{IO, Exception} ()
+cantor.internal.discovery.fetch storeRoot staging url sha256 file executable seconds =
+  executable' = cantor.internal.fn.workerExecutable()
+  deadline = cantor.internal.proc.deadlineAfter seconds
+  (code, _, err) = cantor.internal.worker.executeFetch storeRoot executable' staging staging url sha256 file executable deadline (IO.concurrent.Promise.new())
+  if code == 0 then ()
+  else if code == 124 then cantor.fail ("cannot fetch the discovery tool: " ++ url ++ " did not finish in " ++ Nat.toText seconds ++ "s")
+  else cantor.fail ("cannot fetch the discovery tool: " ++ Text.trim (Text.fromUtf8 err))
+
 -- The directory holding the verified tool, fetched on first use. It is made under another name and renamed,
--- so that it is complete whenever it is there.
+-- so that it is complete whenever it is there. `used` beside the tool is what `cantor gc` ages it by.
 cantor.internal.discovery.install : Text -> cantor.internal.discovery.Locked ->{IO, Exception} (Text, Text)
 cantor.internal.discovery.install storeRoot = cases
   cantor.internal.discovery.Locked.Locked url sha256 inside ->
@@ -294,9 +308,8 @@ cantor.internal.discovery.install storeRoot = cases
       cantor.internal.fs.mkdirp content
       result = catch do
         file = if Optional.isSome inside then staging ++ "/download" else content ++ "/tool"
-        (code, _, err) = cantor.internal.fetch.run url sha256 file (Optional.isNone inside)
-        if code != 0 then cantor.fail ("cannot fetch the discovery tool: " ++ Text.trim (Text.fromUtf8 err))
-        else if Optional.isSome inside then
+        cantor.internal.discovery.fetch storeRoot staging url sha256 file (Optional.isNone inside) cantor.internal.discovery.fetchSeconds
+        if Optional.isSome inside then
           (tarCode, _, tarErr) = cantor.internal.proc.runInherit "/usr/bin/tar" ["-xf", file, "-C", content]
           if tarCode != 0 then cantor.fail ("cannot unpack " ++ url ++ ": " ++ Text.trim tarErr) else ()
         else ()
@@ -313,7 +326,9 @@ cantor.internal.discovery.install storeRoot = cases
     else ()
     if not (FilePath.exists (FilePath program)) then
       cantor.internal.failUser ("the pinned tool has no " ++ Optional.getOrElse "tool" inside ++ ": " ++ url)
-    else (dir, program)
+    else
+      FilePath.writeFileUtf8 (FilePath (dir ++ "/used")) ""
+      (dir, program)
 
 -- A script of the repository that runs without a named interpreter may only be run by /bin/sh: any other
 -- #! line would pick a program of the host.
