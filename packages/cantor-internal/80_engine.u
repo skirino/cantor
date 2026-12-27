@@ -323,11 +323,16 @@ cantor.internal.engine.isBlocking = cases
   cantor.internal.engine.Status.NotStarted -> true
   _ -> false
 
+-- A linear search: for many labels, index the statuses (cantor.internal.engine.statusIndex)
 cantor.internal.engine.statusOf : [(cantor.Label, cantor.internal.engine.Status)] -> cantor.Label -> Optional cantor.internal.engine.Status
 cantor.internal.engine.statusOf statuses label =
   match List.find (cases (l, _) -> cantor.api.internal.label.text l == cantor.api.internal.label.text label) statuses with
     Some (_, s) -> Some s
     None -> None
+
+cantor.internal.engine.statusIndex : [(cantor.Label, cantor.internal.engine.Status)] -> Map Text cantor.internal.engine.Status
+cantor.internal.engine.statusIndex statuses =
+  Map.fromList (List.map (cases (l, s) -> (cantor.api.internal.label.text l, s)) statuses)
 
 -- A finished target: its status and, if it was built, its Action result.
 unique type cantor.internal.engine.Outcome = Outcome cantor.internal.engine.Status (Optional cantor.internal.ActionResult)
@@ -381,8 +386,9 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
   order = List.map (cantor.internal.fn.publishTarget publisher) rawOrder
   keyOf t = cantor.api.internal.label.text (cantor.internal.target.label t)
   promises = List.map (t -> (keyOf t, Promise.new())) order
-  promiseOf label = match List.find (cases (k, _) -> k == cantor.api.internal.label.text label) promises with
-    Some (_, p) -> p
+  promiseIndex = Map.fromList promises
+  promiseOf label = match Map.get (cantor.api.internal.label.text label) promiseIndex with
+    Some p -> p
     None -> cantor.fail ("internal error: no task for " ++ cantor.api.internal.label.text label)
   targetOutput t =
     package = cantor.internal.label.package (cantor.internal.target.label t)
@@ -393,8 +399,9 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
     cells = Map.fromList (List.map (path -> (path, Promise.new())) paths)
     (keyOf t, cantor.internal.engine.TargetOutputs.TargetOutputs links cells)
   targetOutputs = List.map targetOutput order
-  targetOutputOf label = match List.find (cases (k, _) -> k == label) targetOutputs with
-    Some (_, o) -> o
+  targetOutputIndex = Map.fromList targetOutputs
+  targetOutputOf label = match Map.get label targetOutputIndex with
+    Some o -> o
     None -> cantor.fail ("internal error: no output cells for " ++ label)
   connectTarget label sharedCells = match targetOutputOf label with
     cantor.internal.engine.TargetOutputs.TargetOutputs links _ ->
@@ -713,8 +720,9 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
   buildResult = catch do
     List.foreach (cases (t, idx) -> startTask idx t) (List.indexed order)
     outcomes = List.map (cases (k, p) -> (k, Promise.read p)) promises
-    statusOfKey t = match List.find (cases (k, _) -> k == keyOf t) outcomes with
-      Some (_, o) -> cantor.internal.engine.Outcome.status o
+    outcomeIndex = Map.fromList outcomes
+    statusOfKey t = match Map.get (keyOf t) outcomeIndex with
+      Some o -> cantor.internal.engine.Outcome.status o
       None -> cantor.internal.engine.Status.NotStarted
     statuses = List.map (t -> (cantor.internal.target.label t, statusOfKey t)) order
     isFailed = cases (_, st) -> match st with

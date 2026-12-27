@@ -108,3 +108,14 @@ With bundles made by the specialised build, `cantor version` takes 0.19 s (media
 - cantor-build uses a self-built UCM: release/2.0.2 plus the pragma ([how to build it](../dev-workflow.md#self-built-ucm)).
 - The change was proposed upstream as [unisonweb/unison#6456](https://github.com/unisonweb/unison/pull/6456), against trunk.
 - Self-built bundles are not minified and are several times larger (`cantor-bin` 121 MB; 36 MB with the release).
+
+## Cached builds of many packages (cantor-0ag3, 2026-12-27)
+
+A cached `build //...` grew faster than the number of packages: `loadPackages` checked its queue (one entry per dependency) against lists of the packages seen and loaded, and computed the library fingerprint twice for every package. With sets and one fingerprint per load, medians of five runs of the two versions taken in turn on a loaded host (load 8 to 28, three targets a package, everything cached):
+
+| packages | `build //...` before | after | `query targets` before | after |
+|---|---|---|---|---|
+| 100 | 6.6 s | 2.8 s | 2.9 s | 1.7 s |
+| 300 | 9.3 s | 2.0 s | 2.5 s | 1.3 s |
+
+The two rows were taken at different loads and are not to be compared with each other. The earlier figures in this note for loading many packages include the repeated fingerprint.

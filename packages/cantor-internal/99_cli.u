@@ -483,7 +483,8 @@ cantor.internal.cli.buildSelected session keep run =
     else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
   cantor.internal.cli.requireMatches targets patterns
   matched = List.filter (keep targets) (cantor.internal.cli.matching targets patterns)
-  given = List.filter (l -> not (List.contains (cantor.api.internal.label.text l) (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session)))) (cantor.internal.cli.Session.labels session)
+  fromPatterns = Set.fromList (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session))
+  given = List.filter (l -> not (Set.contains (cantor.api.internal.label.text l) fromPatterns)) (cantor.internal.cli.Session.labels session)
   labels = List.distinct (given ++ matched)
   quiet l s = if List.contains (cantor.api.internal.label.text l) reported then () else progress l s
   report = engine.buildRecording sourceReads config run targets keepGoing quiet labels
@@ -541,7 +542,9 @@ cantor.internal.cli.runBuild session =
   store = cantor.internal.cli.Session.store session
   (statuses, results) = match report with
     engine.Report.Report s _ r -> (s, r)
-  isBuilt l = match engine.statusOf statuses l with
+  statusIndex = cantor.internal.engine.statusIndex statuses
+  statusOf l = Map.get (cantor.api.internal.label.text l) statusIndex
+  isBuilt l = match statusOf l with
     Some engine.Status.Ran -> true
     Some engine.Status.Cached -> true
     Some engine.Status.Aliased -> true
@@ -557,7 +560,7 @@ cantor.internal.cli.runBuild session =
     retrieve l = match Map.get (cantor.api.internal.label.text l) targets with
       Some t ->
         outputs = engine.materialize config t report
-        match engine.statusOf statuses l with
+        match statusOf l with
           Some engine.Status.Aliased -> ()
           _ -> cantor.internal.cli.writeLog (cantor.internal.cli.outDir config l ++ "/action.log") (logOf l)
         Some (l, outputs)

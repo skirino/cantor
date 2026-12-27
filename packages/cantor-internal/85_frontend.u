@@ -773,14 +773,13 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
 -- compile cache are compiled together, at most CANTOR_COMPILE_JOBS (default 4) processes at a time
 -- (docs/development/spikes/cold-start.md). A compile that fails is left to the sequential load that
 -- follows, which reports it for its package. Returns the packages that were compiled here.
-cantor.internal.frontend.precompile : cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> [Text] ->{IO, Exception} [Text]
-cantor.internal.frontend.precompile config store repo packages =
+cantor.internal.frontend.precompile : cantor.internal.frontend.Config -> cantor.Digest -> cantor.internal.Store -> Text -> [Text] ->{IO, Exception} [Text]
+cantor.internal.frontend.precompile config fingerprint store repo packages =
   jobs = match IO.getEnv.impl "CANTOR_COMPILE_JOBS" with
     Right t -> match Nat.fromText t with
       Some n -> if n == 0 then 1 else n
       None -> 4
     Left _ -> 4
-  fingerprint = cantor.internal.frontend.fingerprint config
   workRoot = cantor.internal.Store.root store ++ "/plan-cache/tmp"
   missing package =
     buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
@@ -817,20 +816,21 @@ cantor.internal.frontend.precompile config store repo packages =
 cantor.internal.frontend.loadPackage :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.internal.frontend.Status)
 cantor.internal.frontend.loadPackage config store repo package configuration =
-  (ts, _, status) = cantor.internal.frontend.loadPackageX config store repo package configuration
+  (ts, _, status) = cantor.internal.frontend.loadPackageX config (cantor.internal.frontend.fingerprint config) store repo package configuration
   (ts, status)
 
 -- Like loadPackage, and also returns the expansion points of the package.
+-- The caller passes the fingerprint: it reads and hashes every library source, once is enough for a load
 cantor.internal.frontend.loadPackageX :
-  cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> Text -> cantor.Configuration
+  cantor.internal.frontend.Config -> cantor.Digest -> cantor.internal.Store -> Text -> Text -> cantor.Configuration
   ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], cantor.internal.frontend.Status)
-cantor.internal.frontend.loadPackageX config store repo package configuration =
+cantor.internal.frontend.loadPackageX config fingerprint store repo package configuration =
   buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.internal.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
     source = cantor.internal.frontend.sourceOf config repo package
     (combined, _, _) = source
-    key = cantor.internal.frontend.cacheKey (cantor.internal.frontend.fingerprint config) combined
+    key = cantor.internal.frontend.cacheKey fingerprint combined
     cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
       pkg = cantor.internal.frontend.decode (FilePath.readFile (FilePath cachePath))
@@ -854,23 +854,28 @@ cantor.internal.frontend.loadPackages :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
 cantor.internal.frontend.loadPackages config store repo configuration initial =
+  fingerprint = cantor.internal.frontend.fingerprint config
   -- seen: the packages that were offered to precompile already; here: those that it compiled (they
-  -- are cache hits when they are loaded, and are reported as compiled)
-  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.internal.frontend.Status)] -> [Text] -> [Text] ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
-  go pending targets expansions statuses seen0 here0 = match pending with
+  -- are cache hits when they are loaded, and are reported as compiled). The queue has a package once
+  -- for every dependency on it, so these are sets: lists made a load cubic in the number of packages.
+  go : [Text] -> Map Text cantor.TargetSpec -> [cantor.Expansion] -> [(Text, cantor.internal.frontend.Status)] -> Set Text -> Set Text -> Set Text ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
+  go pending targets expansions statuses loaded seen0 here0 = match pending with
     [] -> (targets, expansions, statuses)
     package +: rest ->
-      newOnes = List.filter (p -> not (List.contains p seen0)) (List.distinct pending)
-      here = here0 ++ cantor.internal.frontend.precompile config store repo newOnes
-      seen = seen0 ++ newOnes
-      if List.contains package (List.map at1 statuses) then go rest targets expansions statuses seen here
+      addAll set items = List.foldLeft (s p -> Set.insert p s) set items
+      (seen, here) =
+        if Set.contains package seen0 then (seen0, here0)
+        else
+          newOnes = List.filter (p -> not (Set.contains p seen0)) (List.distinct pending)
+          (addAll seen0 newOnes, addAll here0 (cantor.internal.frontend.precompile config fingerprint store repo newOnes))
+      if Set.contains package loaded then go rest targets expansions statuses loaded seen here
       else
         hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
         discovered = cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo package configuration
         (ts, exps, buildStatuses) =
           if hasBuild || Optional.isNone discovered then
-            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config store repo package configuration
-            shown = if List.contains package here then cantor.internal.frontend.Status.Compiled else bstatus
+            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config fingerprint store repo package configuration
+            shown = if Set.contains package here then cantor.internal.frontend.Status.Compiled else bstatus
             (bts, bexps, [shown])
           else ([], [], [])
         (dts, dstatuses) = match discovered with
@@ -886,8 +891,10 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
         all = ts ++ dts
         added = List.foldLeft addTarget targets all
         depPackages = List.map cantor.internal.label.package (List.flatMap cantor.internal.target.deps all)
-        go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status) seen here
-  go initial Map.empty [] [] [] []
+        -- a package without a status (nothing to load in it) may be queued and looked at again
+        loaded2 = if List.isEmpty status then loaded else Set.insert package loaded
+        go (rest ++ depPackages) added (expansions ++ exps) (statuses ++ List.map (s -> (package, s)) status) loaded2 seen here
+  go initial Map.empty [] [] Set.empty Set.empty Set.empty
 
 cantor.internal.frontend.loadClosure :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [cantor.Label]

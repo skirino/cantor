@@ -76,10 +76,11 @@ cantor.internal.frontend.loadAll :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)], [Text])
 cantor.internal.frontend.loadAll config store repo configuration packages =
-  compiledHere = cantor.internal.frontend.precompile config store repo packages
+  fingerprint = cantor.internal.frontend.fingerprint config
+  compiledHere = cantor.internal.frontend.precompile config fingerprint store repo packages
   step acc package =
     (targets, expansions, statuses, errors) = acc
-    match catch do cantor.internal.frontend.loadPackageX config store repo package configuration with
+    match catch do cantor.internal.frontend.loadPackageX config fingerprint store repo package configuration with
       Left f -> (targets, expansions, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.internal.failureText f))
       Right (ts, exps, loaded) ->
         status = if List.contains package compiledHere then cantor.internal.frontend.Status.Compiled else loaded
