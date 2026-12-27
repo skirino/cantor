@@ -1418,6 +1418,8 @@ cantor.internal.worker.main = do
       store = cantor.internal.Store.open absolute
       platformId = cantor.internal.platform.fullId platform (cantor.internal.platform.baseEnvironment())
       drain = cantor.internal.worker.watchDrainFile drainFile deadline
+      -- for whoever set this worker up: a build for another platform names the part after the "+"
+      if exitWithBroker then () else Handle.putText Handle.stdErr ("cantor-worker: platform " ++ platformId ++ "\n")
       if exitWithBroker then
         (link, out) = cantor.internal.worker.openSession host port platformId cantor.internal.broker.protocolVersion token
         cantor.internal.worker.serveDraining cantor.internal.broker.defaultHeartbeat drain store link out

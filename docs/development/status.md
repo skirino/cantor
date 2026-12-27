@@ -59,7 +59,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Resident engine: start on demand, `cantor-engine` entry point, kill, drain, default routing (cantor-043j); retained local pools (cantor-6roh); daemon with retained state (cantor-yy2j); retained compiled and discovery values (cantor-2plo); materialization, source journal, compile identity (cantor-4i1p); cancellation of running Actions (cantor-kugs); startup of a client-only bundle (cantor-71l5); reuse of frozen graphs across sessions (cantor-bi7e).
 - The time to wait for workers as a setting (cantor-35hz).
 - Actions still use host commands; no standard shell tool bundle (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
-- Building for another platform with an external broker (cantor-w1l2).
 - Memory use for large single files (cantor-oiea).
 
 **Sharing and remote execution**

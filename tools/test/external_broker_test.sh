@@ -94,4 +94,22 @@ pids+=($!)
 sleep 1
 out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)" || { echo "FAIL: build with the tokens: $out" >&2; cat "$work/worker3.out" >&2; exit 1; }
 echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran with the tokens: $out" >&2; exit 1; }
+# a build for another platform than this machine's: the settings name the base environment of its workers
+case "$platform" in linux-x86_64) other=macos-arm64 ;; *) other=linux-x86_64 ;; esac
+cp cantor.toml cantor.toml.orig 2>/dev/null || : >cantor.toml.orig
+if out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" --platform "$other" //hello:shout 2>&1)"; then echo "FAIL: built for $other without its base environment: $out" >&2; exit 1; fi
+echo "$out" | grep -q "needs the base environment of its workers" || { echo "FAIL: expected the base environment error: $out" >&2; exit 1; }
+# the stand-in worker runs on this machine: the Actions of hello are portable shell commands
+CANTOR_BASE_ENVIRONMENT=test-base CANTOR_WORKER_TOKEN=pool-token "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port2" "$other" >"$work/worker5.out" 2>&1 &
+pids+=($!)
+printf '[base-environments]\n%s = "test-base"\n' "$other" >cantor.user.toml
+printf 'another platform\n' >hello/input.txt
+out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" --platform "$other" //hello:shout 2>&1)" || { echo "FAIL: build for $other: $out" >&2; cat "$work/worker5.out" >&2; exit 1; }
+echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran for $other: $out" >&2; exit 1; }
+grep -q "ANOTHER PLATFORM" cantor-out/hello/shout/shout.txt || { echo "FAIL: wrong output for $other" >&2; exit 1; }
+grep -q "cantor-worker: platform $other+test-base" "$work/worker5.out" || { echo "FAIL: the worker did not print its platform id" >&2; exit 1; }
+printf '[base-environments]\n%s = "another-base"\n' "$other" >cantor.user.toml
+if out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" --platform "$other" //hello:shout 2>&1)"; then echo "FAIL: a worker of another base environment was used: $out" >&2; exit 1; fi
+echo "$out" | grep -q "no worker is registered for platform $other+another-base" || { echo "FAIL: expected the no-worker error: $out" >&2; exit 1; }
+rm cantor.user.toml
 echo "EXTERNAL BROKER OK"

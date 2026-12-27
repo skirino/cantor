@@ -58,7 +58,7 @@ Frees space in the local store: results not used for `--keep-days` days (default
 
 ## Platforms
 
-Without `--platform` (or `platform` in the settings) the target is this machine's platform. Another platform can be built only for `linux-arm64` on a macOS arm64 machine, in a container (docker, for example with colima). This needs a checkout of this repository: `tools/linux-worker/build.sh` builds the two images. The local store must be under your home directory, which is what the VM sees.
+Without `--platform` (or `platform` in the settings) the target is this machine's platform. With an [external broker](remote.md#external-broker) any supported platform can be built. With local workers, another platform can be built only for `linux-arm64` on a macOS arm64 machine, in a container (docker, for example with colima). This needs a checkout of this repository: `tools/linux-worker/build.sh` builds the two images. The local store must be under your home directory, which is what the VM sees.
 
 ## Exit status
 

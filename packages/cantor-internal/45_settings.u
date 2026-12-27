@@ -20,10 +20,11 @@ unique type cantor.internal.Settings =
   , maxInFlight : Optional Text
   , remoteStore : Optional Text
   , store : Optional Text
-  , jobs : Optional Text }
+  , jobs : Optional Text
+  , baseEnvironments : Map Text Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -62,6 +63,7 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.remoteStore base) (cantor.internal.Settings.remoteStore over))
     (pick (cantor.internal.Settings.store base) (cantor.internal.Settings.store over))
     (pick (cantor.internal.Settings.jobs base) (cantor.internal.Settings.jobs over))
+    (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.baseEnvironments base) (Map.toList (cantor.internal.Settings.baseEnvironments over)))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -122,10 +124,11 @@ cantor.internal.settings.parse file content =
       name = Text.trim (Text.drop 1 (Text.dropEnd 1 line))
       if name == "env" then ("env", acc)
       else if name == "libs" then ("libs", acc)
+      else if name == "base-environments" then ("base-environments", acc)
       else if name == "closure" then
         if file == "cantor.toml" then ("closure", acc)
         else cantor.internal.failUser (file ++ ": [closure] is read from cantor.toml only")
-      else cantor.internal.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env], [libs] and [closure] are supported)")
+      else cantor.internal.failUser (file ++ ": unknown table [" ++ name ++ "] (only [env], [libs], [base-environments] and [closure] are supported)")
     else match Text.indexOf "=" line with
       None -> cantor.internal.failUser (file ++ ": expected `key = \"value\"`: " ++ line)
       Some i ->
@@ -139,6 +142,8 @@ cantor.internal.settings.parse file content =
           if cantor.internal.settings.validEnvName key then
             set (cantor.internal.Settings.env.modify (m -> Map.insert key value m))
           else cantor.internal.failUser (file ++ ": invalid environment variable name: " ++ key)
+        else if table == "base-environments" then
+          set (cantor.internal.Settings.baseEnvironments.modify (m -> Map.insert key value m))
         else if table == "libs" then
           release = cantor.internal.settings.unquote (file ++ ": library name") key
           set (cantor.internal.Settings.libs.modify (m -> Map.insert release value m))

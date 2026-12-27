@@ -35,6 +35,7 @@ store = "/Users/me/cantor-store"
 Tables:
 
 - `[env]`: configuration settings, passed to `targets` of every `BUILD.u` (`cantor.Configuration.setting`). They are not the environment of your shell, and commands see only what a rule gives them.
+- `[base-environments]`: platform = base environment of the workers of an external broker ([remote](remote.md#external-broker)).
 - `[libs]`: pins of rule libraries ([design](../design/build-sources/rule-libraries.md)). Set in `cantor.toml`; `cantor.user.toml` cannot change them.
 - `[closure]`: written by `cantor pin`, in `cantor.toml` only.
 

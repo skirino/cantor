@@ -182,7 +182,7 @@ cantor.internal.cli.readSettings root =
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStore : Optional Text, jobs : Optional Nat }
+type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStore : Optional Text, jobs : Optional Nat, remoteBase : Optional Text }
 
 cantor.internal.cli.context : cantor.internal.session.Handle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
 cantor.internal.cli.context sess cwd opts =
@@ -202,7 +202,6 @@ cantor.internal.cli.context sess cwd opts =
     None -> match cantor.internal.Settings.platform settings with
       Some p -> p
       None -> host
-  cantor.internal.platform.requireRunnable platform host
   envSettings = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.env settings) (Map.toList (cantor.internal.cli.Options.env opts))
   -- the command line wins over the settings; within each, the choice for one side over `cache`
   side option setting = match option with
@@ -234,6 +233,16 @@ cantor.internal.cli.context sess cwd opts =
   broker = match named with
     Some "local" -> None
     other -> other
+  -- the workers of an external broker are elsewhere: their base environment (part of every Action key)
+  -- cannot be looked up here, and they need not be of this machine's platform
+  remoteBase =
+    if Optional.isSome broker then Map.get platform (cantor.internal.Settings.baseEnvironments settings) else None
+  if Optional.isSome remoteBase then
+    if List.contains platform cantor.internal.platform.supported then ()
+    else cantor.internal.failUser ("unsupported platform: " ++ platform ++ " (supported: " ++ Text.join ", " cantor.internal.platform.supported ++ ")")
+  else if Optional.isSome broker && platform != host && not (cantor.internal.container.route platform host) && List.contains platform cantor.internal.platform.supported then
+    cantor.internal.failUser ("building for " ++ platform ++ " with a broker needs the base environment of its workers: set it in a settings file, [base-environments] " ++ platform ++ " = \"...\" (a cantor-worker prints its platform id, <platform>+<base environment>, when it starts)")
+  else cantor.internal.platform.requireRunnable platform host
   jobs = Optional.map (t -> match Nat.fromText t with
     Some n -> if n == 0 then cantor.internal.failUser "jobs must be at least 1" else n
     None -> cantor.internal.failUser ("jobs expects a number: " ++ t)) (cantor.internal.Settings.jobs settings)
@@ -244,7 +253,7 @@ cantor.internal.cli.context sess cwd opts =
         Some n -> if n == 0 then cantor.internal.failUser "max-in-flight must be at least 1" else n
         None -> cantor.internal.failUser ("max-in-flight expects a number: " ++ t)
       None -> cantor.internal.broker.defaultInFlight
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings) jobs
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings) jobs remoteBase
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
@@ -307,7 +316,9 @@ cantor.internal.cli.prepare sess cwd args =
         scratch = FilePath.toText (FilePath.createTempDirectory (FilePath (mainRoot ++ "/scratch")))
         (scratch, scratch)
     store = cantor.internal.Store.openWith (cantor.internal.cli.Context.remoteStore ctx) storeRoot
-    config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
+    config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
+      Some given -> given
+      None -> cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
     frontend = cantor.internal.cli.Context.frontend ctx
     configuration = cantor.internal.cli.Context.configuration ctx
     -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot

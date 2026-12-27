@@ -45,7 +45,14 @@ cantor build --broker broker.example:8080 //...
 - A worker runs what the broker sends it. Protect the broker with tokens: start it with `CANTOR_BROKER_CLIENT_TOKENS` and `CANTOR_BROKER_WORKER_TOKENS` (comma separated, both or neither), give builds `CANTOR_BROKER_TOKEN` and workers `CANTOR_WORKER_TOKEN`.
 - The connection is not encrypted. Over an untrusted network use a tunnel, or a `wss://` broker.
 - If the broker cannot be reached the build fails; it does not fall back to local workers.
-- Currently the target platform must still be that of the machine that runs the build ([platforms](commands.md#platforms)).
+- To build for another platform than your machine's (or for workers whose base system differs), name the base environment of those workers in a settings file. Each worker prints its platform id, `<platform>+<base environment>`, when it starts:
+
+  ```toml
+  [base-environments]
+  linux-x86_64 = "linux-3f2a..."
+  ```
+
+  It is part of the cache key, and only workers with that id get the jobs.
 
 `[waiting] ...` lines on standard error say why jobs are not running yet.
 
