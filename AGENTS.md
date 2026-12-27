@@ -30,6 +30,9 @@
   under `.worktrees/` which confuses pants), with a topic branch named after the task. When
   addressing review feedback from a human, also create a fresh temporary worktree instead of
   reusing the old one.
+- Before committing on a topic branch run `tools/ci.sh --fast`; before merging into `main` run the full
+  `tools/ci.sh` (one at a time on a machine; documentation-only changes need neither). See
+  `docs/development/dev-workflow.md`.
 - Commit freely and often on topic branches; do not leave the worktree dirty, because
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
   instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
