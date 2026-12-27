@@ -89,10 +89,10 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, labels : [Text] }
+type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text] }
 
 cantor.internal.cli.parseOptions : [Text] ->{Exception} cantor.internal.cli.Options
 cantor.internal.cli.parseOptions args =
@@ -112,6 +112,8 @@ cantor.internal.cli.parseOptions args =
       Some "experimental-lib" -> match Text.indexOf "=" a with
         Some i -> (cantor.internal.cli.Options.experimentalLibs.modify (m -> Map.insert (Text.take i a) (Text.drop (i + 1) a) m) acc, None)
         None -> cantor.internal.failUser ("--experimental-lib expects RELEASE=#HASH: " ++ a)
+      Some "test-arg" -> (cantor.internal.cli.Options.testArgs.modify (l -> l :+ a) acc, None)
+      Some "test-filter" -> (cantor.internal.cli.Options.testFilter.set (Some a) acc, None)
       Some "env" -> match Text.indexOf "=" a with
         Some i -> (cantor.internal.cli.Options.env.modify (m -> Map.insert (Text.take i a) (Text.drop (i + 1) a) m) acc, None)
         None -> cantor.internal.failUser ("--env expects NAME=VALUE: " ++ a)
@@ -121,6 +123,10 @@ cantor.internal.cli.parseOptions args =
         else if a == "--digest-only" then (cantor.internal.cli.Options.digestOnly.set true acc, None)
         else if a == "--platform" then (acc, Some "platform")
         else if a == "--env" then (acc, Some "env")
+        else if a == "--test-arg" then (acc, Some "test-arg")
+        else if Text.startsWith "--test-arg=" a then (cantor.internal.cli.Options.testArgs.modify (l -> l :+ Text.drop 11 a) acc, None)
+        else if a == "--test-filter" then (acc, Some "test-filter")
+        else if Text.startsWith "--test-filter=" a then (cantor.internal.cli.Options.testFilter.set (Some (Text.drop 14 a)) acc, None)
         else if a == "--experimental-lib" then (acc, Some "experimental-lib")
         else if a == "--broker" then (acc, Some "broker")
         else if a == "--max-in-flight" then (acc, Some "max-in-flight")
@@ -135,7 +141,7 @@ cantor.internal.cli.parseOptions args =
           (cantor.internal.cli.Options.remoteCache.set (Some (cantor.internal.cli.parseCacheMode (Text.drop 15 a))) acc, None)
         else if Text.startsWith "-" a then cantor.internal.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.internal.cli.usage)
         else (cantor.internal.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None None None false false None Map.empty None None None Map.empty [], None) args
+  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None None None false false None Map.empty None None None Map.empty [] None [], None) args
   match pending with
     Some name -> cantor.internal.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -574,6 +580,9 @@ cantor.internal.cli.reportDigests sess targets report built =
 
 cantor.internal.cli.runBuild : cantor.internal.cli.Session ->{IO, Exception} Nat
 cantor.internal.cli.runBuild session =
+  given = cantor.internal.cli.Session.options session
+  if List.isEmpty (cantor.internal.cli.Options.testArgs given) && Optional.isNone (cantor.internal.cli.Options.testFilter given) then ()
+  else cantor.internal.failUser "--test-arg and --test-filter apply to test only"
   (report, targets, selected, _) = cantor.internal.cli.buildAll session
   config = cantor.internal.cli.Session.config session
   store = cantor.internal.cli.Session.store session
@@ -644,7 +653,9 @@ cantor.internal.cli.runTest session =
     ignoreEarly _ = ()
     runFinal action = run action ignoreEarly
     sourceReads = cantor.internal.cli.Session.sourceReads session
-    tested = engine.runTestsRecording sourceReads config runFinal targets report tests
+    options = cantor.internal.cli.Session.options session
+    adjust = engine.withTestArguments (cantor.internal.cli.Options.testArgs options) (cantor.internal.cli.Options.testFilter options)
+    tested = engine.runTestsRecording adjust sourceReads config runFinal targets report tests
     match engine.sourceChanged config (TVar.readIO sourceReads) with
       Some rel -> cantor.fail ("source changed during the build: " ++ rel ++ " (build again)")
       None -> ()

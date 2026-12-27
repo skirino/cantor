@@ -1,0 +1,1 @@
+test --show-output --test-arg=a --test-arg=b --test-filter=one //t:pass

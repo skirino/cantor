@@ -9,6 +9,21 @@ structural type cantor.internal.engine.TestStatus = TestPassed Boolean | TestFai
 cantor.internal.engine.testInfoAction : cantor.TestInfo -> cantor.ActionSpec
 cantor.internal.engine.testInfoAction = cantor.TestInfo.action
 
+-- The test Action with what `cantor test` was given: `args` after the command's own arguments, `filter` as
+-- CANTOR_TEST_FILTER. Both become part of the Action and so of its key.
+cantor.internal.engine.withTestArguments :
+  [Text] -> Optional Text -> cantor.ActionSpec ->{Exception} cantor.ActionSpec
+cantor.internal.engine.withTestArguments args filter = cases
+  spec@(cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout extra) ->
+    if List.isEmpty args && Optional.isNone filter then spec
+    else match execution with
+      cantor.Execution.Command argv ->
+        added = match filter with
+          Some f -> List.filter (cases (name, _) -> not (name == "CANTOR_TEST_FILTER")) env :+ ("CANTOR_TEST_FILTER", f)
+          None -> env
+        cantor.ActionSpec.ActionSpec (cantor.Execution.Command (argv ++ args)) inputs outputs early added platform network timeout extra
+      _ -> cantor.internal.failUser "--test-arg and --test-filter apply to tests that run a command, and a selected test runs a function"
+
 cantor.internal.engine.requireTests : Map Text cantor.TargetSpec -> [cantor.Label] ->{Exception} ()
 cantor.internal.engine.requireTests targets labels =
   check l = match Map.get (cantor.api.internal.label.text l) targets with
@@ -48,15 +63,16 @@ cantor.internal.engine.runTests :
   -> Map Text cantor.TargetSpec -> cantor.internal.engine.Report -> [cantor.Label]
   ->{IO, Exception} [(cantor.Label, cantor.internal.engine.TestStatus, Optional cantor.internal.ActionResult)]
 cantor.internal.engine.runTests config run targets report labels =
-  cantor.internal.engine.runTestsRecording (TVar.newIO []) config run targets report labels
+  cantor.internal.engine.runTestsRecording (s -> s) (TVar.newIO []) config run targets report labels
 
 -- Like runTests, recording the source inputs (see buildRecording).
 cantor.internal.engine.runTestsRecording :
-  TVar [(Text, cantor.Digest)]
+  (cantor.ActionSpec ->{Exception} cantor.ActionSpec)
+  -> TVar [(Text, cantor.Digest)]
   -> cantor.internal.engine.Config -> (cantor.internal.ResolvedAction ->{IO, Exception} cantor.internal.ActionResult)
   -> Map Text cantor.TargetSpec -> cantor.internal.engine.Report -> [cantor.Label]
   ->{IO, Exception} [(cantor.Label, cantor.internal.engine.TestStatus, Optional cantor.internal.ActionResult)]
-cantor.internal.engine.runTestsRecording sourceReads config run targets report labels =
+cantor.internal.engine.runTestsRecording adjust sourceReads config run targets report labels =
   recordSource rel d = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, d))
   (statuses, outputs) = match report with
     cantor.internal.engine.Report.Report s o _ -> (s, o)
@@ -72,7 +88,7 @@ cantor.internal.engine.runTestsRecording sourceReads config run targets report l
       None -> None
     match (built, spec) with
       (true, Some s) ->
-        (status, result) = cantor.internal.engine.runTest config run recordSource outputs l s
+        (status, result) = cantor.internal.engine.runTest config run recordSource outputs l (adjust s)
         (l, status, Some result)
       _ -> (l, cantor.internal.engine.TestStatus.TestNotRun, None)
   List.map runOne labels
