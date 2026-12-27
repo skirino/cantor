@@ -750,8 +750,8 @@ cantor.tests.brokerAuth = do
     spoken = Nat.toText cantor.internal.broker.protocolVersion
     otherVersion = answerTo (cantor.internal.broker.helloClientVersion "ci-secret" 99)
     noVersion = answerTo (cantor.api.internal.canon.text "hello-client" Bytes.++ cantor.api.internal.canon.text "ci-secret")
-    [ check "a client of another protocol version is rejected, saying so" (otherVersion == "rejected: protocol version 99 is not supported (the broker speaks " ++ spoken ++ ")")
-    , check "a client that announces no protocol version is rejected" (noVersion == "rejected: a peer that announces no protocol version is not supported (the broker speaks " ++ spoken ++ ")")
+    [ check "a client of another protocol version is rejected, saying so" (otherVersion == ("rejected: protocol version 99 is not supported (the broker speaks " ++ spoken ++ ")"))
+    , check "a client that announces no protocol version is rejected" (noVersion == ("rejected: a peer that announces no protocol version is not supported (the broker speaks " ++ spoken ++ ")"))
     , check "a client with a token of the broker is welcomed and its job is served by a worker with a token" (workerReady && served)
     , check "a client without a token is rejected" (rejectedWith "")
     , check "a client with a wrong token is rejected" (rejectedWith "guess")

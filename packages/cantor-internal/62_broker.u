@@ -839,7 +839,7 @@ cantor.internal.broker.serveConnection state waitSeconds socket =
               Right (v, _) -> (t, Some v)
               Left _ -> (t, None)
             Left _ -> ("", None)
-          if version != Some cantor.internal.broker.protocolVersion then
+          if not (version === Some cantor.internal.broker.protocolVersion) then
             ("rejected", cantor.internal.broker.versionProblem version)
           else if cantor.internal.broker.authorized (cantor.internal.broker.State.clientTokens state) token then ("client", "")
           else ("rejected", "unauthorized: the client token is missing or wrong")
