@@ -21,7 +21,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 | `tools/dev.sh build` | After `sync`, builds the executables (`.cantor-dev/bin/cantor`, the worker) with `ucm bundle`. Unchanged sources are not rebuilt ([caching](#build-caching)). |
 | `tools/dev.sh reset` | Deletes and recreates the codebase. It copies a template containing `@unison/base` (`~/.cache/cantor-build/template-<UCM version>-base<release>-json<release>`, shared between worktrees), so it finishes in under 1 second (only the first creation of the template needs the network and takes about 30 seconds). Changing a pinned release makes a new template (and the names `lib.unison_json_<version>` in `packages/` change with it). |
 | `tools/ci.sh --fast` | For commits on a topic branch ([what it does](#ci)). |
-| `tools/ci.sh` | The full CI, **run before merging into `main`**. |
+| `tools/ci.sh` | The full CI, **run on what is about to reach `main`** ([merge queue](#merge-queue)). |
 | `tools/test/launcher_test.sh` | Checks the mapping of the launcher's exit status with a fake binary. |
 | `python3 tools/test/containment_death_test.py "$PWD"` | On macOS, kills a real worker, per-Action supervisor, and persistent recovery service in separate external scenarios and requires independent empty coalition censuses. The coordinator is deliberately not a `cantor.tests.*` suite because it must outlive the tested worker. `tools/ci.sh` runs it on macOS after `tools/dev.sh build`. |
 | `CANTOR_E2E_SLOW=1 tools/test/e2e.sh rust-hello` | The slow e2e (fetches about 80MB over the network). Fetches the toolchain, then builds and runs a Rust hello world. |
@@ -37,7 +37,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 `tools/ci.sh` checks that there are no untracked files in `packages/`, `test/`, and `tools/`, recreates the codebase from the packages and `test/unit/*.u`, checks the package dependencies, and runs the tests and e2e cases.
 
-- **When to run which**: `tools/ci.sh --fast` for commits on a topic branch; the full `tools/ci.sh` once, on what is about to be merged into `main`. The fast mode can miss what only a full run finds.
+- **When to run which**: `tools/ci.sh --fast` for commits on a topic branch; the full `tools/ci.sh` once, on the integration branch of the [merge queue](#merge-queue). The fast mode can miss what only a full run finds.
 - `--fast` runs the build, all unit tests and a few e2e cases, and adds the stages that the files changed since the merge base with `main` call for (`CANTOR_CI_BASE` names another base), for example the remote store tests for `49_s3.u`. The mapping is `select_for` in `tools/ci.sh`; add to it with a new source file or test script. `--list` shows the stages without running them.
 - Only one full run at a time on a machine: another one waits (lock `~/.cache/cantor-dev/ci.lock`, `CANTOR_CI_LOCK`), and it ends with the run that holds it, so there is nothing to clean up. A wait can exceed the time limit of a foreground command of a coding agent: run it in the background. The fast mode takes no lock.
 - It prints the time of every stage; `tools/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`) and ranks the slowest.
@@ -49,6 +49,25 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 - UCM is a [self-built one](#self-built-ucm) on `PATH`, not installed by `mise`.
 - `tools/dev.sh build` records the normalized build-time release in `.cantor-dev/bin/.ucm-release` and rebuilds bundles when that release changes. The launcher and test scripts export it as `CANTOR_UCM_RELEASE`; export the same sidecar value when starting `cantor-worker` directly. It is required lazily for Function publication/execution, not for non-Function work, and is never inferred with an execution-time `PATH` fallback.
 - The environment variable `CANTOR_DEV` changes the location of `.cantor-dev/`.
+
+## Merge queue
+
+Topic branches are tested **together** and `main` is only fast-forwarded to what a full run has passed, so `main` never holds a combination that no run has seen. Documentation-only changes need no CI and can be merged directly.
+
+For the author of a branch:
+
+1. Pass `tools/ci.sh --fast` on the topic branch and commit.
+2. `bd label add <id> merge-ready`, note the branch and what was verified, remove the worktree, keep the branch.
+3. Take the next issue. One that depends on a waiting change may branch from that branch.
+
+For whoever merges (on request, or anyone who takes it up; there is no dedicated agent):
+
+1. In a fresh worktree, make an integration branch from `main`.
+2. Squash the waiting branches onto it, one commit per branch, oldest first; start with at most 3 to 5. A branch that conflicts is left out and goes back to its author.
+3. Run the full `tools/ci.sh`.
+4. If it passes, fast-forward `main` (`git merge --ff-only <integration branch>`). If `main` has moved meanwhile, rebuild the integration branch on it and run again.
+5. If it fails, remove the commit at fault (bisect when it is not clear; rerun once if it looks like a flaky test) and run again.
+6. Close the issues whose change is now in `main`, remove their `merge-ready` label, delete their branches and the integration branch.
 
 ## Self-built UCM
 
@@ -77,7 +96,7 @@ Put `<dir>` on `PATH` and check that `ucm version` names the commit that was bui
 - Definitions deleted from the codebase do not disappear with `sync`. When you want a clean state, run `reset` (it finishes quickly). If `sync` fails and the error touches a definition that is not in the sources or an ambiguous name (`ambiguous`), run `reset` and retry.
 - `tools/dev.sh sync` makes UCM load a **copy** of the sources. When a loaded file redefines a definition in the codebase, UCM rewrites that file (sometimes deleting it), so the sources are not loaded directly.
 - A `structural type` is the same type if its structure is the same. Make a type you want to distinguish a `unique type` ([ActionSpec composition](../design/execution/action-spec.md)).
-- **Run `tools/ci.sh --fast` before committing, and `tools/ci.sh` before merging into `main`**. If previously loaded definitions remain in the codebase, tests can pass even when a file is missing from the packages.
+- **Run `tools/ci.sh --fast` before committing, and `tools/ci.sh` on what is about to reach `main`** ([merge queue](#merge-queue)). If previously loaded definitions remain in the codebase, tests can pass even when a file is missing from the packages.
 
 ## How to use the first vertical slice
 

@@ -30,16 +30,16 @@
   under `.worktrees/` which confuses pants), with a topic branch named after the task. When
   addressing review feedback from a human, also create a fresh temporary worktree instead of
   reusing the old one.
-- Before committing on a topic branch run `tools/ci.sh --fast`; before merging into `main` run the full
-  `tools/ci.sh` (one at a time on a machine; documentation-only changes need neither). See
-  `docs/development/dev-workflow.md`.
+- Before committing on a topic branch run `tools/ci.sh --fast` (documentation-only changes need no CI).
+  A finished branch is not merged into `main` on its own: label the issue `merge-ready`, remove the
+  worktree, keep the branch, and take the next issue. Branches reach `main` through the
+  [merge queue](docs/development/dev-workflow.md#merge-queue).
 - Commit freely and often on topic branches; do not leave the worktree dirty, because
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
   instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
-- When the work is done, propagate the changes to other branches (typically `main` branch)
-  if needed, then remove the worktree. Once the change is in `main`, delete the topic branch
-  too; a branch whose change is not in `main` yet is kept. Do this proactively on your own,
-  without waiting for a human instruction.
+- When the work is done, propagate the changes to other branches if needed, then remove the
+  worktree. A branch whose change is not in `main` yet is kept; once it is in `main`, delete it. Do
+  this proactively on your own, without waiting for a human instruction.
 
 ## Git repository
 
@@ -99,7 +99,9 @@ from e.g. user.
    - If stopping mid-task, update the issue notes with current progress, modified files, and the
      exact next step so the next agent session can resume seamlessly.
    - When finished, close the task with a clear summary of changes:
-     `bd close <id> --reason "<summary of implementation & verification>"`.
+     `bd close <id> --reason "<summary of implementation & verification>"`. A task that changes files
+     is closed only when the change is in `main`: until then label it `merge-ready`
+     (`bd label add <id> merge-ready`) and note what was verified.
    - Sync the database if remote sync is configured: `bd dolt push`.
    - If you obtain an insight that is valuable across other tasks during the work, create or update
      the beads-managed memory by `bd remember` with an explicit `--key`.
