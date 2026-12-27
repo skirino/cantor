@@ -17,14 +17,18 @@ use lib.base
 cantor.internal.broker.helloClient : Bytes
 cantor.internal.broker.helloClient = cantor.internal.broker.helloClientWith ""
 
--- A client announces itself with its token (empty when the broker is open).
+-- A client announces itself with its token (empty when the broker is open) and the protocol version.
 cantor.internal.broker.helloClientWith : Text -> Bytes
-cantor.internal.broker.helloClientWith token = cantor.api.internal.canon.text "hello-client" Bytes.++ cantor.api.internal.canon.text token
+cantor.internal.broker.helloClientWith token = cantor.internal.broker.helloClientVersion token cantor.internal.broker.protocolVersion
 
--- Version of the messages between broker, workers and clients. A worker that announces another
--- version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
+cantor.internal.broker.helloClientVersion : Text -> Nat -> Bytes
+cantor.internal.broker.helloClientVersion token version =
+  cantor.api.internal.canon.text "hello-client" Bytes.++ cantor.api.internal.canon.text token Bytes.++ cantor.api.internal.canon.nat version
+
+-- Version of the messages between broker, workers and clients. A worker or client that announces
+-- another version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.internal.broker.protocolVersion : Nat
-cantor.internal.broker.protocolVersion = 6 Nat.+ 1
+cantor.internal.broker.protocolVersion = 7 Nat.+ 1
 
 -- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
 
@@ -794,6 +798,14 @@ cantor.internal.broker.serveWorker state waitSeconds platform socket =
   if TVar.readIO draining then cantor.internal.broker.drainingSlot state platform -1
   else cantor.internal.broker.removeWorker state waitSeconds platform
 
+-- why a peer of this version is rejected; None: it announced none
+cantor.internal.broker.versionProblem : Optional Nat -> Text
+cantor.internal.broker.versionProblem version =
+  announced = match version with
+    Some v -> "protocol version " ++ Nat.toText v ++ " is not supported"
+    None -> "a peer that announces no protocol version is not supported"
+  announced ++ " (the broker speaks " ++ Nat.toText cantor.internal.broker.protocolVersion ++ ")"
+
 cantor.internal.broker.serveConnection : cantor.internal.broker.State -> Nat -> Socket ->{IO} ()
 cantor.internal.broker.serveConnection state waitSeconds socket =
   match cantor.internal.net.readFrame socket with
@@ -808,8 +820,7 @@ cantor.internal.broker.serveConnection state waitSeconds socket =
             Right (t, _) -> t
             Left _ -> ""
           if version != cantor.internal.broker.protocolVersion then
-            ("rejected", "protocol version " ++ Nat.toText version ++ " is not supported (the broker speaks "
-              ++ Nat.toText cantor.internal.broker.protocolVersion ++ ")")
+            ("rejected", cantor.internal.broker.versionProblem (Some version))
           else if not (cantor.internal.broker.authorized (cantor.internal.broker.State.workerTokens state) token) then
             ("rejected", "unauthorized: the worker token is missing or wrong")
           else ("worker", platform)
@@ -823,10 +834,14 @@ cantor.internal.broker.serveConnection state waitSeconds socket =
             tokens -> cantor.internal.broker.authorized tokens token
           if allowed then ("observer", "") else ("rejected", "unauthorized: the observer token is missing or wrong")
         else
-          token = match catch do cantor.internal.codec.readText r0 with
-            Right (t, _) -> t
-            Left _ -> ""
-          if cantor.internal.broker.authorized (cantor.internal.broker.State.clientTokens state) token then ("client", "")
+          (token, version) = match catch do cantor.internal.codec.readText r0 with
+            Right (t, r1) -> match catch do cantor.internal.codec.readNat r1 with
+              Right (v, _) -> (t, Some v)
+              Left _ -> (t, None)
+            Left _ -> ("", None)
+          if version != Some cantor.internal.broker.protocolVersion then
+            ("rejected", cantor.internal.broker.versionProblem version)
+          else if cantor.internal.broker.authorized (cantor.internal.broker.State.clientTokens state) token then ("client", "")
           else ("rejected", "unauthorized: the client token is missing or wrong")
       match r with
         Right ("rejected", reason) ->

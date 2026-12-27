@@ -4,7 +4,7 @@
 //
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
-//   client -> broker   hello-client token | submit id platform lease request [used attempts] | ping
+//   client -> broker   hello-client token version | submit id platform lease request [used attempts] | ping
 //   worker -> broker   hello-worker platform version token | early id event | done id response | drain
 //   broker -> worker   run id request | cancel | rejected reason
 //   broker -> client   welcome limit | early id event | result id response |
@@ -26,7 +26,7 @@ interface Env {
   REQUIRE_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 7;
+const PROTOCOL_VERSION = 8;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (packages/cantor-internal/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -192,6 +192,10 @@ export class Broker {
       return;
     }
     if (conn.kind === "new") {
+      const versionProblem = (version: number | null) =>
+        (version === null
+          ? "a peer that announces no protocol version is not supported"
+          : `protocol version ${version} is not supported`) + ` (the broker speaks ${PROTOCOL_VERSION})`;
       if (tag === "hello-worker") {
         const platform = r.text();
         const version = r.nat();
@@ -202,7 +206,7 @@ export class Broker {
           conn.ws.close(1000, "rejected");
         };
         if (version !== PROTOCOL_VERSION) {
-          reject(`protocol version ${version} is not supported (the broker speaks ${PROTOCOL_VERSION})`);
+          reject(versionProblem(version));
           return;
         }
         if (!(await this.authorized(this.workerTokens, token))) {
@@ -216,6 +220,13 @@ export class Broker {
         this.dispatch(platform);
       } else {
         const token = r.at < data.length ? r.text() : "";
+        const version = r.at < data.length ? r.nat() : null;
+        if (version !== PROTOCOL_VERSION) {
+          this.send(conn, concat([text("rejected"), text(versionProblem(version))]));
+          conn.closed = true;
+          conn.ws.close(1000, "rejected");
+          return;
+        }
         if (!(await this.authorized(this.clientTokens, token))) {
           this.send(conn, concat([text("rejected"), text("unauthorized: the client token is missing or wrong")]));
           conn.closed = true;

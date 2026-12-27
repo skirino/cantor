@@ -64,13 +64,13 @@ function connect(p = port) {
 
 const client = async (p = port, token = "") => {
   const c = await connect(p);
-  c.send(concat([text("hello-client"), text(token)]));
+  c.send(concat([text("hello-client"), text(token), nat(8)]));
   const welcome = new Reader(await c.next());
   assert.equal(welcome.text(), "welcome");
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 7, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
+const worker = async (platform, version = 8, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
 const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -96,6 +96,20 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
   assert.match(msg.text(), /protocol version 99 is not supported/);
   ok("a worker with another protocol version is rejected");
 }
+
+// so is a client of another version, or one that announces none
+for (const [hello, expected] of [
+  [[text("hello-client"), text(""), nat(99)], /protocol version 99 is not supported/],
+  [[text("hello-client"), text("")], /announces no protocol version/],
+]) {
+  const c = await connect(port);
+  c.send(concat(hello));
+  const msg = new Reader(await c.next());
+  assert.equal(msg.text(), "rejected");
+  assert.match(msg.text(), expected);
+  c.close();
+}
+ok("a client of another or of no protocol version is rejected");
 
 // a job for a platform nobody serves fails instead of waiting for ever
 {
@@ -336,15 +350,15 @@ const settle = (ms) => new Promise((r) => setTimeout(r, ms));
     return r.text();
   };
   const noToken = await connect(secured.port);
-  noToken.send(concat([text("hello-client"), text("")]));
+  noToken.send(concat([text("hello-client"), text(""), nat(8)]));
   assert.match(await rejection(noToken), /unauthorized: the client token/);
   const workerAsClient = await connect(secured.port);
-  workerAsClient.send(concat([text("hello-client"), text("worker-secret")]));
+  workerAsClient.send(concat([text("hello-client"), text("worker-secret"), nat(8)]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 7, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 7, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 8, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 8, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 7, secured.port, "worker-secret");
+  const w = await worker("sec", 8, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());
