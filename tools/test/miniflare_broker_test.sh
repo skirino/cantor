@@ -47,6 +47,8 @@ cd "$work"
 out="$("$DEV/bin/cantor" build --broker "$endpoint" //hello:shout 2>&1)" || { echo "FAIL: build through the workerd broker: $out" >&2; cat "$work/worker.out" >&2; exit 1; }
 echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran: $out" >&2; exit 1; }
 grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: wrong output" >&2; exit 1; }
+observed="$("$DEV/bin/cantor-broker" observe "ws://127.0.0.1" "$port" 2>&1)" || { echo "FAIL: observation of the workerd broker: $observed" >&2; exit 1; }
+echo "$observed" | grep -q '"completed":2' || { echo "FAIL: unexpected observation: $observed" >&2; exit 1; }
 
 kill "$worker"; sleep 1
 printf 'changed\n' > hello/input.txt

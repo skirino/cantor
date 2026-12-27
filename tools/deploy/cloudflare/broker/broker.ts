@@ -6,6 +6,9 @@
 // bytes = u64be length + bytes):
 //   client -> broker   hello-client token version | submit id platform lease request [used attempts] | ping
 //   worker -> broker   hello-worker platform version token | early id event | done id response | drain
+//   client -> broker   also held platform count
+//   observer -> broker hello-observer token | observe
+//   broker -> observer observation json
 //   broker -> worker   run id request | cancel | rejected reason
 //   broker -> client   welcome limit | early id event | result id response |
 //                      waiting platform registered busy queued others ahead | started id attempt
@@ -22,6 +25,8 @@ interface Env {
   // comma separated; both or neither (neither: an open broker). Secrets in a deployment.
   CLIENT_TOKENS?: string;
   WORKER_TOKENS?: string;
+  // who may read the demand observations (a credential of its own)
+  OBSERVER_TOKENS?: string;
   // set for a deployment: without both token lists nothing is served
   REQUIRE_TOKENS?: string;
 }
@@ -81,7 +86,7 @@ const failedResponse = (msg: string) => concat([text("error"), text(msg)]);
 interface Conn {
   id: number;
   ws: WebSocket;
-  kind: "new" | "client" | "worker";
+  kind: "new" | "client" | "worker" | "observer";
   platform: string;
   current?: Job;
   leaseTimer?: ReturnType<typeof setTimeout>;
@@ -92,6 +97,8 @@ interface Conn {
   reportTimer?: ReturnType<typeof setInterval>;
   heard: number;
   silenceTimer?: ReturnType<typeof setInterval>;
+  held: Map<string, { count: number; at: number }>; // client: Actions its own limit holds back, by platform
+  dispatchedAt: number; // worker: when it was handed `current`
 }
 
 interface Job {
@@ -103,6 +110,7 @@ interface Job {
   attempt: number;
   earlyVisible: boolean;
   client: Conn;
+  queuedAt: number;
 }
 
 export class Broker {
@@ -115,6 +123,13 @@ export class Broker {
   reportSeconds: number;
   clientTokens: Set<string> | null = null; // SHA-256 hashes (hex); null: open
   workerTokens: Set<string> | null = null;
+  observerTokens: Set<string> | null = null;
+  clients = new Set<Conn>();
+  startedAt = Date.now();
+  totals = {
+    completed: 0, lost: 0, cancelled: 0, retried: 0, failed_by_service: 0,
+    dispatched: 0, waiting_milliseconds: 0, execution_milliseconds: 0,
+  };
 
   constructor(_state: unknown, env: Env) {
     this.waitSeconds = Number(env.WAIT_SECONDS ?? "5");
@@ -134,6 +149,8 @@ export class Broker {
     const list = (v?: string) => (v ?? "").split(",").map((t) => t.trim()).filter((t) => t !== "");
     const clients = list(env.CLIENT_TOKENS);
     const workers = list(env.WORKER_TOKENS);
+    const observers = list(env.OBSERVER_TOKENS);
+    if (observers.length > 0) this.observerTokens = new Set(await Promise.all(observers.map((t) => this.hash(t))));
     if (clients.length === 0 && workers.length === 0) return;
     if (clients.length === 0 || workers.length === 0) {
       throw new Error("set both CLIENT_TOKENS and WORKER_TOKENS, or neither");
@@ -151,7 +168,7 @@ export class Broker {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
-    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0, heard: Date.now() };
+    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", closed: false, inflight: 0, lastServed: 0, heard: Date.now(), held: new Map(), dispatchedAt: 0 };
     server.addEventListener("message", async (ev: MessageEvent) => {
       try {
         await this.tokensReady;
@@ -218,6 +235,17 @@ export class Broker {
         if (!this.workers.has(platform)) this.workers.set(platform, new Set());
         this.workers.get(platform)!.add(conn);
         this.dispatch(platform);
+      } else if (tag === "hello-observer") {
+        const token = r.at < data.length ? r.text() : "";
+        // a broker that authenticates its clients lets nobody observe without an observer token
+        const allowed = this.observerTokens === null ? this.clientTokens === null : await this.authorized(this.observerTokens, token);
+        if (!allowed) {
+          this.send(conn, concat([text("rejected"), text("unauthorized: the observer token is missing or wrong")]));
+          conn.closed = true;
+          conn.ws.close(1000, "rejected");
+          return;
+        }
+        conn.kind = "observer";
       } else {
         const token = r.at < data.length ? r.text() : "";
         const version = r.at < data.length ? r.nat() : null;
@@ -234,6 +262,7 @@ export class Broker {
           return;
         }
         conn.kind = "client";
+        this.clients.add(conn);
         this.send(conn, concat([text("welcome"), nat(this.limit)]));
         conn.reportTimer = setInterval(() => this.reportWaiting(conn), this.reportSeconds * 1000);
       }
@@ -247,8 +276,18 @@ export class Broker {
       if (!conn.current) this.retire(conn);
       return;
     }
-    // held-back reports are for observers, which this broker does not serve
-    if (conn.kind === "client" && tag === "held") return;
+    if (conn.kind === "observer") {
+      if (tag !== "observe") throw new Error("an observer only observes");
+      this.send(conn, concat([text("observation"), text(JSON.stringify(this.observation()))]));
+      return;
+    }
+    if (conn.kind === "client" && tag === "held") {
+      const platform = r.text();
+      const count = r.nat();
+      if (count === 0) conn.held.delete(platform);
+      else conn.held.set(platform, { count, at: Date.now() });
+      return;
+    }
     if (conn.kind === "client" && tag === "submit") {
       const id = r.nat();
       const platform = r.text();
@@ -261,7 +300,7 @@ export class Broker {
         return;
       }
       conn.inflight += 1;
-      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: used, earlyVisible: false, client: conn };
+      const job: Job = { key: this.nextKey++, id, platform, lease, request, attempt: used, earlyVisible: false, client: conn, queuedAt: 0 };
       if (used >= MAX_ATTEMPTS) {
         this.reply(job, failedResponse(`the worker was lost while running the job (${used} attempts)`));
         return;
@@ -281,6 +320,8 @@ export class Broker {
       if (tag !== "done") throw new Error("malformed worker response");
       conn.current = undefined;
       clearTimeout(conn.leaseTimer);
+      this.totals.completed += 1;
+      this.totals.execution_milliseconds += Date.now() - conn.dispatchedAt;
       this.reply(job, payload);
       if (conn.draining) this.retire(conn);
       this.dispatch(conn.platform);
@@ -305,6 +346,7 @@ export class Broker {
   }
 
   enqueue(job: Job) {
+    job.queuedAt = Date.now();
     const q = this.queues.get(job.platform) ?? [];
     q.push(job);
     this.queues.set(job.platform, q);
@@ -320,6 +362,7 @@ export class Broker {
       const queued = q.some((j) => j.key === job.key);
       if (queued && this.registered(job.platform) === 0) {
         this.queues.set(job.platform, q.filter((j) => j.key !== job.key));
+        this.totals.failed_by_service += 1;
         this.reply(job, failedResponse(`no worker is registered for platform ${job.platform} (waited ${this.waitSeconds}s)`));
       }
     }, this.waitSeconds * 1000);
@@ -345,6 +388,9 @@ export class Broker {
       if (w.current || w.closed || w.draining) continue;
       const job = this.takeFair(q)!;
       w.current = job;
+      w.dispatchedAt = Date.now();
+      this.totals.dispatched += 1;
+      this.totals.waiting_milliseconds += w.dispatchedAt - job.queuedAt;
       this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
       this.send(job.client, concat([text("started"), nat(job.id), nat(job.attempt + 1)]));
       // a worker that has not answered when the lease runs out is lost
@@ -370,11 +416,41 @@ export class Broker {
     }
   }
 
+  // What the broker knows about demand now, by platform (the Unison broker's observationJson). `complete` is
+  // false while clients and workers may not have reconnected to a new broker yet.
+  observation() {
+    const now = Date.now();
+    const queued = [...this.queues].flatMap(([platform, q]) => q.map((job) => ({ platform, job })));
+    const workers = [...this.workers.values()].flatMap((set) => [...set]);
+    const held = [...this.clients]
+      .flatMap((c) => [...c.held].map(([platform, h]) => ({ platform, ...h })))
+      .filter((h) => now - h.at < SILENT_MS);
+    const platforms = new Set([...queued, ...held, ...workers].map((x) => x.platform));
+    const pools = [...platforms].sort().map((platform) => {
+      const waiting = queued.filter((x) => x.platform === platform);
+      const q = waiting.length;
+      const here = workers.filter((w) => w.platform === platform);
+      const r = here.filter((w) => w.current).length;
+      const h = held.filter((x) => x.platform === platform).reduce((n, x) => n + x.count, 0);
+      const registered = here.filter((w) => !w.draining).length;
+      const draining = here.length - registered;
+      return {
+        platform, queued: q, running: r, held: h,
+        slots: { registered, idle: Math.max(0, here.length - r), busy: r, draining },
+        oldest_waiting_seconds: Math.floor(Math.max(0, ...waiting.map((x) => now - x.job.queuedAt)) / 1000),
+        provisionable: false,
+        unsatisfiable: q + h > 0 && registered === 0,
+      };
+    });
+    return { at_unix_seconds: Math.floor(now / 1000), complete: now - this.startedAt >= SILENT_MS, pools, totals: this.totals };
+  }
+
   drop(conn: Conn) {
     clearInterval(conn.silenceTimer);
     if (conn.kind === "client" && !conn.closed) {
       // the waiting jobs of a connection that is gone are dropped, its running jobs are told to stop
       conn.closed = true;
+      this.clients.delete(conn);
       clearInterval(conn.reportTimer);
       for (const [platform, q] of this.queues) {
         this.queues.set(platform, q.filter((j) => j.client !== conn));
@@ -395,17 +471,25 @@ export class Broker {
     const job = conn.current;
     conn.current = undefined;
     if (!job) return;
+    this.totals.execution_milliseconds += Date.now() - conn.dispatchedAt;
     // the client is gone (its running jobs were told to stop): the job is finished, not retried
-    if (job.client.closed) return;
+    if (job.client.closed) {
+      this.totals.cancelled += 1;
+      return;
+    }
+    this.totals.lost += 1;
     if (job.earlyVisible) {
+      this.totals.failed_by_service += 1;
       // another attempt could publish a conflicting immutable binding for an output already in use
       this.reply(job, failedResponse("the worker was lost while running the job after an early output became visible; the Action is not retried"));
       return;
     }
     job.attempt += 1;
     if (job.attempt < MAX_ATTEMPTS) {
+      this.totals.retried += 1;
       this.enqueue(job);
     } else {
+      this.totals.failed_by_service += 1;
       this.reply(job, failedResponse(`the worker was lost while running the job (${job.attempt} attempts)`));
     }
   }

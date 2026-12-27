@@ -34,6 +34,11 @@ resource "random_password" "broker_worker_token" {
   special = false
 }
 
+resource "random_password" "broker_observer_token" {
+  length  = 48
+  special = false
+}
+
 resource "cloudflare_workers_script" "broker" {
   account_id  = var.account_id
   script_name = var.broker_name
@@ -48,6 +53,7 @@ resource "cloudflare_workers_script" "broker" {
     { type = "plain_text", name = "REQUIRE_TOKENS", text = "1" },
     { type = "secret_text", name = "CLIENT_TOKENS", text = random_password.broker_client_token.result },
     { type = "secret_text", name = "WORKER_TOKENS", text = random_password.broker_worker_token.result },
+    { type = "secret_text", name = "OBSERVER_TOKENS", text = random_password.broker_observer_token.result },
   ]
 
   # SQLite-backed classes are the only ones the Workers Free plan has.

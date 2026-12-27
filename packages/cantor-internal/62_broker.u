@@ -1439,10 +1439,11 @@ cantor.internal.broker.main = do
 -- Prints one observation of a running broker.
 cantor.internal.broker.observeOnce : Text -> Text -> Text ->{IO, Exception} ()
 cantor.internal.broker.observeOnce host port token =
-  socket = Socket.client (HostName host) (Port port)
-  cantor.internal.net.writeFrame socket (cantor.internal.broker.helloObserver token)
-  cantor.internal.net.writeFrame socket cantor.internal.broker.observe
-  match cantor.internal.net.readFrame socket with
+  -- `host` may carry ws:// or wss://, for a broker that is reached over WebSocket
+  link = cantor.internal.net.Link.connect host port
+  cantor.internal.net.Link.write link (cantor.internal.broker.helloObserver token)
+  cantor.internal.net.Link.write link cantor.internal.broker.observe
+  match cantor.internal.net.Link.read link with
     None -> cantor.fail "the broker closed the connection"
     Some msg ->
       (tag, r0) = cantor.internal.codec.readText msg

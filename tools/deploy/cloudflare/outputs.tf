@@ -37,6 +37,12 @@ output "CANTOR_WORKER_TOKEN" {
   sensitive   = true
 }
 
+output "CANTOR_BROKER_OBSERVER_TOKEN" {
+  description = "For reading the demand observations: `cantor-broker observe wss://<host> 443`."
+  value       = random_password.broker_observer_token.result
+  sensitive   = true
+}
+
 output "CANTOR_REMOTE_REFRESH_DAYS" {
   description = "A used object older than this is rewritten, well before the bucket would delete it."
   value       = floor(var.remote_cache_days / 2)

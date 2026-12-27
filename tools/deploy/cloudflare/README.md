@@ -7,7 +7,7 @@ Creates what the remote object store and the broker need on Cloudflare, so that 
 | an **R2 bucket** (default `cantor-test`) | the remote store: `cas/` and `action-cache/` (`CANTOR_REMOTE_STORE`) |
 | an **account API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
 | a **Worker** with a **Durable Object** (default `cantor-broker`), public on `workers.dev` | the broker (`--broker wss://...`) |
-| two random **broker tokens** | `CANTOR_BROKER_TOKEN` (build tool), `CANTOR_WORKER_TOKEN` (workers) |
+| three random **broker tokens** | `CANTOR_BROKER_TOKEN` (build tool), `CANTOR_WORKER_TOKEN` (workers), `CANTOR_BROKER_OBSERVER_TOKEN` (reading demand: `cantor-broker observe wss://<broker host> 443`) |
 
 ## Steps
 

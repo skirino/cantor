@@ -391,6 +391,56 @@ ok("a client of another or of no protocol version is rejected");
   ok("attempts are counted across brokers, and a ping is answered");
 }
 
+// demand observations: what waits, what runs, what clients hold back, and the totals
+{
+  const observed = await startBroker({ waitSeconds: 30, clientTokens: "c", workerTokens: "w", observerTokens: "o" });
+  const observer = async (token) => {
+    const o = await connect(observed.port);
+    o.send(concat([text("hello-observer"), text(token)]));
+    return o;
+  };
+  const observe = async (o) => {
+    o.send(text("observe"));
+    const r = new Reader(await o.next());
+    assert.equal(r.text(), "observation");
+    return JSON.parse(r.text());
+  };
+  for (const token of ["", "c", "w"]) {
+    const refused = new Reader(await (async () => { const o = await observer(token); o.send(text("observe")); return o.next(); })());
+    assert.equal(refused.text(), "rejected");
+  }
+  const o = await observer("o");
+  const c = await client(observed.port, "c");
+  submit(c, 1, "obs", 60, enc.encode("a"));
+  submit(c, 2, "obs", 60, enc.encode("b"));
+  c.send(concat([text("held"), text("obs"), nat(7)]));
+  await settle(1100);
+  let seen = await observe(o);
+  assert.equal(seen.complete, false);
+  assert.deepEqual(seen.pools, [{ platform: "obs", queued: 2, running: 0, held: 7, slots: { registered: 0, idle: 0, busy: 0, draining: 0 }, oldest_waiting_seconds: 1, provisionable: false, unsatisfiable: true }]);
+  const w1 = await worker("obs", 8, observed.port, "w");
+  const run1 = parseRun(await w1.next());
+  c.send(concat([text("held"), text("obs"), nat(0)]));
+  await settle(200);
+  seen = await observe(o);
+  assert.deepEqual([seen.pools[0].queued, seen.pools[0].running, seen.pools[0].held, seen.pools[0].slots.busy, seen.pools[0].unsatisfiable], [1, 1, 0, 1, false]);
+  assert.equal(seen.totals.dispatched, 1);
+  assert.ok(seen.totals.waiting_milliseconds >= 1000);
+  done(w1, run1.id, enc.encode("ok"));
+  await resultOf(c);
+  parseRun(await w1.next());
+  w1.close(); // lost: the second job is retried
+  await settle(200);
+  seen = await observe(o);
+  assert.deepEqual([seen.totals.completed, seen.totals.lost, seen.totals.retried, seen.totals.dispatched], [1, 1, 1, 2]);
+  c.close();
+  await settle(200);
+  assert.deepEqual((await observe(o)).pools, []);
+  o.close();
+  await observed.mf.dispose();
+  ok("an observer with its token sees demand, slots and totals");
+}
+
 // a deployment serves nobody until both token lists are set
 for (const [clientTokens, workerTokens, status] of [["", "", 503], ["c", "", 503], ["c", "w", 426]]) {
   const deployed = await startBroker({ requireTokens: "1", clientTokens, workerTokens });
