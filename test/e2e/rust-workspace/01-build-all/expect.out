@@ -1,7 +1,7 @@
 [discover] ran      ws/DISCOVER.json
 [frontend] compiled rust/BUILD.u
-[ran]     //rust:rustc-archive
-[ran]     //rust:std-archive
+[ran]     //rust:toolchain-rustc-archive
+[ran]     //rust:toolchain-std-archive
 [ran]     //rust:toolchain
 [ran]     //ws:macros
 [ran]     //ws:util

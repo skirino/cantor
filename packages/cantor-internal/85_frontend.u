@@ -460,6 +460,7 @@ cantor.internal.frontend.ensureEnvironment config workRoot =
         must ["delete.namespace.force cantor.api.internal"]
         -- there only when a library of the repository brought it
         _ = run ["delete.namespace.force cantor.python.internal"]
+        _ = run ["delete.namespace.force cantor.rust.internal"]
         -- the unit tests, in a development codebase only
         _ = run ["delete.namespace.force cantor.test"]
         _ = run ["delete.namespace.force cantor.tests"]

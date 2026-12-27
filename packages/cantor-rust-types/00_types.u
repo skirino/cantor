@@ -1,0 +1,10 @@
+use lib.base
+
+-- A Rust distribution: the official archives of the compiler and of the standard library of one version and
+-- host, each with its URL and the SHA-256 of the file.
+unique[cd883d985535c441d83c916d434cb8ba5] type cantor.rust.Dist =
+  { rustcUrl : Text, rustcSha256 : Text, stdUrl : Text, stdSha256 : Text }
+
+-- An installed toolchain: a tree, the compiler's path inside it, and the platform it runs on.
+unique[c8c27abc14bdb4e4c825ed4d1fa08ed56] type cantor.rust.ToolchainInfo =
+  { tree : cantor.ArtifactRef, rustc : Text, platform : Text }

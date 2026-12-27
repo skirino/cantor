@@ -1,1 +1,5 @@
 platform = "macos-arm64"
+
+[libs]
+"cantor-rust-types" = "path:rules/cantor-rust-types"
+"cantor-rust-rules" = "path:rules/cantor-rust-rules"

@@ -1,7 +1,7 @@
 [discover] cached   ws/DISCOVER.json
 [frontend] cached   rust/BUILD.u
-[cached]  //rust:rustc-archive
-[cached]  //rust:std-archive
+[cached]  //rust:toolchain-rustc-archive
+[cached]  //rust:toolchain-std-archive
 [cached]  //rust:toolchain
 [cached]  //ws:macros
 [ran]     //ws:util

@@ -1,0 +1,13 @@
+use lib.base
+
+cantor.tests.rustArchiveDir : '{IO, Exception} [Result]
+cantor.tests.rustArchiveDir = do
+  dir = cantor.rust.internal.archiveDir
+  check name ok = if ok then Ok name else Fail name
+  [ check "an official archive unpacks to its name without the suffix"
+      (dir "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-apple-darwin.tar.xz" === Some "rustc-1.100.1-aarch64-apple-darwin")
+  , check "another kind of file is refused" (Optional.isNone (dir "https://example.org/rustc.tar.gz"))
+  , check "a name that is only the suffix is refused" (Optional.isNone (dir "https://example.org/.tar.xz"))
+  , check "outputs of the root package have no directory"
+      (cantor.rust.internal.path (cantor.dsl.package "") "t" == "t" && cantor.rust.internal.path (cantor.dsl.package "a") "t" == "a/t")
+  ]

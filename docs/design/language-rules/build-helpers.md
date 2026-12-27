@@ -114,6 +114,21 @@ The input list fixes the Artifacts visible to the function; the function receive
 
 The function code does not choose the runtime identity: BUILD declarations are pure. Publication/resolution injects the identity of the detected UCM runtime, the code and value codecs, the ABI, and the Cantor executor into the erased argv. The mapping to the Action key and worker check is specified in [Function Actions](../execution/action-spec.md#function-actions-implementation).
 
+## Rust
+
+`packages/cantor-rust-rules/90_rust.u`, a [library the repository lists](../build-sources/rule-libraries.md#libraries-of-the-repository) with `cantor-rust-types`.
+
+| Rule | What it declares |
+|---|---|
+| `cantor.rust.toolchain here "name" dist platform` | the fetches `name-rustc-archive` and `name-std-archive` and the installed tree `name`; returns their specs and the `Target cantor.rust.ToolchainInfo` |
+| `cantor.rust.binary here "n" rust edition root sources check` | the program `n` compiled from the crate at `root`, directly executable (`cantor.DirectExecutionInfo`); `check` is an optional test command |
+
+- The toolchain is the caller's `cantor.rust.Dist` (two URLs and their SHA-256). `cantor.rust.dist_1_100_1_aarch64AppleDarwin` is one to use; nothing is chosen implicitly.
+- Toolchains of different names coexist in one package.
+- Crate graphs are not a matter of these rules: they come from discovery (`test/e2e/rust-workspace`).
+
+Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
+
 ## What is still boilerplate, and ideas
 
 - The two `use` lines (`use lib.base` is needed for the base library; a prelude that imports both is possible).

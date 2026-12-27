@@ -166,6 +166,13 @@ run_case() {
     isolated_codebase="$work/.frontend-codebase"
     "$ROOT/tools/codebase_snapshot.sh" "$E2E_CODEBASE_SOURCE" "$isolated_codebase"
   fi
+  # `libs`: packages of this repository that the case uses as libraries of its own tree (rules/<name>)
+  if [ -f "$case_dir/libs" ]; then
+    mkdir -p "$work/rules"
+    while IFS= read -r lib; do
+      [ -n "$lib" ] && cp -R "$ROOT/packages/$lib" "$work/rules/"
+    done < "$case_dir/libs"
+  fi
   for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do
     step_start="$(now)"
     run_step "$case_dir" "$step" "$work" "$isolated_codebase"

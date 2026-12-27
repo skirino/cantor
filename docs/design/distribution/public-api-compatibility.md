@@ -50,6 +50,8 @@ packages/
 deps = ["cantor-types", "cantor-api", "cantor-python-types", "@unison/base"]
 ```
 
+Publishing a package is described in [releasing packages](../../development/releasing-packages.md).
+
 The one exception to git being the source of truth is `cantor-types` once published: others depend on the published definitions by hash (above).
 
 ### Dependency check
@@ -79,7 +81,7 @@ Day-to-day development may still load all packages into one codebase in dependen
 
 `tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The Rust packages do not exist yet. The engine is built from `cantor-types`, `cantor-api` and `cantor-internal`; a language's packages are used as [libraries of the repository](../build-sources/rule-libraries.md#libraries-of-the-repository) until they are published.
 
-- A package holds its helpers in a private namespace of its own: `cantor.internal` (the engine), `cantor.api.internal`, `cantor.python.internal`. The environment of a `BUILD.u` removes these, and `tools/packages.py` rejects a definition in another package's namespace. The engine may use the helpers of `cantor-api`; a language's rules keep copies of what they need instead.
+- A package holds its helpers in a private namespace of its own: `cantor.internal` (the engine), `cantor.api.internal`, `cantor.python.internal`, `cantor.rust.internal`. The environment of a `BUILD.u` removes these, and `tools/packages.py` rejects a definition in another package's namespace. The engine may use the helpers of `cantor-api`; a language's rules keep copies of what they need instead.
 - `cantor.frontend.write`, the driver appended to a `BUILD.u`, belongs to the engine.
 
 ### Stable identity

@@ -1,0 +1,84 @@
+use lib.base
+
+-- Rules for Rust (docs/design/language-rules/build-helpers.md#rust). The engine core knows none of these.
+
+-- One version the caller may use; any other is a Dist value of its own.
+cantor.rust.dist_1_100_1_aarch64AppleDarwin : cantor.rust.Dist
+cantor.rust.dist_1_100_1_aarch64AppleDarwin =
+  cantor.rust.Dist.Dist
+    "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-apple-darwin.tar.xz"
+    "48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201"
+    "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz"
+    "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84"
+
+-- The directory that an official archive unpacks to: its file name without the suffix.
+cantor.rust.internal.archiveDir : Text -> Optional Text
+cantor.rust.internal.archiveDir url =
+  file = Optional.getOrElse "" (List.last (Text.split ?/ url))
+  size = Text.size file
+  -- Nat.diff is the absolute difference; the size is checked first
+  if size > 7 && Text.drop (Nat.diff size 7) file == ".tar.xz" then Some (Text.take (Nat.diff size 7) file) else None
+
+-- The canonical path of an output of the package.
+cantor.rust.internal.path : cantor.dsl.Pkg -> Text -> Text
+cantor.rust.internal.path pkg file = match pkg with
+  cantor.dsl.Pkg.Pkg package -> if package == "" then file else package ++ "/" ++ file
+
+-- The toolchain `name` of the package, from the archives of `dist`, for `platform`. Besides `name`, the
+-- targets `name-rustc-archive` and `name-std-archive` are declared: return all of them from `targets`.
+--   (specs, rust) = cantor.rust.toolchain here "toolchain" dist (cantor.Configuration.platform config)
+cantor.rust.toolchain :
+  cantor.dsl.Pkg -> Text -> cantor.rust.Dist -> Text
+  ->{cantor.Build} ([cantor.TargetSpec], cantor.Target cantor.rust.ToolchainInfo)
+cantor.rust.toolchain pkg name dist platform =
+  match dist with
+    cantor.rust.Dist.Dist rustcUrl rustcSha256 stdUrl stdSha256 ->
+      dirOf url = match cantor.rust.internal.archiveDir url with
+        Some dir -> dir
+        None -> cantor.Build.fail ("rust toolchain " ++ name ++ ": not a .tar.xz archive: " ++ url)
+      rustcDir = dirOf rustcUrl
+      stdDir = dirOf stdUrl
+      archive suffix url sha256 =
+        target = name ++ "-" ++ suffix ++ "-archive"
+        file = name ++ "-" ++ suffix ++ ".tar.xz"
+        label = cantor.dsl.Pkg.label pkg target
+        spec = cantor.TargetSpec.ofAction label [] (cantor.fetch.spec url sha256 file platform) [file] None
+        (spec, label, cantor.ArtifactRef.OutputRef label file)
+      (rustcSpec, rustcLabel, rustcFile) = archive "rustc" rustcUrl rustcSha256
+      (stdSpec, stdLabel, stdFile) = archive "std" stdUrl stdSha256
+      script =
+        Text.join "\n"
+          [ "set -eu"
+          , "root=$PWD; mkdir ex; cd ex"
+          , "/usr/bin/tar xf \"$root/$2\""
+          , "/usr/bin/tar xf \"$root/$3\""
+          , "for dir in \"$4\" \"$5\"; do \"./$dir/install.sh\" --prefix=\"$root/$1\" --disable-ldconfig; done"
+          ]
+      argv =
+        [ "/bin/sh", "-c", script, "sh", cantor.rust.internal.path pkg name
+        , cantor.ArtifactRef.canonicalPath rustcFile, cantor.ArtifactRef.canonicalPath stdFile, rustcDir, stdDir ]
+      install =
+        cantor.ActionSpec.command argv [rustcFile, stdFile] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.Tree] [] platform false 900
+      label = cantor.dsl.Pkg.label pkg name
+      info = cantor.rust.ToolchainInfo.ToolchainInfo (cantor.ArtifactRef.OutputRef label name) "bin/rustc" platform
+      toolchain = cantor.Target.new label [rustcLabel, stdLabel] install [name] None info
+      ([rustcSpec, stdSpec, cantor.Target.erase toolchain], toolchain)
+
+-- The program `name` of the package, compiled by `rust` from the crate whose root is `root`; `sources` are the
+-- other files the compiler reads. `check` is the test of the target: a command that reads the program.
+--   cantor.rust.binary here "hello" rust "2024" (src here "main.rs") [] None
+cantor.rust.binary :
+  cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  -> Optional cantor.dsl.Cmd
+  -> cantor.Target cantor.DirectExecutionInfo
+cantor.rust.binary pkg name rust edition root sources check =
+  match cantor.Target.info rust with
+    cantor.rust.ToolchainInfo.ToolchainInfo tree rustc platform ->
+      script = "set -eu; rustc=$1; edition=$2; root=$3; out=$4; PATH=/usr/bin:/bin \"$rustc\" --crate-type bin --edition \"$edition\" -o \"$out\" \"$root\""
+      argv =
+        [ "/bin/sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc, edition
+        , cantor.ArtifactRef.canonicalPath root, cantor.rust.internal.path pkg name ]
+      compile =
+        cantor.ActionSpec.command argv ([tree, root] ++ sources) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
+      tested = Optional.map (command -> cantor.TestInfo.testing (cantor.dsl.toAction command)) check
+      cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] compile [name] tested (cantor.DirectExecutionInfo.DirectExecutionInfo name [])

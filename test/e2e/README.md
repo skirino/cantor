@@ -16,6 +16,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
   env                            optional. Environment variables set in all steps of the case (`NAME=VALUE`, one per line. `$HOME` and `$RUN_ID` are expanded). When `CANTOR_STORE` is set, that location is deleted after the case
   isolate-codebase               optional. Give every step a private snapshot of the frontend codebase; use this for a case that installs libraries so they cannot affect other cases
   requires                       optional. What is required (one per line). If not satisfied, the case is skipped. A command name, `env:NAME` (the environment variable is set), `url:URL` (reachable)
+  libs                           optional. Packages under `packages/` (one per line) copied to `rules/<name>` in the work directory, for a case whose `cantor.toml` lists them as libraries
   <NN-step>/                     a step. Run in name order. The same work directory continues to be used
     remove                       optional. Paths to delete from the work directory before the step (one per line, relative paths). Done before copying `tree/`
     tree/...                     files copied over the work directory before the step (additions and overwrites)

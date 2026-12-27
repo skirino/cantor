@@ -22,6 +22,7 @@ PRIVATE = {
     "cantor.internal.": {"cantor-internal"},
     "cantor.api.internal.": {"cantor-api"},
     "cantor.python.internal.": {"cantor-python-types", "cantor-python-rules"},
+    "cantor.rust.internal.": {"cantor-rust-types", "cantor-rust-rules"},
 }
 DEFINITION = re.compile(
     r"^(?:(?:unique|structural)(?:\[[^\]]*\])?\s+)?(?:type|ability)\s+(cantor\.[\w.']*[\w'])"
@@ -34,6 +35,8 @@ ALLOWED = {
     "cantor-internal": {"cantor-types", "cantor-api"},
     "cantor-python-types": {"cantor-types"},
     "cantor-python-rules": {"cantor-types", "cantor-api", "cantor-python-types"},
+    "cantor-rust-types": {"cantor-types"},
+    "cantor-rust-rules": {"cantor-types", "cantor-api", "cantor-rust-types"},
 }
 # What the engine build loads. The packages of a language are rule libraries: a repository names them in
 # the [libs] of its cantor.toml.

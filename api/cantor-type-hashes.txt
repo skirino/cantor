@@ -21,3 +21,5 @@ cantor.frontend.Package #53ggl3rjk3
 cantor.python.ApplicationInfo #fhhp6o03cd
 cantor.python.Compatibility #61sqe3qlbs
 cantor.python.EnvironmentInfo #q9b8rek176
+cantor.rust.Dist #qqrq9d0dgs
+cantor.rust.ToolchainInfo #95o0g64i3o

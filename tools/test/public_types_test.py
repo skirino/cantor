@@ -39,7 +39,7 @@ if unpinned:
 with tempfile.TemporaryDirectory() as tmp:
     transcript = pathlib.Path(tmp) / "names.md"
     # the rule libraries are not part of the dev codebase: load them into the throwaway copy
-    libraries = [s for p in ("cantor-python-types", "cantor-python-rules") for s in sorted((ROOT / "packages" / p).glob("*.u"))]
+    libraries = [s for p in ("cantor-python-types", "cantor-python-rules", "cantor-rust-types", "cantor-rust-rules") for s in sorted((ROOT / "packages" / p).glob("*.u"))]
     load = "".join(f"cantor/main> load {s}\ncantor/main> update\n" for s in libraries)
     transcript.write_text("``` ucm\n" + load + "".join(f"cantor/main> names {name}\n" for name in sorted(declared)) + "```\n")
     ucm = ["ucm"] if shutil.which("ucm") else ["mise", "exec", "--", "ucm"]

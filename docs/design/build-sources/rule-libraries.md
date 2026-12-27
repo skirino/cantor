@@ -41,7 +41,7 @@ Which branch a library is installed in, and what `BUILD.u` can name, are in [man
 ```
 
 - The directory holds `*.u` files (loaded in name order; `_tests.u` and subdirectories are not) and, when it needs other libraries of the repository, a `package.toml` with `deps`. `cantor-types`, `cantor-api` and `@unison/*` entries of `deps` are provided by the environment.
-- The CLI reads the files once, records them as reads of the plan, and puts their content into the library fingerprint. The environment branch is built from `cantor/main` by loading the libraries, dependencies first, before `cantor.internal` is removed; the names are the ones the sources define (`cantor.python.*`).
+- The CLI reads the files once, records them as reads of the plan, and puts their content into the library fingerprint. The environment branch is built from `cantor/main` by loading the libraries, dependencies first, before `cantor.internal` is removed; the names are the ones the sources define (`cantor.python.*`, `cantor.rust.*`).
 - A library is compiled against the whole environment, not against its `deps` only. For the packages of this repository, `tools/dev.sh check-packages` checks that.
 
 ## Open questions and future work
