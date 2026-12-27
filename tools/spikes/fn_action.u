@@ -2,18 +2,18 @@ use lib.base
 
 -- Functions that the cantor-worker bundle does not contain (they exist only in the scratch codebase that
 -- publishes them): tools/spikes/fn_action.sh publishes them and runs them in the worker process.
-spike.upper : Map Text Bytes -> Either Text (Map Text Bytes)
-spike.upper inputs = match Map.get "in" inputs with
+spike.upper : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+spike.upper inputs = match Map.get "in" (Map.fromList inputs) with
   None -> Left "missing input: in"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
     Right text ->
       lines = List.map Text.toUppercase (Text.split ?\n text)
-      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+      Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
 
 -- uses Map
-spike.words : Map Text Bytes -> Either Text (Map Text Bytes)
-spike.words inputs = match Map.get "in" inputs with
+spike.words : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+spike.words inputs = match Map.get "in" (Map.fromList inputs) with
   None -> Left "missing input: in"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
@@ -21,11 +21,11 @@ spike.words inputs = match Map.get "in" inputs with
       ws = List.filter (w -> w != "") (Text.split ?\s (replaceAll "\n" " " t))
       counts = List.foldLeft (m w -> Map.insert w (Optional.getOrElse 0 (Map.get w m) + 1) m) Map.empty ws
       lines = List.map (cases (w, n) -> w ++ " " ++ Nat.toText n) (Map.toList counts)
-      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+      Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
 
 -- uses @unison/json
-spike.keys : Map Text Bytes -> Either Text (Map Text Bytes)
-spike.keys inputs = match Map.get "in" inputs with
+spike.keys : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+spike.keys inputs = match Map.get "in" (Map.fromList inputs) with
   None -> Left "missing input: in"
   Some bytes -> match catch do Text.fromUtf8 bytes with
     Left _ -> Left "input is not UTF-8"
@@ -33,7 +33,16 @@ spike.keys inputs = match Map.get "in" inputs with
       lines = match lib.unison_json_1_4_2.core.Json.tryFromText text with
         Right (lib.unison_json_1_4_2.core.Json.Object fields) -> List.map (cases (k, _) -> k) fields
         _ -> ["<not an object>"]
-      Right (Map.fromList [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))])
+      Right [("out", Text.toUtf8 (Text.join "\n" lines ++ "\n"))]
+
+-- A large closure: the function reaches the build tool, the broker and the worker of cantor itself, which
+-- it names and never runs.
+spike.large : [(Text, Bytes)] -> Either Text [(Text, Bytes)]
+spike.large inputs =
+  if List.size inputs == 12345 then
+    _ = [cantor.internal.main, cantor.internal.broker.main, cantor.internal.worker.main]
+    spike.upper inputs
+  else spike.upper inputs
 
 -- Publishes one function into the store of $SPIKE_STORE; prints the digest.
 spike.publish : Text -> '{IO, Exception} Text
@@ -44,7 +53,8 @@ spike.publish name = do
   store = cantor.internal.Store.open root
   d = if name == "upper" then cantor.internal.fn.publish store spike.upper
       else if name == "words" then cantor.internal.fn.publish store spike.words
-      else cantor.internal.fn.publish store spike.keys
+      else if name == "keys" then cantor.internal.fn.publish store spike.keys
+      else cantor.internal.fn.publish store spike.large
   cantor.internal.Digest.toHex d
 
 spike.publishUpper : '{IO, Exception} Text
@@ -55,3 +65,6 @@ spike.publishWords = spike.publish "words"
 
 spike.publishKeys : '{IO, Exception} Text
 spike.publishKeys = spike.publish "keys"
+
+spike.publishLarge : '{IO, Exception} Text
+spike.publishLarge = spike.publish "large"

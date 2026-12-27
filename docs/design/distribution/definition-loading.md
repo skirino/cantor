@@ -42,4 +42,13 @@ stalled incumbent's workers are neither adopted nor duplicated.
 ## Not done
 
 - No garbage collection of the store: its roots are not defined ([retention and GC](../../spec/storage/retention-and-gc.md)).
-- Large packs are held in memory like the existing whole-object transport. The measured small Function Action closures are appropriate for this form; chunking would be a separate large-closure design.
+- Large packs are held in memory like the existing whole-object transport, and are **not chunked** (decided with the measurement below, cantor-gzjs): even a closure that reaches the whole of cantor is about 1 MB, and what grows with it is the time to decode the code, which chunking would not change.
+
+  Measured on 2026-12-28 with `tools/spikes/fn_action.sh` (macOS arm64, self-built UCM, local store, load average 8 to 20). "Run" is a fresh `cantor-worker` that loads the pack and applies the function, starting the process included.
+
+  | Function | Pack | Publish (UCM, its start included) | Run | Peak RSS of the run |
+  | --- | --- | --- | --- | --- |
+  | small (`spike.upper`) | 19 KB | 16 to 19 s | 0.13 to 0.34 s | 163 MiB |
+  | names the build tool, broker and worker (`spike.large`) | 1.0 MB | 14 to 19 s | 5.4 to 14 s | 328 MiB |
+
+  So a function with a large closure costs seconds in every process that loads it. Not measured: transfer through a remote store (one object of this size), a large captured value (it is part of the pack and held in memory like a [large file](../storage/local-store.md#large-files)).

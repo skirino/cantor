@@ -19,7 +19,7 @@ request() {
 import pathlib, struct, sys
 field = lambda b: struct.pack(">Q", len(b)) + b
 source = pathlib.Path(sys.argv[1]).read_bytes()
-pathlib.Path(sys.argv[2]).write_bytes(field(b"cantor-fn-byte-inputs-v1") + struct.pack(">Q", 1) + field(b"in") + field(source))
+pathlib.Path(sys.argv[2]).write_bytes(field(b"cantor-fn-byte-inputs-v2") + struct.pack(">Q", 1) + field(b"in") + field(source))
 PY
 }
 collect_result() {
@@ -34,20 +34,21 @@ def read(n):
     return value
 def field():
     return read(struct.unpack(">Q", read(8))[0])
-if field() != b"cantor-fn-byte-result-v1": raise ValueError("bad function result magic")
+if field() != b"cantor-fn-byte-result-v2": raise ValueError("bad function result magic")
 tag = field()
 if tag == b"left": raise SystemExit(field().decode())
 if tag != b"right": raise ValueError("bad function result tag")
 outputs = {}
 for _ in range(struct.unpack(">Q", read(8))[0]):
-    outputs[field().decode()] = field()
+    name = field().decode()
+    outputs[name] = field()
 if pos != len(b): raise ValueError("trailing function result data")
 pathlib.Path(sys.argv[2]).write_bytes(outputs["out"])
 PY
 }
-for fn in upper words keys; do
+for fn in upper words keys large; do
   store="$work/store-$fn"; mkdir -p "$store"
-  case "$fn" in upper|words) input="$work/in.txt" ;; keys) input="$work/in.json" ;; esac
+  case "$fn" in upper|words|large) input="$work/in.txt" ;; keys) input="$work/in.json" ;; esac
   cat > "$work/t-$fn.md" <<MD
 \`\`\`ucm
 cantor/main> load $work/fn_action.u
@@ -64,10 +65,12 @@ MD
   bytes="$(find "$store/unison-objects" -type f -exec cat {} + | wc -c | tr -d ' ')"
   request "$input" "$work/request-$fn"
   s2=$(now)
-  out="$("$DEV/bin/cantor-worker" --run-fn "$store" "$digest" "$work/request-$fn" "$work/result-$fn" 2>&1)" || { echo "FAIL: running $fn: $out"; exit 1; }
+  # peak resident memory of the worker process that loads and runs it (BSD time)
+  out="$(/usr/bin/time -l "$DEV/bin/cantor-worker" --run-fn "$store" "$digest" "$work/request-$fn" "$work/result-$fn" 2>"$work/time-$fn")" || { echo "FAIL: running $fn: $out $(cat "$work/time-$fn")"; exit 1; }
+  rss="$(awk '/maximum resident set size/ { print int($1 / 1048576) }' "$work/time-$fn")"
   collect_result "$work/result-$fn" "$work/out-$fn.txt" || { echo "FAIL: collecting $fn output"; exit 1; }
   e2=$(now)
-  echo "$fn: publish (UCM, includes its start) $(secs "$s" "$e") s; closure $count objects, $bytes bytes; run in the worker process $(secs "$s2" "$e2") s; $out"
+  echo "$fn: publish (UCM, includes its start) $(secs "$s" "$e") s; closure $count objects, $bytes bytes; run in the worker process $(secs "$s2" "$e2") s, peak $rss MiB; $out"
   head -n 3 "$work/out-$fn.txt" | sed 's/^/    /'
 done
 # the baseline: a process Action that does a comparable thing
