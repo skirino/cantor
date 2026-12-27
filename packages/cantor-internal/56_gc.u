@@ -179,3 +179,62 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
    , cantor.internal.gc.line "leftovers" dryRun totalLeftN
    , cantor.internal.gc.line "action-cache" dryRun acN
    , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ], planBytes + leftBytes + acBytes + casBytes)
+
+-- Installed releases (<cache>/cantor/closures, docs/design/build-sources/packaging.md#closure-pin-closure-cantor-m5ds):
+-- a release not started for `keepSeconds` is removed unless a launcher that started it is still running.
+-- The launcher records its process id in running/ and touches `used`.
+cantor.internal.gc.closureRunning : Text ->{IO, Exception} Boolean
+cantor.internal.gc.closureRunning dir =
+  alive pid =
+    (code, _, _) = cantor.internal.proc.runInherit "/bin/kill" ["-0", pid]
+    code == 0
+  List.any alive (cantor.internal.gc.names (dir ++ "/running"))
+
+cantor.internal.gc.lastUsedSeconds : Text ->{IO, Exception} Nat
+cantor.internal.gc.lastUsedSeconds dir =
+  used = dir ++ "/used"
+  cantor.internal.fs.ageSeconds (if FilePath.exists (FilePath used) then used else dir)
+
+cantor.internal.gc.kilobytes : Text ->{IO, Exception} Nat
+cantor.internal.gc.kilobytes path =
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/du" ["-sk", path]
+  Optional.getOrElse 0 (Optional.flatMap Nat.fromText (List.head (Text.split ?\t out)))
+
+-- (removed, bytes). Leftovers of the launcher (interrupted installations, releases that failed
+-- verification) and codebases the frontend moved aside go by age as well.
+cantor.internal.gc.closures : Text -> Nat -> Boolean ->{IO, Exception} (Nat, Nat)
+cantor.internal.gc.closures dir keepSeconds dryRun =
+  remove path =
+    bytes = cantor.internal.gc.kilobytes path * 1024
+    if dryRun then Some bytes
+    else
+      -- Renamed first: a launcher starting now installs anew instead of running a half-removed release.
+      -- One that had already started has its mark in place and gets the directory back.
+      doomed = path ++ ".removing." ++ Int.toText (Duration.countMicrosecondsInt (Clock.monotonic()))
+      FilePath.renameDirectory (FilePath path) (FilePath doomed)
+      if cantor.internal.gc.closureRunning doomed then
+        FilePath.renameDirectory (FilePath doomed) (FilePath path)
+        None
+      else
+        cantor.internal.fs.rmrf doomed
+        Some bytes
+  old seconds path = cantor.internal.fs.ageSeconds path > seconds
+  rejectedCodebases release =
+    work = release ++ "/work"
+    if FilePath.isDirectory (FilePath work) then
+      List.map (n -> work ++ "/" ++ n) (List.filter (Text.startsWith "codebase.rejected-") (cantor.internal.gc.names work))
+    else []
+  candidates name =
+    path = dir ++ "/" ++ name
+    if not (FilePath.isDirectory (FilePath path)) then []
+    else if Text.contains ".tmp." name || Text.contains ".removing." name then
+      if old 86400 path then [path] else []
+    else if Text.contains ".rejected." name then
+      if old keepSeconds path then [path] else []
+    else if cantor.internal.gc.closureRunning path then []
+    else if cantor.internal.gc.lastUsedSeconds path > keepSeconds then [path]
+    else List.filter (old keepSeconds) (rejectedCodebases path)
+  step acc path = match (acc, remove path) with
+    ((n, total), Some bytes) -> (n + 1, total + bytes)
+    (_, None) -> acc
+  List.foldLeft step (0, 0) (List.flatMap candidates (cantor.internal.gc.names dir))

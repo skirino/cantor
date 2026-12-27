@@ -92,6 +92,45 @@ cantor.tests.gc = do
     , check "after a failure in the middle the store is consistent" consistent
     ]
 
+cantor.tests.gcClosures : '{IO, Exception} [Result]
+cantor.tests.gcClosures = do
+  dir = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory())) ++ "/closures"
+  make name =
+    cantor.internal.fs.mkdirp (dir ++ "/" ++ name ++ "/running")
+    FilePath.writeFileUtf8 (FilePath (dir ++ "/" ++ name ++ "/used")) ""
+  usedLongAgo name = cantor.test.makeOld (dir ++ "/" ++ name ++ "/used")
+  exists name = FilePath.exists (FilePath (dir ++ "/" ++ name))
+  make "unused"
+  usedLongAgo "unused"
+  make "running"
+  usedLongAgo "running"
+  -- a live process: the shell's parent is this program
+  (_, self, _) = cantor.internal.proc.runInherit "/bin/sh" ["-c", "echo $PPID"]
+  FilePath.writeFileUtf8 (FilePath (dir ++ "/running/running/" ++ Text.trim self)) ""
+  make "stale-mark"
+  usedLongAgo "stale-mark"
+  -- no process has this id
+  FilePath.writeFileUtf8 (FilePath (dir ++ "/stale-mark/running/999999999")) ""
+  make "recent"
+  cantor.internal.fs.mkdirp (dir ++ "/recent/work/codebase.rejected-1")
+  cantor.internal.fs.mkdirp (dir ++ "/recent/work/codebase")
+  cantor.test.makeOld (dir ++ "/recent/work/codebase.rejected-1")
+  cantor.internal.fs.mkdirp (dir ++ "/other.tmp.abc")
+  cantor.test.makeOld (dir ++ "/other.tmp.abc")
+  cantor.internal.fs.mkdirp (dir ++ "/new.tmp.abc")
+  (dryN, _) = cantor.internal.gc.closures dir 86400 true
+  keptByDryRun = exists "unused" && exists "other.tmp.abc"
+  (n, _) = cantor.internal.gc.closures dir 86400 false
+  result =
+    [ cantor.test.check "a dry run counts and removes nothing" (dryN == 4 && keptByDryRun)
+    , cantor.test.check "unused releases, stale marks and old leftovers are removed"
+        (n == 4 && not (exists "unused") && not (exists "stale-mark") && not (exists "other.tmp.abc") && not (exists "recent/work/codebase.rejected-1"))
+    , cantor.test.check "a running release, a recent one and a current installation stay"
+        (exists "running" && exists "recent/work/codebase" && exists "new.tmp.abc")
+    ]
+  cantor.internal.fs.rmrf dir
+  result
+
 -- Regression for the interval between GC's roots snapshot and its CAS unlink. The publisher holds the
 -- per-content lock while the reclaimer starts with an empty roots snapshot, then installs the marker.
 cantor.tests.gcEarlyPublicationRace : '{IO, Exception} [Result]

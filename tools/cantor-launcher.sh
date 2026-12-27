@@ -13,6 +13,7 @@
 #                the variables above itself (unless the caller has set them). CANTOR_UCM_RELEASE is
 #                always the validated UCM release in share/VERSION.
 set -u
+closure=""
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
@@ -79,6 +80,11 @@ fetch_release() {
   fi
   mkdir "$tmp/ucm" && tar -C "$tmp/ucm" -xzf "$packed" || { echo "cannot unpack $archive" >&2; return 1; }
   verify_files "$tmp/ucm" "$tmp/record" ucm-file '.'
+}
+
+# What `cantor gc` goes by: when the release was last started, and which launchers still run it.
+mark_closure() {
+  mkdir -p "$1/running" 2>/dev/null && : > "$1/running/$$" && : > "$1/used"
 }
 
 # install_closure <dir> <digest> <version> <platform>: <dir> holds the verified release afterwards
@@ -165,8 +171,11 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
     case "$wanted" in ""|*[!A-Za-z0-9._-]*) echo "cantor.toml has a [closure] table but no usable version" >&2; exit 2 ;; esac
     closures="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/closures"
     closure="$closures/${digest#sha256:}"
+    # marked before verification, so that a concurrent `cantor gc` does not take it away in between
+    if [ -d "$closure" ]; then mark_closure "$closure"; fi
     # verified on every start, also when the launcher of the closure is started itself
     install_closure "$closure" "$digest" "$wanted" "$platform" || exit 2
+    mark_closure "$closure"
     if [ "$root" != "$(cd "$closure/release/cantor-$wanted" && pwd)" ]; then
       exec "$closure/release/cantor-$wanted/bin/cantor" "$@"
     fi
@@ -258,7 +267,7 @@ if [ "$bin" = "$here/cantor-bin" ] && [ -f "$here/.ucm-release" ]; then
   export CANTOR_UCM_RELEASE="$ucm_release"
 fi
 status_file="$(mktemp)"
-trap 'rm -f "$status_file"' EXIT
+trap 'rm -f "$status_file" ${closure:+"$closure/running/$$"}' EXIT
 CANTOR_BIN="$bin" CANTOR_EXIT_FILE="$status_file" "$bin" "$@"
 rc=$?
 if [ -s "$status_file" ]; then exit "$(cat "$status_file")"; fi

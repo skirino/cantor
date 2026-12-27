@@ -33,17 +33,21 @@ cantor.internal.cli.storeRootOf repo = match cantor.internal.cli.env "CANTOR_STO
     else cantor.internal.failUser ("CANTOR_STORE must be an absolute path: " ++ root)
   None -> cantor.internal.cli.defaultStoreRoot repo
 
--- The store in the user's cache that belongs to this repository (docs/design/storage/local-store.md).
-cantor.internal.cli.defaultStoreRoot : Text ->{IO, Exception} Text
-cantor.internal.cli.defaultStoreRoot repo =
+cantor.internal.cli.userCache : '{IO} Optional Text
+cantor.internal.cli.userCache = do
   absolute name = match cantor.internal.cli.env name with
     Some value | Text.startsWith "/" value -> Some value
     _ -> None
-  cache = match absolute "XDG_CACHE_HOME" with
+  match absolute "XDG_CACHE_HOME" with
+    Some dir -> Some dir
+    None -> Optional.map (home -> home ++ "/.cache") (absolute "HOME")
+
+-- The store in the user's cache that belongs to this repository (docs/design/storage/local-store.md).
+cantor.internal.cli.defaultStoreRoot : Text ->{IO, Exception} Text
+cantor.internal.cli.defaultStoreRoot repo =
+  cache = match cantor.internal.cli.userCache() with
     Some dir -> dir
-    None -> match absolute "HOME" with
-      Some home -> home ++ "/.cache"
-      None -> cantor.internal.failUser "cannot place the store: set HOME, XDG_CACHE_HOME or CANTOR_STORE to an absolute path"
+    None -> cantor.internal.failUser "cannot place the store: set HOME, XDG_CACHE_HOME or CANTOR_STORE to an absolute path"
   -- linked worktrees are told apart from clones by their main worktree; git's own variables would name
   -- another repository (inside a hook)
   script = "cd \"$1\" || exit 1; unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; if prefix=$(git rev-parse --show-prefix 2>/dev/null) && main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') && [ -n \"$main\" ]; then printf 'git\\n%s\\n%s' \"$main\" \"$prefix\"; else printf 'dir\\n%s' \"$(pwd -P)\"; fi"
@@ -759,7 +763,11 @@ cantor.internal.cli.gc args =
   root = cantor.internal.cli.storeRootOf repo
   (lines, bytes) = cantor.internal.gc.run root (keep * 86400) (grace * 86400) dryRun
   List.foreach (l -> printLine l) lines
-  Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText bytes ++ " bytes\n")
+  (closureN, closureBytes) = match cantor.internal.cli.userCache() with
+    Some cache -> cantor.internal.gc.closures (cache ++ "/cantor/closures") (keep * 86400) dryRun
+    None -> (0, 0)
+  printLine (cantor.internal.gc.line "closures" dryRun closureN)
+  Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText (bytes + closureBytes) ++ " bytes\n")
   0
 
 cantor.internal.cli.setExit : Nat ->{IO} ()

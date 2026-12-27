@@ -128,7 +128,8 @@ Two versions of json coexist under their `lib.` names, and a short name of both 
 | 1 | environment branches, complete hashes, precedence | cantor-s3lw |
 | 2 | consulted-pin cache records | cantor-s3lw |
 | 3 | closure record, `[closure]`, managed UCM, launcher verification | cantor-m5ds |
-| later | publisher signatures; garbage collection of closures and branches | to be filed with stage 3 |
+| 4 | garbage collection of installed closures ([local store](../storage/local-store.md#retention-and-gc)) | cantor-zl05 |
+| later | publisher signatures | to be filed |
 
 ## Open questions
 

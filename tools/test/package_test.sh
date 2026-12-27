@@ -63,6 +63,11 @@ label="//hello:shout"
 run build "$label" || fail "a build with a pinned closure"
 installed="$(echo "$XDG_CACHE_HOME"/cantor/closures/*)"
 [ -x "$installed/release/cantor-$version/bin/cantor" ] || fail "the release is not kept under its closure digest"
+[ -f "$installed/used" ] && [ -z "$(ls "$installed/running")" ] || fail "the launcher did not record the use of the release"
+# the release that runs `cantor gc` is in use and stays, however long ago it was started
+touch -t 202001010000 "$installed/used"
+offline gc --keep-days 0 || fail "cantor gc"
+grep -qx "closures: removed 0" "$tmp/c.out" && [ -d "$installed/release" ] || fail "cantor gc removed the release that runs it"
 offline build "$label" || fail "a build from the kept release without the distribution"
 # the UCM of the closure is used, whatever the PATH or CANTOR_UCM name
 (CANTOR_UCM="$tmp/ucm"; export CANTOR_UCM; offline build "$label") || fail "CANTOR_UCM replaced the UCM of the closure"
