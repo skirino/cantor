@@ -24,7 +24,8 @@ for n in "$@"; do
   : > cantor.toml
   git init -q . 2>/dev/null || true
   echo "$n" > big/n.txt
-  echo '{"command": ["big/gen.py"]}' > big/DISCOVER.json
+  echo '{"command": ["big/gen.py"], "interpreter": {"tool": "python", "path": "python/bin/python3"}}' > big/DISCOVER.json
+  cp "$ROOT/test/e2e/rust-workspace/01-build-all/tree/mise.lock" .
   cat > big/gen.py <<'PY'
 #!/usr/bin/env python3
 import json

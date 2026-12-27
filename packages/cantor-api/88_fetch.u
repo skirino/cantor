@@ -42,9 +42,12 @@ cantor.api.internal.mise.key platform =
 -- (url, sha256) of `tool` (e.g. "aqua:jqlang/jq") for `key` (e.g. "macos-arm64"), if the lockfile has both.
 cantor.mise.locked : Text -> Text -> Text -> Optional (Text, Text)
 cantor.mise.locked lock tool key =
-  header = "[tools.\"" ++ tool ++ "\".\"platforms." ++ key ++ "\"]"
+  headerOf name = "[tools." ++ name ++ ".\"platforms." ++ key ++ "\"]"
+  -- mise quotes a tool name only where TOML needs it: "aqua:jqlang/jq", but python
+  bare = tool != "" && List.all (c -> isAlphaNum c || c == ?_ || c == ?-) (Text.toCharList tool)
+  isHeader l = l == headerOf ("\"" ++ tool ++ "\"") || (bare && l == headerOf tool)
   lines = List.map Text.trim (Text.split ?\n lock)
-  after = List.dropWhile (l -> l != header) lines
+  after = List.dropWhile (l -> not (isHeader l)) lines
   section = match after with
     _ +: rest -> List.takeWhile (l -> not (Text.startsWith "[" l)) rest
     [] -> []

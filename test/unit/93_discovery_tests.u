@@ -7,7 +7,7 @@ cantor.tests.discovery = do
   simple = "{\"argv\": [\"/bin/true\"], \"outputs\": [{\"path\": \"o\", \"form\": \"file\"}]}"
   doc version targets reads = "{\"protocol_version\": " ++ version ++ ", \"targets\": [" ++ Text.join "," targets ++ "], \"read_set\": " ++ reads ++ "}"
   noReads = "{}"
-  keyOf version = cantor.internal.Digest.toHex (cantor.internal.discovery.cacheKey version "p" (cantor.api.internal.Digest.ofBytes (Text.toUtf8 "tool")) ["./d.sh"] "macos-arm64")
+  keyOf version = cantor.internal.Digest.toHex (cantor.internal.discovery.cacheKey version "p" ["", "file:d.sh:00", "-x"] "macos-arm64")
   adapt text = catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse text)
   failsWith needle text = match adapt text with
     Left f -> Text.contains needle (cantor.internal.failureText f)
@@ -64,3 +64,44 @@ cantor.tests.discovery = do
   , ok "a Provider version of 0 is an error" (failsWith "version must be 1 or more" (doc "1" [withProvider "{\"type\": \"t\", \"version\": 0, \"value\": 1}"] noReads))
   , ok "a Provider that is not an object is an error" (failsWith "expected an object" (doc "1" [withProvider "[1]"] noReads))
   ]
+
+cantor.tests.discoveryPins : '{IO, Exception} [Result]
+cantor.tests.discoveryPins = do
+  ok = cantor.test.check
+  declFails needle text = match catch do cantor.internal.discovery.declOf "p/DISCOVER.json" (cantor.internal.json.parse text) with
+    Left f -> Text.contains needle (cantor.internal.failureText f)
+    Right _ -> false
+  pinned = match catch do cantor.internal.discovery.declOf "p/DISCOVER.json" (cantor.internal.json.parse "{\"command\": [{\"tool\": \"aqua:x/y\"}, \"-n\"], \"interpreter\": {\"tool\": \"python\", \"path\": \"python/bin/python3\"}}") with
+    Right (cantor.internal.discovery.Decl.Decl (Some (cantor.internal.discovery.Tool.Pinned "python" (Some "python/bin/python3"))) (cantor.internal.discovery.Tool.Pinned "aqua:x/y" None) ["-n"] 60) -> true
+    _ -> false
+  sum = "a9fe3ea2f86dfc72f6728417521ec9067b343277152b114f4e98d8cb0e263603"
+  lock = Text.join "\n" [ "[tools.python.\"platforms.macos-arm64\"]", "checksum = \"sha256:" ++ sum ++ "\"", "url = \"https://example.org/py.tar.gz\""
+    , "[tools.\"aqua:x/y\".\"platforms.macos-arm64\"]", "checksum = \"sha256:" ++ sum ++ "\"", "url = \"https://example.org/y\"" ]
+  lockedFails needle name inside = match catch do cantor.internal.discovery.locked lock "macos-arm64" name inside with
+    Left f -> Text.contains needle (cantor.internal.failureText f)
+    Right _ -> false
+  found name inside = Either.isRight (catch do cantor.internal.discovery.locked lock "macos-arm64" name inside)
+  root = cantor.internal.fs.newTempDirectory()
+  cantor.internal.fs.mkdirp (root ++ "/tools/" ++ sum ++ "/python/bin")
+  FilePath.writeFileUtf8 (FilePath (root ++ "/tools/" ++ sum ++ "/python/bin/python3")) ""
+  installed inside = catch do cantor.internal.discovery.install root (cantor.internal.discovery.Locked.Locked "https://example.invalid/py.tar.gz" sum (Some inside))
+  present = match installed "python/bin/python3" with
+    Right (_, program) -> Text.endsWith "/python/bin/python3" program
+    Left _ -> false
+  result =
+    [ ok "pins of the tool and of the interpreter are read" pinned
+    , ok "a tool outside the repository by its path is an error" (declFails "must be pinned" "{\"command\": [\"/usr/bin/jq\"]}")
+    , ok "a tool name looked up on PATH is an error" (declFails "a path inside the repository" "{\"command\": [\"jq\"]}")
+    , ok "a lock entry is found, quoted or not" (found "aqua:x/y" None && found "python" (Some "python/bin/python3"))
+    , ok "a tool that mise.lock does not pin is an error" (lockedFails "pins no" "ruby" None)
+    , ok "an archive needs the path of the program, a single file has none"
+        (lockedFails "is an archive" "python" None && lockedFails "single file" "aqua:x/y" (Some "y"))
+    , ok "an installed tool is used without fetching" present
+    , ok "a path that the archive does not have is an error" (Either.isLeft (installed "python/bin/none"))
+    , ok "only /bin/sh may run a script without a pinned interpreter"
+        (Optional.isNone (cantor.internal.discovery.shebangProblem "#!/bin/sh\necho") && Optional.isNone (cantor.internal.discovery.shebangProblem "#! /bin/sh -eu\n")
+          && Optional.isNone (cantor.internal.discovery.shebangProblem "binary")
+          && cantor.internal.discovery.shebangProblem "#!/usr/bin/env python3\n" === Some "/usr/bin/env")
+    ]
+  cantor.internal.fs.rmrf root
+  result

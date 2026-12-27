@@ -206,86 +206,175 @@ cantor.internal.discovery.adapt package platform j =
       None -> []
     (targets, providers, (paths "files", paths "directories", paths "missing"))
 
--- ---------------------------------------------------------------------------------------------
--- DISCOVER.json: {"command": [<tool>, <argument>...], "timeout": <seconds, default 60>}
--- The tool is a path (inside the repository, or absolute): its content digest is part of the cache
--- key, so a changed tool runs the discovery again. Interpreters named inside the tool are not pinned
--- yet (docs/spec/hermeticity/network-fetch.md#obtaining-toolchains).
+-- DISCOVER.json: {"command": [<tool>, <argument>...], "interpreter": <pin>, "timeout": <seconds, default 60>}
+-- The tool is a path inside the repository or a pin, {"tool": <mise.lock entry>, "path": <path in the
+-- archive>}; the interpreter is a pin. Nothing of the host is chosen by name: a script of the repository
+-- names its interpreter here, unless it is a /bin/sh script. What runs is part of the cache key.
 -- ---------------------------------------------------------------------------------------------
 
-unique type cantor.internal.discovery.Decl = Decl [Text] Nat
+unique type cantor.internal.discovery.Tool = Repository Text | Pinned Text (Optional Text)
+
+-- interpreter, tool, arguments, timeout
+unique type cantor.internal.discovery.Decl = Decl (Optional cantor.internal.discovery.Tool) cantor.internal.discovery.Tool [Text] Nat
 
 cantor.internal.discovery.declPath : Text -> Text
 cantor.internal.discovery.declPath package = cantor.internal.package.path package "DISCOVER.json"
 
+cantor.internal.discovery.pin : Text -> Json ->{Exception} cantor.internal.discovery.Tool
+cantor.internal.discovery.pin ctx j =
+  fields = cantor.internal.discovery.object ctx j
+  cantor.internal.discovery.checkKeys ctx fields ["tool"] ["path"]
+  name = cantor.internal.discovery.str (ctx ++ ".tool") (cantor.internal.discovery.get fields "tool")
+  inside = Optional.map (p -> cantor.internal.worker.checkPath (cantor.internal.discovery.str (ctx ++ ".path") p)) (cantor.internal.discovery.field fields "path")
+  cantor.internal.discovery.Tool.Pinned name inside
+
+cantor.internal.discovery.declOf : Text -> Json ->{Exception} cantor.internal.discovery.Decl
+cantor.internal.discovery.declOf path json =
+  fields = cantor.internal.discovery.object path json
+  cantor.internal.discovery.checkKeys path fields ["command"] ["interpreter", "timeout"]
+  command = cantor.internal.discovery.array (path ++ ": command") (cantor.internal.discovery.get fields "command")
+  interpreter = Optional.map (cantor.internal.discovery.pin (path ++ ": interpreter")) (cantor.internal.discovery.field fields "interpreter")
+  timeout = match cantor.internal.discovery.field fields "timeout" with
+    Some t -> cantor.internal.discovery.nat (path ++ ": timeout") t
+    None -> 60
+  match command with
+    [] -> cantor.fail (path ++ ": command is empty")
+    first +: rest ->
+      tool = match first with
+        Json.Text name ->
+          if Text.startsWith "/" name then
+            cantor.fail (path ++ ": a tool outside the repository must be pinned: give {\"tool\": <mise.lock entry>} instead of " ++ name)
+          else if not (Text.contains "/" name) then cantor.fail (path ++ ": the tool must be a path inside the repository, or a pin: " ++ name)
+          else cantor.internal.discovery.Tool.Repository name
+        other -> cantor.internal.discovery.pin (path ++ ": command[0]") other
+      arguments = List.map (cantor.internal.discovery.str (path ++ ": command")) rest
+      cantor.internal.discovery.Decl.Decl interpreter tool arguments timeout
+
 cantor.internal.discovery.parseDecl : Text -> Text ->{IO, Exception} cantor.internal.discovery.Decl
 cantor.internal.discovery.parseDecl repo package =
   path = cantor.internal.discovery.declPath package
-  fields = cantor.internal.discovery.object path (cantor.internal.json.parse (Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/" ++ path)))))
-  cantor.internal.discovery.checkKeys path fields ["command"] ["timeout"]
-  command = cantor.internal.discovery.strings (path ++ ": command") (cantor.internal.discovery.get fields "command")
-  match command with
-    [] -> cantor.fail (path ++ ": command is empty")
-    tool +: _ ->
-      if not (Text.contains "/" tool) then cantor.fail (path ++ ": the tool must be a path (inside the repository, or absolute): " ++ tool)
-      else
-        timeout = match cantor.internal.discovery.field fields "timeout" with
-          Some t -> cantor.internal.discovery.nat (path ++ ": timeout") t
-          None -> 60
-        cantor.internal.discovery.Decl.Decl command timeout
+  cantor.internal.discovery.declOf path (cantor.internal.json.parse (Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/" ++ path)))))
+
+-- ---------------------------------------------------------------------------------------------
+-- Pinned tools (<store>/tools/<sha256 of the fetched file>/)
+-- ---------------------------------------------------------------------------------------------
+
+-- What a pin selects on this host: url, sha256, path in the archive (None: the file is the program)
+unique type cantor.internal.discovery.Locked = Locked Text Text (Optional Text)
+
+cantor.internal.discovery.isArchive : Text -> Boolean
+cantor.internal.discovery.isArchive url =
+  List.any (suffix -> Text.endsWith suffix url) [".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".tar.zst", ".zip"]
+
+cantor.internal.discovery.locked : Text -> Text -> Text -> Optional Text ->{Exception} cantor.internal.discovery.Locked
+cantor.internal.discovery.locked lock host name inside =
+  match cantor.mise.locked lock name (cantor.api.internal.mise.key host) with
+    None -> cantor.internal.failUser ("mise.lock pins no " ++ name ++ " (url and sha256) for " ++ host)
+    Some (url, sha256) ->
+      hex = Text.toLowercase sha256
+      if Text.size hex != 64 || not (List.all (c -> List.contains c (Text.toCharList "0123456789abcdef")) (Text.toCharList hex)) then
+        cantor.internal.failUser ("mise.lock: the checksum of " ++ name ++ " is not a sha256")
+      else match (cantor.internal.discovery.isArchive url, inside) with
+        (true, None) -> cantor.internal.failUser (name ++ " is an archive: give the \"path\" of the program in it")
+        (false, Some _) -> cantor.internal.failUser (name ++ " is a single file: it has no \"path\"")
+        _ -> cantor.internal.discovery.Locked.Locked url hex inside
+
+-- The directory holding the verified tool, fetched on first use. It is made under another name and renamed,
+-- so that it is complete whenever it is there.
+cantor.internal.discovery.install : Text -> cantor.internal.discovery.Locked ->{IO, Exception} (Text, Text)
+cantor.internal.discovery.install storeRoot = cases
+  cantor.internal.discovery.Locked.Locked url sha256 inside ->
+    tools = storeRoot ++ "/tools"
+    dir = tools ++ "/" ++ sha256
+    program = dir ++ "/" ++ Optional.getOrElse "tool" inside
+    if not (FilePath.exists (FilePath dir)) then
+      cantor.internal.fs.mkdirp tools
+      staging = dir ++ ".tmp." ++ Int.toText (Duration.countMicrosecondsInt (Clock.monotonic()))
+      content = staging ++ "/content"
+      cantor.internal.fs.mkdirp content
+      result = catch do
+        file = if Optional.isSome inside then staging ++ "/download" else content ++ "/tool"
+        (code, _, err) = cantor.internal.fetch.run url sha256 file (Optional.isNone inside)
+        if code != 0 then cantor.fail ("cannot fetch the discovery tool: " ++ Text.trim (Text.fromUtf8 err))
+        else if Optional.isSome inside then
+          (tarCode, _, tarErr) = cantor.internal.proc.runInherit "/usr/bin/tar" ["-xf", file, "-C", content]
+          if tarCode != 0 then cantor.fail ("cannot unpack " ++ url ++ ": " ++ Text.trim tarErr) else ()
+        else ()
+        -- another process may have installed it meanwhile
+        if not (FilePath.exists (FilePath dir)) then
+          match catch do FilePath.renameDirectory (FilePath content) (FilePath dir) with
+            Right _ -> ()
+            Left f -> if FilePath.exists (FilePath dir) then () else Exception.raise f
+        else ()
+      cantor.internal.fs.rmrf staging
+      match result with
+        Right _ -> ()
+        Left f -> Exception.raise f
+    else ()
+    if not (FilePath.exists (FilePath program)) then
+      cantor.internal.failUser ("the pinned tool has no " ++ Optional.getOrElse "tool" inside ++ ": " ++ url)
+    else (dir, program)
+
+-- A script of the repository that runs without a named interpreter may only be run by /bin/sh: any other
+-- #! line would pick a program of the host.
+cantor.internal.discovery.shebangProblem : Text -> Optional Text
+cantor.internal.discovery.shebangProblem head =
+  if not (Text.startsWith "#!" head) then None
+  else
+    line = Optional.getOrElse "" (List.head (Text.split ?\n (Text.drop 2 head)))
+    program = Optional.getOrElse "" (List.head (List.filter (w -> w != "") (Text.split ?\s line)))
+    if program == "/bin/sh" then None else Some program
 
 -- ---------------------------------------------------------------------------------------------
 -- Running the process
 -- ---------------------------------------------------------------------------------------------
 
--- The path of the tool as the file system sees it, and the content digest that goes into the key.
-cantor.internal.discovery.toolFile : Text -> Text -> Text
-cantor.internal.discovery.toolFile repo tool = if Text.startsWith "/" tool then tool else repo ++ "/" ++ tool
-
 -- The repository readable (and not writable), a scratch directory writable, no network.
-cantor.internal.discovery.wrapper : Text -> Text ->{IO, Exception} [Text]
-cantor.internal.discovery.wrapper repo scratch =
+cantor.internal.discovery.wrapper : Text -> Text -> [Text] ->{IO, Exception} [Text]
+cantor.internal.discovery.wrapper repo scratch toolDirs =
   realScratch = cantor.internal.fs.realpath scratch
   realRepo = cantor.internal.fs.realpath repo
+  readable = realRepo +: List.map cantor.internal.fs.realpath toolDirs
   if cantor.internal.sandbox.available() then
-    quotedRepo = cantor.internal.sandbox.quote realRepo
-    readRepo = "(allow file-read-data (subpath " ++ quotedRepo ++ "))\n(deny file-write* (subpath " ++ quotedRepo ++ "))\n"
-    profile = cantor.internal.sandbox.profile realScratch [] false ++ readRepo
+    allow dir =
+      quoted = cantor.internal.sandbox.quote dir
+      "(allow file-read-data (subpath " ++ quoted ++ "))\n(deny file-write* (subpath " ++ quoted ++ "))\n"
+    profile = cantor.internal.sandbox.profile realScratch [] false ++ Text.join "" (List.map allow readable)
     profileFile = scratch ++ ".sb"
     FilePath.writeFileUtf8 (FilePath profileFile) profile
     [cantor.internal.sandbox.exe, "-f", profileFile]
   else if cantor.internal.bwrap.available() then
-    args = cantor.internal.bwrap.args realScratch [realRepo] false
+    args = cantor.internal.bwrap.args realScratch readable false
     cantor.internal.bwrap.exe +: (List.take (Int.truncate0 (Nat.toInt (List.size args) Int.- +3)) args ++ ["--chdir", realRepo, "--"])
   else []
 
-cantor.internal.discovery.run : Text -> Text -> Text -> cantor.internal.discovery.Decl ->{IO, Exception} Text
-cantor.internal.discovery.run repo storeRoot platform decl = match decl with
-  cantor.internal.discovery.Decl.Decl command timeout ->
-    -- not under the store: the store may be inside the repository, which is read-only for the process
-    scratchPath = FilePath (cantor.internal.fs.newTempDirectory())
-    scratch = FilePath.toText scratchPath
-    result = catch do
-      wrapper = cantor.internal.discovery.wrapper repo scratch
-      realScratch = cantor.internal.fs.realpath scratch
-      env =
-        [ ("PATH", "/usr/bin:/bin"), ("HOME", realScratch), ("TMPDIR", realScratch)
-        , ("CANTOR_PLATFORM", platform), ("CANTOR_PROTOCOL_VERSION", Nat.toText cantor.internal.discovery.protocolVersion) ]
-      executable = cantor.internal.fn.workerExecutable()
-      deadline = cantor.internal.proc.deadlineAfter timeout
-      outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot executable false wrapper command env repo scratch deadline (IO.concurrent.Promise.new()) (do ())
-      match outcome with
-        cantor.internal.ProcOutcome.ProcOutcome code out err ->
-          if code == 0 then Text.fromUtf8 out
-          else if code == 124 then cantor.fail ("the discovery process timed out after " ++ Nat.toText timeout ++ "s")
-          else cantor.fail ("the discovery process failed (exit " ++ Nat.toText code ++ "): " ++ Text.take 500 (Text.trim (Text.fromUtf8 err)))
-    if Either.isLeft result || FilePath.exists (FilePath (cantor.internal.containment.quarantine scratch)) then ()
-    else
-      cantor.internal.worker.rmrf scratch
-      cantor.internal.worker.rmrf (scratch ++ ".sb")
-    match result with
-      Right t -> t
-      Left f -> Exception.raise f
+-- `command` is what runs; `toolDirs` hold the pinned programs in it.
+cantor.internal.discovery.run : Text -> Text -> Text -> [Text] -> [Text] -> Nat ->{IO, Exception} Text
+cantor.internal.discovery.run repo storeRoot platform toolDirs command timeout =
+  -- not under the store: the store may be inside the repository, which is read-only for the process
+  scratchPath = FilePath (cantor.internal.fs.newTempDirectory())
+  scratch = FilePath.toText scratchPath
+  result = catch do
+    wrapper = cantor.internal.discovery.wrapper repo scratch toolDirs
+    realScratch = cantor.internal.fs.realpath scratch
+    env =
+      [ ("PATH", "/usr/bin:/bin"), ("HOME", realScratch), ("TMPDIR", realScratch)
+      , ("CANTOR_PLATFORM", platform), ("CANTOR_PROTOCOL_VERSION", Nat.toText cantor.internal.discovery.protocolVersion) ]
+    executable = cantor.internal.fn.workerExecutable()
+    deadline = cantor.internal.proc.deadlineAfter timeout
+    outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot executable false wrapper command env repo scratch deadline (IO.concurrent.Promise.new()) (do ())
+    match outcome with
+      cantor.internal.ProcOutcome.ProcOutcome code out err ->
+        if code == 0 then Text.fromUtf8 out
+        else if code == 124 then cantor.fail ("the discovery process timed out after " ++ Nat.toText timeout ++ "s")
+        else cantor.fail ("the discovery process failed (exit " ++ Nat.toText code ++ "): " ++ Text.take 500 (Text.trim (Text.fromUtf8 err)))
+  if Either.isLeft result || FilePath.exists (FilePath (cantor.internal.containment.quarantine scratch)) then ()
+  else
+    cantor.internal.worker.rmrf scratch
+    cantor.internal.worker.rmrf (scratch ++ ".sb")
+  match result with
+    Right t -> t
+    Left f -> Exception.raise f
 
 -- ---------------------------------------------------------------------------------------------
 -- Cache (plan-cache/discovery/): the targets and the read set; reused while the reads hold.
@@ -294,21 +383,22 @@ cantor.internal.discovery.run repo storeRoot platform decl = match decl with
 cantor.internal.discovery.cacheMagic : Text
 cantor.internal.discovery.cacheMagic = "cantor-discovery-v4-vocabulary"
 
--- the reads to record: what the process reported, the tool, and the declaration
-cantor.internal.discovery.reads : Text -> Text -> Text -> ([Text], [Text], [Text]) ->{IO, Exception} [cantor.internal.build.Read]
-cantor.internal.discovery.reads repo package tool = cases (files, directories, missing) ->
+-- the reads to record: what the process reported, the files of the repository that chose what ran, and the
+-- declaration
+cantor.internal.discovery.reads : Text -> Text -> [Text] -> ([Text], [Text], [Text]) ->{IO, Exception} [cantor.internal.build.Read]
+cantor.internal.discovery.reads repo package chosenBy = cases (files, directories, missing) ->
   fileRead p = cantor.internal.build.Read.ReadFile p (Optional.map at1 (cantor.internal.build.fileDigest repo p))
   dirRead p = cantor.internal.build.Read.ListDir p (cantor.internal.build.listing repo p)
-  insideTool = if Text.startsWith "/" tool then [] else [fileRead tool]
-  List.map fileRead (List.distinct ([cantor.internal.discovery.declPath package] ++ files ++ missing)) ++ insideTool ++ List.map dirRead (List.distinct directories)
+  List.map fileRead (List.distinct ([cantor.internal.discovery.declPath package] ++ chosenBy ++ files ++ missing)) ++ List.map dirRead (List.distinct directories)
 
 -- The cantor-build version is part of the key, like of the other plan-side caches: another version may
 -- read the same output differently.
-cantor.internal.discovery.cacheKey : Text -> Text -> cantor.Digest -> [Text] -> Text -> cantor.Digest
-cantor.internal.discovery.cacheKey version package toolDigest command platform =
+-- `command`: the identity of the interpreter and of the tool (content digest or pinned sha256), then the arguments
+cantor.internal.discovery.cacheKey : Text -> Text -> [Text] -> Text -> cantor.Digest
+cantor.internal.discovery.cacheKey version package command platform =
   cantor.api.internal.Digest.ofBytes
-    (cantor.api.internal.canon.text "cantor-discovery-key-v2" Bytes.++ cantor.api.internal.canon.text version Bytes.++ cantor.api.internal.canon.text package
-      Bytes.++ cantor.internal.canon.digest toolDigest Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text command
+    (cantor.api.internal.canon.text "cantor-discovery-key-v3" Bytes.++ cantor.api.internal.canon.text version Bytes.++ cantor.api.internal.canon.text package
+      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text command
       Bytes.++ cantor.api.internal.canon.text platform Bytes.++ cantor.api.internal.canon.nat cantor.internal.discovery.protocolVersion)
 
 -- Some (targets, providers, true if from the cache) when the package has a DISCOVER.json.
@@ -320,17 +410,37 @@ cantor.internal.discovery.load observe store repo package configuration =
     None
   else
     decl = cantor.internal.discovery.parseDecl repo package
-    command = match decl with cantor.internal.discovery.Decl.Decl c _ -> c
-    tool = Optional.getOrElse "" (List.head command)
-    toolDigest =
-      if Text.startsWith "/" tool then
-        if FilePath.exists (FilePath tool) then cantor.internal.Digest.ofFile (FilePath tool)
-        else cantor.fail ("the discovery tool does not exist: " ++ tool)
-      else match cantor.internal.build.fileDigest repo tool with
-        Some (d, _) -> d
-        None -> cantor.fail ("the discovery tool does not exist: " ++ tool)
+    (interpreter, tool, arguments, timeout) = match decl with
+      cantor.internal.discovery.Decl.Decl i t a n -> (i, t, a, n)
+    host = cantor.internal.platform.host()
+    lock _ = match cantor.internal.build.fileDigest repo "mise.lock" with
+      Some _ -> Text.fromUtf8 (FilePath.readFile (FilePath (repo ++ "/mise.lock")))
+      None -> cantor.internal.failUser (cantor.internal.discovery.declPath package ++ " pins a tool, but there is no mise.lock")
+    -- (identity for the key, what to install, the path of the repository that chose it)
+    resolve : cantor.internal.discovery.Tool ->{IO, Exception} (Text, Either Text cantor.internal.discovery.Locked, Text)
+    resolve = cases
+      cantor.internal.discovery.Tool.Pinned name inside ->
+        found = cantor.internal.discovery.locked (lock ()) host name inside
+        match found with
+          cantor.internal.discovery.Locked.Locked _ sha256 p -> ("pinned:" ++ sha256 ++ ":" ++ Optional.getOrElse "" p, Right found, "mise.lock")
+      cantor.internal.discovery.Tool.Repository file -> match cantor.internal.build.fileDigest repo file with
+        Some (d, _) -> ("file:" ++ file ++ ":" ++ cantor.internal.Digest.toHex d, Left file, file)
+        None -> cantor.fail ("the discovery tool does not exist: " ++ file)
+    resolvedInterpreter = Optional.map resolve interpreter
+    resolvedTool = resolve tool
+    (toolKey, toolProgram, toolChosenBy) = resolvedTool
+    match (resolvedInterpreter, toolProgram) with
+      (None, Left file) ->
+        head = Text.fromUtf8 (Bytes.take 200 (FilePath.readFile (FilePath (repo ++ "/" ++ file))))
+        match catch do cantor.internal.discovery.shebangProblem head with
+          Right (Some program) -> cantor.internal.failUser (file ++ " would be run by " ++ program ++ " of the host: pin it as \"interpreter\" in " ++ cantor.internal.discovery.declPath package)
+          _ -> ()
+      _ -> ()
     platform = cantor.Configuration.platform configuration
-    key = cantor.internal.discovery.cacheKey cantor.internal.version package toolDigest command platform
+    interpreterKey = match resolvedInterpreter with
+      Some (key, _, _) -> key
+      None -> ""
+    key = cantor.internal.discovery.cacheKey cantor.internal.version package ([interpreterKey, toolKey] ++ arguments) platform
     path = cantor.internal.Store.root store ++ "/plan-cache/discovery/" ++ cantor.internal.Digest.toHex key
     tryCached = do
       if not (FilePath.exists (FilePath path)) then None
@@ -351,9 +461,18 @@ cantor.internal.discovery.load observe store repo package configuration =
     match catch tryCached with
       Right (Some (ts, providers)) -> Some (ts, providers, true)
       _ ->
-        output = cantor.internal.discovery.run repo (cantor.internal.Store.root store) platform decl
+        root = cantor.internal.Store.root store
+        -- (program, the directory of a pinned one)
+        program = cases
+          Left file -> (file, None)
+          Right found ->
+            (dir, installed) = cantor.internal.discovery.install root found
+            (installed, Some dir)
+        programs = List.map (cases (_, what, _) -> program what) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
+        output = cantor.internal.discovery.run repo root platform (List.filterMap at2 programs) (List.map at1 programs ++ arguments) timeout
         (targets, providers, reported) = cantor.internal.discovery.adapt package platform (cantor.internal.json.parse output)
-        reads = cantor.internal.discovery.reads repo package tool reported
+        chosenBy = List.map (cases (_, _, path) -> path) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
+        reads = cantor.internal.discovery.reads repo package chosenBy reported
         observe reads
         entry =
           cantor.api.internal.canon.text cantor.internal.discovery.cacheMagic Bytes.++ cantor.api.internal.canon.bytes (cantor.internal.build.encodeReads reads)

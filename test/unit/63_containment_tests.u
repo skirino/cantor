@@ -326,7 +326,7 @@ cantor.tests.macosContainment = do
       repo = storeRoot ++ "/discovery-repo"
       cantor.internal.fs.mkdirp repo
       copiedTool = IO.Process.call "/bin/cp" [fixture, repo ++ "/tool"]
-      discovered = cantor.internal.discovery.run repo storeRoot "macos-arm64" (cantor.internal.discovery.Decl.Decl ["./tool", "discovery", ""] 30)
+      discovered = cantor.internal.discovery.run repo storeRoot "macos-arm64" [] ["./tool", "discovery", ""] 30
       discoveryClean =
         if copiedTool != 0 then false
         else match catch do cantor.internal.discovery.adapt "p" "macos-arm64" (cantor.internal.json.parse discovered) with

@@ -1,1 +1,1 @@
-{"command": ["ws/tools/cargo_units.py"]}
+{"command": ["ws/tools/cargo_units.py"], "interpreter": {"tool": "python", "path": "python/bin/python3"}}

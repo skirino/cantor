@@ -1,0 +1,1 @@
+{"command": [{"tool": "aqua:jqlang/jq"}, "-n", "-c", "{\"protocol_version\": 1, \"targets\": [{\"label\": \"//p:hello\", \"kind\": \"cantor.command\", \"kind_version\": 2, \"attributes\": {\"argv\": [\"/bin/sh\", \"-c\", \"echo hello > p/out.txt\"], \"outputs\": [{\"path\": \"out.txt\", \"form\": \"file\"}]}}], \"read_set\": {}}"]}
