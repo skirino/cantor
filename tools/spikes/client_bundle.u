@@ -1,0 +1,29 @@
+use lib.base
+
+-- Spike (cantor-71l5): only what a client of the resident engine needs, to measure what such a bundle costs
+-- to start. Loaded and bundled by tools/spikes/client_bundle.sh.
+cantor.spike.client : '{IO, Exception} ()
+cantor.spike.client = do
+  args = IO.getArgs()
+  cwd = FilePath.toText (FilePath.getCurrentDirectory())
+  repo = Optional.getOrElse cwd (cantor.internal.root.find cwd)
+  cantor.internal.resident.refuseCredentials()
+  show kind line = if kind == "o" then printLine line else Handle.putText Handle.stdErr (line ++ "\n")
+  match cantor.internal.resident.runSession repo cwd args show with
+    Some code -> printLine ("exit " ++ Nat.toText code)
+    None -> printLine "no engine"
+
+cantor.spike.hello : '{IO, Exception} ()
+cantor.spike.hello = do printLine "hello"
+
+-- the same code as the client, which it does not reach: what loading alone costs
+cantor.spike.idle : '{IO, Exception} ()
+cantor.spike.idle = do
+  args = IO.getArgs()
+  if List.contains "connect" args then cantor.spike.client() else printLine "idle"
+
+-- only the key of the engine, which the client computes before it connects
+cantor.spike.identity : '{IO, Exception} ()
+cantor.spike.identity = do
+  _ = cantor.internal.resident.identity (FilePath.toText (FilePath.getCurrentDirectory()))
+  printLine "identity"
