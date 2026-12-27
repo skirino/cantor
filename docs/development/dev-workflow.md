@@ -30,6 +30,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 ### Build caching
 
 - `sync` restores the longest cached snapshot of the codebase (`~/.cache/cantor-dev/sync/`, keyed by the hashes of the template and of the files loaded so far; checkpoints every 8 files and after the last package file; `CANTOR_SYNC_CACHE`, `CANTOR_SYNC_CACHE_KEEP`=40) and loads only the files after it. Unchanged sources take 1 s instead of 110 s.
+- **In place**: when the codebase was already loaded once, `sync` loads only the changed files into it and UCM's `update` carries the change to their dependents. It falls back to the load above when a file or a definition is gone, a type or ability declaration changed, or UCM rejects the update. The result is not the same as a clean load: definition hashes can differ (not fully explained), and a new name that makes a short name in an unchanged file ambiguous goes unnoticed. So its bundles are not put in the shared cache, and the full CI, which resets, never uses it. `CANTOR_SYNC_INCREMENTAL=0` turns it off.
 - `sync` and the bundles are skipped when the sources are unchanged (stamps `synced` and `bin/.built` in `.cantor-dev/`; `reset` removes them).
 - Bundles are also shared between dev directories in `~/.cache/cantor-dev/bundles/`, keyed by the package sources, the UCM release, and the pinned libraries (`CANTOR_BUNDLE_CACHE`, `CANTOR_BUNDLE_CACHE_KEEP`=10).
 

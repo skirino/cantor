@@ -129,8 +129,80 @@ cmd_setup() {
 SYNC_CACHE="${CANTOR_SYNC_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/sync}"
 SYNC_CACHE_KEEP="${CANTOR_SYNC_CACHE_KEEP:-40}"
 
+# What the codebase was loaded from: a copy of every file in $DEV/loaded and their names in order in its "files".
+# It is removed while the codebase changes, so an interrupted load is followed by a full one.
+LOADED="$DEV/loaded"
+# Present when the codebase was updated in place: it can differ from a clean load (see incremental_load).
+DIRTY="$DEV/incremental"
+
+record_loaded() {
+  rm -rf "$LOADED.tmp"; mkdir -p "$LOADED.tmp"
+  local f
+  for f in "$@"; do
+    cp "$f" "$LOADED.tmp/$(load_name "$f")"
+    load_name "$f" >> "$LOADED.tmp/files"
+  done
+  template_dir > "$LOADED.tmp/template"
+  rm -rf "$LOADED"; mv "$LOADED.tmp" "$LOADED"
+}
+
+# (packages can have files of the same name, so a copy is named after its directory as well)
+load_name() { echo "$(basename "$(dirname "$1")")-$(basename "$1")"; }
+
+# The first word of every line that starts in the first column (after `unique type` and the like): a superset of
+# the names that a file defines.
+heads() {
+  sed -nE 's/^(unique(\[[^]]*\])? +|structural +)?(type +|ability +)?([^ \t:=|{}-][^ \t:=]*).*/\4/p' "$1" | LC_ALL=C sort -u
+}
+
+# The type and ability declarations of a file.
+declarations() {
+  awk '/^[ \t]*(--.*)?$/ { next } /^[^ \t]/ { on = /^((unique(\[[^]]*\])?|structural) +)?(type|ability) / } on' "$1"
+}
+
+# Loads only the changed files into the codebase as it is; UCM's `update` carries a change to the dependents,
+# including those of later files. Fails, so that the caller does a full load, when that may not give what a full
+# load gives: a file or a definition is gone, a type or ability changed, or UCM rejects the update. A clean load
+# can still differ (a new name that makes a short name in an unchanged file ambiguous): the full CI resets.
+incremental_load() {
+  [ "${CANTOR_SYNC_INCREMENTAL:-1}" = 1 ] && [ -d "$CB" ] && [ -f "$LOADED/files" ] || return 1
+  [ "$(cat "$LOADED/template")" = "$(template_dir)" ] || return 1
+  local f name old names=" "
+  for f in "$@"; do names+="$(load_name "$f") "; done
+  while IFS= read -r name; do
+    case "$names" in *" $name "*) ;; *) return 1 ;; esac
+  done < "$LOADED/files"
+  local -a changed=()
+  for f in "$@"; do
+    old="$LOADED/$(load_name "$f")"
+    if [ -f "$old" ]; then
+      if cmp -s "$old" "$f"; then continue; fi
+      [ -z "$(LC_ALL=C comm -23 <(heads "$old") <(heads "$f"))" ] || return 1
+      cmp -s <(declarations "$old") <(declarations "$f") || return 1
+    fi
+    changed+=("$f")
+  done
+  local md="$DEV/sync.md"
+  rm -rf "$DEV/load"; mkdir -p "$DEV/load"
+  {
+    echo '```ucm'
+    for f in ${changed[@]+"${changed[@]}"}; do
+      cp "$f" "$DEV/load/$(load_name "$f")"
+      echo "$PROJECT/$BRANCH> load $DEV/load/$(load_name "$f")"
+      echo "$PROJECT/$BRANCH> update"
+    done
+    echo '```'
+  } > "$md"
+  rm -rf "$LOADED"
+  if [ "${#changed[@]}" -gt 0 ]; then
+    : > "$DIRTY"
+    run_transcript "$md" 2>"$DEV/incremental.log" || return 1
+  fi
+  echo "sync: updated in place from ${#changed[@]} changed files" >&2
+  record_loaded "$@"
+}
+
 cmd_sync_load() {
-  [ -d "$CB" ] || cmd_setup
   local tpl key
   tpl="$(template_dir)"; key="$(basename "$tpl")"
   # UCM may rewrite (or even delete) a file it loads when the file redefines names that other
@@ -143,10 +215,13 @@ cmd_sync_load() {
   while IFS= read -r f; do files+=("$f"); done <<<"$listed"
   local nsrc=${#files[@]}
   if [ -z "${CANTOR_NO_TESTS:-}" ]; then files+=("$ROOT"/test/unit/*.u); fi
+  local -a files_in_order=("${files[@]}")
+  if incremental_load "${files_in_order[@]}"; then return 0; fi
+  [ -d "$CB" ] || cmd_setup
+  rm -rf "$LOADED" "$DEV/load"; rm -f "$DIRTY"; mkdir -p "$DEV/load"
   local n=${#files[@]} i
-  # (packages can have files of the same name, so a copy is named after its directory as well)
   for ((i = 0; i < n; i++)); do
-    copies[i]="$DEV/load/$(basename "$(dirname "${files[i]}")")-$(basename "${files[i]}")"
+    copies[i]="$DEV/load/$(load_name "${files[i]}")"
     cp "${files[i]}" "${copies[i]}"
   done
   # hashes[k] = the key of the codebase after the first k files
@@ -200,6 +275,7 @@ cmd_sync_load() {
     fi
     start=$end
   done
+  record_loaded "${files[@]}"
   # keep the newest snapshots only
   (cd "$SYNC_CACHE" && ls -t | tail -n +$((SYNC_CACHE_KEEP + 1)) | xargs -r rm -rf)
 }
@@ -340,9 +416,12 @@ bundle() {
     return 0
   fi
   (cd "$ROOT" && "${UCM[@]}" -C "$CB" bundle "$PROJECT/$BRANCH:$entry" "$out" >/dev/null)
-  mkdir -p "$BUNDLE_CACHE/$3"
-  cp "$out" "$cached.tmp.$$"
-  mv -f "$cached.tmp.$$" "$cached"
+  # the cache is shared with clean builds (the full CI): nothing from a codebase updated in place goes into it
+  if [ ! -e "$DIRTY" ]; then
+    mkdir -p "$BUNDLE_CACHE/$3"
+    cp "$out" "$cached.tmp.$$"
+    mv -f "$cached.tmp.$$" "$cached"
+  fi
   echo "built: $out"
 }
 
@@ -402,7 +481,8 @@ cmd_build() {
 
 cmd_reset() {
   # The dev codebase is derived state (the sources are the source of truth); recreate it from scratch.
-  rm -f "$DEV/sync-failed" "$DEV/bin/.built" "$DEV/synced"
+  rm -f "$DEV/sync-failed" "$DEV/bin/.built" "$DEV/synced" "$DIRTY"
+  rm -rf "$LOADED"
   [ -n "$CB" ] && rm -rf "$CB"
   cmd_setup
 }

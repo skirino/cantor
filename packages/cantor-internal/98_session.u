@@ -47,21 +47,21 @@ cantor.internal.session.Outcome.ofStatus n =
 unique type cantor.internal.session.Phase = Running | Ready | Finished
 
 -- instance, session id, (phase, number of the next event), cancellation, where the events go
-unique type cantor.internal.session.Handle
-  = Handle Text Text (MVar (cantor.internal.session.Phase, Nat)) (Promise ()) (cantor.internal.session.Envelope ->{IO, Exception} ())
+unique type cantor.internal.session.SessionHandle
+  = SessionHandle Text Text (MVar (cantor.internal.session.Phase, Nat)) (Promise ()) (cantor.internal.session.Envelope ->{IO, Exception} ())
 
-cantor.internal.session.start : Text -> Text -> (cantor.internal.session.Envelope ->{IO, Exception} ()) ->{IO} cantor.internal.session.Handle
+cantor.internal.session.start : Text -> Text -> (cantor.internal.session.Envelope ->{IO, Exception} ()) ->{IO} cantor.internal.session.SessionHandle
 cantor.internal.session.start instance session sink =
-  cantor.internal.session.Handle.Handle instance session (MVar.new (cantor.internal.session.Phase.Running, 0)) (Promise.new()) sink
+  cantor.internal.session.SessionHandle.SessionHandle instance session (MVar.new (cantor.internal.session.Phase.Running, 0)) (Promise.new()) sink
 
 -- 128 random bits, to name an engine instance or a session
 cantor.internal.session.newId : '{IO, Exception} Text
 cantor.internal.session.newId = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
 
 -- Delivers an event in order; one that comes after the results are ready is dropped.
-cantor.internal.session.emit : cantor.internal.session.Handle -> cantor.internal.session.Event ->{IO, Exception} ()
+cantor.internal.session.emit : cantor.internal.session.SessionHandle -> cantor.internal.session.Event ->{IO, Exception} ()
 cantor.internal.session.emit sess event = match sess with
-  cantor.internal.session.Handle.Handle instance session state _ sink ->
+  cantor.internal.session.SessionHandle.SessionHandle instance session state _ sink ->
     MVar.modify state (cases
       (cantor.internal.session.Phase.Running, n) ->
         sink (cantor.internal.session.Envelope.Envelope instance session n event)
@@ -69,29 +69,29 @@ cantor.internal.session.emit sess event = match sess with
       other -> (other, ()))
 
 -- The results are complete; this is not yet success.
-cantor.internal.session.ready : cantor.internal.session.Handle ->{IO, Exception} ()
+cantor.internal.session.ready : cantor.internal.session.SessionHandle ->{IO, Exception} ()
 cantor.internal.session.ready = cases
-  cantor.internal.session.Handle.Handle _ _ state _ _ ->
+  cantor.internal.session.SessionHandle.SessionHandle _ _ state _ _ ->
     MVar.modify state (cases
       (cantor.internal.session.Phase.Running, n) -> ((cantor.internal.session.Phase.Ready, n), ())
       _ -> cantor.fail "session: the results are already complete")
 
-cantor.internal.session.cancel : cantor.internal.session.Handle ->{IO} ()
+cantor.internal.session.cancel : cantor.internal.session.SessionHandle ->{IO} ()
 cantor.internal.session.cancel = cases
-  cantor.internal.session.Handle.Handle _ _ _ cancelled _ ->
+  cantor.internal.session.SessionHandle.SessionHandle _ _ _ cancelled _ ->
     _ = Promise.write cancelled ()
     ()
 
-cantor.internal.session.isCancelled : cantor.internal.session.Handle ->{IO} Boolean
+cantor.internal.session.isCancelled : cantor.internal.session.SessionHandle ->{IO} Boolean
 cantor.internal.session.isCancelled = cases
-  cantor.internal.session.Handle.Handle _ _ _ cancelled _ -> Optional.isSome (Promise.tryRead cancelled)
+  cantor.internal.session.SessionHandle.SessionHandle _ _ _ cancelled _ -> Optional.isSome (Promise.tryRead cancelled)
 
 -- The one final outcome. `client` is the outcome of what the client did with the results, `changed` the
 -- check of the observations, made after that: an edited source keeps a success from being one.
 cantor.internal.session.finish :
-  cantor.internal.session.Handle -> cantor.internal.session.Outcome -> Boolean ->{IO, Exception} cantor.internal.session.Outcome
+  cantor.internal.session.SessionHandle -> cantor.internal.session.Outcome -> Boolean ->{IO, Exception} cantor.internal.session.Outcome
 cantor.internal.session.finish sess client changed = match sess with
-  cantor.internal.session.Handle.Handle _ _ state _ _ ->
+  cantor.internal.session.SessionHandle.SessionHandle _ _ state _ _ ->
     cancelled = cantor.internal.session.isCancelled sess
     MVar.modify state (cases
       (cantor.internal.session.Phase.Ready, n) ->
