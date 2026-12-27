@@ -67,3 +67,15 @@ Several builds may run at the same time against one store and one repository (`d
 - `cantor-out/` is filled from the CAS after the build; two builds that produce the same output write the same content.
 - `tools/test/concurrent_builds_test.sh` (part of `tools/ci.sh`): four cold builds of one target at once; builds of overlapping target sets at once after removing the outputs and the store; then a build that must be fully cached and whose outputs equal those of a build that runs alone. Repeated five times without a failure.
 - Not covered: two builds that write *different* content to the same output path of `cantor-out/` (for example with different `--platform`/`--env` values) race on that directory; the last one wins. Each build's own result is correct (it is printed from its own run); a build in one repository with other settings should use another output directory.
+
+## Large files
+
+Files are read whole into memory where they are digested, stored and collected; no size limit is enforced. Measured on 2026-12-28 (cantor-oiea: macOS arm64, installed archive, one cold build of a target that copies a source file of random bytes to its output, peak RSS sampled every 0.1 s):
+
+| File | build tool | worker | broker | wall time |
+| --- | --- | --- | --- | --- |
+| 1 MiB | 323 MiB | 171 MiB | 101 MiB | 4 s |
+| 100 MiB | 869 MiB | 607 MiB | 101 MiB | 14 s |
+| 500 MiB | 2322 MiB | 2171 MiB | 101 MiB | 33 s |
+
+So the build tool and the worker each need about **4 times the size of the largest file** on top of their base, and Actions that run at once add up: on an 8 GiB machine a file of a few hundred MiB is already a risk. A remote store was not measured. Bounding it is cantor-89i5.
