@@ -1,0 +1,5 @@
+[frontend] cached   rust/BUILD.u
+[cached]  //rust:toolchain-rustc-archive
+[cached]  //rust:toolchain-std-archive
+[cached]  //rust:toolchain
+[failed]  //rust:hello-nolink

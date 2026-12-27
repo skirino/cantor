@@ -1,0 +1,7 @@
+[frontend] compiled rust/BUILD.u
+[cached]  //rust:toolchain-rustc-archive
+[cached]  //rust:toolchain-std-archive
+[cached]  //rust:toolchain
+[ran]     //rust:hello-linked
+built //rust:hello-linked
+  file hello-linked -> $WORK/cantor-out/rust/hello-linked/hello-linked

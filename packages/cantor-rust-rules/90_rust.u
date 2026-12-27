@@ -66,19 +66,43 @@ cantor.rust.toolchain pkg name dist platform =
 
 -- The program `name` of the package, compiled by `rust` from the crate whose root is `root`; `sources` are the
 -- other files the compiler reads. `check` is the test of the target: a command that reads the program.
+-- The program is linked by the host's linker and system libraries, which are not inputs of the Action:
+-- `binaryLinkedBy` takes a declared one.
 --   cantor.rust.binary here "hello" rust "2024" (src here "main.rs") [] None
 cantor.rust.binary :
   cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
   -> Optional cantor.dsl.Cmd
   -> cantor.Target cantor.DirectExecutionInfo
 cantor.rust.binary pkg name rust edition root sources check =
+  cantor.rust.internal.binary pkg name rust edition root sources check None
+
+-- `binary`, linked by the executable `linker` (rustc's `-C linker`), a declared input like the other files of
+-- the linker and its libraries, `linkerInputs`.
+--   cantor.rust.binaryLinkedBy (src here "cc.sh") [] here "hello" rust "2024" (src here "main.rs") [] None
+cantor.rust.binaryLinkedBy :
+  cantor.ArtifactRef -> [cantor.ArtifactRef]
+  -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  -> Optional cantor.dsl.Cmd
+  -> cantor.Target cantor.DirectExecutionInfo
+cantor.rust.binaryLinkedBy linker linkerInputs pkg name rust edition root sources check =
+  cantor.rust.internal.binary pkg name rust edition root sources check (Some (linker, linkerInputs))
+
+cantor.rust.internal.binary :
+  cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  -> Optional cantor.dsl.Cmd -> Optional (cantor.ArtifactRef, [cantor.ArtifactRef])
+  -> cantor.Target cantor.DirectExecutionInfo
+cantor.rust.internal.binary pkg name rust edition root sources check linked =
   match cantor.Target.info rust with
     cantor.rust.ToolchainInfo.ToolchainInfo tree rustc platform ->
-      script = "set -eu; rustc=$1; edition=$2; root=$3; out=$4; PATH=/usr/bin:/bin \"$rustc\" --crate-type bin --edition \"$edition\" -o \"$out\" \"$root\""
+      -- without a linker the command stays as it was, and so do its cache entries
+      (flag, linkerArgs, linkerRefs) = match linked with
+        None -> ("", [], [])
+        Some (linker, others) -> (" -C linker=\"./$5\"", [cantor.ArtifactRef.canonicalPath linker], linker +: others)
+      script = "set -eu; rustc=$1; edition=$2; root=$3; out=$4; PATH=/usr/bin:/bin \"$rustc\" --crate-type bin --edition \"$edition\"" ++ flag ++ " -o \"$out\" \"$root\""
       argv =
         [ "/bin/sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc, edition
-        , cantor.ArtifactRef.canonicalPath root, cantor.rust.internal.path pkg name ]
+        , cantor.ArtifactRef.canonicalPath root, cantor.rust.internal.path pkg name ] ++ linkerArgs
       compile =
-        cantor.ActionSpec.command argv ([tree, root] ++ sources) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
+        cantor.ActionSpec.command argv ([tree, root] ++ sources ++ linkerRefs) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
       tested = Optional.map (command -> cantor.TestInfo.testing (cantor.dsl.toAction command)) check
       cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] compile [name] tested (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
