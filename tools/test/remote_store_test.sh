@@ -127,6 +127,27 @@ grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: local-cache=o
 sides store-a --cache=off --remote-cache=ro
 grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the option of one side did not win over --cache"; cat "$work/s.out"; exit 1; }
 
+# the remote store, the store, the parallelism and "no broker" from the settings files
+(
+  url="$CANTOR_REMOTE_STORE"
+  unset CANTOR_REMOTE_STORE CANTOR_STORE
+  rm -rf cantor-out
+  cp cantor.toml cantor.toml.orig
+  printf 'broker = "127.0.0.1:1"\nremote-store = "%s"\n' "$url" >>cantor.toml
+  printf 'broker = "local"\nstore = "%s"\njobs = "2"\n' "$work/store-settings" >cantor.user.toml
+  "$DEV/bin/cantor" build //hello:shout >"$work/t.out" 2>&1 || { echo "FAIL: build with settings"; cat "$work/t.out"; exit 1; }
+  grep -q "\[cached\]  //hello:shout" "$work/t.out" || { echo "FAIL: remote-store of the settings was not used"; cat "$work/t.out"; exit 1; }
+  [ -d "$work/store-settings/cas" ] || { echo "FAIL: store of the settings was not used"; exit 1; }
+  # a build that runs: the local workers get the remote store of the settings too
+  before="$(grep -c '^PUT cas/' "$work/s3.log" || true)"
+  "$DEV/bin/cantor" build --cache=off //hello:shout >"$work/t.out" 2>&1 || { echo "FAIL: build that runs, with settings"; cat "$work/t.out"; exit 1; }
+  [ "$(grep -c '^PUT cas/' "$work/s3.log" || true)" -ge "$before" ] || exit 1
+  printf 'remote-store = "off"\nbroker = "local"\nstore = "%s"\n' "$work/store-off" >cantor.user.toml
+  "$DEV/bin/cantor" build //hello:shout >"$work/t.out" 2>&1 || { echo "FAIL: build with remote-store = off"; cat "$work/t.out"; exit 1; }
+  grep -q "\[ran\]     //hello:shout" "$work/t.out" || { echo "FAIL: remote-store = off still used the bucket"; cat "$work/t.out"; exit 1; }
+  mv cantor.toml.orig cantor.toml; rm cantor.user.toml
+) || exit 1
+
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
 grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }

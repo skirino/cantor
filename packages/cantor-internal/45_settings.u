@@ -17,10 +17,13 @@ unique type cantor.internal.Settings =
   , libs : Map Text Text
   , version : Optional Text
   , broker : Optional Text
-  , maxInFlight : Optional Text }
+  , maxInFlight : Optional Text
+  , remoteStore : Optional Text
+  , store : Optional Text
+  , jobs : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -56,6 +59,9 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.version base) (cantor.internal.Settings.version over))
     (pick (cantor.internal.Settings.broker base) (cantor.internal.Settings.broker over))
     (pick (cantor.internal.Settings.maxInFlight base) (cantor.internal.Settings.maxInFlight over))
+    (pick (cantor.internal.Settings.remoteStore base) (cantor.internal.Settings.remoteStore over))
+    (pick (cantor.internal.Settings.store base) (cantor.internal.Settings.store over))
+    (pick (cantor.internal.Settings.jobs base) (cantor.internal.Settings.jobs over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -143,6 +149,9 @@ cantor.internal.settings.parse file content =
         else if key == "broker" then set (cantor.internal.Settings.broker.set (Some value))
         else if key == "version" then set (cantor.internal.Settings.version.set (Some value))
         else if key == "max-in-flight" then set (cantor.internal.Settings.maxInFlight.set (Some value))
+        else if key == "remote-store" then set (cantor.internal.Settings.remoteStore.set (Some value))
+        else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
+        else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)
   (_, result) = List.foldLeft step ("", cantor.internal.Settings.empty) (Text.split ?\n content)
   result

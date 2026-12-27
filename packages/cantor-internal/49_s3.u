@@ -13,7 +13,7 @@ unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text
 cantor.internal.Remote.parse : Text -> Text -> Text -> Text ->{Exception} cantor.internal.Remote
 cantor.internal.Remote.parse url region access secret =
   bad : '{Exception} a
-  bad = do cantor.internal.failUser ("CANTOR_REMOTE_STORE must be http(s)://host[:port]/bucket: " ++ url)
+  bad = do cantor.internal.failUser ("the remote store must be http(s)://host[:port]/bucket: " ++ url)
   (secure, rest) =
     if Text.startsWith "https://" url then (true, Text.drop 8 url)
     else if Text.startsWith "http://" url then (false, Text.drop 7 url)
@@ -31,18 +31,24 @@ cantor.internal.Remote.parse url region access secret =
         cantor.internal.Remote.Remote host port secure bucket region access secret None
     _ -> bad()
 
--- None when CANTOR_REMOTE_STORE is not set.
-cantor.internal.Remote.fromEnv : '{IO, Exception} Optional cantor.internal.Remote
-cantor.internal.Remote.fromEnv = do
+-- The store named by CANTOR_REMOTE_STORE, or else by `setting` (`remote-store` in a settings file, "off"
+-- for none). Credentials come from the environment only. None when neither names one.
+cantor.internal.Remote.configured : Optional Text ->{IO, Exception} Optional cantor.internal.Remote
+cantor.internal.Remote.configured setting =
   env name = match catch do IO.getEnv name with
     Right v -> if v == "" then None else Some v
     Left _ -> None
-  match env "CANTOR_REMOTE_STORE" with
+  url = match env "CANTOR_REMOTE_STORE" with
+    Some url -> Some url
+    None -> match setting with
+      Some "off" -> None
+      other -> other
+  match url with
     None -> None
     Some url ->
       need name = match env name with
         Some v -> v
-        None -> cantor.internal.failUser (name ++ " must be set when CANTOR_REMOTE_STORE is")
+        None -> cantor.internal.failUser (name ++ " must be set when a remote store is configured (CANTOR_REMOTE_STORE, remote-store)")
       Some (cantor.internal.Remote.parse url (Optional.getOrElse "auto" (env "CANTOR_S3_REGION")) (need "CANTOR_S3_ACCESS_KEY") (need "CANTOR_S3_SECRET_KEY"))
 
 cantor.internal.Remote.describe : cantor.internal.Remote -> Text

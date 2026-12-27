@@ -21,8 +21,12 @@ cantor.internal.Store.local root = cantor.internal.Store.Store root None
 
 -- The remote store, if CANTOR_REMOTE_STORE names one.
 cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.open root =
-  remote = Optional.map (cantor.internal.Remote.recording root) (cantor.internal.Remote.fromEnv())
+cantor.internal.Store.open root = cantor.internal.Store.openWith None root
+
+-- `setting`: `remote-store` of the settings files, used when the variable is not set
+cantor.internal.Store.openWith : Optional Text -> Text ->{IO, Exception} cantor.internal.Store
+cantor.internal.Store.openWith setting root =
+  remote = Optional.map (cantor.internal.Remote.recording root) (cantor.internal.Remote.configured setting)
   cantor.internal.Store.Store root remote
 
 -- A new directory inside the system's temporary directory. createTempDirectory takes a name prefix, which it
