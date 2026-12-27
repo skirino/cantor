@@ -2,6 +2,32 @@ use lib.base
 
 -- Action Cache: Action key -> ActionResult.
 
+-- How one side of the Action Cache is used by a build (not part of any Action key):
+--   ReadWrite: read and write.  ReadOnly: read, never add an entry.  Off: neither.
+unique type cantor.internal.engine.CacheMode = ReadWrite | ReadOnly | Off
+
+-- The local directory and the remote store, chosen separately (docs/spec/caching/cache-usage.md)
+unique type cantor.internal.engine.CacheUse = CacheUse cantor.internal.engine.CacheMode cantor.internal.engine.CacheMode
+
+cantor.internal.engine.CacheUse.both : cantor.internal.engine.CacheMode -> cantor.internal.engine.CacheUse
+cantor.internal.engine.CacheUse.both mode = cantor.internal.engine.CacheUse.CacheUse mode mode
+
+cantor.internal.engine.CacheUse.local : cantor.internal.engine.CacheUse -> cantor.internal.engine.CacheMode
+cantor.internal.engine.CacheUse.local = cases cantor.internal.engine.CacheUse.CacheUse l _ -> l
+
+cantor.internal.engine.CacheUse.remote : cantor.internal.engine.CacheUse -> cantor.internal.engine.CacheMode
+cantor.internal.engine.CacheUse.remote = cases cantor.internal.engine.CacheUse.CacheUse _ r -> r
+
+cantor.internal.engine.CacheMode.reads : cantor.internal.engine.CacheMode -> Boolean
+cantor.internal.engine.CacheMode.reads = cases
+  cantor.internal.engine.CacheMode.Off -> false
+  _ -> true
+
+cantor.internal.engine.CacheMode.writes : cantor.internal.engine.CacheMode -> Boolean
+cantor.internal.engine.CacheMode.writes = cases
+  cantor.internal.engine.CacheMode.ReadWrite -> true
+  _ -> false
+
 -- The references an ActionResult needs. tree.closure checks an available remote pack instead of listing
 -- all of its members; stdout and stderr remain ordinary CAS references.
 cantor.internal.actionResult.referenced : cantor.internal.Store -> cantor.internal.ActionResult ->{IO, Exception} [cantor.Digest]
@@ -37,22 +63,25 @@ cantor.internal.tree.ensureRemote store r d =
 
 -- An entry found in the local directory says nothing about the bucket, where its objects may have expired
 -- and where a worker will look for the inputs of the next Action. Also keeps what is used from expiring.
-cantor.internal.acache.ensureRemote : cantor.internal.Store -> cantor.internal.Remote -> cantor.Digest -> Bytes -> cantor.internal.ActionResult ->{IO, Exception} Boolean
-cantor.internal.acache.ensureRemote store r key bytes = cases cantor.internal.ActionResult.ActionResult _ outputs out err ->
+-- The objects are uploaded whatever the cache usage; the entry only when `addEntry`.
+cantor.internal.acache.ensureRemote : cantor.internal.Store -> cantor.internal.Remote -> Boolean -> cantor.Digest -> Bytes -> cantor.internal.ActionResult ->{IO, Exception} Boolean
+cantor.internal.acache.ensureRemote store r addEntry key bytes = cases cantor.internal.ActionResult.ActionResult _ outputs out err ->
   outputsThere = List.map (cases (_, artifact) -> cantor.internal.tree.ensureRemote store r (cantor.internal.ResolvedArtifact.digest artifact)) outputs
   logsThere = List.map (cantor.internal.cas.ensureRemote store r) [out, err]
   if List.all (b -> b) (outputsThere ++ logsThere) then
     entry = cantor.internal.Store.objectKey "action-cache" key
-    if cantor.internal.s3.has r entry then () else cantor.internal.s3.put r entry false bytes
+    if not addEntry || cantor.internal.s3.has r entry then () else cantor.internal.s3.put r entry false bytes
     true
   else false
 
 -- A hit requires every output (and stdout/stderr) to be retrievable from the CAS;
 -- otherwise the entry is treated as a miss.
-cantor.internal.acache.lookup : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional cantor.internal.ActionResult
-cantor.internal.acache.lookup store key =
+cantor.internal.acache.lookup : cantor.internal.engine.CacheUse -> cantor.internal.Store -> cantor.Digest ->{IO, Exception} Optional cantor.internal.ActionResult
+cantor.internal.acache.lookup usage store key =
+  localMode = cantor.internal.engine.CacheUse.local usage
+  remoteMode = cantor.internal.engine.CacheUse.remote usage
   path = cantor.internal.Store.objectPath "action-cache" store key
-  local = if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
+  local = if cantor.internal.engine.CacheMode.reads localMode && FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path)) else None
   -- an entry that is used is rewritten now and then so that its age says when it was last used (retention,
   -- docs/design/storage/local-store.md)
   stale = Optional.isNone local || cantor.internal.fs.ageSeconds path > 86400
@@ -61,12 +90,12 @@ cantor.internal.acache.lookup store key =
   entry = match local with
     Some b -> Some b
     None -> match cantor.internal.Store.remote store with
-      None -> None
-      Some r -> match cantor.internal.s3.get r (cantor.internal.Store.objectKey "action-cache" key) with
+      Some r | cantor.internal.engine.CacheMode.reads remoteMode -> match cantor.internal.s3.get r (cantor.internal.Store.objectKey "action-cache" key) with
         Some b ->
-          cantor.internal.fs.writeAtomic path b
+          if cantor.internal.engine.CacheMode.writes localMode then cantor.internal.fs.writeAtomic path b else ()
           Some b
         None -> None
+      _ -> None
   match entry with
     None -> None
     Some bytes ->
@@ -79,7 +108,7 @@ cantor.internal.acache.lookup store key =
             match cantor.internal.Store.remote store with
               Some r ->
                 if stale && Optional.isSome (cantor.internal.s3.refreshSeconds()) then
-                  cantor.internal.acache.ensureRemote store r key bytes result
+                  cantor.internal.acache.ensureRemote store r (cantor.internal.engine.CacheMode.writes remoteMode) key bytes result
                 else true
               None -> true
           if cantor.internal.cas.hasAll store ds && kept() then
@@ -89,14 +118,15 @@ cantor.internal.acache.lookup store key =
         Left _ -> None
 
 -- First write wins, unless the existing entry is incomplete (an output was lost): then replace it.
-cantor.internal.acache.store : cantor.internal.Store -> cantor.Digest -> cantor.internal.ActionResult ->{IO, Exception} ()
-cantor.internal.acache.store store key result =
+cantor.internal.acache.store : cantor.internal.engine.CacheUse -> cantor.internal.Store -> cantor.Digest -> cantor.internal.ActionResult ->{IO, Exception} ()
+cantor.internal.acache.store usage store key result =
+  localWrites = cantor.internal.engine.CacheMode.writes (cantor.internal.engine.CacheUse.local usage)
+  remoteWrites = cantor.internal.engine.CacheMode.writes (cantor.internal.engine.CacheUse.remote usage)
   path = cantor.internal.Store.objectPath "action-cache" store key
-  complete = Optional.isSome (cantor.internal.acache.lookup store key)
-  if complete then ()
+  if not (localWrites || remoteWrites) || Optional.isSome (cantor.internal.acache.lookup usage store key) then ()
   else
     bytes = cantor.internal.codec.encodeActionResult result
-    cantor.internal.fs.writeAtomic path bytes
+    if localWrites then cantor.internal.fs.writeAtomic path bytes else ()
     match cantor.internal.Store.remote store with
-      None -> ()
-      Some r -> cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes
+      Some r | remoteWrites -> cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes
+      _ -> ()

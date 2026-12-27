@@ -103,6 +103,30 @@ rm -rf cantor-out
 CANTOR_STORE="$work/store-r" "$DEV/bin/cantor" build //hello:shout >"$work/r2.out" 2>&1 || { echo "FAIL: build after the repair"; cat "$work/r2.out"; exit 1; }
 grep -q "\[cached\]  //hello:shout" "$work/r2.out" && grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: the deleted objects were not uploaded again"; cat "$work/r2.out"; exit 1; }
 
+# the local and the remote Action Cache are chosen separately; objects go to the store whatever is chosen
+entries() { grep -c '^PUT action-cache/' "$work/s3.log" || true; }
+sides() { local store="$1"; shift; rm -rf cantor-out; CANTOR_STORE="$work/$store" "$DEV/bin/cantor" build "$@" //hello:shout >"$work/s.out" 2>&1 || { echo "FAIL: build $*"; cat "$work/s.out"; exit 1; }; }
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/action-cache/" >/dev/null
+before="$(entries)"
+sides store-e --remote-cache=ro
+grep -q "\[ran\]     //hello:shout" "$work/s.out" && [ "$(entries)" = "$before" ] || { echo "FAIL: remote-cache=ro added an entry"; cat "$work/s.out"; exit 1; }
+find "$work/store-e/action-cache" -type f -exec touch -t 202001010000 {} +
+CANTOR_REMOTE_REFRESH_DAYS=0 sides store-e --remote-cache=ro
+[ "$(entries)" = "$before" ] || { echo "FAIL: a local hit added a remote entry with remote-cache=ro"; exit 1; }
+sides store-f
+[ "$(entries)" -gt "$before" ] || { echo "FAIL: nothing was added with the default usage"; exit 1; }
+printf 'remote-cache = "off"\n' > cantor.user.toml
+sides store-g
+grep -q "\[ran\]     //hello:shout" "$work/s.out" || { echo "FAIL: remote-cache = off in the settings read the bucket"; cat "$work/s.out"; exit 1; }
+sides store-g
+grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the local cache was not used"; cat "$work/s.out"; exit 1; }
+rm cantor.user.toml
+sides store-h --local-cache=off
+grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: local-cache=off did not use the remote cache"; cat "$work/s.out"; exit 1; }
+[ -z "$(find "$work/store-h/action-cache" -type f 2>/dev/null)" ] || { echo "FAIL: local-cache=off wrote local entries"; exit 1; }
+sides store-a --cache=off --remote-cache=ro
+grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the option of one side did not win over --cache"; cat "$work/s.out"; exit 1; }
+
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
 grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }

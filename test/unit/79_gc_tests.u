@@ -27,8 +27,8 @@ cantor.tests.gc = do
     -- the entries
     keyNew = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key new")
     keyOld = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key old")
-    cantor.internal.acache.store store keyNew (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact kept1), ("b", cantor.test.artifact kept2)] empty empty)
-    cantor.internal.acache.store store keyOld (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact goneRef)] empty empty)
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store keyNew (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact kept1), ("b", cantor.test.artifact kept2)] empty empty)
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store keyOld (cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact goneRef)] empty empty)
     -- plan-cache
     cantor.internal.fs.mkdirp (root ++ "/plan-cache/compile")
     cantor.internal.fs.mkdirp (root ++ "/plan-cache/instantiation")
@@ -40,7 +40,7 @@ cantor.tests.gc = do
     -- ages
     List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, blobPath earlyOnly, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old", root ++ "/plan-cache/discovery/old"]
     exists p = FilePath.exists (FilePath p)
-    hit key = Optional.isSome (cantor.internal.acache.lookup store key)
+    hit key = Optional.isSome (cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key)
 
     -- a dry run changes nothing
     (dryLines, _) = cantor.internal.gc.run root (30 * 86400) 86400 true

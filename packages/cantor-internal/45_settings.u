@@ -5,35 +5,22 @@ use lib.base
 -- of `NAME = "value"`, and a [libs] table of `"@user/project/releases/X" = "#namespace-hash"` (the
 -- pinned rule libraries, docs/design/build-sources/rule-libraries.md). Precedence: repo < user < command line.
 
--- platform, cache mode, env values, pinned libraries (release path -> namespace hash), required cantor-build version, broker endpoint, own limit on jobs in flight
-unique type cantor.internal.Settings = Settings (Optional Text) (Optional Text) (Map Text Text) (Map Text Text) (Optional Text) (Optional Text) (Optional Text)
+-- `cache` sets the usage of both Action Caches, `localCache` / `remoteCache` of one of them.
+-- `version` is the cantor-build version the repository requires, `broker` is used instead of starting a
+-- local pool, `maxInFlight` is the limit on the jobs one build keeps in flight at the broker.
+unique type cantor.internal.Settings =
+  { platform : Optional Text
+  , cache : Optional Text
+  , localCache : Optional Text
+  , remoteCache : Optional Text
+  , env : Map Text Text
+  , libs : Map Text Text
+  , version : Optional Text
+  , broker : Optional Text
+  , maxInFlight : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None Map.empty Map.empty None None None
-
-cantor.internal.Settings.platform : cantor.internal.Settings -> Optional Text
-cantor.internal.Settings.platform = cases cantor.internal.Settings.Settings p _ _ _ _ _ _ -> p
-
-cantor.internal.Settings.cache : cantor.internal.Settings -> Optional Text
-cantor.internal.Settings.cache = cases cantor.internal.Settings.Settings _ c _ _ _ _ _ -> c
-
-cantor.internal.Settings.env : cantor.internal.Settings -> Map Text Text
-cantor.internal.Settings.env = cases cantor.internal.Settings.Settings _ _ e _ _ _ _ -> e
-
-cantor.internal.Settings.libs : cantor.internal.Settings -> Map Text Text
-cantor.internal.Settings.libs = cases cantor.internal.Settings.Settings _ _ _ l _ _ _ -> l
-
--- The cantor-build version the repository requires (`version = "..."`), if it says one.
-cantor.internal.Settings.version : cantor.internal.Settings -> Optional Text
-cantor.internal.Settings.version = cases cantor.internal.Settings.Settings _ _ _ _ v _ _ -> v
-
--- The broker to use (`broker = "host:port"`) instead of starting a local pool, if the settings say one.
-cantor.internal.Settings.broker : cantor.internal.Settings -> Optional Text
-cantor.internal.Settings.broker = cases cantor.internal.Settings.Settings _ _ _ _ _ b _ -> b
-
--- The limit on the jobs one build keeps in flight at the broker (`max-in-flight = "N"`), if the settings say one.
-cantor.internal.Settings.maxInFlight : cantor.internal.Settings -> Optional Text
-cantor.internal.Settings.maxInFlight = cases cantor.internal.Settings.Settings _ _ _ _ _ _ m -> m
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -53,9 +40,17 @@ cantor.internal.Settings.merge base over =
     Some _ -> b
     None -> a
   envMerged = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.env base) (Map.toList (cantor.internal.Settings.env over))
+  -- a `cache` of the winning file also replaces what the other file says about one side
+  side mine theirs = match theirs with
+    Some _ -> theirs
+    None -> match cantor.internal.Settings.cache over with
+      Some _ -> None
+      None -> mine
   cantor.internal.Settings.Settings
     (pick (cantor.internal.Settings.platform base) (cantor.internal.Settings.platform over))
     (pick (cantor.internal.Settings.cache base) (cantor.internal.Settings.cache over))
+    (side (cantor.internal.Settings.localCache base) (cantor.internal.Settings.localCache over))
+    (side (cantor.internal.Settings.remoteCache base) (cantor.internal.Settings.remoteCache over))
     envMerged
     (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.libs base) (Map.toList (cantor.internal.Settings.libs over)))
     (pick (cantor.internal.Settings.version base) (cantor.internal.Settings.version over))
@@ -130,27 +125,24 @@ cantor.internal.settings.parse file content =
       Some i ->
         key = Text.trim (Text.take i line)
         value = cantor.internal.settings.unquote (file ++ ": " ++ key) (Text.trim (Text.drop (i + 1) line))
-        set platform cache env libs version broker inflight = (table, cantor.internal.Settings.Settings platform cache env libs version broker inflight)
+        set change = (table, change acc)
         if table == "closure" then
           _ = cantor.internal.settings.closureLine file key value
           st
         else if table == "env" then
           if cantor.internal.settings.validEnvName key then
-            set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (Map.insert key value (cantor.internal.Settings.env acc)) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
+            set (cantor.internal.Settings.env.modify (m -> Map.insert key value m))
           else cantor.internal.failUser (file ++ ": invalid environment variable name: " ++ key)
         else if table == "libs" then
           release = cantor.internal.settings.unquote (file ++ ": library name") key
-          set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (cantor.internal.Settings.env acc) (Map.insert release value (cantor.internal.Settings.libs acc)) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
-        else if key == "platform" then
-          set (Some value) (cantor.internal.Settings.cache acc) (cantor.internal.Settings.env acc) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
-        else if key == "cache" then
-          set (cantor.internal.Settings.platform acc) (Some value) (cantor.internal.Settings.env acc) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
-        else if key == "broker" then
-          set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (cantor.internal.Settings.env acc) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (Some value) (cantor.internal.Settings.maxInFlight acc)
-        else if key == "version" then
-          set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (cantor.internal.Settings.env acc) (cantor.internal.Settings.libs acc) (Some value) (cantor.internal.Settings.broker acc) (cantor.internal.Settings.maxInFlight acc)
-        else if key == "max-in-flight" then
-          set (cantor.internal.Settings.platform acc) (cantor.internal.Settings.cache acc) (cantor.internal.Settings.env acc) (cantor.internal.Settings.libs acc) (cantor.internal.Settings.version acc) (cantor.internal.Settings.broker acc) (Some value)
+          set (cantor.internal.Settings.libs.modify (m -> Map.insert release value m))
+        else if key == "platform" then set (cantor.internal.Settings.platform.set (Some value))
+        else if key == "cache" then set (cantor.internal.Settings.cache.set (Some value))
+        else if key == "local-cache" then set (cantor.internal.Settings.localCache.set (Some value))
+        else if key == "remote-cache" then set (cantor.internal.Settings.remoteCache.set (Some value))
+        else if key == "broker" then set (cantor.internal.Settings.broker.set (Some value))
+        else if key == "version" then set (cantor.internal.Settings.version.set (Some value))
+        else if key == "max-in-flight" then set (cantor.internal.Settings.maxInFlight.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)
   (_, result) = List.foldLeft step ("", cantor.internal.Settings.empty) (Text.split ?\n content)
   result

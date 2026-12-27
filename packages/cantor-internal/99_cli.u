@@ -83,10 +83,10 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, labels : [Text] }
+type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, labels : [Text] }
 
 cantor.internal.cli.parseOptions : [Text] ->{Exception} cantor.internal.cli.Options
 cantor.internal.cli.parseOptions args =
@@ -123,9 +123,13 @@ cantor.internal.cli.parseOptions args =
         else if a == "--cache=ro" then (mode engine.CacheMode.ReadOnly acc, None)
         else if a == "--cache=off" then (mode engine.CacheMode.Off acc, None)
         else if Text.startsWith "--cache=" a then cantor.internal.failUser ("invalid cache mode: " ++ a ++ " (expected rw, ro or off)")
+        else if Text.startsWith "--local-cache=" a then
+          (cantor.internal.cli.Options.localCache.set (Some (cantor.internal.cli.parseCacheMode (Text.drop 14 a))) acc, None)
+        else if Text.startsWith "--remote-cache=" a then
+          (cantor.internal.cli.Options.remoteCache.set (Some (cantor.internal.cli.parseCacheMode (Text.drop 15 a))) acc, None)
         else if Text.startsWith "-" a then cantor.internal.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.internal.cli.usage)
         else (cantor.internal.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None false false None Map.empty None None None Map.empty [], None) args
+  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None None None false false None Map.empty None None None Map.empty [], None) args
   match pending with
     Some name -> cantor.internal.failUser ("--" ++ name ++ " needs a value")
     None -> opts
@@ -166,7 +170,7 @@ cantor.internal.cli.readSettings root =
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheMode : engine.CacheMode, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat }
+type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat }
 
 cantor.internal.cli.context : cantor.internal.session.Handle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
 cantor.internal.cli.context sess cwd opts =
@@ -188,11 +192,17 @@ cantor.internal.cli.context sess cwd opts =
       None -> host
   cantor.internal.platform.requireRunnable platform host
   envSettings = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.env settings) (Map.toList (cantor.internal.cli.Options.env opts))
-  mode = match cantor.internal.cli.Options.cacheMode opts with
+  -- the command line wins over the settings; within each, the choice for one side over `cache`
+  side option setting = match option with
     Some m -> m
-    None -> match cantor.internal.Settings.cache settings with
-      Some t -> cantor.internal.cli.parseCacheMode t
-      None -> engine.CacheMode.ReadWrite
+    None -> match cantor.internal.cli.Options.cacheMode opts with
+      Some m -> m
+      None -> match setting with
+        Some t -> cantor.internal.cli.parseCacheMode t
+        None -> Optional.getOrElse engine.CacheMode.ReadWrite (Optional.map cantor.internal.cli.parseCacheMode (cantor.internal.Settings.cache settings))
+  localUse = side (cantor.internal.cli.Options.localCache opts) (cantor.internal.Settings.localCache settings)
+  remoteUse = side (cantor.internal.cli.Options.remoteCache opts) (cantor.internal.Settings.remoteCache settings)
+  usage = engine.CacheUse.CacheUse localUse remoteUse
   mainRoot = cantor.internal.cli.storeRootOf repo
   cantor.internal.fs.mkdirp mainRoot
   libs = List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.libs settings) (Map.toList (cantor.internal.cli.Options.experimentalLibs opts))
@@ -215,7 +225,7 @@ cantor.internal.cli.context sess cwd opts =
         Some n -> if n == 0 then cantor.internal.failUser "max-in-flight must be at least 1" else n
         None -> cantor.internal.failUser ("max-in-flight expects a number: " ++ t)
       None -> cantor.internal.broker.defaultInFlight
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) mode frontend mainRoot broker maxInFlight
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
@@ -249,7 +259,7 @@ cantor.internal.cli.prepare sess cwd args =
     workerExe = cantor.internal.cli.required "CANTOR_WORKER_BIN"
     mainRoot = cantor.internal.cli.Context.mainRoot ctx
     repo = cantor.internal.cli.Context.repo ctx
-    mode = cantor.internal.cli.Context.cacheMode ctx
+    usage = cantor.internal.cli.Context.cacheUse ctx
     repoPackages = if List.isEmpty patterns then [] else cantor.internal.repo.packages repo
     patternPackages = List.map (p -> (p, cantor.internal.pattern.packages repoPackages p)) patterns
     (targets, expansions, frontendStatuses) =
@@ -270,14 +280,15 @@ cantor.internal.cli.prepare sess cwd args =
     matched = cantor.internal.cli.matching targets patternPackages
     labels = List.distinct (explicit ++ matched)
     observed = cantor.internal.frontend.Config.observed (cantor.internal.cli.Context.frontend ctx)
-    (storeRoot, cleanup) = match mode with
-      engine.CacheMode.Off ->
+    -- with both Action Caches off nothing of the persistent store is read or changed
+    (storeRoot, cleanup) =
+      if engine.CacheMode.reads (engine.CacheUse.local usage) || engine.CacheMode.reads (engine.CacheUse.remote usage) then (mainRoot, "")
+      else
         cantor.internal.fs.mkdirp (mainRoot ++ "/scratch")
         scratch = FilePath.toText (FilePath.createTempDirectory (FilePath (mainRoot ++ "/scratch")))
         (scratch, scratch)
-      _ -> (mainRoot, "")
     store = cantor.internal.Store.open storeRoot
-    config = engine.Config.Config store repo mode (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
+    config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
     frontend = cantor.internal.cli.Context.frontend ctx
     configuration = cantor.internal.cli.Context.configuration ctx
     -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot

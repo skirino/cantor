@@ -9,25 +9,35 @@ cantor.tests.acache = do
     se = cantor.internal.cas.put store Bytes.empty
     key = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key1")
     r1 = cantor.internal.ActionResult.ActionResult 0 [("out.txt", artifact out)] so se
-    before = cantor.internal.acache.lookup store key
-    cantor.internal.acache.store store key r1
-    hit = cantor.internal.acache.lookup store key
+    before = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store key r1
+    hit = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
     -- first write wins while the entry is complete
     out3 = cantor.internal.cas.put store (Text.toUtf8 "output3")
     r2 = cantor.internal.ActionResult.ActionResult 0 [("other.txt", artifact out3)] so se
-    cantor.internal.acache.store store key r2
-    stillFirst = cantor.internal.acache.lookup store key
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store key r2
+    stillFirst = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
     firstWins = match stillFirst with
       Some (cantor.internal.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "out.txt"
       _ -> false
     -- losing an output turns the entry into a miss, and then it may be replaced
     FilePath.removeFile (FilePath (cantor.internal.Store.objectPath "cas" store out))
-    afterLoss = cantor.internal.acache.lookup store key
-    cantor.internal.acache.store store key r2
-    replaced = match cantor.internal.acache.lookup store key with
+    afterLoss = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store key r2
+    replaced = match cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key with
       Some (cantor.internal.ActionResult.ActionResult _ [(p, _)] _ _) -> p == "other.txt"
       _ -> false
-    [ check "lookup before store is a miss" (Optional.isNone before)
+    key2 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "key2")
+    localOff = engine.CacheUse.CacheUse engine.CacheMode.Off engine.CacheMode.ReadWrite
+    localReadOnly = engine.CacheUse.CacheUse engine.CacheMode.ReadOnly engine.CacheMode.ReadWrite
+    cantor.internal.acache.store localOff store key2 r2
+    cantor.internal.acache.store localReadOnly store key2 r2
+    nothingWritten = not (FilePath.exists (FilePath (cantor.internal.Store.objectPath "action-cache" store key2)))
+    ignored = Optional.isNone (cantor.internal.acache.lookup localOff store key)
+    stillRead = Optional.isSome (cantor.internal.acache.lookup localReadOnly store key)
+    [ check "a local side that is off or read-only gets no entry" nothingWritten
+    , check "a local side that is off is not read, a read-only one is" (ignored && stillRead)
+    , check "lookup before store is a miss" (Optional.isNone before)
     , check "lookup after store is a hit" (Optional.isSome hit)
     , check "first write wins" firstWins
     , check "entry with a lost output is a miss" (Optional.isNone afterLoss)

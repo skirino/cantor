@@ -7,15 +7,10 @@ use cantor Digest
 -- NotStarted: fail-fast stopped the build before this target was started (never reported)
 structural type cantor.internal.engine.Status = Cached | Ran | Aliased | Failed Text | Skipped | NotStarted
 
--- How the Action Cache is used by a build (not part of any Action key):
---   ReadWrite: read and write.  ReadOnly: read, never write.  Off: neither (the caller supplies a
---   scratch store, so the persistent one is not read or changed).
-unique type cantor.internal.engine.CacheMode = ReadWrite | ReadOnly | Off
-
-unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheMode Text Text
+unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheUse Text Text
 
 cantor.internal.engine.Config.default : cantor.internal.Store -> Text -> cantor.internal.engine.Config
-cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo cantor.internal.engine.CacheMode.ReadWrite cantor.platform "test-base"
+cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo (cantor.internal.engine.CacheUse.both cantor.internal.engine.CacheMode.ReadWrite) cantor.platform "test-base"
 
 cantor.internal.engine.Config.store : cantor.internal.engine.Config -> cantor.internal.Store
 cantor.internal.engine.Config.store = cases cantor.internal.engine.Config.Config s _ _ _ _ -> s
@@ -23,8 +18,8 @@ cantor.internal.engine.Config.store = cases cantor.internal.engine.Config.Config
 cantor.internal.engine.Config.repo : cantor.internal.engine.Config -> Text
 cantor.internal.engine.Config.repo = cases cantor.internal.engine.Config.Config _ r _ _ _ -> r
 
-cantor.internal.engine.Config.mode : cantor.internal.engine.Config -> cantor.internal.engine.CacheMode
-cantor.internal.engine.Config.mode = cases cantor.internal.engine.Config.Config _ _ m _ _ -> m
+cantor.internal.engine.Config.cacheUse : cantor.internal.engine.Config -> cantor.internal.engine.CacheUse
+cantor.internal.engine.Config.cacheUse = cases cantor.internal.engine.Config.Config _ _ m _ _ -> m
 
 -- The default target platform of the build. An Action may explicitly select the build-tool host with
 -- the platform selector "host"; every other authored value retains the configuration default.
@@ -50,14 +45,12 @@ cantor.internal.engine.Config.actionPlatformId config authored =
   else cantor.internal.engine.Config.platformId config
 
 cantor.internal.engine.cacheLookup : cantor.internal.engine.Config -> cantor.Digest ->{IO, Exception} Optional cantor.internal.ActionResult
-cantor.internal.engine.cacheLookup config key = match cantor.internal.engine.Config.mode config with
-  cantor.internal.engine.CacheMode.Off -> None
-  _ -> cantor.internal.acache.lookup (cantor.internal.engine.Config.store config) key
+cantor.internal.engine.cacheLookup config key =
+  cantor.internal.acache.lookup (cantor.internal.engine.Config.cacheUse config) (cantor.internal.engine.Config.store config) key
 
 cantor.internal.engine.cacheStore : cantor.internal.engine.Config -> cantor.Digest -> cantor.internal.ActionResult ->{IO, Exception} ()
-cantor.internal.engine.cacheStore config key result = match cantor.internal.engine.Config.mode config with
-  cantor.internal.engine.CacheMode.ReadWrite -> cantor.internal.acache.store (cantor.internal.engine.Config.store config) key result
-  _ -> ()
+cantor.internal.engine.cacheStore config key result =
+  cantor.internal.acache.store (cantor.internal.engine.Config.cacheUse config) (cantor.internal.engine.Config.store config) key result
 
 -- Label grammar (docs/spec/planning/query-resolution.md):
 --   label   = "//" package ":" name

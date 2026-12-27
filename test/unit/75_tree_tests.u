@@ -127,16 +127,16 @@ cantor.tests.treeAction = do
       None -> false
     -- losing a file of the tree turns a cached result into a miss
     key = Digest.ofBytes (Text.toUtf8 "tree-key")
-    cantor.internal.acache.store store key (match made with
+    cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store key (match made with
       cantor.internal.ActionResult.ActionResult c o so se -> cantor.internal.ActionResult.ActionResult c o so se)
-    hit = cantor.internal.acache.lookup store key
+    hit = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
     entries = match treeDigest with
       Some d -> cantor.internal.tree.entries store (cantor.internal.ResolvedArtifact.digest d)
       None -> []
     lost = match List.head entries with
       Some (_, fd) -> FilePath.removeFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
       None -> ()
-    afterLoss = cantor.internal.acache.lookup store key
+    afterLoss = cantor.internal.acache.lookup (engine.CacheUse.both engine.CacheMode.ReadWrite) store key
     [ check "a declared output directory is a tree" isTree
     , check "a tree is usable as an input (files and executables)" usedOk
     , check "a tree input is read-only" clobberFailed

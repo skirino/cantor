@@ -8,7 +8,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 
 | Area | Content | Main implementation |
 | --- | --- | --- |
-| build / test / query | `cantor build|test|query`. Multiple targets, `-k`, `--cache=rw|ro|off`, `--show-output`, `--digest-only`, `--platform`, `--env`, `-j`. Also `cantor version`, `cantor gc`, and `cantor pin` (launcher) | `packages/cantor-internal/99_cli.u` |
+| build / test / query | `cantor build|test|query`. Multiple targets, `-k`, `--cache=rw|ro|off` (`--local-cache`, `--remote-cache`), `--show-output`, `--digest-only`, `--platform`, `--env`, `-j`. Also `cantor version`, `cantor gc`, and `cantor pin` (launcher) | `packages/cantor-internal/99_cli.u` |
 | `BUILD.u` | Builds `TargetSpec` directly. `targets : Configuration -> [TargetSpec]`. UCM compiles it and it is loaded as a bundle (`Code.cache_`). The bundle is cached | `packages/cantor-internal/85_frontend.u` |
 | Settings | `cantor.toml`, `cantor.user.toml` (a subset of TOML). Repository root lookup, relative labels | `packages/cantor-internal/45_settings.u`, `packages/cantor-internal/86_platform.u` |
 | engine | Concurrent execution in dependency order, the same Action key runs once, progress in dependency order, fail-fast / keep-going | `packages/cantor-internal/80_engine.u` |
@@ -57,7 +57,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 
 **Using cantor for real**
 - Resident engine: start on demand, `cantor-engine` entry point, kill, drain, default routing (cantor-043j); retained local pools (cantor-6roh); daemon with retained state (cantor-yy2j); retained compiled and discovery values (cantor-2plo); materialization, source journal, compile identity (cantor-4i1p); cancellation of running Actions (cantor-kugs); startup of a client-only bundle (cantor-71l5); reuse of frozen graphs across sessions (cantor-bi7e).
-- Settings that the spec lists (cantor-8jkb); separate cache usage for the local and the remote cache (cantor-da46).
+- Settings that the spec lists (cantor-8jkb).
 - Test arguments and filters (cantor-oie4).
 - Actions still use host commands; no standard shell tool bundle (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
 - Building for another platform with an external broker (cantor-w1l2).
