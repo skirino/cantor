@@ -20,6 +20,8 @@ export CANTOR_S3_REGION=auto                       # the default
 
 A build reads and writes the remote cache like the local one. To let a developer machine read what CI built without adding to it, use `--remote-cache=ro` (or `remote-cache = "ro"`). Files that a remote worker needs are still uploaded. If the store expires objects, set `CANTOR_REMOTE_REFRESH_DAYS` to less than its lifetime, so that objects in use are written again.
 
+A request that fails for a passing reason is retried; one that makes no progress for `CANTOR_REMOTE_TIMEOUT_SECONDS` (default 60) is given up. If the store stays unusable the build fails; to build without it, unset `CANTOR_REMOTE_STORE` or set `remote-store = "off"`.
+
 Whoever can write to the bucket can put a wrong result into the cache that others use: give write access only to those you trust.
 
 ## External broker

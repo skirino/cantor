@@ -132,26 +132,76 @@ cantor.internal.s3.crlf : Bytes
 cantor.internal.s3.crlf = Text.toUtf8 "\r\n"
 
 -- Sends the request and reads the response until the server closes the connection.
-cantor.internal.s3.exchange : cantor.internal.Remote -> Bytes ->{IO, Exception} Bytes
-cantor.internal.s3.exchange remote request =
+-- One connection, one request, the whole response. `progress` is bumped whenever bytes move.
+cantor.internal.s3.exchange : cantor.internal.Remote -> Bytes -> TVar Nat ->{IO, Exception} Bytes
+cantor.internal.s3.exchange remote request progress =
   (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ _ -> (h, p, s)
+  moved _ = STM.atomically do TVar.modify progress (n -> n + 1)
   socket = Socket.client (HostName host) (Port (Nat.toText port))
+  sendAll : (Bytes ->{IO, Exception} ()) -> Bytes ->{IO, Exception} ()
+  sendAll send rest =
+    moved()
+    if Bytes.size rest == 0 then ()
+    else
+      send (Bytes.take 262144 rest)
+      sendAll send (Bytes.drop 262144 rest)
   readAll : (Nat ->{IO, Exception} Bytes) -> Bytes -> Bytes
   readAll receive acc = match catch do receive 65536 with
-    Right chunk -> if Bytes.size chunk == 0 then acc else readAll receive (acc Bytes.++ chunk)
+    Right chunk ->
+      moved()
+      if Bytes.size chunk == 0 then acc else readAll receive (acc Bytes.++ chunk)
     Left _ -> acc
   response =
     if secure then
       tls = Tls.handshake (Tls.newClient (Tls.ClientConfig.default (HostName host) "") socket)
-      TlsSocket.send tls request
+      sendAll (TlsSocket.send tls) request
       body = readAll (_ -> TlsSocket.receive tls) Bytes.empty
       _ = catch do TlsSocket.terminate tls
       body
     else
-      Socket.send socket request
+      sendAll (Socket.send socket) request
       readAll (n -> Socket.receiveAtMost socket n) Bytes.empty
   _ = catch do Socket.close socket
   response
+
+-- How long a request may make no progress before it is given up.
+cantor.internal.s3.idleSeconds : '{IO} Nat
+cantor.internal.s3.idleSeconds = do
+  match catch do IO.getEnv "CANTOR_REMOTE_TIMEOUT_SECONDS" with
+    Right text -> match Nat.fromText text with
+      Some n | n > 0 -> n
+      _ -> 60
+    Left _ -> 60
+
+-- `exchange`, stopped when nothing moves for `limit` seconds: sockets have no timeout of their own, and a
+-- store that stops answering would otherwise hang the build.
+cantor.internal.s3.exchangeWithin : Nat -> cantor.internal.Remote -> Bytes ->{IO, Exception} Bytes
+cantor.internal.s3.exchangeWithin limit remote request =
+  progress = TVar.newIO 0
+  outcome : IO.concurrent.Promise (Either Failure Bytes)
+  outcome = Promise.new()
+  exchanging = IO.concurrent.fork do
+    result = catch do cantor.internal.s3.exchange remote request progress
+    _ = Promise.write_ outcome result
+    ()
+  watch : Nat ->{IO, Exception} ()
+  watch seen =
+    IO.concurrent.sleepMicroseconds (limit * 1000000)
+    now = TVar.readIO progress
+    if now == seen then
+      silent = catch do cantor.fail ("no progress for " ++ Nat.toText limit ++ " seconds")
+      _ = Promise.write_ outcome silent
+      _ = IO.concurrent.kill exchanging
+      ()
+    else watch now
+  watching = IO.concurrent.fork do
+    _ = catch do watch 0
+    ()
+  result = Promise.read outcome
+  _ = IO.concurrent.kill watching
+  match result with
+    Right response -> response
+    Left failure -> Exception.raise failure
 
 cantor.internal.s3.hexValue : Char -> Nat
 cantor.internal.s3.hexValue c =
@@ -194,6 +244,40 @@ cantor.internal.s3.parseResponse raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\
         None -> body
     (status, decoded)
 
+-- A response that ends before the length it announced (a connection lost midway). HEAD has no body.
+cantor.internal.s3.requireComplete : Text -> Bytes ->{Exception} ()
+cantor.internal.s3.requireComplete method raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n") raw with
+  None -> cantor.fail "the object store sent no response"
+  Some i ->
+    head = Text.toLowercase (Text.fromUtf8 (Bytes.take i raw))
+    announced = List.head (List.filterMap (line -> match Text.split ?: line with
+      ["content-length", n] -> Nat.fromText (Text.trim n)
+      _ -> None) (Text.split ?\n (replaceAll "\r" "" head)))
+    match announced with
+      Some n | not (method == "HEAD") && Bytes.size raw < i + 4 + n -> cantor.fail "the object store's response was cut off"
+      _ -> ()
+
+-- Sends a request, again after a pause when it failed in a way that can pass: no or a partial answer, or
+-- a server error. Every request here can be repeated (objects are named by their content, and a second
+-- create-only PUT answers 412). 429 is left to the callers, which know what it means for them.
+cantor.internal.s3.attempting :
+  cantor.internal.Remote -> Text -> Text -> Bytes -> Nat -> Nat ->{IO, Exception} Bytes
+cantor.internal.s3.attempting remote method key request retries pause =
+  result = catch do
+    raw = cantor.internal.s3.exchangeWithin (cantor.internal.s3.idleSeconds()) remote request
+    cantor.internal.s3.requireComplete method raw
+    (status, _) = cantor.internal.s3.parseResponse raw
+    (status, raw)
+  again _ =
+    IO.concurrent.sleepMicroseconds pause
+    cantor.internal.s3.attempting remote method key request (cantor.internal.s3.sub retries 1) (pause * 2)
+  match result with
+    Right (status, raw) ->
+      if retries > 0 && List.contains status [408, 500, 502, 503, 504] then again() else raw
+    Left failure ->
+      if retries > 0 then again()
+      else cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " failed " ++ method ++ " " ++ key ++ ": " ++ (match failure with Failure _ message _ -> message))
+
 -- One signed request, giving the raw response. extra: more headers to send (lowercase names), e.g. if-none-match.
 cantor.internal.s3.requestRaw : cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Bytes ->{IO, Exception} Bytes
 cantor.internal.s3.requestRaw remote method key extra body =
@@ -210,7 +294,7 @@ cantor.internal.s3.requestRaw remote method key extra body =
   authorization = "AWS4-HMAC-SHA256 Credential=" ++ credential ++ ", SignedHeaders=" ++ Text.join ";" (List.map (cases (n, _) -> n) headers) ++ ", Signature=" ++ signed
   headerLines = Text.join "" (List.map (cases (n, v) -> n ++ ": " ++ v ++ "\r\n") headers)
   head = method ++ " " ++ uri ++ " HTTP/1.1\r\n" ++ headerLines ++ "authorization: " ++ authorization ++ "\r\ncontent-length: " ++ Nat.toText (Bytes.size body) ++ "\r\nconnection: close\r\n\r\n"
-  cantor.internal.s3.exchange remote (Text.toUtf8 head Bytes.++ body)
+  cantor.internal.s3.attempting remote method key (Text.toUtf8 head Bytes.++ body) 3 500000
 
 -- "Fri, 25 Dec 2026 15:30:10 GMT" in seconds since 1970 (the inverse of `civil`)
 cantor.internal.s3.parseHttpDate : Text -> Optional Nat

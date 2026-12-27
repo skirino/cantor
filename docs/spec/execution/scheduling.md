@@ -73,6 +73,13 @@ A queued or running attempt is also shared (for example, when several targets ne
 - If the user wants to run locally, the user explicitly states in the [settings](../build-sources/settings.md) that remote is not used.
 - If the connection to the broker is lost midway through the build, it follows [broker replacement and reconnection](worker-scaling.md#broker-replacement-and-reconnection).
 
+## Failures of the remote object store
+
+- A failure that can pass (no connection, no answer or a partial one, an error of the server) is retried a limited number of times with pauses in between.
+- A request that makes no progress for a limited time is given up and counts as such a failure. The store not answering never makes a build wait without end.
+- When the retries are used up, and at once for a refusal that retrying cannot change (credentials, a missing bucket), the build fails and says which store and which request failed. This holds for reading and for writing, at the start of the build and midway: the build does not go on with the local cache alone.
+- A partial answer is never taken for the content of an object.
+
 ## Waiting for workers
 
 - If all workers compatible with an Action's resolved execution requirements are in use, the Action waits (is put in a queue). Compatibility includes platform, base environment, and any additional capability requirements ([worker capabilities](worker-capabilities.md)).
@@ -139,6 +146,5 @@ Actions are hermetic, outputs remain only inside the worker's sandbox, and publi
 ## Open questions
 
 - Whether fairness should later account for the expected duration of jobs (the timeout is known), for groups or for weights. None of these is part of the requirements above.
-- Handling of storage abnormalities (cannot connect, write fails), including a connection to object storage lost midway through a build.
 
 Related: [execution overall](spec.md), [worker demand and pool lifecycle](worker-scaling.md), [broker protocol](../distribution/broker-protocol.md), [Action Cache identity](../caching/action-cache-identity.md).

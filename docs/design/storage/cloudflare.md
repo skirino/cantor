@@ -120,3 +120,7 @@ R2 lifecycle rules select by age since the last write and by key prefix; there i
 ## Setting it up (Terraform)
 
 `tools/deploy/cloudflare/` (README there) creates the R2 bucket and an account API token limited to its objects, and outputs `CANTOR_REMOTE_STORE`, `CANTOR_S3_ACCESS_KEY` and `CANTOR_S3_SECRET_KEY` (the secret is the SHA-256 of the token value, as R2's S3 API defines it). The same module deploys the Worker + Durable Object broker and generates its tokens (cantor-zc0). The state holds the token values: see the README for its protection.
+
+## Failures (cantor-nyjh)
+
+Implements [failures of the remote object store](../../spec/execution/scheduling.md#failures-of-the-remote-object-store) in `packages/cantor-internal/49_s3.u`: each request is tried up to 4 times (pauses 0.5, 1 and 2 s) after no response, a response shorter than its `Content-Length`, or status 408, 500, 502, 503 or 504; every request is safe to repeat. An attempt is stopped when no byte moves for `CANTOR_REMOTE_TIMEOUT_SECONDS` (default 60; sockets have no timeout of their own, so a watcher kills the thread). Status 429 keeps its own handling (a key that another writer holds). Test: `tools/test/remote_store_test.sh` with faults injected by `s3_test_server.py`.

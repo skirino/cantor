@@ -16,6 +16,8 @@ objects = {}
 modified = {}
 busy = []
 saved = {}
+# [kind, number of requests still to fail]
+fault = ["", 0]
 
 
 def sign(key, msg):
@@ -82,6 +84,22 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith(prefix):
             return self.reply(404)
         key = self.path[len(prefix):]
+        if fault[1] > 0:
+            fault[1] -= 1
+            kind = fault[0]
+            print("FAULT", kind, self.command, key, flush=True)
+            self.close_connection = True
+            if kind == "500":
+                return self.reply(503, b"try again")
+            if kind == "hang":
+                time.sleep(20)
+            if kind == "cut" and self.command != "HEAD":
+                self.send_response(200)
+                self.send_header("Content-Length", "1000000")
+                self.end_headers()
+                self.wfile.write(b"partial")
+            # "drop" and "hang" close without a response
+            return
         source = self.headers.get("x-amz-copy-source")
         if self.command == "PUT" and source is not None:
             if source != "/" + bucket + "/" + key or key not in objects:
@@ -110,6 +128,11 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) != 2:
             return self.reply(404)
         operation, object_key = parts
+        if operation == "__test-fault":
+            # object_key is <kind>/<count>: the next <count> signed requests fail that way
+            kind, count = object_key.split("/")
+            fault[:] = [kind, int(count)]
+            return self.reply(200)
         if operation == "__test-busy":
             busy[:] = [True] if object_key == "on" else []
             return self.reply(200)

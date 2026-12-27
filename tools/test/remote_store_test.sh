@@ -148,6 +148,28 @@ grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the option of
   mv cantor.toml.orig cantor.toml; rm cantor.user.toml
 ) || exit 1
 
+# failures of the store: a failure that passes is retried, one that stays fails the build in bounded time
+(
+  export CANTOR_REMOTE_TIMEOUT_SECONDS=3
+  faulty() { curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-fault/$1/$2" >/dev/null; }
+  for kind in 500 drop cut hang; do
+    rm -rf cantor-out "$work/store-fault"
+    faulty "$kind" 1
+    CANTOR_STORE="$work/store-fault" "$DEV/bin/cantor" build //hello:shout >"$work/fault.out" 2>&1 \
+      || { echo "FAIL: one '$kind' failure of the store failed the build"; cat "$work/fault.out"; exit 1; }
+    grep -q "\[cached\]  //hello:shout" "$work/fault.out" && grep -q HELLO cantor-out/hello/shout/shout.txt \
+      || { echo "FAIL: after a '$kind' failure the result did not come from the store"; cat "$work/fault.out"; exit 1; }
+  done
+  grep -q "^FAULT hang " "$work/s3.log" || { echo "FAIL: no fault was injected"; exit 1; }
+  rm -rf cantor-out "$work/store-fault"
+  faulty drop 1000
+  if CANTOR_STORE="$work/store-fault" "$DEV/bin/cantor" build //hello:shout >"$work/fault.out" 2>&1; then
+    echo "FAIL: built although the store does not answer"; cat "$work/fault.out"; exit 1
+  fi
+  faulty drop 0
+  grep -q "the object store .* failed" "$work/fault.out" || { echo "FAIL: the failure does not name the store"; cat "$work/fault.out"; exit 1; }
+) || exit 1
+
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi
 grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; cat "$work/c.out"; exit 1; }
