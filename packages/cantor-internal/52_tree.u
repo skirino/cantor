@@ -52,6 +52,12 @@ cantor.internal.tree.symlinks dir =
   prefix = dir ++ "/"
   List.map (l -> Text.drop (Text.size prefix) l) (List.filter (l -> l != "") (Text.split ?\n out))
 
+-- The symbolic links that are entries of `dir`, as full paths.
+cantor.internal.tree.symlinksIn : Text ->{IO, Exception} [Text]
+cantor.internal.tree.symlinksIn dir =
+  (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/find" [dir, "-mindepth", "1", "-maxdepth", "1", "-type", "l"]
+  List.filter (l -> l != "") (Text.split ?\n out)
+
 -- True if `path` itself is a symbolic link.
 cantor.internal.fs.isSymlink : Text ->{IO, Exception} Boolean
 cantor.internal.fs.isSymlink path =

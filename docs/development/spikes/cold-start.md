@@ -59,6 +59,22 @@ Measured to decide whether to go on with the resident engine (cantor-g29m). Repo
 
 A resident engine keeps loaded packages, so it could save at most about 0.1 s for 30 packages and 0.4 s for 100. It does not keep graph validation across sessions (design), it does not remove the startup while the command line is `cantor-bin` itself, and the cache lookups and output writing remain. Retaining loaded packages was therefore not implemented.
 
+## Graph validation and cached targets (2026-12-27)
+
+Issue: cantor-29h0. The same repositories, self-built UCM (below), median of 5 runs, macOS arm64, load average about 5. Times in seconds, before -> after.
+
+| packages (targets) | `query targets` | `query validate` | `build //...` |
+|---|---|---|---|
+| 100 (300) | 0.95 | 4.92 -> 1.02 | 9.62 -> 3.08 |
+
+The time in validation was:
+
+- a `find` process for every directory on the way to every output, to ask whether it is a symbolic link (there is no such question in `lib.base`); now asked once per directory that has to be entered (about 2.9 s);
+- output roots compared in pairs, folding both paths each time; now each looks up its own folded prefixes (about 1 s);
+- a dependency closure per target to look for cycles; now one over all targets unless there is one.
+
+What is left of a cached `build //...` of 300 targets is about 1.5 s after loading (about 5 ms a target) for keys and cache lookups; `--digest-only` takes the same, so writing the outputs is not a factor. Not profiled further.
+
 ## What the startup is: decoding the compiled program (2026-12-26 to 2026-12-27)
 
 Issue: cantor-uugl. UCM release/2.0.2, macOS arm64.

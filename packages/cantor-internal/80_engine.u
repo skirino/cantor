@@ -984,7 +984,11 @@ cantor.internal.query.cycleProblems targets =
   one t = match catch do cantor.internal.engine.closure targets [cantor.internal.target.label t] with
     Left f -> if Text.startsWith "dependency cycle" (cantor.internal.failureText f) then [cantor.internal.failureText f] else []
     Right _ -> []
-  List.flatMap one (Map.values targets)
+  -- One traversal of everything shows that there is nothing to report; a traversal per target, which
+  -- is quadratic in a long chain, is only needed to word the problems.
+  match catch do cantor.internal.engine.closure targets (List.map cantor.internal.target.label (Map.values targets)) with
+    Right _ -> []
+    Left _ -> List.flatMap one (Map.values targets)
 
 cantor.internal.query.outputIdentityProblems : Map Text cantor.TargetSpec -> [Text]
 cantor.internal.query.outputIdentityProblems targets =
@@ -992,17 +996,22 @@ cantor.internal.query.outputIdentityProblems targets =
     package = cantor.internal.label.package (cantor.internal.target.label t)
     List.map (p -> (t, cantor.internal.package.path package p)) (cantor.internal.query.ownedOutputPaths t)
   declarations = List.flatMap declarationsFor (Map.values targets)
-  pairProblems pair index = match pair with
-    (target, path) ->
-      otherProblem other j = match other with
-        (otherTarget, otherPath) ->
-          if (Nat.>) j index && cantor.internal.query.foldedOverlap path otherPath then
-            Some ("output roots overlap: " ++ cantor.api.internal.label.text (cantor.internal.target.label target) ++ " " ++ path
-              ++ " and " ++ cantor.api.internal.label.text (cantor.internal.target.label otherTarget) ++ " " ++ otherPath)
-          else None
-      List.filterMap (cases (other, j) -> otherProblem other j) (List.indexed declarations)
-  one = cases (pair, index) -> pairProblems pair index
-  overlapProblems = List.flatMap one (List.indexed declarations)
+  -- Two roots overlap when one folded path is the other or an ancestor of it, so each declaration only
+  -- looks up its own folded prefixes instead of being compared with every other one.
+  indexed = List.map (cases (pair, index) -> (pair, index, cantor.internal.path.fold (at2 pair))) (List.indexed declarations)
+  add m = cases (pair, index, folded) -> Map.insert folded ((pair, index) +: Map.getOrElse [] folded m) m
+  byPath = List.foldLeft add Map.empty indexed
+  describe = cases (target, path) -> cantor.api.internal.label.text (cantor.internal.target.label target) ++ " " ++ path
+  problemsOf = cases (pair, index, folded) ->
+    message other = cases
+      otherIndex | (Nat.<) otherIndex index -> "output roots overlap: " ++ describe other ++ " and " ++ describe pair
+      _ -> "output roots overlap: " ++ describe pair ++ " and " ++ describe other
+    at prefix =
+      -- the same path is found from both sides: report it from the later one
+      wanted otherIndex = prefix != folded || (Nat.<) otherIndex index
+      List.filterMap (cases (other, otherIndex) -> if wanted otherIndex then Some (message other otherIndex) else None) (Map.getOrElse [] prefix byPath)
+    List.flatMap at (cantor.internal.path.prefixes folded)
+  overlapProblems = List.flatMap problemsOf indexed
   foldProblem = match cantor.internal.path.collision (List.map at2 declarations) with
     Some (a, b) -> ["folded output directory spellings collide: " ++ a ++ " and " ++ b]
     None -> []
@@ -1091,40 +1100,70 @@ cantor.internal.query.repoTreeProblems repo targets owner action =
         _ -> []
   List.flatMap (cases (pair, index) -> one pair index) (List.indexed occurrences)
 
+-- The directory entries that one repository validation has looked at: by folded name, and which are
+-- symbolic links. Outputs share their parent directories, and asking about links starts a process.
+unique type cantor.internal.query.Directories = Directories (TVar (Map Text (Map Text [Text]))) (TVar (Map Text (Set Text)))
+
+cantor.internal.query.memo : TVar (Map Text a) -> Text -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.query.memo cache key compute = match Map.get key (TVar.readIO cache) with
+  Some value -> value
+  None ->
+    value = compute()
+    cantor.internal.tvar.modify cache (Map.insert key value)
+    value
+
 -- Inspect each source prefix through actual directory entries, comparing case/Unicode-folded names.
 -- Literal FilePath.exists misses both an output equal to a differently spelled source and a folded
 -- non-directory/ambiguous directory on the way to that output.
-cantor.internal.query.sourceOutputProblems : Text -> Text -> Text ->{IO, Exception} [Text]
-cantor.internal.query.sourceOutputProblems repo owner canonical =
-  walk parent remaining = match remaining with
-    [] -> []
-    segment +: rest ->
-      entries =
-        if FilePath.isDirectory (FilePath parent) && not (cantor.internal.fs.isSymlink parent) then
-          List.map FilePath.toText (FilePath.directoryContents (FilePath parent))
-        else []
-      matches = List.filter (name -> cantor.internal.path.fold name == cantor.internal.path.fold segment) entries
-      if List.isEmpty rest then
-        if List.isEmpty matches then []
-        else [owner ++ ": output root equals an existing real file, directory or symlink after path folding: " ++ canonical]
-      else
-        exactDir = List.contains segment matches && FilePath.isDirectory (FilePath (parent ++ "/" ++ segment)) && not (cantor.internal.fs.isSymlink (parent ++ "/" ++ segment))
-        nonDirectories = List.filter (name -> cantor.internal.fs.isSymlink (parent ++ "/" ++ name) || not (FilePath.isDirectory (FilePath (parent ++ "/" ++ name)))) matches
-        variants = List.filter (name -> name != segment) matches
-        here =
-          (if List.isEmpty nonDirectories then [] else [owner ++ ": output traverses an existing non-directory after path folding: " ++ canonical])
-            ++ (if List.isEmpty variants then [] else [owner ++ ": output parent collides with a folded source spelling: " ++ canonical])
-        if exactDir && List.isEmpty variants then here ++ walk (parent ++ "/" ++ segment) rest else here
-  walk repo (Text.split ?/ canonical)
+cantor.internal.query.sourceOutputProblems :
+  cantor.internal.query.Directories -> Text -> Text -> Text ->{IO, Exception} [Text]
+cantor.internal.query.sourceOutputProblems directories repo owner canonical =
+  match directories with
+    cantor.internal.query.Directories.Directories listings links ->
+      nameOf path = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText path)))
+      addName m name =
+        key = cantor.internal.path.fold name
+        Map.insert key (Map.getOrElse [] key m :+ name) m
+      listing dir =
+        cantor.internal.query.memo listings dir do
+          List.foldLeft addName Map.empty (List.map FilePath.toText (FilePath.directoryContents (FilePath dir)))
+      linksIn dir =
+        cantor.internal.query.memo links dir do
+          Set.fromList (List.map (path -> nameOf (FilePath path)) (cantor.internal.tree.symlinksIn dir))
+      walk : Text -> [Text] ->{IO, Exception} [Text]
+      walk parent remaining = match remaining with
+        [] -> []
+        segment +: rest ->
+          matches =
+            if FilePath.isDirectory (FilePath parent) then Map.getOrElse [] (cantor.internal.path.fold segment) (listing parent)
+            else []
+          if List.isEmpty rest then
+            if List.isEmpty matches then []
+            else [owner ++ ": output root equals an existing real file, directory or symlink after path folding: " ++ canonical]
+          else
+            isLink name = Set.contains name (linksIn parent)
+            exactDir = List.contains segment matches && FilePath.isDirectory (FilePath (parent ++ "/" ++ segment)) && not (isLink segment)
+            nonDirectories = List.filter (name -> isLink name || not (FilePath.isDirectory (FilePath (parent ++ "/" ++ name)))) matches
+            variants = List.filter (name -> name != segment) matches
+            here =
+              (if List.isEmpty nonDirectories then [] else [owner ++ ": output traverses an existing non-directory after path folding: " ++ canonical])
+                ++ (if List.isEmpty variants then [] else [owner ++ ": output parent collides with a folded source spelling: " ++ canonical])
+            if exactDir && List.isEmpty variants then here ++ walk (parent ++ "/" ++ segment) rest else here
+      -- every directory below the root is entered only after it was found not to be a link
+      rootIsLink = Set.contains "" (cantor.internal.query.memo links "" do
+        if cantor.internal.fs.isSymlink repo then Set.fromList [""] else Set.empty)
+      if rootIsLink then []
+      else walk repo (Text.split ?/ canonical)
 
-cantor.internal.query.repositoryOutputPathProblems : Text -> cantor.TargetSpec ->{IO, Exception} [Text]
-cantor.internal.query.repositoryOutputPathProblems repo t =
+cantor.internal.query.repositoryOutputPathProblems :
+  cantor.internal.query.Directories -> Text -> cantor.TargetSpec ->{IO, Exception} [Text]
+cantor.internal.query.repositoryOutputPathProblems directories repo t =
   label = cantor.internal.target.label t
   package = cantor.internal.label.package label
   owner = cantor.api.internal.label.text label
   oneOutput local =
     canonical = cantor.internal.package.path package local
-    rootAndParentProblems = cantor.internal.query.sourceOutputProblems repo owner canonical
+    rootAndParentProblems = cantor.internal.query.sourceOutputProblems directories repo owner canonical
     -- A BUILD.u or DISCOVER.json at any strict descendant segment is a nested package boundary.
     packageProblem rel =
       boundary = repo ++ "/" ++ cantor.internal.package.path package rel
@@ -1135,9 +1174,10 @@ cantor.internal.query.repositoryOutputPathProblems repo t =
     rootAndParentProblems ++ List.flatMap packageProblem (cantor.internal.path.prefixes local)
   List.flatMap oneOutput (cantor.internal.query.ownedOutputPaths t)
 
-cantor.internal.query.repositoryPathProblems : Text -> Map Text cantor.TargetSpec -> cantor.TargetSpec ->{IO, Exception} [Text]
-cantor.internal.query.repositoryPathProblems repo targets t =
-  outputProblems = cantor.internal.query.repositoryOutputPathProblems repo t
+cantor.internal.query.repositoryPathProblems :
+  cantor.internal.query.Directories -> Text -> Map Text cantor.TargetSpec -> cantor.TargetSpec ->{IO, Exception} [Text]
+cantor.internal.query.repositoryPathProblems directories repo targets t =
+  outputProblems = cantor.internal.query.repositoryOutputPathProblems directories repo t
   testTreeProblems = match cantor.internal.target.test t with
     Some info -> cantor.internal.query.repoTreeProblems repo targets t (cantor.TestInfo.action info)
     None -> []
@@ -1148,8 +1188,9 @@ cantor.internal.query.repositoryPathProblems repo targets t =
 
 cantor.internal.query.repositoryProblemsOn : Text -> Map Text cantor.TargetSpec -> [cantor.TargetSpec] ->{IO, Exception} [Text]
 cantor.internal.query.repositoryProblemsOn repo targets order =
-  indexedOutputs = List.flatMap (cantor.internal.query.repositoryOutputPathProblems repo) (Map.values targets)
-  active = List.flatMap (cantor.internal.query.repositoryPathProblems repo targets) order
+  directories = cantor.internal.query.Directories.Directories (TVar.newIO Map.empty) (TVar.newIO Map.empty)
+  indexedOutputs = List.flatMap (cantor.internal.query.repositoryOutputPathProblems directories repo) (Map.values targets)
+  active = List.flatMap (cantor.internal.query.repositoryPathProblems directories repo targets) order
   Set.toList (Set.fromList (indexedOutputs ++ active))
 
 cantor.internal.query.repositoryProblems : Text -> Map Text cantor.TargetSpec ->{IO, Exception} [Text]

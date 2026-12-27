@@ -44,8 +44,12 @@ cantor.internal.path.decompose n =
 
 cantor.internal.path.fold : Text -> Text
 cantor.internal.path.fold t =
-  decomposed = List.flatMap (c -> cantor.internal.path.decompose (Char.toNat c)) (Text.toCharList t)
-  Text.toLowercase (Text.fromCharList (List.filterMap Char.fromNat decomposed))
+  chars = Text.toCharList t
+  -- nothing below U+00C0 decomposes, and that is nearly every path
+  if List.all (c -> Char.toNat c < 192) chars then Text.toLowercase t
+  else
+    decomposed = List.flatMap (c -> cantor.internal.path.decompose (Char.toNat c)) chars
+    Text.toLowercase (Text.fromCharList (List.filterMap Char.fromNat decomposed))
 
 -- Every proper prefix (directories) and the path itself: "a/b/c" -> ["a", "a/b", "a/b/c"]
 cantor.internal.path.prefixes : Text -> [Text]
