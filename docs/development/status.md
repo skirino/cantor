@@ -60,7 +60,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Settings that the spec lists (cantor-8jkb); separate cache usage for the local and the remote cache (cantor-da46).
 - Test arguments and filters (cantor-oie4).
 - Actions still use host commands; no standard shell tool bundle (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
-- Building for another platform with an external broker (cantor-w1l2). The base environment of native Linux is `unpinned` (cantor-odjy).
+- Building for another platform with an external broker (cantor-w1l2).
 - Failures of the remote store (cantor-nyjh). Memory use for large single files (cantor-oiea).
 - User documentation (cantor-fwen).
 

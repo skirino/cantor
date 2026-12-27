@@ -10,9 +10,36 @@ cantor.internal.platform.host = do
     ["Linux", "aarch64"] -> "linux-arm64"
     other -> "unknown(" ++ Text.join " " other ++ ")"
 
+-- The identifier of a Linux host that is not pinned: a digest of what tells its base environment from
+-- another one. `machine` is the machine id (or, without one, the boot id), so that results are never
+-- shared between hosts by accident; `files` are the OS description, libc and the loader, so that an
+-- update of them is seen on the host itself.
+cantor.internal.platform.hostIdentity : Text -> [(Text, Bytes)] -> Text
+cantor.internal.platform.hostIdentity machine files =
+  one = cases (path, content) -> cantor.api.internal.canon.text path Bytes.++ cantor.api.internal.canon.bytes content
+  material = cantor.api.internal.canon.text "cantor-linux-host-v1" Bytes.++ cantor.api.internal.canon.text machine Bytes.++ cantor.internal.canon.list one files
+  "host-" ++ Text.take 32 (cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes material))
+
+cantor.internal.platform.linuxHost : '{IO, Exception} Text
+cantor.internal.platform.linuxHost = do
+  cat path =
+    (code, out, _) = cantor.internal.proc.runInherit "/bin/cat" [path]
+    if code == 0 then Text.trim out else ""
+  machine = match cat "/etc/machine-id" with
+    "" -> match cat "/proc/sys/kernel/random/boot_id" with
+      "" -> cantor.internal.failUser "cannot identify this host: set CANTOR_BASE_ENVIRONMENT"
+      boot -> "boot:" ++ boot
+    id -> "machine:" ++ id
+  candidates =
+    [ "/etc/os-release"
+    , "/lib/x86_64-linux-gnu/libc.so.6", "/lib/aarch64-linux-gnu/libc.so.6", "/lib64/libc.so.6", "/usr/lib/libc.so.6"
+    , "/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1", "/lib/ld-musl-x86_64.so.1", "/lib/ld-musl-aarch64.so.1" ]
+  present = List.filter (p -> FilePath.exists (FilePath p)) candidates
+  cantor.internal.platform.hostIdentity machine (List.map (p -> (p, FilePath.readFile (FilePath p))) present)
+
 -- The base environment of a worker (docs/spec/execution/platform.md): what the sandbox gets besides
 -- the declared inputs. macOS: the major version of the OS. Linux: the digest of the container image,
--- which comes from CANTOR_BASE_ENVIRONMENT (without it, the environment is not pinned). The variable
+-- which comes from CANTOR_BASE_ENVIRONMENT; without it, an identifier of this host. The variable
 -- overrides the detection everywhere.
 cantor.internal.platform.baseEnvironment : '{IO, Exception} Text
 cantor.internal.platform.baseEnvironment = do
@@ -24,7 +51,7 @@ cantor.internal.platform.baseEnvironment = do
       if Text.startsWith "macos" host then
         (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/sw_vers" ["-productVersion"]
         "macos-" ++ Optional.getOrElse "unknown" (List.head (Text.split ?. (Text.trim out)))
-      else "unpinned"
+      else cantor.internal.platform.linuxHost()
 
 -- The id of a platform together with its base environment: what the Action key contains and what
 -- the broker matches workers on.

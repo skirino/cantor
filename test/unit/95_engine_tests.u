@@ -679,6 +679,7 @@ cantor.tests.baseEnvironment = do
         cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ _ _ -> platform
     host = cantor.internal.platform.host()
     hostBase = cantor.internal.platform.baseEnvironment()
+    identity machine libc = cantor.internal.platform.hostIdentity machine [("/lib/libc.so.6", Text.toUtf8 libc)]
     dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
       cantor.ActionSpec.ActionSpec _ _ _ _ _ platform _ _ _ -> platform
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
@@ -689,6 +690,9 @@ cantor.tests.baseEnvironment = do
     , cantor.test.check "an Action can select the host platform and its base environment"
         (platformOf "host" == cantor.internal.platform.fullId host hostBase)
     , cantor.test.check "the command DSL can select the host platform" (dslPlatform == "host")
+    , cantor.test.check "unpinned Linux hosts have different base environments" (identity "machine:a" "libc 1" != identity "machine:b" "libc 1")
+    , cantor.test.check "an update of libc changes the base environment of a host" (identity "machine:a" "libc 1" != identity "machine:a" "libc 2")
+    , cantor.test.check "the base environment of a host is stable" (identity "machine:a" "libc 1" == identity "machine:a" "libc 1")
     ]
 
 cantor.tests.snapshot : '{IO, Exception} [Result]
