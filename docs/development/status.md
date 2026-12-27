@@ -63,7 +63,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Building for another platform with an external broker (cantor-w1l2). The base environment of native Linux is `unpinned` (cantor-odjy).
 - Failures of the remote store (cantor-nyjh). Memory use for large single files (cantor-oiea).
 - User documentation (cantor-fwen).
-- `cantor query targets //...` prints nothing (cantor-1nod).
 
 **Sharing and remote execution**
 - TypeScript broker: demand observations (cantor-zq9n), provisionable pools (cantor-7h2r).
