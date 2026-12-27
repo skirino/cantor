@@ -1,3 +1,4 @@
 [tools]
-unison = "release/2.0.2"
+# Currently we use a self-compiled version of modified unison on PATH.
+# unison = "release/2.0.2"
 node = "26.15.0"
