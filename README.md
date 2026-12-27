@@ -38,7 +38,11 @@ The [glossary](docs/spec/glossary.md) has the main terms with links to their aut
 
 ## Using cantor
 
+- [Installing cantor](docs/guide/installation.md): requirements, building the archive, pinning a version.
 - [Writing a BUILD.u](docs/guide/build-files.md): targets, inputs and outputs, tests, fetched tools.
+- [Commands](docs/guide/commands.md): labels, build, test, query, gc, options, exit status.
+- [Settings](docs/guide/settings.md): `cantor.toml` and `cantor.user.toml`.
+- [Remote cache and broker](docs/guide/remote.md): sharing results, running workers elsewhere.
 
 ## Development and background
 

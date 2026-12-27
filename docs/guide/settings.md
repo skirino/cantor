@@ -1,0 +1,41 @@
+# Settings
+
+Two files at the root of the repository, both optional in content:
+
+- `cantor.toml`: shared settings, committed. It also marks the root.
+- `cantor.user.toml`: settings of one user or machine, not committed.
+
+Later wins: `cantor.toml`, `cantor.user.toml`, command line. The format is a small subset of TOML: every value is a double-quoted string.
+
+```toml
+# cantor.toml
+version = "0.1.0"
+
+[env]
+BUILD_MODE = "release"
+```
+
+```toml
+# cantor.user.toml
+jobs = "4"
+store = "/Users/me/cantor-store"
+```
+
+| Key | Meaning |
+| --- | --- |
+| `version` | the cantor version the repository needs ([installation](installation.md)) |
+| `platform` | default target platform |
+| `cache`, `local-cache`, `remote-cache` | `"rw"`, `"ro"` or `"off"`, as the options of the same name |
+| `jobs` | as `-j` |
+| `store` | absolute path of the local store. Default: a directory per repository under `~/.cache/cantor/store/`. `CANTOR_STORE` wins |
+| `remote-store` | `"http(s)://host[:port]/bucket"` or `"off"`. `CANTOR_REMOTE_STORE` wins ([remote](remote.md)) |
+| `broker` | `"host:port"`, `"ws://…"`, `"wss://…"` or `"local"` |
+| `max-in-flight` | as `--max-in-flight` |
+
+Tables:
+
+- `[env]`: configuration settings, passed to `targets` of every `BUILD.u` (`cantor.Configuration.setting`). They are not the environment of your shell, and commands see only what a rule gives them.
+- `[libs]`: pins of rule libraries ([design](../design/build-sources/rule-libraries.md)). Set in `cantor.toml`; `cantor.user.toml` cannot change them.
+- `[closure]`: written by `cantor pin`, in `cantor.toml` only.
+
+Do not put credentials in these files: they are read from the environment only.

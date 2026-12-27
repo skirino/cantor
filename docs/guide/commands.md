@@ -1,0 +1,67 @@
+# Commands
+
+Run `cantor` anywhere inside a repository: the root is the closest directory, upwards, that has a `cantor.toml` (it may be empty).
+
+```text
+cantor build [options] <label or pattern>...
+cantor test  [options] <label or pattern>...
+cantor query targets [pattern] | deps <label> | rdeps <label> | show <label> | validate
+cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
+cantor pin <version>        # installed releases only, see installation.md
+cantor version
+```
+
+## Labels and patterns
+
+| | |
+| --- | --- |
+| `//hello:shout` | the target `shout` of the package in `hello/` |
+| `:shout` | a target of the package of the current directory |
+| `//hello:all` | every target of a package (`query targets` also takes `//hello`) |
+| `//hello/...`, `//...` | every target of the packages below a directory |
+
+## build
+
+Builds the targets and what they depend on. One line per target: `[ran]`, `[cached]`, `[alias]`, `[failed]`, `[skipped]`. Outputs are copied to `cantor-out/<package>/<name>/`, with the command's output in `action.log` there.
+
+## test
+
+Builds, then runs the test of each selected target: `[passed]`, `[FAILED]`, `[not run]`. A pattern selects the tests among what it matches; naming a target that has no test is an error. The log is `cantor-out/<package>/<name>/test.log`. A passing test is cached like any other result.
+
+## Options of build and test
+
+| | |
+| --- | --- |
+| `-k`, `--keep-going` | after a failure, go on with what does not depend on it |
+| `-j N`, `--jobs N` | workers, and commands run at once (default: the number of CPUs, at most 8; 1 in a container) |
+| `--show-output` | print the output of the commands, also of cached ones |
+| `--env NAME=VALUE` | set a configuration setting for this run |
+| `--platform P` | the target platform; see [platforms](#platforms) |
+| `--cache=rw\|ro\|off` | read and write the result cache (default), only read it, or neither |
+| `--local-cache=…`, `--remote-cache=…` | the same for one of the two caches |
+| `--broker HOST:PORT` | use a running broker instead of starting workers; `local` to start them although the settings name a broker ([remote](remote.md)) |
+| `--max-in-flight N` | most jobs this build keeps at the broker (default 64) |
+| `--digest-only` (build) | report the digests of the outputs, write nothing to `cantor-out/` |
+| `--test-arg ARG` (test) | append an argument to the test command; repeatable |
+| `--test-filter F` (test) | set `CANTOR_TEST_FILTER=F` for the test; what it selects is up to the test program |
+| `--experimental-lib RELEASE=#HASH` | try another pin of a rule library for this run |
+
+`--test-arg` and `--test-filter` are part of the cache key: each combination is run and cached on its own.
+
+## query
+
+Reads the build files without running any command. `targets` lists labels (of a `//package`, `//dir/...` or the whole repository), `deps` and `rdeps` follow dependencies, `show` describes one target, and `validate` checks the whole repository.
+
+## gc
+
+Frees space in the local store: results not used for `--keep-days` days (default 30) and the files nothing else needs. `--dry-run` only reports.
+
+## Platforms
+
+Without `--platform` (or `platform` in the settings) the target is this machine's platform. Another platform can be built only for `linux-arm64` on a macOS arm64 machine, in a container (docker, for example with colima). This needs a checkout of this repository: `tools/linux-worker/build.sh` builds the two images. The local store must be under your home directory, which is what the VM sees.
+
+## Exit status
+
+0 success, 1 build failure, 2 wrong arguments, label or settings, 3 a test failed, 4 interrupted.
+
+Details: [commands and exit status](../design/execution/cli.md).

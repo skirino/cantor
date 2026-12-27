@@ -61,7 +61,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Actions still use host commands; no standard shell tool bundle (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
 - Building for another platform with an external broker (cantor-w1l2).
 - Failures of the remote store (cantor-nyjh). Memory use for large single files (cantor-oiea).
-- User documentation (cantor-fwen).
 
 **Sharing and remote execution**
 - TypeScript broker: demand observations (cantor-zq9n), provisionable pools (cantor-7h2r).
