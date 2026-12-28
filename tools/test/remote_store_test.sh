@@ -64,6 +64,36 @@ add_shell_tools hello-outputs "$work/outputs"
     || { echo "FAIL: outputs not restored from the bucket"; cat o3.out; exit 1; }
 ) || exit 1
 
+# a large file is sent and received without being held in memory: it arrives whole, keeps its mode, and is verified
+mkdir -p "$work/large/r"
+(
+  cd "$work/large"
+  echo '# repo' >cantor.toml
+  cat >r/BUILD.u <<'BUILD'
+use lib.base
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ =
+  script = "/bin/cat r/big.bin r/big.bin > r/out && /bin/chmod 755 r/out"
+  [ofAction (Label "//r:copy") [] (command ["/bin/sh", "-c", script] [cantor.ArtifactRef.SourceRef "r/big.bin"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 300) ["out"] None]
+BUILD
+  head -c 9437184 /dev/urandom >r/big.bin
+  cat r/big.bin r/big.bin >expected
+  # of the output: the input is in every store that builds, from the source file
+  digest="$(sha256sum expected | cut -d' ' -f1)"
+  restore() { rm -rf cantor-out; CANTOR_STORE="$work/$1" "$DEV/bin/cantor" build //r:copy >large.out 2>&1; }
+  restore store-l1 || { echo "FAIL: build with a large file"; cat large.out; exit 1; }
+  grep -q "^PUT cas/../$digest 200" "$work/s3.log" || { echo "FAIL: the large file was not uploaded"; cat "$work/s3.log"; exit 1; }
+  restore store-l2 || { echo "FAIL: restoring a large file"; cat large.out; exit 1; }
+  grep -q "\[cached\]  //r:copy" large.out && cmp -s expected cantor-out/r/copy/out && [ -x cantor-out/r/copy/out ] \
+    || { echo "FAIL: the large file was not restored from the bucket"; cat large.out; exit 1; }
+  curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-corrupt/cas/${digest:0:2}/$digest" >/dev/null
+  if restore store-l3; then echo "FAIL: a corrupt large object was accepted"; cat large.out; exit 1; fi
+  grep -q "content does not match digest" large.out || { echo "FAIL: expected the digest error"; cat large.out; exit 1; }
+  [ ! -e "$work/store-l3/cas/${digest:0:2}/$digest" ] || { echo "FAIL: the corrupt object was kept"; exit 1; }
+) || exit 1
+
 # Early publication uses the same synchronous shared-store visibility contract. The proof target checks that
 # the dependent consumed the uploaded snapshot while its producer was still running.
 mkdir "$work/early"

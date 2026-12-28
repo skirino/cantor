@@ -37,6 +37,18 @@ cantor.tests.store = do
     cantor.internal.fs.mkdirp (relative ++ "/a")
     relativeKept = FilePath.exists (FilePath (FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ relative ++ "/a"))
     cantor.internal.worker.rmrf relative
+    -- 2^23 bytes is largeFile
+    large = List.foldLeft (acc _ -> acc Bytes.++ acc) (Bytes.fromList [7]) (List.range 0 23) Bytes.++ Bytes.fromList [7]
+    source = cantor.internal.fs.newTempDirectory() ++ "/large"
+    FilePath.writeFile (FilePath source) large
+    cantor.internal.fs.setExecutable source
+    dl = cantor.internal.cas.putFileLocal store source
+    object = cantor.internal.Store.objectPath "cas" store dl
+    largeStored = Digest.toHex dl == Digest.toHex (Digest.ofBytes large) && FilePath.readFile (FilePath object) == large
+    FilePath.writeFile (FilePath source) (Text.toUtf8 "changed")
+    largeKept = FilePath.readFile (FilePath object) == large
+    largePlain = not (Permissions.executable (FilePath.getPermissions (FilePath object)))
+    stagingEmpty = List.all (n -> FilePath.toText n == "." || FilePath.toText n == "..") (FilePath.directoryContents (FilePath (cantor.internal.Store.root store ++ "/file-staging")))
     [ cantor.test.check "cas put returns the content digest" (Digest.toHex d1 == Digest.toHex (Digest.ofBytes b1))
     , cantor.test.check "mkdirp keeps a relative path relative" relativeKept
     , cantor.test.check "cas put is idempotent" (Digest.toHex d1 == Digest.toHex d1again)
@@ -46,4 +58,8 @@ cantor.tests.store = do
     , cantor.test.check "cas copyTo copies the content" (copied && copyOk)
     , cantor.test.check "cas copyTo makes an independent file" objectKept
     , cantor.test.check "cas copyTo of an absent object is False" (not copiedAbsent)
+    , cantor.test.check "cas stores a large file under its content digest" largeStored
+    , cantor.test.check "cas keeps its own copy of a large file" largeKept
+    , cantor.test.check "a large object is not executable" largePlain
+    , cantor.test.check "storing a large file leaves nothing staged" stagingEmpty
     ]

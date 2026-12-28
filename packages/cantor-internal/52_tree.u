@@ -12,15 +12,58 @@ use cantor Digest
 cantor.internal.fs.setExecutable : Text ->{IO, Exception} ()
 cantor.internal.fs.setExecutable path = FilePath.setPermissions (FilePath path) (Permissions.Permissions true true true false)
 
+-- Stores a large file in the local cache. The private copy is what gets hashed: the source may change
+-- while it is read.
+cantor.internal.cas.putLargeFileLocal : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.cas.putLargeFileLocal store path =
+  stagingRoot = cantor.internal.Store.root store ++ "/file-staging"
+  cantor.internal.fs.mkdirp stagingRoot
+  stagingDir = FilePath.toText (FilePath.createTempDirectory (FilePath stagingRoot))
+  staged = stagingDir ++ "/blob"
+  result = catch do
+    run exe args =
+      (code, _, err) = cantor.internal.proc.runInherit exe args
+      if code == 0 then () else cantor.fail ("cannot store " ++ path ++ ": " ++ Text.trim err)
+    run "/bin/cp" [cantor.internal.fs.cloneFlag(), path, staged]
+    -- a clone keeps the source's mode and modification time; an object's age is what gc goes by
+    run "/bin/chmod" ["0644", staged]
+    run "/usr/bin/touch" [staged]
+    hex = cantor.internal.fs.fileSha256 staged
+    d = cantor.Digest.Digest (Bytes.fromBase16 (Text.toUtf8 hex))
+    object = cantor.internal.Store.objectPath "cas" store d
+    if not (FilePath.exists (FilePath object)) then
+      cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ object)))
+      FilePath.renameFile (FilePath staged) (FilePath object)
+    else ()
+    d
+  cantor.internal.fs.rmrf stagingDir
+  match result with
+    Right d -> d
+    Left failure -> Exception.raise failure
+
+cantor.internal.cas.putFileLocal : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.cas.putFileLocal store path =
+  if FilePath.getSize (FilePath path) <= cantor.internal.cas.largeFile then
+    cantor.internal.cas.putLocal store (FilePath.readFile (FilePath path))
+  else cantor.internal.cas.putLargeFileLocal store path
+
+cantor.internal.cas.putFile : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.cas.putFile store path =
+  d = cantor.internal.cas.putFileLocal store path
+  match cantor.internal.Store.remote store with
+    None -> ()
+    Some _ -> cantor.internal.cas.uploadObject store d
+  d
+
 -- The digest of a file: its content, marked when the file is executable.
 cantor.internal.fs.fileDigest : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.internal.fs.fileDigest store path =
-  d = cantor.internal.cas.put store (FilePath.readFile (FilePath path))
+  d = cantor.internal.cas.putFile store path
   if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
 cantor.internal.fs.fileDigestLocal : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.internal.fs.fileDigestLocal store path =
-  d = cantor.internal.cas.putLocal store (FilePath.readFile (FilePath path))
+  d = cantor.internal.cas.putFileLocal store path
   if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
 cantor.internal.tree.manifestMagic : Text
@@ -233,44 +276,12 @@ cantor.internal.tree.pack.readChunkMagic store state =
     (bytes, rest) = cantor.internal.tree.pack.takeChunkBytes store withLength size
     (Text.fromUtf8 bytes, rest)
 
-cantor.internal.fs.fileDigestCommand : Text -> [(Text, [Text])]
-cantor.internal.fs.fileDigestCommand path =
-  [ ("/usr/bin/sha256sum", ["-b", path])
-  , ("/usr/bin/shasum", ["-a", "256", path])
-  , ("/usr/bin/openssl", ["dgst", "-sha256", "-r", path])
-  ]
-
--- Base exposes only whole-byte-string hashing. Incremental files therefore use the SHA-256 tool in
--- the supported Unix base environments, rather than reloading a potentially large file.
-cantor.internal.fs.fileSha256With : Text -> (Text -> Text) -> Text ->{IO, Exception} Text
-cantor.internal.fs.fileSha256With unavailable failure path =
-  run commands = match commands with
-    [] -> cantor.fail unavailable
-    (exe, args) +: more ->
-      if not (FilePath.exists (FilePath exe)) then run more
-      else
-        (code, out, err) = cantor.internal.proc.runInherit exe args
-        actual = Optional.getOrElse "" (List.head (Text.split ?\s (Text.trim out)))
-        if code == 0 then actual else cantor.fail (failure (Text.trim err))
-  run (cantor.internal.fs.fileDigestCommand path)
-
-cantor.internal.fs.fileSha256 : Text ->{IO, Exception} Text
-cantor.internal.fs.fileSha256 path =
-  unavailable = "cannot compute SHA-256 for " ++ path ++ ": no SHA-256 command is available"
-  failure err = "cannot compute SHA-256 for " ++ path ++ ": " ++ err
-  cantor.internal.fs.fileSha256With unavailable failure path
-
 cantor.internal.fs.verifyFileDigest : cantor.Digest -> Text ->{IO, Exception} ()
 cantor.internal.fs.verifyFileDigest d path =
   expected = Digest.toHex (Digest.content d)
   failure err = "cannot verify restored file " ++ path ++ ": " ++ err
   actual = cantor.internal.fs.fileSha256With "cannot verify a restored file: no SHA-256 command is available" failure path
   if actual == expected then () else cantor.fail ("cas: restored content does not match digest " ++ expected)
-
-cantor.internal.fs.rmrf : Text ->{IO, Exception} ()
-cantor.internal.fs.rmrf path =
-  (code, _, err) = cantor.internal.proc.runInherit "/bin/rm" ["-rf", path]
-  if code == 0 then () else cantor.fail ("cannot remove " ++ path ++ ": " ++ Text.trim err)
 
 cantor.internal.tree.pack.installChunked : cantor.internal.Store -> [(Text, cantor.Digest)] -> Bytes ->{IO, Exception} ()
 cantor.internal.tree.pack.installChunked store entries index =
@@ -462,11 +473,7 @@ cantor.internal.tree.closure store d =
 -- Once only a file digest survives in ResolvedAction, its old tree can no longer be found. Promote a
 -- packed member before discarding that provenance; an ordinary per-file tree already has this object.
 cantor.internal.tree.pack.promoteFile : cantor.internal.Store -> cantor.Digest ->{IO, Exception} ()
-cantor.internal.tree.pack.promoteFile store fd =
-  bytes = FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
-  checked = cantor.internal.cas.verified fd bytes
-  _ = cantor.internal.cas.put store checked
-  ()
+cantor.internal.tree.pack.promoteFile store fd = cantor.internal.cas.uploadObject store fd
 
 -- A directory subpath has a new manifest and cannot inherit the parent's pack key. Its members are
 -- already local after pack.install; publish an independent representation before dropping the parent.
@@ -481,11 +488,7 @@ cantor.internal.tree.pack.uploadSubpath store entries =
     _ = cantor.internal.cas.put store bytes
     d
   else
-    upload = cases (_, fd) ->
-      contents = FilePath.readFile (FilePath (cantor.internal.Store.objectPath "cas" store fd))
-      checked = cantor.internal.cas.verified fd contents
-      _ = cantor.internal.cas.put store checked
-      ()
+    upload = cases (_, fd) -> cantor.internal.cas.uploadObject store fd
     cantor.internal.par.foreach upload entries
     Digest.tree (cantor.internal.cas.put store bytes)
 

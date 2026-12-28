@@ -44,7 +44,7 @@ cantor.internal.cas.ensureRemote store r d =
   path = cantor.internal.Store.objectPath "cas" store d
   if cantor.internal.s3.has r (cantor.internal.Store.objectKey "cas" d) then true
   else if FilePath.exists (FilePath path) then
-    cantor.internal.cas.upload store d (cantor.internal.cas.verified d (FilePath.readFile (FilePath path)))
+    cantor.internal.cas.uploadObject store d
     true
   else false
 

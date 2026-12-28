@@ -70,12 +70,19 @@ Several builds may run at the same time against one store and one repository (`d
 
 ## Large files
 
-Files are read whole into memory where they are digested, stored and collected; no size limit is enforced. Measured on 2026-12-28 (cantor-oiea: macOS arm64, installed archive, one cold build of a target that copies a source file of random bytes to its output, peak RSS sampled every 0.1 s):
+A regular file over 8 MiB is stored, and written to `cantor-out/`, without being read into the build tool or the worker: it is copied (a copy-on-write clone where the file system has them) into `file-staging/`, the copy is hashed by the host's SHA-256 command, and renamed to its object. The object's mode is 0644 and its time is the time of storing. Smaller files are read and written in memory.
 
-| File | build tool | worker | broker | wall time |
-| --- | --- | --- | --- | --- |
-| 1 MiB | 323 MiB | 171 MiB | 101 MiB | 4 s |
-| 100 MiB | 869 MiB | 607 MiB | 101 MiB | 14 s |
-| 500 MiB | 2322 MiB | 2171 MiB | 101 MiB | 33 s |
+With a remote store a large object is sent from its file as it goes (the digest is the payload hash of the request; the local object is checked against it first), and a response body over 8 MiB is written to a file in `file-staging/` as it arrives, checked, and renamed to its object.
 
-So the build tool and the worker each need about **4 times the size of the largest file** on top of their base, and Actions that run at once add up: on an 8 GiB machine a file of a few hundred MiB is already a risk. A remote store was not measured. Bounding it is cantor-89i5.
+Still read whole, with no size limit: the inputs and outputs of Function Actions, early outputs, and the logs of an Action.
+
+Measured (macOS arm64, one cold build of a target that copies a source file of random bytes to its output, peak RSS sampled every 0.1 s, the worker figure being the largest single worker process):
+
+| File | build tool | worker | broker |
+| --- | --- | --- | --- |
+| 1 MiB | 340 MiB | 158 MiB | 100 MiB |
+| 500 MiB | 346 MiB | 170 MiB | 100 MiB |
+
+With a remote store (tools/test/s3_test_server.py on the same host), an Action that writes a 500 MiB output from a 250 MiB source file: build tool 382 MiB and worker 171 MiB for the build that runs and uploads it, build tool 381 MiB for a second build from an empty store that downloads it. Not measured: a real remote store.
+
+On 2026-12-28, with files read whole (cantor-oiea, installed archive), 500 MiB took 2322 MiB in the build tool and 2171 MiB in the worker: about 4 times the size of the file.

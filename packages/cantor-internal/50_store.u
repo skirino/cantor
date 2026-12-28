@@ -63,6 +63,43 @@ cantor.internal.cas.has store d =
     None -> false
     Some r -> cantor.internal.s3.has r (cantor.internal.Store.objectKey "cas" d)
 
+-- Above this size a file is stored without reading it into this process, which would take a multiple
+-- of its size in memory.
+cantor.internal.cas.largeFile : Nat
+cantor.internal.cas.largeFile = 8388608
+
+cantor.internal.fs.rmrf : Text ->{IO, Exception} ()
+cantor.internal.fs.rmrf path =
+  (code, _, err) = cantor.internal.proc.runInherit "/bin/rm" ["-rf", path]
+  if code == 0 then () else cantor.fail ("cannot remove " ++ path ++ ": " ++ Text.trim err)
+
+cantor.internal.fs.fileDigestCommand : Text -> [(Text, [Text])]
+cantor.internal.fs.fileDigestCommand path =
+  [ ("/usr/bin/sha256sum", ["-b", path])
+  , ("/usr/bin/shasum", ["-a", "256", path])
+  , ("/usr/bin/openssl", ["dgst", "-sha256", "-r", path])
+  ]
+
+-- Base exposes only whole-byte-string hashing. Incremental files therefore use the SHA-256 tool in
+-- the supported Unix base environments, rather than reloading a potentially large file.
+cantor.internal.fs.fileSha256With : Text -> (Text -> Text) -> Text ->{IO, Exception} Text
+cantor.internal.fs.fileSha256With unavailable failure path =
+  run commands = match commands with
+    [] -> cantor.fail unavailable
+    (exe, args) +: more ->
+      if not (FilePath.exists (FilePath exe)) then run more
+      else
+        (code, out, err) = cantor.internal.proc.runInherit exe args
+        actual = Optional.getOrElse "" (List.head (Text.split ?\s (Text.trim out)))
+        if code == 0 then actual else cantor.fail (failure (Text.trim err))
+  run (cantor.internal.fs.fileDigestCommand path)
+
+cantor.internal.fs.fileSha256 : Text ->{IO, Exception} Text
+cantor.internal.fs.fileSha256 path =
+  unavailable = "cannot compute SHA-256 for " ++ path ++ ": no SHA-256 command is available"
+  failure err = "cannot compute SHA-256 for " ++ path ++ ": " ++ err
+  cantor.internal.fs.fileSha256With unavailable failure path
+
 -- Objects up to this size are uploaded without asking whether they exist.
 cantor.internal.cas.smallObject : Nat
 cantor.internal.cas.smallObject = 262144
@@ -87,6 +124,20 @@ cantor.internal.cas.upload store d bytes =
       -- for nothing.
       if Bytes.size bytes <= cantor.internal.cas.smallObject then cantor.internal.s3.put r key true bytes
       else cantor.internal.s3.upload r key bytes
+
+-- Uploads an object of the local cache, after checking it against its digest.
+cantor.internal.cas.uploadObject : cantor.internal.Store -> cantor.Digest ->{IO, Exception} ()
+cantor.internal.cas.uploadObject store d =
+  match cantor.internal.Store.remote store with
+    None -> ()
+    Some r ->
+      path = cantor.internal.Store.objectPath "cas" store d
+      if FilePath.getSize (FilePath path) <= cantor.internal.cas.largeFile then
+        cantor.internal.cas.upload store d (cantor.internal.cas.verified d (FilePath.readFile (FilePath path)))
+      else
+        hex = Digest.toHex (Digest.content d)
+        if cantor.internal.fs.fileSha256 path != hex then cantor.fail ("cas: content does not match digest " ++ hex)
+        else cantor.internal.s3.uploadFile r (cantor.internal.Store.objectKey "cas" d) hex path
 
 -- Stored locally, and in the remote store when there is one (create-only: the key is the content).
 cantor.internal.cas.put : cantor.internal.Store -> Bytes ->{IO, Exception} cantor.Digest
@@ -150,24 +201,54 @@ cantor.internal.cas.verified d b =
   if Digest.toHex (Digest.ofBytes b) == Digest.toHex (Digest.content d) then b
   else cantor.fail ("cas: content does not match digest " ++ Digest.toHex (Digest.content d))
 
+-- BSD cp (macOS) clones with -c, GNU cp with --reflink=auto; the plist exists only on macOS (no process to ask)
+cantor.internal.fs.cloneFlag : '{IO, Exception} Text
+cantor.internal.fs.cloneFlag = do
+  if FilePath.exists (FilePath "/System/Library/CoreServices/SystemVersion.plist") then "-c" else "--reflink=auto"
+
 -- Writes the object at `dest` as an independent file (a copy-on-write clone where the file system has
 -- them: APFS, btrfs, xfs) without reading it into memory and hashing it again. Only an object that is
 -- in the local directory is copied this way: it was verified when it was stored or fetched
--- (docs/spec/storage/cas.md: verification is at the boundaries of fetching and storing). Anything else goes
--- through `cas.get` (fetch from the remote store, verification). Returns False if the object is absent.
+-- (docs/spec/storage/cas.md: verification is at the boundaries of fetching and storing). Returns False if the
+-- object is absent.
 cantor.internal.cas.copyTo : cantor.internal.Store -> cantor.Digest -> Text ->{IO, Exception} Boolean
 cantor.internal.cas.copyTo store d dest =
   path = cantor.internal.Store.objectPath "cas" store d
-  if FilePath.exists (FilePath path) then
-    -- BSD cp (macOS) clones with -c, GNU cp with --reflink=auto; the plist exists only on macOS (no process to ask)
-    flag = if FilePath.exists (FilePath "/System/Library/CoreServices/SystemVersion.plist") then "-c" else "--reflink=auto"
-    (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" [flag, path, dest]
+  if cantor.internal.cas.fetch store d then
+    (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" [cantor.internal.fs.cloneFlag(), path, dest]
     if code == 0 then true else cantor.fail ("cannot copy " ++ path ++ ": " ++ Text.trim err)
-  else match cantor.internal.cas.get store d with
-    Some b ->
-      FilePath.writeFile (FilePath dest) b
-      true
+  else false
+
+-- Brings an object into the local cache, from the remote store if needed, verified. A large one is not
+-- read into memory. False if neither has it.
+cantor.internal.cas.fetch : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
+cantor.internal.cas.fetch store d =
+  path = cantor.internal.Store.objectPath "cas" store d
+  if FilePath.exists (FilePath path) then true
+  else match cantor.internal.Store.remote store with
     None -> false
+    Some r ->
+      stagingRoot = cantor.internal.Store.root store ++ "/file-staging"
+      cantor.internal.fs.mkdirp stagingRoot
+      stagingDir = FilePath.toText (FilePath.createTempDirectory (FilePath stagingRoot))
+      staged = stagingDir ++ "/blob"
+      result = catch do
+        match cantor.internal.s3.getUpTo r (cantor.internal.Store.objectKey "cas" d) cantor.internal.cas.largeFile staged with
+          None -> false
+          Some (Some b) ->
+            cantor.internal.fs.writeAtomic path (cantor.internal.cas.verified d b)
+            true
+          Some None ->
+            hex = Digest.toHex (Digest.content d)
+            if cantor.internal.fs.fileSha256 staged != hex then cantor.fail ("cas: content does not match digest " ++ hex)
+            else
+              cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
+              FilePath.renameFile (FilePath staged) (FilePath path)
+              true
+      cantor.internal.fs.rmrf stagingDir
+      match result with
+        Right found -> found
+        Left failure -> Exception.raise failure
 
 -- Returns None if absent. Raises if the stored content does not match its digest (corruption); what
 -- comes from the remote store is verified before it is used and kept locally.
