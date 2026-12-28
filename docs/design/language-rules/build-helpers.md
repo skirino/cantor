@@ -123,12 +123,13 @@ The function code does not choose the runtime identity: BUILD declarations are p
 
 | Rule | What it declares |
 |---|---|
-| `cantor.rust.toolchain here "name" dist platform` | the fetches `name-rustc-archive` and `name-std-archive` and the installed tree `name`; returns their specs and the `Target cantor.rust.ToolchainInfo` |
-| `cantor.rust.binaryLinkedBy linker linkerInputs here "n" …` | `binary`, linked by the declared executable `linker` (`-C linker`); `linkerInputs` are its other files |
-| `cantor.rust.binary here "n" rust edition root sources check` | the program `n` compiled from the crate at `root`, directly executable (`cantor.DirectExecutionInfo`); `check` is an optional test command |
+| `cantor.rust.toolchain rootTools here "name" dist platform` | the fetches `name-rustc-archive` and `name-std-archive` and the installed tree `name`; returns their specs and the `Target cantor.rust.ToolchainInfo` |
+| `cantor.rust.binaryLinkedBy linker linkerInputs rootTools here "n" …` | `binary`, linked by the declared executable `linker` (`-C linker`); `linkerInputs` are its other files |
+| `cantor.rust.binary rootTools here "n" rust edition root sources check` | the program `n` compiled from the crate at `root`, directly executable (`cantor.DirectExecutionInfo`); `check` is an optional test command |
 
 - The toolchain is the caller's `cantor.rust.Dist` (two URLs and their SHA-256). `cantor.rust.dist_1_100_1_aarch64AppleDarwin` is one to use; nothing is chosen implicitly.
 - Toolchains of different names coexist in one package.
+- The archives are unpacked and installed by the [shell tool bundle](../hermeticity/shell-tools.md) given to `toolchain`; `binary` runs its command with the shell of the bundle given to it (cantor-ccvd.4).
 - **What `binary` still takes from the host** (cantor-6kgp): the linker `cc` of `/usr/bin` and the system libraries and SDK it finds (macOS: the Command Line Tools; Linux: the distribution's gcc and libc development files). They are not in the Action key beyond the base environment, which [input isolation](../../spec/hermeticity/input-isolation.md) does not allow for a hermetic build. `binaryLinkedBy` lets the caller declare the linker; no rule supplies one yet, and a linker that reads a system SDK still depends on the host. Test: e2e `rust-hello` (slow).
 - Crate graphs are not a matter of these rules: they come from discovery (`test/e2e/rust-workspace`).
 

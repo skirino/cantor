@@ -1,5 +1,0 @@
-use lib.base
-use cantor.dsl
-
-targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
-targets config = match cantor.dsl.shellTools config here with (specs, _) -> specs

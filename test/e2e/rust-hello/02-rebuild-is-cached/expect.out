@@ -1,11 +1,7 @@
 [frontend] cached   rust/BUILD.u
-[frontend] cached   BUILD.u
 [cached]  //rust:toolchain-rustc-archive
 [cached]  //rust:toolchain-std-archive
 [cached]  //rust:toolchain
-[cached]  //:shell-tools-bash
-[cached]  //:shell-tools-coreutils
-[cached]  //:shell-tools
 [cached]  //rust:hello
 built //rust:hello
   file hello -> $WORK/cantor-out/rust/hello/hello

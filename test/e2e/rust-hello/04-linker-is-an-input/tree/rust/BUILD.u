@@ -4,10 +4,10 @@ use cantor.dsl
 -- The toolchain and the program come from the Rust rules (a library of this repository, rules/).
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
-  (toolchain, rust) = cantor.rust.toolchain here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
+  (toolchain, rust) = cantor.rust.toolchain rootTools here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
   check = sh rootTools "[[ $(./rust/hello) == *'Hello, world'* ]]" |> reads (outputOf here "hello" "hello")
-  hello = cantor.rust.binary here "hello" rust "2015" (src here "main.rs") [] (Some check)
+  hello = cantor.rust.binary rootTools here "hello" rust "2015" (src here "main.rs") [] (Some check)
   -- linkers that are inputs of the Action: one that works, and one that says it was called
-  linked = cantor.rust.binaryLinkedBy (src here "cc.sh") [] here "hello-linked" rust "2015" (src here "main.rs") [] None
-  refused = cantor.rust.binaryLinkedBy (src here "nolink.sh") [] here "hello-nolink" rust "2015" (src here "main.rs") [] None
+  linked = cantor.rust.binaryLinkedBy (src here "cc.sh") [] rootTools here "hello-linked" rust "2015" (src here "main.rs") [] None
+  refused = cantor.rust.binaryLinkedBy (src here "nolink.sh") [] rootTools here "hello-nolink" rust "2015" (src here "main.rs") [] None
   toolchain ++ [cantor.Target.erase hello, cantor.Target.erase linked, cantor.Target.erase refused]

@@ -4,7 +4,7 @@ use cantor.dsl
 -- The toolchain and the program come from the Rust rules (a library of this repository, rules/).
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
-  (toolchain, rust) = cantor.rust.toolchain here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
+  (toolchain, rust) = cantor.rust.toolchain rootTools here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
   check = sh rootTools "[[ $(./rust/hello) == *'Hello, world'* ]]" |> reads (outputOf here "hello" "hello")
-  hello = cantor.rust.binary here "hello" rust "2015" (src here "main.rs") [] (Some check)
+  hello = cantor.rust.binary rootTools here "hello" rust "2015" (src here "main.rs") [] (Some check)
   toolchain ++ [cantor.Target.erase hello]

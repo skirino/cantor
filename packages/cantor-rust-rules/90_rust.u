@@ -19,6 +19,12 @@ cantor.rust.internal.archiveDir url =
   -- Nat.diff is the absolute difference; the size is checked first
   if size > 7 && Text.drop (Nat.diff size 7) file == ".tar.xz" then Some (Text.take (Nat.diff size 7) file) else None
 
+-- The target that an output reference names, to depend on it.
+cantor.rust.internal.labelOf : cantor.ArtifactRef -> [cantor.Label]
+cantor.rust.internal.labelOf = cases
+  cantor.ArtifactRef.OutputRef label _ -> [label]
+  _ -> []
+
 -- The canonical path of an output of the package.
 cantor.rust.internal.path : cantor.dsl.Pkg -> Text -> Text
 cantor.rust.internal.path pkg file = match pkg with
@@ -26,11 +32,12 @@ cantor.rust.internal.path pkg file = match pkg with
 
 -- The toolchain `name` of the package, from the archives of `dist`, for `platform`. Besides `name`, the
 -- targets `name-rustc-archive` and `name-std-archive` are declared: return all of them from `targets`.
---   (specs, rust) = cantor.rust.toolchain here "toolchain" dist (cantor.Configuration.platform config)
+-- `tools` is the shell tool bundle that unpacks and installs.
+--   (specs, rust) = cantor.rust.toolchain rootTools here "toolchain" dist (cantor.Configuration.platform config)
 cantor.rust.toolchain :
-  cantor.dsl.Pkg -> Text -> cantor.rust.Dist -> Text
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.rust.Dist -> Text
   ->{cantor.Build} ([cantor.TargetSpec], cantor.Target cantor.rust.ToolchainInfo)
-cantor.rust.toolchain pkg name dist platform =
+cantor.rust.toolchain tools pkg name dist platform =
   match dist with
     cantor.rust.Dist.Dist rustcUrl rustcSha256 stdUrl stdSha256 ->
       dirOf url = match cantor.rust.internal.archiveDir url with
@@ -46,52 +53,58 @@ cantor.rust.toolchain pkg name dist platform =
         (spec, label, cantor.ArtifactRef.OutputRef label file)
       (rustcSpec, rustcLabel, rustcFile) = archive "rustc" rustcUrl rustcSha256
       (stdSpec, stdLabel, stdFile) = archive "std" stdUrl stdSha256
+      toolsPath = cantor.ArtifactRef.canonicalPath tools
       script =
         Text.join "\n"
           [ "set -eu"
-          , "root=$PWD; mkdir ex; cd ex"
-          , "/usr/bin/tar xf \"$root/$2\""
-          , "/usr/bin/tar xf \"$root/$3\""
-          , "for dir in \"$4\" \"$5\"; do \"./$dir/install.sh\" --prefix=\"$root/$1\" --disable-ldconfig; done"
+          , "root=$PWD"
+          -- absolute: the script changes directory
+          , "export PATH=\"$root/" ++ toolsPath ++ "/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$root/" ++ toolsPath ++ "/lib:/usr/lib\""
+          , "mkdir ex; cd ex"
+          , "tar xf \"$root/$2\""
+          , "tar xf \"$root/$3\""
+          -- not by its #!/bin/sh line, which would be the host's shell
+          , "for dir in \"$4\" \"$5\"; do sh \"./$dir/install.sh\" --prefix=\"$root/$1\" --disable-ldconfig; done"
           ]
       argv =
-        [ "/bin/sh", "-c", script, "sh", cantor.rust.internal.path pkg name
+        [ cantor.dsl.tool tools "sh", "-c", script, "sh", cantor.rust.internal.path pkg name
         , cantor.ArtifactRef.canonicalPath rustcFile, cantor.ArtifactRef.canonicalPath stdFile, rustcDir, stdDir ]
       install =
-        cantor.ActionSpec.command argv [rustcFile, stdFile] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.Tree] [] platform false 900
+        cantor.ActionSpec.command argv [rustcFile, stdFile, tools] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.Tree] [] platform false 900
       label = cantor.dsl.Pkg.label pkg name
       info = cantor.rust.ToolchainInfo.ToolchainInfo (cantor.ArtifactRef.OutputRef label name) "bin/rustc" platform
-      toolchain = cantor.Target.new label [rustcLabel, stdLabel] install [name] None info
+      toolchain = cantor.Target.new label ([rustcLabel, stdLabel] ++ cantor.rust.internal.labelOf tools) install [name] None info
       ([rustcSpec, stdSpec, cantor.Target.erase toolchain], toolchain)
 
 -- The program `name` of the package, compiled by `rust` from the crate whose root is `root`; `sources` are the
 -- other files the compiler reads. `check` is the test of the target: a command that reads the program.
 -- The program is linked by the host's linker and system libraries, which are not inputs of the Action:
 -- `binaryLinkedBy` takes a declared one.
---   cantor.rust.binary here "hello" rust "2024" (src here "main.rs") [] None
+-- `tools` is the shell tool bundle whose shell runs the compiler.
+--   cantor.rust.binary rootTools here "hello" rust "2024" (src here "main.rs") [] None
 cantor.rust.binary :
-  cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
   -> Optional cantor.dsl.Cmd
   -> cantor.Target cantor.DirectExecutionInfo
-cantor.rust.binary pkg name rust edition root sources check =
-  cantor.rust.internal.binary pkg name rust edition root sources check None
+cantor.rust.binary tools pkg name rust edition root sources check =
+  cantor.rust.internal.binary tools pkg name rust edition root sources check None
 
 -- `binary`, linked by the executable `linker` (rustc's `-C linker`), a declared input like the other files of
 -- the linker and its libraries, `linkerInputs`.
---   cantor.rust.binaryLinkedBy (src here "cc.sh") [] here "hello" rust "2024" (src here "main.rs") [] None
+--   cantor.rust.binaryLinkedBy (src here "cc.sh") [] rootTools here "hello" rust "2024" (src here "main.rs") [] None
 cantor.rust.binaryLinkedBy :
   cantor.ArtifactRef -> [cantor.ArtifactRef]
-  -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  -> cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
   -> Optional cantor.dsl.Cmd
   -> cantor.Target cantor.DirectExecutionInfo
-cantor.rust.binaryLinkedBy linker linkerInputs pkg name rust edition root sources check =
-  cantor.rust.internal.binary pkg name rust edition root sources check (Some (linker, linkerInputs))
+cantor.rust.binaryLinkedBy linker linkerInputs tools pkg name rust edition root sources check =
+  cantor.rust.internal.binary tools pkg name rust edition root sources check (Some (linker, linkerInputs))
 
 cantor.rust.internal.binary :
-  cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> Text -> cantor.ArtifactRef -> [cantor.ArtifactRef]
   -> Optional cantor.dsl.Cmd -> Optional (cantor.ArtifactRef, [cantor.ArtifactRef])
   -> cantor.Target cantor.DirectExecutionInfo
-cantor.rust.internal.binary pkg name rust edition root sources check linked =
+cantor.rust.internal.binary tools pkg name rust edition root sources check linked =
   match cantor.Target.info rust with
     cantor.rust.ToolchainInfo.ToolchainInfo tree rustc platform ->
       -- without a linker the command stays as it was, and so do its cache entries
@@ -100,9 +113,9 @@ cantor.rust.internal.binary pkg name rust edition root sources check linked =
         Some (linker, others) -> (" -C linker=\"./$5\"", [cantor.ArtifactRef.canonicalPath linker], linker +: others)
       script = "set -eu; rustc=$1; edition=$2; root=$3; out=$4; PATH=/usr/bin:/bin \"$rustc\" --crate-type bin --edition \"$edition\"" ++ flag ++ " -o \"$out\" \"$root\""
       argv =
-        [ "/bin/sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc, edition
+        [ cantor.dsl.tool tools "sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc, edition
         , cantor.ArtifactRef.canonicalPath root, cantor.rust.internal.path pkg name ] ++ linkerArgs
       compile =
-        cantor.ActionSpec.command argv ([tree, root] ++ sources ++ linkerRefs) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
+        cantor.ActionSpec.command argv ([tree, root, tools] ++ sources ++ linkerRefs) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
       tested = Optional.map (command -> cantor.TestInfo.testing (cantor.dsl.toAction command)) check
-      cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] compile [name] tested (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
+      cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.rust.internal.labelOf tools) compile [name] tested (cantor.DirectExecutionInfo.DirectExecutionInfo name [])

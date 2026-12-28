@@ -3,5 +3,5 @@ use cantor.dsl
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
-  (toolchain, _) = cantor.rust.toolchain here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
+  (toolchain, _) = cantor.rust.toolchain rootTools here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
   toolchain

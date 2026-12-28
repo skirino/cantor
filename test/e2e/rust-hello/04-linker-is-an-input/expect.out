@@ -1,5 +1,4 @@
 [frontend] compiled rust/BUILD.u
-[frontend] cached   BUILD.u
 [cached]  //rust:toolchain-rustc-archive
 [cached]  //rust:toolchain-std-archive
 [cached]  //rust:toolchain
