@@ -71,7 +71,8 @@ cantor.internal.acache.ensureRemote store r addEntry key bytes = cases cantor.in
   if List.all (b -> b) (outputsThere ++ logsThere) then
     entry = cantor.internal.Store.objectKey "action-cache" key
     match cantor.internal.Store.control store with
-      Some control | addEntry && not (cantor.internal.s3.has control entry) -> cantor.internal.s3.put control entry false bytes
+      Some control | addEntry -> cantor.internal.acache.writeRemote do
+        if cantor.internal.s3.has control entry then () else cantor.internal.s3.put control entry false bytes
       _ -> ()
     true
   else false
@@ -119,16 +120,31 @@ cantor.internal.acache.lookup usage store key =
           else None
         Left _ -> None
 
+-- An entry only saves a later build the work: the outputs it names are stored by now, so a failure to
+-- write it is reported and the build goes on.
+cantor.internal.acache.writeRemote : '{IO, Exception} () ->{IO} ()
+cantor.internal.acache.writeRemote write = match catch write with
+  Right () -> ()
+  Left (Failure _ message _) ->
+    _ = catch do Handle.putText Handle.stdErr ("warning: the Action result was not written to the remote cache: " ++ message ++ "\n")
+    ()
+
 -- First write wins, unless the existing entry is incomplete (an output was lost): then replace it.
 cantor.internal.acache.store : cantor.internal.engine.CacheUse -> cantor.internal.Store -> cantor.Digest -> cantor.internal.ActionResult ->{IO, Exception} ()
 cantor.internal.acache.store usage store key result =
   localWrites = cantor.internal.engine.CacheMode.writes (cantor.internal.engine.CacheUse.local usage)
   remoteWrites = cantor.internal.engine.CacheMode.writes (cantor.internal.engine.CacheUse.remote usage)
   path = cantor.internal.Store.objectPath "action-cache" store key
-  if not (localWrites || remoteWrites) || Optional.isSome (cantor.internal.acache.lookup usage store key) then ()
+  -- a remote cache that cannot be read does not stop the write of the local entry
+  there = do Optional.isSome (cantor.internal.acache.lookup usage store key)
+  found = match catch there with
+    Right f -> f
+    Left _ -> false
+  if not (localWrites || remoteWrites) || found then ()
   else
     bytes = cantor.internal.codec.encodeActionResult result
     if localWrites then cantor.internal.fs.writeAtomic path bytes else ()
     match cantor.internal.Store.control store with
-      Some r | remoteWrites -> cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes
+      Some r | remoteWrites -> cantor.internal.acache.writeRemote do
+        cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes
       _ -> ()

@@ -25,4 +25,5 @@ This choice applies to the **Action Cache** only ("the cache" above means its en
 
 - This choice does not affect the Action key. The same Action has the same key regardless of the choice.
 - When writing in "read-write", the [first write wins](action-cache-identity.md#meaning-of-an-entry) rule is followed.
+- A failure to write an entry to the remote cache does not fail the build: it is reported as a warning. A failure to store the objects a build needs does fail it ([failures of the remote store](../execution/scheduling.md#failures-of-the-remote-object-store)).
 - The concrete names and shape are decided in the [design](../../design/README.md).

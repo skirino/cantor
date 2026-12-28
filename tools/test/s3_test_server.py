@@ -21,6 +21,8 @@ objects = {}
 modified = {}
 busy = []
 saved = {}
+# PUTs of keys with these prefixes are refused
+denied = []
 # [kind, number of requests still to fail]
 fault = ["", 0]
 
@@ -117,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"partial")
             # "drop" and "hang" close without a response
             return
+        if self.command == "PUT" and any(key.startswith(p) for p in denied):
+            return self.reply(403, b"denied by the test")
         if self.command == "PUT" and key.startswith("action-cache/") and slow_entry:
             time.sleep(slow_entry)
         source = self.headers.get("x-amz-copy-source")
@@ -151,6 +155,10 @@ class Handler(BaseHTTPRequestHandler):
             # object_key is <kind>/<count>: the next <count> signed requests fail that way
             kind, count = object_key.split("/")
             fault[:] = [kind, int(count)]
+            return self.reply(200)
+        if operation == "__test-deny":
+            # object_key is a key prefix, or "off"
+            denied[:] = [] if object_key == "off" else [object_key]
             return self.reply(200)
         if operation == "__test-busy":
             busy[:] = [True] if object_key == "on" else []

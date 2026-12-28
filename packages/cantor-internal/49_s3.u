@@ -278,6 +278,10 @@ cantor.internal.s3.requireComplete method raw = match Bytes.indexOf (Text.toUtf8
       Some n | not (method == "HEAD") && Bytes.size raw < i + 4 + n -> cantor.fail "the object store's response was cut off"
       _ -> ()
 
+-- Five more attempts after pauses of 0.5, 1, 2, 4 and 8 s: what passes is often longer than a few seconds.
+cantor.internal.s3.retries : Nat
+cantor.internal.s3.retries = 5
+
 -- Sends a request, again after a pause when it failed in a way that can pass: no or a partial answer, or
 -- a server error. Every request here can be repeated (objects are named by their content, and a second
 -- create-only PUT answers 412). 429 is left to the callers, which know what it means for them.
@@ -289,14 +293,15 @@ cantor.internal.s3.attempting remote method key write read retries pause =
     raw = cantor.internal.s3.exchangeWithin (cantor.internal.s3.idleSeconds()) remote write read
     (status, _) = cantor.internal.s3.parseResponse raw
     (status, raw)
-  again _ =
+  again reason =
+    _ = catch do Handle.putText Handle.stdErr ("[remote] " ++ method ++ " " ++ key ++ " " ++ reason ++ "; trying again\n")
     IO.concurrent.sleepMicroseconds pause
     cantor.internal.s3.attempting remote method key write read (cantor.internal.s3.sub retries 1) (pause * 2)
   match result with
     Right (status, raw) ->
-      if retries > 0 && List.contains status [408, 500, 502, 503, 504] then again() else raw
+      if retries > 0 && List.contains status [408, 500, 502, 503, 504] then again ("was answered " ++ Nat.toText status) else raw
     Left failure ->
-      if retries > 0 then again()
+      if retries > 0 then again ("failed: " ++ (match failure with Failure _ message _ -> message))
       else cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " failed " ++ method ++ " " ++ key ++ ": " ++ (match failure with Failure _ message _ -> message))
 
 -- The request line and the headers, signed. extra: more headers to send (lowercase names), e.g. if-none-match.
@@ -326,7 +331,7 @@ cantor.internal.s3.requestRaw remote method key extra body =
     raw = cantor.internal.s3.readAll receive Bytes.empty
     cantor.internal.s3.requireComplete method raw
     raw
-  cantor.internal.s3.attempting remote method key (send -> send request) read 3 500000
+  cantor.internal.s3.attempting remote method key (send -> send request) read cantor.internal.s3.retries 500000
 
 -- A PUT whose body is read from a file while it is sent. payloadHash: the SHA-256 of the file.
 cantor.internal.s3.requestFromFile :
@@ -342,7 +347,7 @@ cantor.internal.s3.requestFromFile remote key extra payloadHash path =
     raw = cantor.internal.s3.readAll receive Bytes.empty
     cantor.internal.s3.requireComplete "PUT" raw
     raw
-  cantor.internal.s3.parseResponse (cantor.internal.s3.attempting remote "PUT" key write read 3 500000)
+  cantor.internal.s3.parseResponse (cantor.internal.s3.attempting remote "PUT" key write read cantor.internal.s3.retries 500000)
 
 cantor.internal.s3.fillFile : Handle -> (Nat ->{IO, Exception} Bytes) -> Nat -> Bytes ->{IO, Exception} ()
 cantor.internal.s3.fillFile h receive length first =
@@ -645,7 +650,7 @@ cantor.internal.s3.getUpTo remote key limit dest =
   head = cantor.internal.s3.signedHead remote "GET" key [] (cantor.internal.s3.sha256Hex Bytes.empty) 0
   read : (Nat ->{IO, Exception} Bytes) ->{IO, Exception} Bytes
   read receive = cantor.internal.s3.readToFile limit dest receive
-  response = cantor.internal.s3.attempting remote "GET" key (send -> send head) read 3 500000
+  response = cantor.internal.s3.attempting remote "GET" key (send -> send head) read cantor.internal.s3.retries 500000
   -- there only when this response's body went to it
   if FilePath.exists (FilePath dest) then
     _ = cantor.internal.s3.keep remote key response

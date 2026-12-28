@@ -199,6 +199,7 @@ grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the option of
     grep -q "\[cached\]  //hello:shout" "$work/fault.out" && grep -q HELLO cantor-out/hello/shout/shout.txt \
       || { echo "FAIL: after a '$kind' failure the result did not come from the store"; cat "$work/fault.out"; exit 1; }
   done
+  grep -q "^\[remote\] .*trying again" "$work/fault.out" || { echo "FAIL: a retry was not reported"; cat "$work/fault.out"; exit 1; }
   grep -q "^FAULT hang " "$work/s3.log" || { echo "FAIL: no fault was injected"; exit 1; }
   rm -rf cantor-out "$work/store-fault"
   faulty drop 1000
@@ -208,6 +209,16 @@ grep -q "\[cached\]  //hello:shout" "$work/s.out" || { echo "FAIL: the option of
   faulty drop 0
   grep -q "the object store .* failed" "$work/fault.out" || { echo "FAIL: the failure does not name the store"; cat "$work/fault.out"; exit 1; }
 ) || exit 1
+
+# an Action result that cannot be written is a warning: the outputs are stored and the build succeeds
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-expire/action-cache/" >/dev/null
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-deny/action-cache/" >/dev/null
+rm -rf cantor-out "$work/store-deny"
+CANTOR_STORE="$work/store-deny" "$DEV/bin/cantor" build //hello:shout >"$work/deny.out" 2>&1 \
+  || { echo "FAIL: a refused Action result failed the build"; cat "$work/deny.out"; exit 1; }
+grep -q "^warning: the Action result was not written to the remote cache: .*answered 403" "$work/deny.out" && grep -q HELLO cantor-out/hello/shout/shout.txt \
+  || { echo "FAIL: expected a warning about the Action result"; cat "$work/deny.out"; exit 1; }
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-deny/off" >/dev/null
 
 # wrong credentials are an error that names the store, not a silent miss
 if CANTOR_STORE="$work/store-c" CANTOR_S3_SECRET_KEY=wrong "$DEV/bin/cantor" build //hello:shout >"$work/c.out" 2>&1; then echo "FAIL: built with wrong credentials"; cat "$work/c.out"; exit 1; fi

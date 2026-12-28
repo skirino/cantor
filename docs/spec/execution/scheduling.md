@@ -75,9 +75,9 @@ A queued or running attempt is also shared (for example, when several targets ne
 
 ## Failures of the remote object store
 
-- A failure that can pass (no connection, no answer or a partial one, an error of the server) is retried a limited number of times with pauses in between.
+- A failure that can pass (no connection, no answer or a partial one, an error of the server) is retried a limited number of times with pauses in between, and each retry is reported.
 - A request that makes no progress for a limited time is given up and counts as such a failure. The store not answering never makes a build wait without end.
-- When the retries are used up, and at once for a refusal that retrying cannot change (credentials, a missing bucket), the build fails and says which store and which request failed. This holds for reading and for writing, at the start of the build and midway: the build does not go on with the local cache alone.
+- When the retries are used up, and at once for a refusal that retrying cannot change (credentials, a missing bucket), the build fails and says which store and which request failed. This holds for reading and for writing, at the start of the build and midway: the build does not go on with the local cache alone. The one exception is writing an Action Cache entry, which is reported as a warning ([cache usage](../caching/cache-usage.md#requirements)).
 - A partial answer is never taken for the content of an object.
 
 ## Waiting for workers
