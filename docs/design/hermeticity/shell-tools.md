@@ -60,4 +60,4 @@ The e2e runner assembles the bundle once per run and copies that store into each
 
 ## Not yet
 
-`sh`, `copy`, the Python application rule and the e2e targets use the bundle. The Rust rules, the engine's unit tests and some e2e cases (discovery processes and the targets they write, scripts run by their `#!/bin/sh` line, a `python3` check, the Linux cases) still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.
+`sh`, `copy`, the Python application rule, the Rust rules, external discovery processes and the e2e targets use the bundle. Scripts run by their `#!/bin/sh` line are an accepted exception. The engine's unit tests and some e2e cases (a `python3` check, the Linux cases) still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.

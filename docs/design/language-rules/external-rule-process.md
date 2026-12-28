@@ -42,12 +42,12 @@ A kind-specific adapter translates such attributes into the common `ArtifactRef`
 - The tool's directory is readable and not writable in the sandbox.
 - The sha256 and the path in the archive (or the content digest of a repository file) of the interpreter and the tool are in the cache key, and `mise.lock` is in the read set.
 
-Limits against the [toolchain rules](../../spec/hermeticity/network-fetch.md#obtaining-toolchains) and the [base environment](../../spec/execution/platform.md#base-environment): `/bin/sh`, `/usr/bin/tar` and whatever a script calls under `/usr/bin:/bin` are the host's and are not part of the key, as for Actions today; `.zip` archives are recognised but only unpack where `tar` reads them (macOS).
+Limits against the [toolchain rules](../../spec/hermeticity/network-fetch.md#obtaining-toolchains) and the [base environment](../../spec/execution/platform.md#base-environment): the `/bin/sh` of a script's `#!` line and the `/usr/bin/tar` that unpacks a pinned tool are the host's and are not part of the key (an accepted exception, cantor-ccvd.7); `.zip` archives are recognised but only unpack where `tar` reads them (macOS).
 
 The build tool runs the discovery locally:
 
 - working directory: the repository;
-- environment: `env -i` with `PATH=/usr/bin:/bin`, a scratch `HOME`/`TMPDIR`, `CANTOR_PLATFORM`, and `CANTOR_PROTOCOL_VERSION`;
+- environment: `env -i` with `PATH` set to the `bin/` of the [shell tool bundle](../hermeticity/shell-tools.md), a scratch `HOME`/`TMPDIR`, `CANTOR_PLATFORM`, and `CANTOR_PROTOCOL_VERSION`. The build tool assembles the bundle from the pins of `mise.lock` for its platform into `<store>/tools/shell-tools-<digest of the pins>/`; the pins are part of the cache key and `mise.lock` is in the read set. Where `mise.lock` pins no shell (`github:robxu9/bash-static`) the process has no commands on its `PATH`; a lock that pins the shell and not the rest of the bundle is an error. The sandbox still lets a process name a host program by its absolute path;
 - isolation: no network; `sandbox-exec` on macOS (repository read-only, scratch writable) and bubblewrap on Linux, otherwise unsandboxed (as Actions are);
 - result: standard output is the JSON; a nonzero exit or a timeout is an error that quotes standard error.
 
