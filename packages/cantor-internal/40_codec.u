@@ -117,63 +117,74 @@ cantor.internal.codec.resolvedMagic = "cantor-action-object-v3"
 cantor.internal.codec.resolvedEarlyMagic : Text
 cantor.internal.codec.resolvedEarlyMagic = "cantor-action-object-v4"
 
+cantor.internal.codec.resolvedRequiringMagic : Text
+cantor.internal.codec.resolvedRequiringMagic = "cantor-action-object-v5"
+
+-- An Action without requirements is encoded as before (v3, or v4 with early outputs); v5 has the list of
+-- early outputs (possibly empty) and, after the platform id, the requirements.
 cantor.internal.codec.encodeResolved : cantor.internal.ResolvedAction -> Bytes
-cantor.internal.codec.encodeResolved = cases
-  cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.api.internal.canon.text cantor.internal.codec.resolvedMagic
+cantor.internal.codec.encodeResolved action =
+  encode magic early argv inputs outputs earlyOutputs env platform requirements network timeout version declaringPackage inputRoot =
+    cantor.api.internal.canon.text magic
       Bytes.++ cantor.api.internal.canon.nat version
       Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
       Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
+      Bytes.++ (if early then cantor.internal.canon.list cantor.api.internal.canon.text earlyOutputs else Bytes.empty)
       Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) env
       Bytes.++ cantor.api.internal.canon.text platform
+      Bytes.++ (if List.isEmpty requirements then Bytes.empty else cantor.internal.canon.list cantor.api.internal.canon.text requirements)
       Bytes.++ cantor.internal.canon.bool network
       Bytes.++ cantor.api.internal.canon.nat timeout
       Bytes.++ cantor.api.internal.canon.text declaringPackage
       Bytes.++ cantor.internal.canon.digest inputRoot
-  cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network timeout version declaringPackage inputRoot ->
-    cantor.api.internal.canon.text cantor.internal.codec.resolvedEarlyMagic
-      Bytes.++ cantor.api.internal.canon.nat version
-      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
-      Bytes.++ cantor.internal.canon.list cantor.internal.codec.pathArtifact (List.sortBy at1 inputs)
-      Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput (List.sortBy cantor.internal.ResolvedOutput.path outputs)
-      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text earlyOutputs
-      Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) env
-      Bytes.++ cantor.api.internal.canon.text platform
-      Bytes.++ cantor.internal.canon.bool network
-      Bytes.++ cantor.api.internal.canon.nat timeout
-      Bytes.++ cantor.api.internal.canon.text declaringPackage
-      Bytes.++ cantor.internal.canon.digest inputRoot
+  magicFor early requirements =
+    if not (List.isEmpty requirements) then cantor.internal.codec.resolvedRequiringMagic
+    else if early then cantor.internal.codec.resolvedEarlyMagic
+    else cantor.internal.codec.resolvedMagic
+  match action with
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform requirements network timeout version declaringPackage inputRoot ->
+      encode (magicFor false requirements) (not (List.isEmpty requirements)) argv inputs outputs [] env platform requirements network timeout version declaringPackage inputRoot
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform requirements network timeout version declaringPackage inputRoot ->
+      encode (magicFor true requirements) true argv inputs outputs earlyOutputs env platform requirements network timeout version declaringPackage inputRoot
 
 cantor.internal.codec.decodeResolved : Bytes ->{Exception} cantor.internal.ResolvedAction
 cantor.internal.codec.decodeResolved b =
   (magic, r0) = cantor.internal.codec.readText b
-  early = magic == cantor.internal.codec.resolvedEarlyMagic
-  if magic != cantor.internal.codec.resolvedMagic && not early then cantor.fail "codec: incompatible Action object (expected canonical v3/v4)"
+  requiring = magic == cantor.internal.codec.resolvedRequiringMagic
+  listsEarly = requiring || magic == cantor.internal.codec.resolvedEarlyMagic
+  if magic != cantor.internal.codec.resolvedMagic && not listsEarly then cantor.fail "codec: incompatible Action object (expected canonical v3/v4/v5)"
   else
     (version, r1) = cantor.internal.codec.readNat r0
     (argv, r2) = cantor.internal.codec.readList cantor.internal.codec.readText r1
     (inputs, r3) = cantor.internal.codec.readList cantor.internal.codec.readPathArtifact r2
     (outputs, r4) = cantor.internal.codec.readList cantor.internal.codec.readResolvedOutput r3
-    (earlyOutputs, r5) = if early then cantor.internal.codec.readList cantor.internal.codec.readText r4 else ([], r4)
+    (earlyOutputs, r5) = if listsEarly then cantor.internal.codec.readList cantor.internal.codec.readText r4 else ([], r4)
     (env, r6) = cantor.internal.codec.readList (cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readText) r5
     (platform, r7) = cantor.internal.codec.readText r6
-    (networkN, r8) = cantor.internal.codec.readNat r7
-    (timeout, r9) = cantor.internal.codec.readNat r8
-    (declaringPackage, r10) = cantor.internal.codec.readText r9
-    (inputRoot, trailing) = cantor.internal.codec.readDigest r10
-    validVersion = if early then version == cantor.internal.actionProtocolVersion else version == cantor.internal.finalActionProtocolVersion
+    (requirements, r8) = if requiring then cantor.internal.codec.readList cantor.internal.codec.readText r7 else ([], r7)
+    (networkN, r9) = cantor.internal.codec.readNat r8
+    (timeout, r10) = cantor.internal.codec.readNat r9
+    (declaringPackage, r11) = cantor.internal.codec.readText r10
+    (inputRoot, trailing) = cantor.internal.codec.readDigest r11
+    early = if requiring then not (List.isEmpty earlyOutputs) else listsEarly
+    expected =
+      if requiring then cantor.internal.requiringActionProtocolVersion
+      else if early then cantor.internal.actionProtocolVersion
+      else cantor.internal.finalActionProtocolVersion
+    canonical = not requiring || (not (List.isEmpty requirements) && requirements === List.sortBy id (List.distinct requirements))
     paths = List.map cantor.internal.ResolvedOutput.path outputs
     invalidEarly = List.find (path -> not (List.contains path paths)) earlyOutputs
     if Bytes.size trailing != 0 then cantor.fail "codec: trailing Action object data"
-    else if not validVersion then cantor.fail ("codec: unsupported Action object version: " ++ Nat.toText version)
+    else if version != expected then cantor.fail ("codec: unsupported Action object version: " ++ Nat.toText version)
+    else if not canonical then cantor.fail "codec: Action requirements are not canonical"
     else if Digest.toHex inputRoot != Digest.toHex (cantor.internal.ActionKey.inputRoot inputs) then cantor.fail "codec: Action input root does not match its entries"
     else match invalidEarly with
       Some path -> cantor.fail ("codec: early output is not a declared output: " ++ path)
       None ->
         decoded =
-          if early then cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform (networkN != 0) timeout version declaringPackage inputRoot
-          else cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform (networkN != 0) timeout version declaringPackage inputRoot
+          if early then cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform requirements (networkN != 0) timeout version declaringPackage inputRoot
+          else cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform requirements (networkN != 0) timeout version declaringPackage inputRoot
         cantor.internal.validation.requireResolved decoded
         decoded
 

@@ -11,12 +11,13 @@ structural type cantor.internal.ResolvedArtifact = ResolvedArtifact cantor.Diges
 
 structural type cantor.internal.ResolvedOutput = ResolvedOutput Text cantor.ArtifactForm
 
--- Data-only Action object sent to a worker. Inputs and outputs use repository-relative paths. The
+-- Data-only Action object sent to a worker. After the platform id come the capability tokens the Action
+-- requires (canonical; usually none). Inputs and outputs use repository-relative paths. The
 -- declaring package is carried explicitly for Function result mapping; inputRoot commits to the
 -- sorted canonical path/form/digest sequence.
 structural type cantor.internal.ResolvedAction
-  = ResolvedAction [Text] [(Text, cantor.internal.ResolvedArtifact)] [cantor.internal.ResolvedOutput] [(Text, Text)] Text Boolean Nat Nat Text cantor.Digest
-  | ResolvedEarlyAction [Text] [(Text, cantor.internal.ResolvedArtifact)] [cantor.internal.ResolvedOutput] [Text] [(Text, Text)] Text Boolean Nat Nat Text cantor.Digest
+  = ResolvedAction [Text] [(Text, cantor.internal.ResolvedArtifact)] [cantor.internal.ResolvedOutput] [(Text, Text)] Text [Text] Boolean Nat Nat Text cantor.Digest
+  | ResolvedEarlyAction [Text] [(Text, cantor.internal.ResolvedArtifact)] [cantor.internal.ResolvedOutput] [Text] [(Text, Text)] Text [Text] Boolean Nat Nat Text cantor.Digest
 
 -- Result of an executed Action: exit status, canonical typed outputs, stdout and stderr.
 structural type cantor.internal.ActionResult
@@ -28,6 +29,10 @@ cantor.internal.actionProtocolVersion = 4
 
 cantor.internal.finalActionProtocolVersion : Nat
 cantor.internal.finalActionProtocolVersion = 3
+
+-- an Action that requires capabilities, with or without early outputs
+cantor.internal.requiringActionProtocolVersion : Nat
+cantor.internal.requiringActionProtocolVersion = 4 Nat.+ 1
 
 cantor.internal.ResolvedOutput.path : cantor.internal.ResolvedOutput -> Text
 cantor.internal.ResolvedOutput.path = cases cantor.internal.ResolvedOutput.ResolvedOutput p _ -> p
@@ -43,28 +48,38 @@ cantor.internal.ResolvedArtifact.form = cases cantor.internal.ResolvedArtifact.R
 
 cantor.internal.ResolvedAction.inputs : cantor.internal.ResolvedAction -> [(Text, cantor.internal.ResolvedArtifact)]
 cantor.internal.ResolvedAction.inputs = cases
-  cantor.internal.ResolvedAction.ResolvedAction _ inputs _ _ _ _ _ _ _ _ -> inputs
-  cantor.internal.ResolvedAction.ResolvedEarlyAction _ inputs _ _ _ _ _ _ _ _ _ -> inputs
+  cantor.internal.ResolvedAction.ResolvedAction _ inputs _ _ _ _ _ _ _ _ _ -> inputs
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ inputs _ _ _ _ _ _ _ _ _ _ -> inputs
 
 cantor.internal.ResolvedAction.outputs : cantor.internal.ResolvedAction -> [cantor.internal.ResolvedOutput]
 cantor.internal.ResolvedAction.outputs = cases
-  cantor.internal.ResolvedAction.ResolvedAction _ _ outputs _ _ _ _ _ _ _ -> outputs
-  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ outputs _ _ _ _ _ _ _ _ -> outputs
+  cantor.internal.ResolvedAction.ResolvedAction _ _ outputs _ _ _ _ _ _ _ _ -> outputs
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ outputs _ _ _ _ _ _ _ _ _ -> outputs
 
 cantor.internal.ResolvedAction.outputPaths : cantor.internal.ResolvedAction -> [Text]
 cantor.internal.ResolvedAction.outputPaths a = List.map cantor.internal.ResolvedOutput.path (cantor.internal.ResolvedAction.outputs a)
 
 cantor.internal.ResolvedAction.earlyOutputs : cantor.internal.ResolvedAction -> [Text]
 cantor.internal.ResolvedAction.earlyOutputs = cases
-  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ early _ _ _ _ _ _ _ -> early
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ early _ _ _ _ _ _ _ _ -> early
   _ -> []
 
 cantor.internal.ResolvedAction.timeout : cantor.internal.ResolvedAction -> Nat
 cantor.internal.ResolvedAction.timeout = cases
-  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ t _ _ _ -> t
-  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ t _ _ _ -> t
+  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ _ t _ _ _ -> t
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ t _ _ _ -> t
 
 cantor.internal.ResolvedAction.declaringPackage : cantor.internal.ResolvedAction -> Text
 cantor.internal.ResolvedAction.declaringPackage = cases
-  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ _ _ p _ -> p
-  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ p _ -> p
+  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ _ _ _ _ p _ -> p
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ p _ -> p
+
+cantor.internal.ResolvedAction.platform : cantor.internal.ResolvedAction -> Text
+cantor.internal.ResolvedAction.platform = cases
+  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ p _ _ _ _ _ _ -> p
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ p _ _ _ _ _ _ -> p
+
+cantor.internal.ResolvedAction.requirements : cantor.internal.ResolvedAction -> [Text]
+cantor.internal.ResolvedAction.requirements = cases
+  cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ _ r _ _ _ _ _ -> r
+  cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ r _ _ _ _ _ -> r

@@ -92,7 +92,7 @@ cantor.tests.fnAction = do
     secondStoreHasOneObject = List.size (Text.split ?\n (Text.trim secondObjects)) == 1 && Text.trim secondObjects != ""
     resolvedForRunEnv timeout requestedRuntime d inputs outputs env =
       canonical = List.map (cases (path, digest) -> (path, cantor.test.artifact digest)) inputs
-      cantor.internal.ResolvedAction.ResolvedAction [cantor.internal.fn.marker, requestedRuntime, cantor.internal.Digest.toHex d] canonical (cantor.test.fileOutputs outputs) env "macos-arm64" false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot canonical)
+      cantor.internal.ResolvedAction.ResolvedAction [cantor.internal.fn.marker, requestedRuntime, cantor.internal.Digest.toHex d] canonical (cantor.test.fileOutputs outputs) env "macos-arm64" [] false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot canonical)
     resolvedForRun timeout d = resolvedForRunEnv timeout runtime d [("in", inD)] ["out"] []
     runWithTimeout timeout d = cantor.internal.worker.execute store (resolvedForRun timeout d)
     hostileTransport =

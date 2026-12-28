@@ -10,7 +10,7 @@ cantor.tests.actionkey = do
   inputs d = [("p/in.txt", artifact d)]
   outputs = [cantor.internal.ResolvedOutput.ResolvedOutput "p/out.txt" cantor.ArtifactForm.RegularFile]
   action argv inputEntries outputDecls env platform network timeout version =
-    cantor.internal.ResolvedAction.ResolvedAction argv inputEntries outputDecls env platform network timeout version "p" (cantor.internal.ActionKey.inputRoot inputEntries)
+    cantor.internal.ResolvedAction.ResolvedAction argv inputEntries outputDecls env platform [] network timeout version "p" (cantor.internal.ActionKey.inputRoot inputEntries)
   base = action ["cp", "p/in.txt", "p/out.txt"] (inputs d1) outputs [("A", "1"), ("B", "2")] "macos-arm64" false 60 cantor.internal.finalActionProtocolVersion
   k = Digest.toHex (cantor.internal.ActionKey.of base)
   sameAgain = Digest.toHex (cantor.internal.ActionKey.of base)
@@ -25,7 +25,9 @@ cantor.tests.actionkey = do
   earlyInputs = inputs d1
   early =
     cantor.internal.ResolvedAction.ResolvedEarlyAction
-      ["cp", "p/in.txt", "p/out.txt"] earlyInputs outputs ["p/out.txt"] [("A", "1"), ("B", "2")] "macos-arm64" false 60 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot earlyInputs)
+      ["cp", "p/in.txt", "p/out.txt"] earlyInputs outputs ["p/out.txt"] [("A", "1"), ("B", "2")] "macos-arm64" [] false 60 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot earlyInputs)
+  requiring =
+    cantor.internal.ResolvedAction.ResolvedAction ["cp", "p/in.txt", "p/out.txt"] (inputs d1) outputs [("A", "1"), ("B", "2")] "macos-arm64" ["x"] false 60 cantor.internal.requiringActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot (inputs d1))
   [ check "key is deterministic" (k == sameAgain)
   , check "env order does not matter" (k == Digest.toHex (cantor.internal.ActionKey.of envReordered))
   , check "timeout is not in the key" (k == Digest.toHex (cantor.internal.ActionKey.of timeoutChanged))
@@ -34,6 +36,7 @@ cantor.tests.actionkey = do
   , check "canonical input path is in the key" (k != Digest.toHex (cantor.internal.ActionKey.of inputPathChanged))
   , check "input form and committed input root are in the key" (k != Digest.toHex (cantor.internal.ActionKey.of inputFormChanged))
   , check "network policy is in the key" (k != Digest.toHex (cantor.internal.ActionKey.of networkChanged))
+  , check "required capabilities are in the key" (k != Digest.toHex (cantor.internal.ActionKey.of requiring))
   , check "platform is in the key" (k != Digest.toHex (cantor.internal.ActionKey.of platformChanged))
   , check "an early-output declaration has v4 Action identity" (k != Digest.toHex (cantor.internal.ActionKey.of early))
   ]

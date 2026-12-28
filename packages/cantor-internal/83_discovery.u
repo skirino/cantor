@@ -144,7 +144,7 @@ cantor.internal.discovery.target package platform j =
       original = cantor.internal.discovery.input (actx ++ ".original") (cantor.internal.discovery.get attrs "original")
       (cantor.Target.spec (cantor.Target.aliasAs label path original ()), provider)
     else
-      cantor.internal.discovery.checkKeys actx attrs ["argv", "outputs"] ["inputs", "env", "dependencies", "default_outputs", "early_outputs", "network", "timeout", "platform"]
+      cantor.internal.discovery.checkKeys actx attrs ["argv", "outputs"] ["inputs", "env", "dependencies", "default_outputs", "early_outputs", "network", "timeout", "platform", "requires"]
       argv = cantor.internal.discovery.strings (actx ++ ".argv") (cantor.internal.discovery.get attrs "argv")
       if List.isEmpty argv then cantor.fail (actx ++ ": argv is empty")
       else
@@ -181,8 +181,10 @@ cantor.internal.discovery.target package platform j =
         List.foreach (path -> match List.find (o -> cantor.OutputDecl.path o == path && cantor.ArtifactForm.isRegularFile (cantor.OutputDecl.form o)) outputs with
           Some _ -> ()
           None -> cantor.fail (actx ++ ": early output " ++ path ++ " is not a declared regular-file output")) earlyOutputs
-        action =
-          cantor.ActionSpec.earlyCommand argv inputs outputs earlyOutputs env actionPlatform network timeout
+        command = cantor.ActionSpec.earlyCommand argv inputs outputs earlyOutputs env actionPlatform network timeout
+        action = match cantor.internal.discovery.field attrs "requires" with
+          Some r -> cantor.ActionSpec.requiring (cantor.internal.discovery.strings (actx ++ ".requires") r) command
+          None -> command
         (cantor.Target.spec (cantor.Target.new label extra action defaults None ()), provider)
 
 -- (targets, the read set the process reported: files, directories, missing paths)

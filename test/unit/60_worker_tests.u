@@ -2,12 +2,12 @@ use lib.base
 
 cantor.test.earlyAction : [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [Text] -> [Text] -> [(Text, Text)] -> Nat -> cantor.internal.ResolvedAction
 cantor.test.earlyAction argv inputs outputs early env timeout =
-  cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs (cantor.test.fileOutputs outputs) early env cantor.platform false timeout cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
+  cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs (cantor.test.fileOutputs outputs) early env cantor.platform [] false timeout cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
 
 cantor.test.execOutputs : cantor.internal.Store -> [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.internal.ActionResult
 cantor.test.execOutputs store argv inputs outputs env timeout =
   cantor.internal.worker.execute store
-    (cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs))
+    (cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" [] false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs))
 
 cantor.test.exec : cantor.internal.Store -> [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.internal.ActionResult
 cantor.test.exec store argv inputs outputs env timeout =
@@ -326,7 +326,7 @@ cantor.tests.timeoutTransfers = do
     absent = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "only in the remote store")
     fileOut name = cantor.internal.ResolvedOutput.ResolvedOutput name cantor.ArtifactForm.RegularFile
     resolved argv inputs outputs =
-      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform false 2 cantor.internal.finalActionProtocolVersion "" (cantor.api.internal.Digest.ofBytes Bytes.empty)
+      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform [] false 2 cantor.internal.finalActionProtocolVersion "" (cantor.api.internal.Digest.ofBytes Bytes.empty)
     now _ = Duration.countMicrosecondsInt (Clock.monotonic())
     -- (exit code, ended in time)
     timed action =

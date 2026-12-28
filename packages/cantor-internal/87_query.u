@@ -52,8 +52,11 @@ cantor.internal.query.show t =
       None -> Text.join "\n" header
     Some action ->
       inputs = List.map (r -> "    " ++ cantor.internal.query.refText r ++ " (canonical " ++ cantor.ArtifactRef.canonicalPath r ++ ")") (cantor.internal.query.actionInputs action)
+      requires = match cantor.ActionSpec.requirements action with
+        [] -> []
+        names -> [ "  requires: " ++ Text.join ", " names ]
       Text.join "\n" (header ++
-        [ "  command: " ++ Text.join " " (cantor.internal.query.actionArgv action), "  inputs:" ] ++ inputs ++
+        [ "  command: " ++ Text.join " " (cantor.internal.query.actionArgv action), "  inputs:" ] ++ inputs ++ requires ++
         [ "  outputs: " ++ Text.join ", " (cantor.internal.query.actionOutputs action)
         , "  default outputs: " ++ Text.join ", " (cantor.internal.target.defaultOutputs t), "  test: " ++ testLine ])
 

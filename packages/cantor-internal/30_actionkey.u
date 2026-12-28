@@ -2,7 +2,7 @@ use lib.base
 use cantor Digest
 
 -- Canonical encoding of Action key material. Inputs and outputs are fully repository-qualified and
--- forms are explicit; timeout and scheduling remain excluded. The versioned input root has its own
+-- forms are explicit; timeout and scheduling remain excluded; required capabilities are part of the key. The versioned input root has its own
 -- domain separator from file and tree manifests.
 
 cantor.internal.canon.bool : Boolean -> Bytes
@@ -35,11 +35,14 @@ cantor.internal.ActionKey.inputRoot inputs = Digest.ofBytes (cantor.internal.Act
 
 cantor.internal.ActionKey.material : cantor.internal.ResolvedAction -> Bytes
 cantor.internal.ActionKey.material action =
-  common includeEarly earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot =
+  common includeEarly earlyOutputs argv inputs outputs env platform requirements network version declaringPackage inputRoot =
     sortedInputs = List.sortBy at1 inputs
     sortedOutputs = List.sortBy cantor.internal.ResolvedOutput.path outputs
     sortedEnv = List.sortBy at1 env
-    early = if includeEarly then cantor.internal.canon.list cantor.api.internal.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
+    -- (an Action with requirements has its own version and always lists its early outputs)
+    requiring = not (List.isEmpty requirements)
+    required = if requiring then cantor.internal.canon.list cantor.api.internal.canon.text requirements else Bytes.empty
+    early = if includeEarly || requiring then cantor.internal.canon.list cantor.api.internal.canon.text (List.sortBy id earlyOutputs) else Bytes.empty
     encodeOutput = cases cantor.internal.ResolvedOutput.ResolvedOutput path form -> cantor.api.internal.canon.text path Bytes.++ cantor.internal.canon.form form
     cantor.api.internal.canon.nat version
       Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
@@ -49,13 +52,14 @@ cantor.internal.ActionKey.material action =
       Bytes.++ early
       Bytes.++ cantor.internal.canon.list (cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v) sortedEnv
       Bytes.++ cantor.api.internal.canon.text platform
+      Bytes.++ required
       Bytes.++ cantor.api.internal.canon.text declaringPackage
       Bytes.++ cantor.internal.canon.bool network
   match action with
-    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform network _timeout version declaringPackage inputRoot ->
-      common false [] argv inputs outputs env platform network version declaringPackage inputRoot
-    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform network _timeout version declaringPackage inputRoot ->
-      common true earlyOutputs argv inputs outputs env platform network version declaringPackage inputRoot
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform requirements network _timeout version declaringPackage inputRoot ->
+      common false [] argv inputs outputs env platform requirements network version declaringPackage inputRoot
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs earlyOutputs env platform requirements network _timeout version declaringPackage inputRoot ->
+      common true earlyOutputs argv inputs outputs env platform requirements network version declaringPackage inputRoot
 
 cantor.internal.ActionKey.of : cantor.internal.ResolvedAction -> cantor.Digest
 cantor.internal.ActionKey.of a = Digest.ofBytes (cantor.internal.ActionKey.material a)

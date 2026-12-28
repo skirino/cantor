@@ -111,8 +111,8 @@ cantor.tests.engineInvalidOutputRef = do
     empty = cantor.internal.cas.put store Bytes.empty
     runner action _publish =
       argv = match action with
-        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ _ -> argv
       if Text.join "|" argv == "consumer" then cantor.internal.tvar.modify consumerRuns (n -> n + 1) else ()
       digest = cantor.internal.cas.put store (Text.toUtf8 "artifact")
       cantor.test.resultFor action [digest] empty empty
@@ -252,8 +252,8 @@ cantor.tests.engineEarlyOverlap = do
     progress label _status = cantor.internal.tvar.modify progressSeen (xs -> xs :+ cantor.api.internal.label.text label)
     runner action publish =
       argv = match action with
-        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ _ -> argv
       empty = cantor.internal.cas.put store Bytes.empty
       if Text.join "|" argv == "producer" then
         cantor.internal.tvar.write producerKey (Some (cantor.internal.ActionKey.of action))
@@ -316,7 +316,7 @@ cantor.tests.engineEarlyLocalWorkers = do
     producerExited = TVar.newIO false
     runner : cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
     runner action publish = match action with
-      cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
+      cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ _ ->
         hold : cantor.internal.EarlyOutputPublication ->{IO, Exception} ()
         hold event =
           publish event
@@ -362,7 +362,7 @@ cantor.tests.engineEarlyFinalBarrier = do
       empty = cantor.internal.cas.put store Bytes.empty
       digest = cantor.internal.cas.put store (Text.toUtf8 "artifact")
       match action with
-        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ ->
+        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ _ _ _ _ _ _ _ ->
           publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "barrier/a" digest)
           Promise.write_ published ()
           Promise.read release
@@ -397,8 +397,8 @@ cantor.tests.engineEarlyLateFailure = do
     consumerKey = TVar.newIO (None : Optional cantor.Digest)
     runner action publish =
       argv = match action with
-        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ -> argv
-        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedAction argv _ _ _ _ _ _ _ _ _ _ -> argv
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ _ -> argv
       empty = cantor.internal.cas.put store Bytes.empty
       if Text.join "|" argv == "producer" then
         a = cantor.internal.cas.put store (Text.toUtf8 "metadata")
@@ -675,8 +675,8 @@ cantor.tests.baseEnvironment = do
     platformOf selector =
       action = cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] selector false 60
       match engine.resolve crossConfig Map.empty action with
-        cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ _ _ -> platform
-        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ _ _ -> platform
+        cantor.internal.ResolvedAction.ResolvedAction _ _ _ _ platform _ _ _ _ _ _ -> platform
+        cantor.internal.ResolvedAction.ResolvedEarlyAction _ _ _ _ _ platform _ _ _ _ _ _ -> platform
     host = cantor.internal.platform.host()
     hostBase = cantor.internal.platform.baseEnvironment()
     identity machine libc = cantor.internal.platform.hostIdentity machine [("/lib/libc.so.6", Text.toUtf8 libc)]

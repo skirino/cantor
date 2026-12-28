@@ -23,26 +23,26 @@ cantor.tests.codecResolved = do
   d1 = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "i")
   inputs = [("p/a b", cantor.internal.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile)]
   outputs = [cantor.internal.ResolvedOutput.ResolvedOutput "p/o" cantor.ArtifactForm.RegularFile]
-  a = cantor.internal.ResolvedAction.ResolvedAction ["/bin/cp", "p/a b", "p/o"] inputs outputs [("K", "V")] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
+  a = cantor.internal.ResolvedAction.ResolvedAction ["/bin/cp", "p/a b", "p/o"] inputs outputs [("K", "V")] "macos-arm64" [] false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
   back = cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved a)
   earlyOutputs = [cantor.internal.ResolvedOutput.ResolvedOutput "p/out" cantor.ArtifactForm.RegularFile, cantor.internal.ResolvedOutput.ResolvedOutput "p/meta" cantor.ArtifactForm.RegularFile]
-  early = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] earlyOutputs ["p/meta"] [] "macos-arm64" false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [])
+  early = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] earlyOutputs ["p/meta"] [] "macos-arm64" [] false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [])
   earlyBack = cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved early)
   event = cantor.internal.EarlyOutputPublication.EarlyOutputPublication "p/meta" d1
   eventBack = cantor.internal.codec.decodeEarly (cantor.internal.codec.encodeEarly event)
   trailing = catch do cantor.internal.codec.decodeEarly (cantor.internal.codec.encodeEarly event Bytes.++ Text.toUtf8 "x")
   tree = cantor.internal.Digest.withMarker 2 d1
   wrongKind = catch do cantor.internal.codec.decodeEarly (cantor.internal.codec.encodeEarly (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "p/meta" tree))
-  badVersion = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/o"] [] "macos-arm64" false 30 999 "p" (cantor.internal.ActionKey.inputRoot [])
+  badVersion = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/o"] [] "macos-arm64" [] false 30 999 "p" (cantor.internal.ActionKey.inputRoot [])
   unsupported = catch do cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved badVersion)
-  undeclared = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/other"] [] "macos-arm64" false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [])
+  undeclared = cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] [] outputs ["p/other"] [] "macos-arm64" [] false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [])
   outsideOutputs = catch do cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved undeclared)
-  wrongRoot = cantor.internal.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" d1
+  wrongRoot = cantor.internal.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" [] false 30 cantor.internal.finalActionProtocolVersion "p" d1
   badRoot = catch do cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved wrongRoot)
   rejected inputs outputs early =
     decoded = if List.isEmpty early then
-        cantor.internal.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
-      else cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] inputs outputs early [] "macos-arm64" false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
+        cantor.internal.ResolvedAction.ResolvedAction ["cmd"] inputs outputs [] "macos-arm64" [] false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
+      else cantor.internal.ResolvedAction.ResolvedEarlyAction ["cmd"] inputs outputs early [] "macos-arm64" [] false 30 cantor.internal.actionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot inputs)
     Either.isLeft (catch do cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved decoded))
   foldedInputs = rejected (inputs ++ [("p/A b", cantor.internal.ResolvedArtifact.ResolvedArtifact d1 cantor.ArtifactForm.RegularFile)]) outputs []
   duplicateOutputs = rejected inputs (outputs ++ outputs) []
@@ -66,7 +66,7 @@ cantor.tests.resultValidation = do
   d = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "result")
   input = ("p/in", cantor.internal.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile)
   output = cantor.internal.ResolvedOutput.ResolvedOutput "p/out" cantor.ArtifactForm.RegularFile
-  action = cantor.internal.ResolvedAction.ResolvedAction ["cmd"] [input] [output] [] "macos-arm64" false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [input])
+  action = cantor.internal.ResolvedAction.ResolvedAction ["cmd"] [input] [output] [] "macos-arm64" [] false 30 cantor.internal.finalActionProtocolVersion "p" (cantor.internal.ActionKey.inputRoot [input])
   validArtifact = cantor.internal.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.RegularFile
   valid = catch do cantor.internal.validation.requireResult action (cantor.internal.ActionResult.ActionResult 0 [("p/out", validArtifact)] d d)
   missing = catch do cantor.internal.validation.requireResult action (cantor.internal.ActionResult.ActionResult 0 [] d d)

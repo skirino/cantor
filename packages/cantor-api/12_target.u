@@ -11,6 +11,33 @@ cantor.ActionSpec.earlyCommand :
 cantor.ActionSpec.earlyCommand argv inputs outputs early env platform network timeout =
   cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) inputs outputs early env platform network timeout []
 
+-- The capability names of the "requires" item.
+cantor.api.internal.requirements.names : [(Text, cantor.Value)] -> [Text]
+cantor.api.internal.requirements.names extra =
+  text = cases
+    cantor.Value.Text name -> Some name
+    _ -> None
+  ofItem = cases
+    ("requires", cantor.Value.List items) -> List.filterMap text items
+    _ -> []
+  List.flatMap ofItem extra
+
+-- One "requires" item with the names it had and `added`.
+cantor.api.internal.requirements.add : [Text] -> [(Text, cantor.Value)] -> [(Text, cantor.Value)]
+cantor.api.internal.requirements.add added extra =
+  names = List.distinct (cantor.api.internal.requirements.names extra ++ added)
+  List.filter (cases (k, _) -> k != "requires") extra :+ ("requires", cantor.Value.List (List.map cantor.Value.Text names))
+
+-- The Action with these capabilities required as well (also of a function Action).
+cantor.ActionSpec.requiring : [Text] -> cantor.ActionSpec -> cantor.ActionSpec
+cantor.ActionSpec.requiring names = cases
+  cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout extra ->
+    cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout (cantor.api.internal.requirements.add names extra)
+
+cantor.ActionSpec.requirements : cantor.ActionSpec -> [Text]
+cantor.ActionSpec.requirements = cases
+  cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _ _ extra -> cantor.api.internal.requirements.names extra
+
 cantor.TestInfo.testing : cantor.ActionSpec -> cantor.TestInfo
 cantor.TestInfo.testing action = cantor.TestInfo.TestInfo action []
 

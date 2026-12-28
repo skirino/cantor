@@ -262,12 +262,18 @@ cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel 
     resolvedOutputs = List.map (cases cantor.OutputDecl.OutputDecl path form ->
       cantor.internal.ResolvedOutput.ResolvedOutput (cantor.internal.package.path package path) form) outs
     inputRoot = cantor.internal.ActionKey.inputRoot resolved
+    platformName = Optional.getOrElse platform (List.head (Text.split ?+ platform))
+    requirements = cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action)
+    version early =
+      if not (List.isEmpty requirements) then cantor.internal.requiringActionProtocolVersion
+      else if early then cantor.internal.actionProtocolVersion
+      else cantor.internal.finalActionProtocolVersion
     resolvedAction =
       if List.isEmpty earlyOutputs then
-        cantor.internal.ResolvedAction.ResolvedAction argv resolved resolvedOutputs env platform network timeout cantor.internal.finalActionProtocolVersion package inputRoot
+        cantor.internal.ResolvedAction.ResolvedAction argv resolved resolvedOutputs env platform requirements network timeout (version false) package inputRoot
       else
         earlyCanonical = List.map (cantor.internal.package.path package) earlyOutputs
-        cantor.internal.ResolvedAction.ResolvedEarlyAction argv resolved resolvedOutputs earlyCanonical env platform network timeout cantor.internal.actionProtocolVersion package inputRoot
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv resolved resolvedOutputs earlyCanonical env platform requirements network timeout (version true) package inputRoot
     cantor.internal.validation.requireResolved resolvedAction
     resolvedAction
   match action with
@@ -921,7 +927,25 @@ cantor.internal.query.treeSeparationProblems prefix inputs ownOutputs targets =
       _ -> []
   List.flatMap one (List.indexed occurrences)
 
--- No extension item is known yet, so every key is one of a newer cantor-build.
+-- The items of an ActionSpec: "requires", a list of capability names. Every other key is one of a newer
+-- cantor-build.
+cantor.internal.query.actionExtraProblems : Text -> [(Text, cantor.Value)] -> [Text]
+cantor.internal.query.actionExtraProblems prefix extra =
+  isText = cases
+    cantor.Value.Text _ -> true
+    _ -> false
+  unknown = cases
+    cantor.Value.Text name | Optional.isNone (cantor.internal.capability.expand name) -> [prefix ++ "unknown capability: " ++ name]
+    _ -> []
+  valueProblems = cases
+    cantor.Value.List items | List.all isText items -> List.flatMap unknown items
+    _ -> [prefix ++ "item \"requires\" must be a list of texts"]
+  requires = List.filter (cases (k, _) -> k == "requires") extra
+  twice = if List.size requires > 1 then [prefix ++ "item \"requires\" is given twice"] else []
+  twice ++ List.flatMap (cases (_, v) -> valueProblems v) requires
+    ++ cantor.internal.query.extraProblems prefix (List.filter (cases (k, _) -> k != "requires") extra)
+
+-- No extension item of the others is known yet, so every key is one of a newer cantor-build.
 cantor.internal.query.extraProblems : Text -> [(Text, cantor.Value)] -> [Text]
 cantor.internal.query.extraProblems prefix extra =
   keys = List.map at1 extra
@@ -956,7 +980,7 @@ cantor.internal.query.actionProblems targets owner what action =
         cantor.Execution.Function _ _ | network || not (List.isEmpty early) || not (List.isEmpty env) ->
           [prefix ++ "a function Action has no env, network or early outputs"]
         _ -> []
-      functionProblems ++ cantor.internal.query.extraProblems prefix extra
+      functionProblems ++ cantor.internal.query.actionExtraProblems prefix extra
   refProblems ++ outProblems ++ earlyProblems ++ defaultProblems ++ inputCollision ++ treeProblems ++ itemProblems
 
 cantor.internal.query.targetProblems : Map Text cantor.TargetSpec -> cantor.TargetSpec -> [Text]

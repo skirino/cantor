@@ -15,7 +15,7 @@ cantor.Target #ovdkied98d
 cantor.TargetSpec #ta455jqvmr
 cantor.TestInfo #69pshfd3m6
 cantor.Value #kd33nkq4k7
-cantor.dsl.Cmd #ao9uvnkbl6
+cantor.dsl.Cmd #rckpi98chj
 cantor.dsl.Pkg #nmk29qa4uc
 cantor.frontend.Package #53ggl3rjk3
 cantor.python.ApplicationInfo #fhhp6o03cd

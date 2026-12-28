@@ -98,7 +98,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - The `BUILD.u` bundle builds its cache key from the contents of `BUILD.u` and the library sources, not from the hash of the definition closure.
 - The packaged frontend codebase is the full development codebase.
 - The sandbox is macOS `sandbox-exec` and Linux bubblewrap. On Linux an Action works in the fixed directory `/sandbox`; on macOS the `TMPDIR` path differs per worker.
-- Broker authentication is by bearer tokens per role (no scope narrower than a role, encryption only with `wss://`; the Unison broker itself speaks TCP and `ws://`). A worker declares only its platform id (platform + base environment) and protocol version as its capability.
+- Broker authentication is by bearer tokens per role (no scope narrower than a role, encryption only with `wss://`; the Unison broker itself speaks TCP and `ws://`). Workers advertise capabilities only on `linux-x86_64` (no worker has been run on a real x86_64 host yet).
 
 ## Development essentials
 

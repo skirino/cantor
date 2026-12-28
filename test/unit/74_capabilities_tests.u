@@ -1,0 +1,187 @@
+use lib.base
+use cantor.test
+
+-- Required and advertised capabilities (docs/design/execution/worker-capabilities.md).
+cantor.tests.capabilities : '{IO, Exception} [Result]
+cantor.tests.capabilities = do
+  required platform names = catch do cantor.internal.capability.requirements platform names
+  gives platform names expected = match required platform names with
+    Right tokens -> tokens === expected
+    Left _ -> false
+  fails platform names needle = match required platform names with
+    Left f -> Text.contains needle (cantor.internal.failureText f)
+    Right _ -> false
+  v2Flags = "fpu cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3"
+  v3Flags = v2Flags ++ " avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
+  processor flags = "processor\t: 0\nflags\t\t: " ++ flags ++ "\nbugs\t\t:\n"
+  detected text expected = cantor.internal.capability.fromCpuinfo text === expected
+  [ check "a level stands for itself and the lower ones, in any spelling"
+      (gives "linux-x86_64" ["x86-64-v3", "x86-64-v2", "avx512vnni"] ["avx512vnni", "x86-64-v2", "x86-64-v3"])
+  , check "the baseline requires nothing" (gives "linux-x86_64" ["x86-64", "x86-64-v1"] [])
+  , check "an unknown capability is an error" (fails "linux-x86_64" ["x86-64-v5"] "unknown capability: x86-64-v5")
+  , check "a capability of another architecture is an error" (fails "linux-arm64" ["x86-64-v3"] "linux-arm64 has no capability")
+  , check "no requirement is fine on every platform" (gives "macos-arm64" [] [])
+  , check "levels and named features come from the cpuinfo flags"
+      (detected (processor (v3Flags ++ " sha_ni")) ["sha", "x86-64-v2", "x86-64-v3"])
+  , check "a level needs the lower levels"
+      (detected (processor "avx avx2 bmi1 bmi2 f16c fma abm movbe xsave") [])
+  , check "only what every processor has counts" (detected (processor v3Flags ++ processor v2Flags) ["x86-64-v2"])
+  , check "no flags line, no capability" (detected "processor\t: 0\n" [])
+  ]
+
+-- From the declaration to the Action object and its key.
+cantor.tests.capabilityDeclaration : '{IO, Exception} [Result]
+cantor.tests.capabilityDeclaration = do
+  withStore cases store ->
+    repo = cantor.internal.Store.root store ++ "/repo"
+    cantor.internal.fs.mkdirp repo
+    config platform = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) platform "base"
+    command = cantor.dsl.cmd ["/usr/bin/true"]
+    plain = cantor.dsl.toAction command
+    required = cantor.dsl.toAction (command |> cantor.dsl.requires "x86-64-v3" |> cantor.dsl.requires "sha")
+    again = cantor.ActionSpec.requiring ["x86-64-v3"] (cantor.ActionSpec.requiring ["x86-64-v2", "sha"] plain)
+    resolve spec = engine.resolve (config "linux-x86_64") Map.empty spec
+    keyOf resolved = cantor.internal.Digest.toHex (cantor.internal.ActionKey.of resolved)
+    resolved = resolve required
+    encoded = cantor.internal.codec.encodeResolved resolved
+    decoded = cantor.internal.codec.decodeResolved encoded
+    early = cantor.ActionSpec.requiring ["sha"] (cantor.dsl.toAction (command |> cantor.dsl.outFile "o" |> cantor.dsl.early "o"))
+    earlyDecoded = cantor.internal.codec.decodeResolved (cantor.internal.codec.encodeResolved (resolve early))
+    wrongPlatform = catch do engine.resolve (config "linux-arm64") Map.empty required
+    refused = cantor.internal.wire.decodeResponse (cantor.internal.worker.serve store (cantor.internal.wire.encodeRequest (cantor.internal.cas.put store encoded)))
+    refusedOk = match refused with
+      Left msg -> Text.contains "does not provide what the Action requires" msg
+      Right _ -> false
+    target spec = Map.fromList [("//q:t", cantor.TargetSpec.ofAction (cantor.Label.Label "//q:t") [] spec [] None)]
+    problems spec = Text.join "\n" (cantor.internal.query.validate (target spec))
+    withExtra extra = match plain with
+      cantor.ActionSpec.ActionSpec execution inputs outputs earlyOutputs env platform network timeout _ ->
+        cantor.ActionSpec.ActionSpec execution inputs outputs earlyOutputs env platform network timeout extra
+    item name = ("requires", cantor.Value.List [cantor.Value.Text name])
+    [ check "the resolved Action has the expanded requirements"
+        (cantor.internal.ResolvedAction.requirements resolved === ["sha", "x86-64-v2", "x86-64-v3"])
+    , check "spellings of the same requirements share a key" (keyOf resolved == keyOf (resolve again))
+    , check "requirements are part of the key" (keyOf resolved != keyOf (resolve plain))
+    , check "an Action object with requirements round-trips" (cantor.internal.codec.encodeResolved decoded == encoded)
+    , check "so does one that also has early outputs"
+        (cantor.internal.ResolvedAction.requirements earlyDecoded === ["sha"] && cantor.internal.ResolvedAction.earlyOutputs earlyDecoded === ["o"])
+    , check "resolving for a platform without the capability fails" (Either.isLeft wrongPlatform)
+    , check "a worker that does not provide a requirement refuses the Action" refusedOk
+    , check "a declared requirement is valid" (problems required == "")
+    , check "an unknown capability is reported" (Text.contains "unknown capability: avx9" (problems (cantor.ActionSpec.requiring ["avx9"] plain)))
+    , check "the item must be a list of texts, given once"
+        (Text.contains "must be a list of texts" (problems (withExtra [("requires", cantor.Value.Text "sha")]))
+          && Text.contains "is given twice" (problems (withExtra [item "sha", item "aes"])))
+    ]
+
+-- Brokers match requirements against capabilities. The workers are raw connections that announce any
+-- capabilities and answer every job with their name, so nothing depends on the host.
+cantor.tests.brokerCapabilities : '{IO, Exception} [Result]
+cantor.tests.brokerCapabilities = do
+  state = cantor.internal.broker.State.withPools ["pool+e x", "pool+e y"] 30 (cantor.internal.broker.State.newWith 100 1)
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  port = Nat.toText portNumber
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 2 listening
+  -- a worker that answers `jobs` jobs and then closes on the next one
+  waitFor : Nat -> '{IO, Exception} Boolean ->{IO, Exception} Boolean
+  waitFor steps condition =
+    if condition() then true
+    else if steps == 0 then false
+    else
+      IO.concurrent.sleepMicroseconds 100000
+      waitFor (Nat.decrement steps) condition
+  worker platform capabilities name jobs =
+    ready = Promise.new()
+    _ = IO.concurrent.fork do
+      _ = catch do
+        socket = Socket.client (HostName "127.0.0.1") (Port port)
+        cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorkerCapable platform capabilities cantor.internal.broker.protocolVersion "")
+        Promise.write_ ready ()
+        serve left =
+          match cantor.internal.net.readFrame socket with
+            None -> ()
+            Some m ->
+              (_, r0) = cantor.internal.codec.readText m
+              (id, _) = cantor.internal.codec.readNat r0
+              if left == 0 then Socket.close socket
+              else
+                cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id (Text.toUtf8 name))
+                serve (left - 1)
+        serve jobs
+      ()
+    Promise.read ready
+  registered platform n = waitFor 300 do cantor.internal.broker.workerCount state platform == n
+  client = cantor.internal.broker.Client.connect "127.0.0.1" port
+  submit platform requires =
+    answer = Promise.new()
+    _ = IO.concurrent.fork do
+      r = catch do (cantor.internal.broker.Client.callRequiring client platform requires 30 (Text.toUtf8 "job") (_ -> ()))
+      Promise.write_ answer r
+    answer
+  answeredBy name answer = match Promise.read answer with
+    Right response -> response == Text.toUtf8 name
+    Left _ -> false
+  -- a response that is not a worker's name: the broker's own failure
+  failedWith needle answer = match Promise.read answer with
+    Right response -> match catch do cantor.internal.wire.decodeResponse response with
+      Right (Left message) -> Text.contains needle message
+      _ -> false
+    Left _ -> false
+
+  worker "m+e" ["a"] "a" 100
+  worker "m+e" ["b"] "b" 100
+  both = registered "m+e" 2
+  matched = List.all (_ -> answeredBy "a" (submit "m+e" ["a"]) && answeredBy "b" (submit "m+e" ["b"])) [1, 2, 3]
+  absent = failedWith "no worker is registered for platform m+e that provides c" (submit "m+e" ["c"])
+  apart = failedWith "no single worker of platform m+e provides all of a, b" (submit "m+e" ["a", "b"])
+
+  -- an older job that this worker cannot run does not block a later one; a pool that provides it keeps it
+  -- waiting
+  worker "pool+e" [] "plain" 100
+  poolPlain = registered "pool+e" 1
+  older = submit "pool+e" ["x"]
+  queued = waitFor 300 do List.size (Optional.getOrElse [] (Map.get "pool+e" (TVar.readIO (cantor.internal.broker.State.jobs state)))) == 1
+  later = answeredBy "plain" (submit "pool+e" [])
+  stillWaiting = Optional.isNone (Promise.tryRead older)
+  report = cantor.internal.broker.observationJson state
+  observed = Text.contains "\"requirements\":[{\"requires\":[\"x\"],\"queued\":1,\"running\":0,\"held\":0,\"unsatisfiable\":false}]" report
+  worker "pool+e" ["x"] "x" 100
+  served = answeredBy "x" older
+
+  -- the worker that took the job is lost: the retry keeps the requirement, and no other worker gets it
+  worker "r+e" [] "plain" 100
+  worker "r+e" ["z"] "lost" 0
+  retryReady = registered "r+e" 2
+  retried = failedWith "no worker is registered for platform r+e that provides z" (submit "r+e" ["z"])
+
+  -- the only compatible worker is busy for longer than the no-worker time: the second job waits for it
+  worker "busy+e" [] "plain" 100
+  _ = IO.concurrent.fork do
+    _ = catch do
+      socket = Socket.client (HostName "127.0.0.1") (Port port)
+      cantor.internal.net.writeFrame socket (cantor.internal.broker.helloWorkerCapable "busy+e" ["s"] cantor.internal.broker.protocolVersion "")
+      serve _ =
+        match cantor.internal.net.readFrame socket with
+          None -> ()
+          Some m ->
+            (_, r0) = cantor.internal.codec.readText m
+            (id, _) = cantor.internal.codec.readNat r0
+            IO.concurrent.sleepMicroseconds 3000000
+            cantor.internal.net.writeFrame socket (cantor.internal.broker.done "done" id (Text.toUtf8 "slow"))
+            serve()
+      serve()
+    ()
+  busyReady = registered "busy+e" 2
+  firstSlow = submit "busy+e" ["s"]
+  secondSlow = submit "busy+e" ["s"]
+  waited = answeredBy "slow" firstSlow && answeredBy "slow" secondSlow
+
+  [ check "jobs go to the worker that provides what they require" (both && matched)
+  , check "a job waits for a busy compatible worker beyond the no-worker time" (busyReady && waited)
+  , check "a job that no worker can run fails and names what is missing" absent
+  , check "capabilities of several workers are not combined" apart
+  , check "an incompatible older job does not block a later one" (poolPlain && queued && later && stillWaiting)
+  , check "a pool with the capability keeps the job until its worker comes" served
+  , check "observations list the demand by requirements" observed
+  , check "a retry keeps the requirements" (retryReady && retried)
+  ]

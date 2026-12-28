@@ -13,7 +13,7 @@ variable "workers_subdomain" {
 }
 
 variable "broker_pools" {
-  description = "Platform ids that something outside the broker can start workers for: their jobs wait for one."
+  description = "Platform ids that something outside the broker can start workers for: their jobs wait for one. An entry may add the capabilities of those workers, separated by spaces."
   type        = list(string)
   default     = []
 }

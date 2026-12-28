@@ -121,6 +121,7 @@ unique[c53759281b9ca486598d8f2ca153f0006] type cantor.dsl.Cmd =
   , platform : Optional Text
   , test : Optional cantor.ActionSpec
   , after : [cantor.Label]
+  , extra : [(Text, cantor.Value)]
   }
 
 -- What a BUILD.u provides: `targets` and, optionally, `expansions` (dynamic graph expansion points).

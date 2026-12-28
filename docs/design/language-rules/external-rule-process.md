@@ -61,9 +61,10 @@ macOS's `sh` writes here-documents to `/var/tmp`, which the sandbox forbids, so 
 
 **Kind `cantor.command` version 2** is a target that runs a command with canonical Artifact paths.
 
-- `attributes`: `argv`; `outputs` (required; each `{"path": package path, "form": "file"|"tree"}`); and `inputs`, `env`, `dependencies` (labels beyond those of the inputs' targets), `default_outputs`, `network`, `timeout`, `platform`.
+- `attributes`: `argv`; `outputs` (required; each `{"path": package path, "form": "file"|"tree"}`); and `inputs`, `env`, `dependencies` (labels beyond those of the inputs' targets), `default_outputs`, `network`, `timeout`, `platform`, `requires`.
 - An input has exactly one form: `{"source": repository path}`, `{"target": label, "output": package path}`, or `{"subpath": <input>, "path": tree-relative path, "kind": "file"|"tree"}`. `kind` becomes `FileSubpath` or `DirectorySubpath` and is never inferred. There is no `as` field, so no per-Action remapping.
 - `platform` is `"target"` (default) or `"host"` (the build-tool host and its base environment, for build-time tools).
+- `requires` is a list of [capability](../execution/worker-capabilities.md) names the worker must provide (optional).
 - The adapter validates structure, labels (the package must be the discovering one), paths, and duplicate declarations, then builds the `TargetSpec` through `cantor.Target.new`, which derives dependencies as for a Unison rule. The engine diagnoses canonical path collisions.
 
 **Kind `cantor.alias` version 1** has `path` (the package-relative alias path) and `original` (one input object in the same form). It becomes `Target.aliasAs`, with the binding as its only default output and no command or Action Cache entry; the dependency on the original is derived as for a command input.

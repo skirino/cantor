@@ -23,7 +23,7 @@ cantor.dsl.src pkg rel = match pkg with
     cantor.ArtifactRef.SourceRef joined
 
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
-cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 600 None None []
+cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 600 None None [] []
 
 -- The tree of the root package's shell tool bundle: the root BUILD.u returns the specs of
 -- `cantor.dsl.shellTools config here` (docs/design/hermeticity/shell-tools.md).
@@ -95,9 +95,15 @@ cantor.dsl.onHost : cantor.dsl.Cmd -> cantor.dsl.Cmd
 cantor.dsl.onHost = cantor.dsl.Cmd.platform.set (Some "host")
 
 cantor.dsl.toAction : cantor.dsl.Cmd -> cantor.ActionSpec
-cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs env network timeout platform _ _ ->
+cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs env network timeout platform _ _ extra ->
   platformId = Optional.getOrElse cantor.platform platform
-  cantor.ActionSpec.earlyCommand argv inputs outputs earlyOutputs env platformId network timeout
+  cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) inputs outputs earlyOutputs env platformId network timeout extra
+
+-- A capability the worker must provide to the command, such as "x86-64-v3" or "avx512vnni"
+-- (docs/spec/execution/worker-capabilities.md). Only linux-x86_64 has capabilities: a BUILD.u for several
+-- platforms adds it according to the configuration's platform.
+cantor.dsl.requires : Text -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.requires name = cantor.dsl.Cmd.extra.modify (cantor.api.internal.requirements.add [name])
 
 -- The test of a target: `testCmd` runs after the target is built; it normally takes the target's outputs
 -- (`needs`) and has no outputs of its own.

@@ -695,9 +695,9 @@ cantor.internal.worker.executeSince received store cancel action publish =
     _ = cantor.internal.proc.within (reportingDeadline()) (Promise.new()) do cantor.internal.worker.stopPublication server
     ()
   (argv, inputs, outputs, env, network, timeout) = match action with
-    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env _platform network timeout _version _ _ ->
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env _platform _requirements network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
-    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform network timeout _version _ _ ->
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform _requirements network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
   declaringPackage = cantor.internal.ResolvedAction.declaringPackage action
   outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
@@ -872,20 +872,36 @@ cantor.internal.worker.serveCancellable store cancel request = cantor.internal.w
 cantor.internal.worker.serveWithEarly : cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
 cantor.internal.worker.serveWithEarly store cancel request publish =
-  cantor.internal.worker.serveWithin cantor.internal.worker.actionFetchLimit store cancel request publish
+  cantor.internal.worker.serveOffering [] store cancel request publish
+
+-- serveWithEarly of a worker that has these capabilities: an Action that requires another one is refused,
+-- whatever the broker did.
+cantor.internal.worker.serveOffering : [Text] -> cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
+cantor.internal.worker.serveOffering capabilities store cancel request publish =
+  cantor.internal.worker.serveChecking capabilities cantor.internal.worker.actionFetchLimit store cancel request publish
 
 -- `fetchLimit`: seconds to obtain the Action object, whose timeout (which covers this too) is not known
 -- before it is here.
 cantor.internal.worker.serveWithin : Nat -> cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
 cantor.internal.worker.serveWithin fetchLimit store cancel request publish =
+  cantor.internal.worker.serveChecking [] fetchLimit store cancel request publish
+
+cantor.internal.worker.serveChecking : [Text] -> Nat -> cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
+cantor.internal.worker.serveChecking capabilities fetchLimit store cancel request publish =
   r = catch do
     received = Duration.countMicrosecondsInt (Clock.monotonic())
     ref = cantor.internal.wire.decodeRequest request
     fetched = cantor.internal.proc.within (cantor.internal.proc.deadlineAfter fetchLimit) cancel do cantor.internal.cas.get store ref
     match fetched with
       Some (Some actionBytes) ->
-        cantor.internal.worker.executeSince received store cancel (cantor.internal.codec.decodeResolved actionBytes) publish
+        action = cantor.internal.codec.decodeResolved actionBytes
+        requirements = cantor.internal.ResolvedAction.requirements action
+        if not (cantor.internal.capability.satisfies capabilities requirements) then
+          cantor.fail ("this worker does not provide what the Action requires: " ++ Text.join ", " requirements)
+        else cantor.internal.worker.executeSince received store cancel action publish
       Some None -> cantor.fail "action object not in the store"
       None ->
         code = if Optional.isSome (Promise.tryRead cancel) then 143 else 124

@@ -1,0 +1,72 @@
+use lib.base
+
+-- Capability tokens: what an Action may require and a worker may advertise besides the platform id
+-- (docs/design/execution/worker-capabilities.md). Cumulative levels are expanded here, so that the
+-- brokers only test set inclusion.
+
+-- (token, the /proc/cpuinfo flags that it needs), each level including the previous ones
+cantor.internal.capability.levels : [(Text, Text)]
+cantor.internal.capability.levels =
+  [ ("x86-64-v2", "cx16 lahf_lm popcnt pni sse4_1 sse4_2 ssse3")
+  , ("x86-64-v3", "avx avx2 bmi1 bmi2 f16c fma abm movbe xsave")
+  , ("x86-64-v4", "avx512f avx512bw avx512cd avx512dq avx512vl")
+  ]
+
+-- named features, spelled as compilers spell them (-m<name>), with their cpuinfo flag
+cantor.internal.capability.features : [(Text, Text)]
+cantor.internal.capability.features =
+  [ ("adx", "adx"), ("aes", "aes"), ("avx512bf16", "avx512_bf16"), ("avx512fp16", "avx512_fp16")
+  , ("avx512vbmi", "avx512vbmi"), ("avx512vbmi2", "avx512_vbmi2"), ("avx512vnni", "avx512_vnni"), ("avxvnni", "avx_vnni")
+  , ("gfni", "gfni"), ("pclmul", "pclmulqdq"), ("rdrnd", "rdrand"), ("rdseed", "rdseed"), ("sha", "sha_ni")
+  , ("vaes", "vaes"), ("vpclmulqdq", "vpclmulqdq")
+  ]
+
+-- The tokens that requiring `name` stands for; None for a name that is not known.
+cantor.internal.capability.expand : Text -> Optional [Text]
+cantor.internal.capability.expand name =
+  names = List.map at1 cantor.internal.capability.levels
+  if name == "x86-64" || name == "x86-64-v1" then Some []
+  else match List.find (cases (level, _) -> level == name) (List.indexed names) with
+    Some (_, index) -> Some (List.take (index + 1) names)
+    None -> if List.contains name (List.map at1 cantor.internal.capability.features) then Some [name] else None
+
+-- The canonical requirements (expanded, sorted, without duplicates) of an Action of `platform` that
+-- names `names`. Only linux-x86_64 has capabilities so far.
+cantor.internal.capability.requirements : Text -> [Text] ->{Exception} [Text]
+cantor.internal.capability.requirements platform names =
+  if List.isEmpty names then []
+  else if platform != "linux-x86_64" then
+    cantor.internal.failUser ("platform " ++ platform ++ " has no capability " ++ Text.join ", " names ++ " (only linux-x86_64 has capabilities)")
+  else
+    expanded = List.flatMap (name -> match cantor.internal.capability.expand name with
+      Some tokens -> tokens
+      None -> cantor.internal.failUser ("unknown capability: " ++ name)) names
+    List.sortBy id (List.distinct expanded)
+
+-- The tokens of a machine from the text of its /proc/cpuinfo: what every processor has.
+cantor.internal.capability.fromCpuinfo : Text -> [Text]
+cantor.internal.capability.fromCpuinfo cpuinfo =
+  flagsOf line = match Text.split ?: line with
+    name +: rest | Text.trim name == "flags" -> Some (Set.fromList (Text.words (Text.join ":" rest)))
+    _ -> None
+  processors = List.filterMap flagsOf (Text.split ?\n cpuinfo)
+  has flag = not (List.isEmpty processors) && List.all (Set.contains flag) processors
+  step acc level = match (acc, level) with
+    ((found, complete), (token, needed)) ->
+      if complete && List.all has (Text.words needed) then (found List.:+ token, true) else (found, false)
+  (levels, _) = List.foldLeft step ([], true) cantor.internal.capability.levels
+  named = List.filterMap (cases (token, flag) -> if has flag then Some token else None) cantor.internal.capability.features
+  List.sortBy id (levels ++ named)
+
+-- What a worker of `platform` on this machine advertises.
+cantor.internal.capability.detect : Text ->{IO, Exception} [Text]
+cantor.internal.capability.detect platform =
+  if platform != "linux-x86_64" then []
+  else
+    (code, out, _) = cantor.internal.proc.runInherit "/bin/cat" ["/proc/cpuinfo"]
+    if code == 0 then cantor.internal.capability.fromCpuinfo out else []
+
+-- true when every requirement is among the capabilities
+cantor.internal.capability.satisfies : [Text] -> [Text] -> Boolean
+cantor.internal.capability.satisfies capabilities requirements =
+  List.all (r -> List.contains r capabilities) requirements

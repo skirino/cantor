@@ -14,6 +14,7 @@ const concat = (parts) => {
 const nat = (n) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, BigInt(n)); return b; };
 const bytes = (b) => concat([nat(b.length), b]);
 const text = (s) => bytes(enc.encode(s));
+const textList = (items) => concat([nat(items.length), ...items.map(text)]);
 class Reader {
   at = 0;
   constructor(buf) { this.buf = buf; }
@@ -64,14 +65,14 @@ function connect(p = port) {
 
 const client = async (p = port, token = "") => {
   const c = await connect(p);
-  c.send(concat([text("hello-client"), text(token), nat(8)]));
+  c.send(concat([text("hello-client"), text(token), nat(9)]));
   const welcome = new Reader(await c.next());
   assert.equal(welcome.text(), "welcome");
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 8, p = port, token = "") => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token)])); return w; };
-const submit = (c, id, platform, lease, request) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request)]));
+const worker = async (platform, version = 9, p = port, token = "", capabilities = []) => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token), textList(capabilities)])); return w; };
+const submit = (c, id, platform, lease, request, requires = []) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request), textList(requires)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
 const resultOf = async (c) => {
@@ -359,15 +360,15 @@ ok("a client of another or of no protocol version is rejected");
     return r.text();
   };
   const noToken = await connect(secured.port);
-  noToken.send(concat([text("hello-client"), text(""), nat(8)]));
+  noToken.send(concat([text("hello-client"), text(""), nat(9)]));
   assert.match(await rejection(noToken), /unauthorized: the client token/);
   const workerAsClient = await connect(secured.port);
-  workerAsClient.send(concat([text("hello-client"), text("worker-secret"), nat(8)]));
+  workerAsClient.send(concat([text("hello-client"), text("worker-secret"), nat(9)]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 8, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 8, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 9, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 9, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 8, secured.port, "worker-secret");
+  const w = await worker("sec", 9, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());
@@ -381,7 +382,7 @@ ok("a client of another or of no protocol version is rejected");
 {
   const w1 = await worker("p9");
   const c = await client();
-  c.send(concat([text("submit"), nat(5), text("p9"), nat(60), bytes(enc.encode("x")), nat(1)]));
+  c.send(concat([text("submit"), nat(5), text("p9"), nat(60), bytes(enc.encode("x")), textList([]), nat(1)]));
   parseRun(await w1.next());
   await settle(200);
   assert.deepEqual(c.started, [[5, 2]]);
@@ -392,7 +393,7 @@ ok("a client of another or of no protocol version is rejected");
   assert.deepEqual(c.started, [[5, 2], [5, 3]]);
   w2.close();
   assert.match(errorText((await resultOf(c)).response), /3 attempts/);
-  c.send(concat([text("submit"), nat(6), text("p9"), nat(60), bytes(enc.encode("x")), nat(3)]));
+  c.send(concat([text("submit"), nat(6), text("p9"), nat(60), bytes(enc.encode("x")), textList([]), nat(3)]));
   assert.match(errorText((await resultOf(c)).response), /3 attempts/);
   c.send(text("ping"));
   assert.equal(new Reader(await c.next()).text(), "ping");
@@ -422,14 +423,14 @@ ok("a client of another or of no protocol version is rejected");
   const c = await client(observed.port, "c");
   submit(c, 1, "obs", 60, enc.encode("a"));
   submit(c, 2, "obs", 60, enc.encode("b"));
-  c.send(concat([text("held"), text("obs"), nat(7)]));
+  c.send(concat([text("held"), text("obs"), nat(7), textList([])]));
   await settle(1100);
   let seen = await observe(o);
   assert.equal(seen.complete, false);
   assert.deepEqual(seen.pools, [{ platform: "obs", queued: 2, running: 0, held: 7, slots: { registered: 0, idle: 0, busy: 0, draining: 0 }, oldest_waiting_seconds: 1, provisionable: false, unsatisfiable: true }]);
-  const w1 = await worker("obs", 8, observed.port, "w");
+  const w1 = await worker("obs", 9, observed.port, "w");
   const run1 = parseRun(await w1.next());
-  c.send(concat([text("held"), text("obs"), nat(0)]));
+  c.send(concat([text("held"), text("obs"), nat(0), textList([])]));
   await settle(200);
   seen = await observe(o);
   assert.deepEqual([seen.pools[0].queued, seen.pools[0].running, seen.pools[0].held, seen.pools[0].slots.busy, seen.pools[0].unsatisfiable], [1, 1, 0, 1, false]);
@@ -456,7 +457,7 @@ ok("a client of another or of no protocol version is rejected");
   const c = await client(pooled.port);
   submit(c, 1, "pooled", 60, enc.encode("a"));
   await settle(1500); // longer than the no-worker time
-  const w = await worker("pooled", 8, pooled.port);
+  const w = await worker("pooled", 9, pooled.port);
   const run = parseRun(await w.next());
   done(w, run.id, enc.encode("ok"));
   assert.equal(dec.decode((await resultOf(c)).response), "ok");
@@ -490,6 +491,63 @@ ok("a client of another or of no protocol version is rejected");
   for (const f of failed) assert.match(errorText(f.response), /no worker is registered for platform p-lost/);
   c.close();
   ok("waiting jobs of a lost platform fail after the no-worker time");
+}
+
+// requirements: only a worker that has every one of them gets the job (cantor.tests.brokerCapabilities)
+{
+  const c = await client();
+  const a = await worker("m", 9, port, "", ["a"]);
+  const b = await worker("m", 9, port, "", ["b"]);
+  submit(c, 1, "m", 60, enc.encode("for-b"), ["b"]);
+  const run = parseRun(await b.next());
+  assert.equal(dec.decode(run.request), "for-b");
+  done(b, run.id, enc.encode("by-b"));
+  assert.equal(dec.decode((await resultOf(c)).response), "by-b");
+  submit(c, 2, "m", 60, enc.encode("x"), ["c"]);
+  assert.match(errorText((await resultOf(c)).response), /no worker is registered for platform m that provides c \(waited 1s; 2 workers/);
+  submit(c, 3, "m", 60, enc.encode("x"), ["a", "b"]);
+  assert.match(errorText((await resultOf(c)).response), /no single worker of platform m provides all of a, b/);
+  a.close(); b.close(); c.close();
+  ok("jobs go to workers that provide what they require");
+}
+
+// an older job that a worker cannot run does not block a later one; a pool that provides it keeps it waiting
+{
+  const capable = await startBroker({ waitSeconds: 1, pools: "q x, q y", provisionSeconds: 30, observerTokens: "" });
+  const c = await client(capable.port);
+  const plain = await worker("q", 9, capable.port);
+  submit(c, 1, "q", 60, enc.encode("older"), ["x"]);
+  submit(c, 2, "q", 60, enc.encode("later"));
+  const run = parseRun(await plain.next());
+  assert.equal(dec.decode(run.request), "later");
+  done(plain, run.id, enc.encode("ok"));
+  assert.equal((await resultOf(c)).id, 2);
+  const o = await connect(capable.port);
+  o.send(concat([text("hello-observer"), text("")]));
+  o.send(concat([text("observe")]));
+  const r = new Reader(await o.next());
+  assert.equal(r.text(), "observation");
+  assert.deepEqual(JSON.parse(r.text()).pools[0].requirements, [{ requires: ["x"], queued: 1, running: 0, held: 0, unsatisfiable: false }]);
+  const x = await worker("q", 9, capable.port, "", ["x"]);
+  const second = parseRun(await x.next());
+  assert.equal(dec.decode(second.request), "older");
+  done(x, second.id, enc.encode("ok"));
+  assert.equal((await resultOf(c)).id, 1);
+  await capable.mf.dispose();
+  ok("an incompatible older job does not block a later one");
+}
+
+// the retry of a lost worker's job keeps the requirements
+{
+  const c = await client();
+  const plain = await worker("r");
+  const z = await worker("r", 9, port, "", ["z"]);
+  submit(c, 1, "r", 60, enc.encode("x"), ["z"]);
+  parseRun(await z.next());
+  z.close();
+  assert.match(errorText((await resultOf(c)).response), /no worker is registered for platform r that provides z/);
+  plain.close(); c.close();
+  ok("a retry keeps the requirements");
 }
 
 // a deployment serves nobody until both token lists are set
