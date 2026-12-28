@@ -1,0 +1,68 @@
+use lib.base
+
+-- The standard shell tool bundle (docs/design/hermeticity/shell-tools.md). The worker assembles it itself:
+-- a cold worker has no shell and no extractor to do it with.
+
+-- The commands that link to the multi-call binary: the same names on every platform.
+cantor.internal.shellBundle.commands : [Text]
+cantor.internal.shellBundle.commands =
+  Text.split ?\s "[ b2sum base32 base64 basename basenc cat chmod cksum comm cp csplit cut date dd df dirname du echo env expand expr factor false fmt fold head id join ln ls md5sum mkdir mkfifo mktemp mv nice nl nohup nproc numfmt od paste printenv printf ptx pwd readlink realpath rm rmdir seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat sum sync tac tail tee test timeout touch tr true truncate tsort uname unexpand uniq unlink wc whoami yes"
+
+cantor.internal.shellBundle.field : Nat -> Nat -> Bytes -> Bytes
+cantor.internal.shellBundle.field offset size header = Bytes.take size (Bytes.drop offset header)
+
+cantor.internal.shellBundle.text : Bytes ->{Exception} Text
+cantor.internal.shellBundle.text bytes =
+  end = match Bytes.indexOf (Bytes.fromList [0]) bytes with
+    Some i -> i
+    None -> Bytes.size bytes
+  Text.fromUtf8 (Bytes.take end bytes)
+
+cantor.internal.shellBundle.octal : Bytes -> Nat
+cantor.internal.shellBundle.octal bytes =
+  List.foldLeft (n b -> (if b >= 48 && b <= 55 then n * 8 + Nat.diff b 48 else n)) 0 (Bytes.toList bytes)
+
+-- The content of the first regular file of a tar archive whose base name is `name`.
+cantor.internal.shellBundle.tarMember : Text -> Bytes ->{Exception} Optional Bytes
+cantor.internal.shellBundle.tarMember name archive =
+  if Bytes.size archive < 512 || Optional.getOrElse 0 (Bytes.at 0 archive) == 0 then None
+  else
+    header = Bytes.take 512 archive
+    size = cantor.internal.shellBundle.octal (cantor.internal.shellBundle.field 124 12 header)
+    path = cantor.internal.shellBundle.text (cantor.internal.shellBundle.field 0 100 header)
+    -- "0", or NUL in old archives
+    kind = Optional.getOrElse 1 (Bytes.at 156 header)
+    regular = kind == 48 || kind == 0
+    if regular && Optional.getOrElse "" (List.last (Text.split ?/ path)) == name then
+      if Bytes.size archive < 512 + size then cantor.fail "the archive is truncated"
+      else Some (Bytes.take size (Bytes.drop 512 archive))
+    else cantor.internal.shellBundle.tarMember name (Bytes.drop (512 + (size + 511) / 512 * 512) archive)
+
+cantor.internal.shellBundle.write : Text -> Bytes ->{IO, Exception} ()
+cantor.internal.shellBundle.write path bytes =
+  Exception.bracket (do FilePath.open (FilePath path) FileMode.Write) (h -> Handle.close h) (h -> Handle.putBytes h bytes)
+  cantor.internal.fs.setExecutable path
+
+-- Writes the bundle into `directory` from the shell binary `shell` and the coreutils release `archive`.
+cantor.internal.shellBundle.assemble : Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.shellBundle.assemble shell archive directory =
+  unpacked = Bytes.gzip.decompress (FilePath.readFile (FilePath archive))
+  coreutils = match cantor.internal.shellBundle.tarMember "coreutils" unpacked with
+    Some bytes -> bytes
+    None -> cantor.fail ("no coreutils in " ++ archive)
+  bin = directory ++ "/bin"
+  cantor.internal.fs.mkdirp bin
+  cantor.internal.shellBundle.write (bin ++ "/bash") (FilePath.readFile (FilePath shell))
+  cantor.internal.shellBundle.write (bin ++ "/coreutils") coreutils
+  link target name =
+    code = IO.Process.call "/bin/ln" ["-s", target, bin ++ "/" ++ name]
+    if code != 0 then cantor.fail ("cannot link " ++ name) else ()
+  link "bash" "sh"
+  List.foreach (link "coreutils") cantor.internal.shellBundle.commands
+
+-- The Action: the shape of a command's result (exit code, stdout, stderr).
+cantor.internal.shellBundle.run : Text -> Text -> Text ->{IO} (Nat, Bytes, Bytes)
+cantor.internal.shellBundle.run shell archive directory =
+  match catch do cantor.internal.shellBundle.assemble shell archive directory with
+    Right () -> (0, Bytes.empty, Bytes.empty)
+    Left (Failure _ message _) -> (1, Bytes.empty, Text.toUtf8 ("cantor shell-bundle: " ++ message ++ "\n"))

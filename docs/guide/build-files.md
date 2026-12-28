@@ -69,6 +69,34 @@ targets _ = [jq(), version()]
 
 Targets that read the lockfile are `'{cantor.Build}` computations (a `Build` operation reads a file of the repository, and the read is recorded, so editing `mise.lock` rebuilds what depends on it).
 
+### Shell and coreutils
+
+`sh "..."` runs the machine's `/bin/sh` and whatever it finds. To use a pinned shell and coreutils instead, add the two tools to `mise.toml`, run `mise lock --platform macos-arm64,linux-arm64,linux-x64`, and declare the bundle as an input:
+
+```toml
+[tools."github:robxu9/bash-static"]
+version = "5.2.015-1.2.3-2"
+
+[tools."github:uutils/coreutils"]
+version = "0.12.0"
+
+# Linux: the static (musl) builds, which do not depend on the worker's C library
+[tools."github:uutils/coreutils".platforms]
+linux-x64 = { asset_pattern = "coreutils-*-x86_64-unknown-linux-musl.tar.gz" }
+linux-arm64 = { asset_pattern = "coreutils-*-aarch64-unknown-linux-musl.tar.gz" }
+```
+
+```text
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  (specs, tools) = cantor.dsl.shellTools config here
+  script = "set -e; PATH=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin; echo hello | tr a-z A-Z > pkg/out.txt"
+  shout = cmd ["./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin/sh", "-c", script] |> reads tools |> outFile "out.txt"
+  specs ++ [target here "shout" shout]
+```
+
+`pkg` is the package of the BUILD.u. The bundle has `sh`, `bash` and the coreutils commands; not `grep`, `sed`, `awk`, `find` or `tar`.
+
 Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree. In package `python`, both the archive and new tree have canonical package-qualified paths:
 
 ```unison

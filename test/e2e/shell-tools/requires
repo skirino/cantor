@@ -1,0 +1,2 @@
+env:CANTOR_E2E_SLOW
+url:https://github.com/uutils/coreutils/releases/download/0.12.0/coreutils-0.12.0-x86_64-apple-darwin.tar.gz

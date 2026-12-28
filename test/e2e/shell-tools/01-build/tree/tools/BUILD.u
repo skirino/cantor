@@ -1,0 +1,10 @@
+use lib.base
+use cantor.dsl
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  (specs, tools) = cantor.dsl.shellTools config here
+  bin = "./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin"
+  script = "set -e; PATH=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin; printf 'b\\na\\n' | sort | tr '\\n' ' ' > tools/out.txt; basename /x/from-the-bundle >> tools/out.txt; test \"$(cat tools/out.txt)\" = 'a b from-the-bundle'; test \"$(command -v sort)\" = \"$PATH/sort\""
+  sorted = cmd [bin ++ "/sh", "-c", script] |> reads tools |> outFile "out.txt"
+  specs ++ [target here "use" sorted]

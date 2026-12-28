@@ -86,7 +86,7 @@ Toolchain relocation to these paths is discussed in [Obtaining toolchains](../he
 
 ## Pinned environment variables
 
-The variables that [the environment an Action sees](../../spec/hermeticity/input-isolation.md#the-environment-an-action-sees) pins are `TMPDIR` and `HOME`; their values per platform are in [sandbox](../hermeticity/sandbox.md). `PATH` is not set.
+The variables that [the environment an Action sees](../../spec/hermeticity/input-isolation.md#the-environment-an-action-sees) pins are `TMPDIR`, `HOME` and `PWD` (the working directory); their values per platform are in [sandbox](../hermeticity/sandbox.md). `PATH` is not set.
 
 ## Case and Unicode of paths
 

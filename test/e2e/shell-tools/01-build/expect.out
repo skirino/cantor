@@ -1,0 +1,7 @@
+[frontend] compiled tools/BUILD.u
+[ran]     //tools:shell-tools-bash
+[ran]     //tools:shell-tools-coreutils
+[ran]     //tools:shell-tools
+[ran]     //tools:use
+built //tools:use
+  file out.txt -> $WORK/cantor-out/tools/use/out.txt

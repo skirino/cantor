@@ -733,7 +733,9 @@ cantor.internal.worker.executeSince received store cancel action publish =
     visibleRepository = if linux then cantor.internal.bwrap.guestDir else repository
     visiblePrivate = if linux then cantor.internal.bwrap.privateGuestDir else private
     publisher = cantor.internal.fn.workerExecutable()
-    fixedEnv = [("TMPDIR", visiblePrivate ++ "/tmp"), ("HOME", visiblePrivate ++ "/home")]
+    -- PWD: a shell that does not get it looks its directory up through the parents, which the macOS
+    -- profile does not let it read
+    fixedEnv = [("TMPDIR", visiblePrivate ++ "/tmp"), ("HOME", visiblePrivate ++ "/home"), ("PWD", visibleRepository)]
     (fullEnv, readExecutables) =
       if List.isEmpty earlyOutputs then (fixedEnv ++ env, [])
       else
@@ -767,6 +769,8 @@ cantor.internal.worker.executeSince received store cancel action publish =
       else match argv with
         [marker, url, sha256] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 true
+        [marker, shell, archive] | marker == cantor.api.internal.shellBundle.builtinMarker ->
+          cantor.internal.shellBundle.run (repository ++ "/" ++ shell) (repository ++ "/" ++ archive) (repository ++ "/" ++ fetchTo)
         [marker, runtime, hex] | marker == cantor.internal.fn.marker ->
           cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt deadline cancel
         marker +: _ | marker == cantor.internal.fn.marker ->

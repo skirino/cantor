@@ -47,3 +47,29 @@ cantor.dsl.lockedFile = cantor.dsl.lockedWith false
 
 cantor.dsl.lockedFileOn : Text -> cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
 cantor.dsl.lockedFileOn platform = cantor.dsl.lockedWithOn platform false
+
+-- The standard shell tool bundle for the platform of the configuration, pinned by `mise.lock`: the specs to
+-- return from `targets` and the tree an Action declares as an input. In the tree: bin/sh, bin/bash and the
+-- coreutils commands (docs/design/hermeticity/shell-tools.md).
+--   (specs, tools) = cantor.dsl.shellTools config here
+cantor.dsl.shellTools : cantor.Configuration -> cantor.dsl.Pkg ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
+cantor.dsl.shellTools config pkg =
+  platform = cantor.Configuration.platform config
+  lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
+  pinned tool = match cantor.mise.locked lock tool (cantor.api.internal.mise.key platform) with
+    Some pin -> pin
+    None -> cantor.Build.fail ("shell tools: mise.lock has no url and checksum of " ++ tool ++ " for " ++ cantor.api.internal.mise.key platform)
+  download name file executable tool =
+    (url, sha256) = pinned tool
+    fetchSpec = if executable then cantor.fetch.specExecutable else cantor.fetch.spec
+    label = cantor.dsl.Pkg.label pkg name
+    (cantor.TargetSpec.ofAction label [] (fetchSpec url sha256 file platform) [file] None, label, cantor.ArtifactRef.OutputRef label file)
+  (shellSpec, shellLabel, shell) = download "shell-tools-bash" "shell-tools-bash" true "github:robxu9/bash-static"
+  (archiveSpec, archiveLabel, archive) = download "shell-tools-coreutils" "shell-tools-coreutils.tar.gz" false "github:uutils/coreutils"
+  assemble =
+    cantor.ActionSpec.command
+      [cantor.api.internal.shellBundle.builtinMarker, cantor.ArtifactRef.canonicalPath shell, cantor.ArtifactRef.canonicalPath archive]
+      [shell, archive] [cantor.OutputDecl.OutputDecl "shell-tools" cantor.ArtifactForm.Tree] [] platform false 600
+  label = cantor.dsl.Pkg.label pkg "shell-tools"
+  bundle = cantor.TargetSpec.ofAction label [shellLabel, archiveLabel] assemble ["shell-tools"] None
+  ([shellSpec, archiveSpec, bundle], cantor.ArtifactRef.OutputRef label "shell-tools")

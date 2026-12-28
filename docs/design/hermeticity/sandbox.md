@@ -51,7 +51,7 @@ not alternative Artifact namespaces.
 - Writes are possible only inside the sandbox directory, and input files cannot be written (including modification, deletion, and rename).
 - Reads of undeclared host files are forbidden under user data, temp, `/opt`, `/usr/local`, and volumes. `/usr`, `/bin`, `/System`, and `/Library`, which the OS provides, can be read as the base environment. `file-read-metadata` is allowed (for path resolution).
 - By default, the network cannot connect outside, and loopback can be used. If the Action's network policy is true, there is no restriction.
-- Pinned environment variables: `TMPDIR=<attempt>/private/tmp` and `HOME=<attempt>/private/home`, outside the sparse repository. `PATH` is not set. Early control/snapshot requests use `<attempt>/private/early`, while canonical event paths continue to resolve below `<attempt>/repository`.
+- Pinned environment variables: `TMPDIR=<attempt>/private/tmp` and `HOME=<attempt>/private/home`, outside the sparse repository. `PATH` is not set; `PWD` is the working directory. Early control/snapshot requests use `<attempt>/private/early`, while canonical event paths continue to resolve below `<attempt>/repository`.
 - The paths of the executable and the sandbox directory are written as canonical paths (`pwd -P`) (because macOS's temporary directory goes through a symlink).
 
 ## Linux (bubblewrap)

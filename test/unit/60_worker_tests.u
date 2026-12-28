@@ -39,7 +39,7 @@ cantor.tests.worker = do
       cantor.internal.ActionResult.ActionResult c outputs out err ->
         text = cantor.test.textOf store out
         names = List.sortBy id (List.map (l -> Text.take (Optional.getOrElse 0 (Text.indexOf "=" l)) l) (List.filter (l -> l != "") (Text.split ?\n text)))
-        if c == 0 && List.isEmpty outputs && Text.join "," names == "A,HOME,TMPDIR" then true
+        if c == 0 && List.isEmpty outputs && Text.join "," names == "A,HOME,PWD,TMPDIR" then true
         else cantor.fail ("unexpected environment Action result: code=" ++ Nat.toText c ++ " outputs=" ++ Nat.toText (List.size outputs) ++ "\nstdout=" ++ text ++ "\nstderr=" ++ cantor.test.textOf store err)
     missingOut = cantor.test.exec store ["/bin/sh", "-c", "true"] [] ["nope.txt"] [] 300
     timedOut = cantor.test.exec store ["/bin/sleep", "20"] [] [] [] 1
