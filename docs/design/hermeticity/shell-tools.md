@@ -8,16 +8,26 @@ Corresponding spec: [standard shell tool bundle](../../spec/hermeticity/network-
 | --- | --- | --- |
 | `bin/bash`, `bin/sh` | [robxu9/bash-static](https://github.com/robxu9/bash-static), a single binary per platform | third-party build; the publisher gives no checksum, so the pin is the one `mise lock` computed |
 | `bin/coreutils` and the command names linking to it | [uutils/coreutils](https://github.com/uutils/coreutils) 0.12.0 release archive | 0.13.0 has no macOS build |
+| `bin/` `awk`, `find`, `gawk`, `grep`, `gzip`, `sed`, `tar`, `unxz`, `xargs`, `xz`, `xzcat`, and `lib/` | [conda-forge](https://conda-forge.org) packages: GNU findutils, gawk, grep, gzip, sed, tar, and xz, with their dependencies | third-party builds of the GNU sources; uutils publishes some of these only as `.tar.xz`, which a cold worker cannot unpack, and no `tar` |
 
-The command names are the list `cantor.internal.shellBundle.commands`, the same on every platform. `grep`, `sed`, `awk`, `find` and `tar` are not coreutils and are not in the bundle.
+The coreutils command names are the list `cantor.internal.shellBundle.commands`, the package commands `cantor.internal.shellBundle.packageCommands`; both are the same on every platform. The shell scripts of the packages (`egrep`, `gunzip` and similar) are not taken, since they name a host shell.
 
-On Linux both are static. On macOS they link the system libraries of the base environment.
+bash and coreutils are static on Linux. The GNU tools are linked dynamically: the libraries of the packages by paths relative to the programs, and libc from the base environment (the packages ask for glibc 2.17 or later). On macOS two `ncurses` libraries, which `gawk` loads, name the directory they were built in (conda rewrites it at installation, which needs re-signing); `sh` sets `DYLD_FALLBACK_LIBRARY_PATH` to the bundle's `lib/` so that they are found by name. A command of the bundle run without `sh` has to set it itself, and it is dropped by the system's protected programs (`/bin/sh`, `/usr/bin/env`).
 
 ## Pins
 
-The repository pins the two tools in `mise.toml`, and `mise lock --platform macos-arm64,linux-arm64,linux-x64` records the URLs and checksums:
+The repository pins the tools in `mise.toml`, and `mise lock --platform macos-arm64,linux-arm64,linux-x64` records the URLs and checksums, those of the conda dependencies included:
 
 ```toml
+[tools]
+"conda:findutils" = "4.10.0"
+"conda:gawk" = "5.4.2"
+"conda:grep" = "3.12"
+"conda:gzip" = "1.14"
+"conda:sed" = "4.10"
+"conda:tar" = "1.35"
+"conda:xz" = "5.8.5"
+
 [tools."github:robxu9/bash-static"]
 version = "5.2.015-1.2.3-2"
 
@@ -30,11 +40,11 @@ linux-x64 = { asset_pattern = "coreutils-*-x86_64-unknown-linux-musl.tar.gz" }
 linux-arm64 = { asset_pattern = "coreutils-*-aarch64-unknown-linux-musl.tar.gz" }
 ```
 
-mise is not run by cantor. `shellTools` reads `mise.lock`; a missing entry is an error.
+mise is not run by cantor. `shellTools` reads `mise.lock` (`cantor.mise.locked`, `cantor.mise.lockedConda`); a missing entry is an error.
 
 ## Assembly
 
-Three targets: two built-in fetches and `shell-tools`, whose Action has the command `cantor:shell-bundle <shell> <archive>`. The worker runs it in its own process (gzip and tar are read in Unison), so a worker with no shell, extractor or cache can do it. The output is a tree, consumed like any input: its digest is in the Action key.
+One built-in fetch per file (about twenty) and `shell-tools`, whose Action has the command `cantor:shell-bundle <shell> <coreutils> <package>...`. The worker runs it in its own process (gzip, zstd, zip and tar are read in Unison; a `.conda` package is a stored zip holding `pkg-*.tar.zst`), so a worker with no shell, extractor or cache can do it. The output is a tree, consumed like any input: its digest is in the Action key.
 
 The worker sets `PWD` for every Action: this bash looks an unknown working directory up through the parent directories, which the macOS profile does not let it read.
 
@@ -46,4 +56,4 @@ The root `BUILD.u` returns the specs of `shellTools config here`; other packages
 
 ## Not yet
 
-`sh`, `copy` and the Python application rule use the bundle. Many e2e targets, the Rust rules and the engine's unit tests still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.
+`sh`, `copy` and the Python application rule use the bundle. Many e2e targets, the Rust rules, the extraction of `uv` in the Python example and the engine's unit tests still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.

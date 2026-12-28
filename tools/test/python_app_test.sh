@@ -143,7 +143,7 @@ mkdir -p "$repo"
 cp -R "$ROOT/test/e2e/python-uv-env/01-build/tree/." "$repo/"
 sources "$repo/python"
 rules "$repo"
-sed -n '/^\[\[tools/,$p' "$ROOT/test/e2e/shell-tools.mise.lock" >>"$repo/mise.lock"
+sed -n '/^\[/,$p' "$ROOT/test/e2e/shell-tools.mise.lock" >>"$repo/mise.lock"
 root_build "$repo"
 python3 - "$repo/python/BUILD.u" "$application" <<'PY'
 import pathlib, sys

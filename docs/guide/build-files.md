@@ -4,9 +4,18 @@ A package is a directory with a `BUILD.u`. It is a Unison file that lists the ta
 
 ## The shell and the coreutils
 
-Commands run with tools that are inputs of the build, not with what happens to be on the machine. The standard shell tool bundle (`sh`, `bash` and the coreutils commands; not `grep`, `sed`, `awk`, `find` or `tar`) is pinned by the repository. Add the two tools to `mise.toml` and run `mise lock --platform macos-arm64,linux-arm64,linux-x64`:
+Commands run with tools that are inputs of the build, not with what happens to be on the machine. The standard shell tool bundle (`sh`, `bash`, the coreutils commands, and GNU `grep`, `sed`, `gawk`, `find`, `xargs`, `tar`, `gzip`, `xz`) is pinned by the repository. Add the tools to `mise.toml` and run `mise lock --platform macos-arm64,linux-arm64,linux-x64`:
 
 ```toml
+[tools]
+"conda:findutils" = "4.10.0"
+"conda:gawk" = "5.4.2"
+"conda:grep" = "3.12"
+"conda:gzip" = "1.14"
+"conda:sed" = "4.10"
+"conda:tar" = "1.35"
+"conda:xz" = "5.8.5"
+
 [tools."github:robxu9/bash-static"]
 version = "5.2.015-1.2.3-2"
 
@@ -108,8 +117,7 @@ uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/
 uvTool : cantor.TargetSpec -> cantor.TargetSpec
 uvTool archive =
   target here "uv-tool"
-    -- the bundle has no tar yet: this Action still uses the machine's
-    (cmd ["/bin/sh", "-c", "/bin/mkdir -p python/uv && /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1"]
+    (sh rootTools "mkdir -p python/uv && tar -xzf python/uv.tar.gz -C python/uv --strip-components 1"
       |> needs archive "uv.tar.gz" |> outTree "uv")
 
 targets config =

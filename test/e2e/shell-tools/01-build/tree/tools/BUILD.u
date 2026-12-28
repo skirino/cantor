@@ -4,7 +4,19 @@ use cantor.dsl
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
   (specs, tools) = cantor.dsl.shellTools config here
-  bin = "./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin"
-  script = "set -e; PATH=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin; printf 'b\\na\\n' | sort | tr '\\n' ' ' > tools/out.txt; basename /x/from-the-bundle >> tools/out.txt; test \"$(cat tools/out.txt)\" = 'a b from-the-bundle'; test \"$(command -v sort)\" = \"$PATH/sort\""
-  sorted = cmd [bin ++ "/sh", "-c", script] |> reads tools |> outFile "out.txt"
-  specs ++ [target here "use" sorted]
+  -- every command comes from the bundle, the programs that tar runs to compress included
+  script =
+    Text.join "\n"
+      [ "set -eu"
+      , "printf 'b 2\\na 1\\n' > tools/in"
+      , "sort tools/in | tr '\\n' ' ' > tools/out.txt"
+      , "grep -c . tools/in >> tools/out.txt"
+      , "sed -n 's/^a/A/p' tools/in >> tools/out.txt"
+      , "awk '{s+=$2} END {print s}' tools/in >> tools/out.txt"
+      , "find tools -name in | xargs basename >> tools/out.txt"
+      , "tar -czf tools/a.tar.gz tools/in && tar -cJf tools/a.tar.xz tools/in"
+      , "tar -tzf tools/a.tar.gz >> tools/out.txt && tar -tJf tools/a.tar.xz >> tools/out.txt"
+      , "test \"$(cat tools/out.txt)\" = \"$(printf 'a 1 b 2 2\\nA 1\\n3\\nin\\ntools/in\\ntools/in')\""
+      , "for c in sort grep sed awk find xargs tar gzip xz; do test \"$(command -v $c)\" = \"$PATH/$c\"; done"
+      ]
+  specs ++ [target here "use" (sh tools script |> outFile "out.txt")]

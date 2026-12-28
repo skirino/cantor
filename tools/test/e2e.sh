@@ -76,7 +76,7 @@ run_step() {
   if [ -f "$case_dir/shell-tools" ]; then
     local pins="$ROOT/test/e2e/shell-tools.mise.lock"
     if [ ! -e "$work/mise.lock" ]; then cp "$pins" "$work/mise.lock"
-    elif ! grep -q 'robxu9/bash-static' "$work/mise.lock"; then sed -n '/^\[\[tools/,$p' "$pins" >> "$work/mise.lock"
+    elif ! grep -q 'robxu9/bash-static' "$work/mise.lock"; then sed -n '/^\[/,$p' "$pins" >> "$work/mise.lock"
     fi
   fi
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
@@ -96,7 +96,8 @@ run_step() {
   (cd "$work/$cwd" && run_limited "${CANTOR_E2E_TIMEOUT:-600}" env ${envs[@]+"${envs[@]}"} ${codebase_env[@]+"${codebase_env[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
   if [ "$code" -eq 124 ]; then printf 'cantor step timed out after %s seconds\n' "${CANTOR_E2E_TIMEOUT:-600}" >> "$err"; fi
   local actual
-  actual="$(sed "s|$work|\$WORK|g" "$out")"
+  # the packages of the shell tool bundle differ by platform and version: not part of what a case expects
+  actual="$(sed -e "s|$work|\$WORK|g" -e '/:shell-tools-conda-/d' "$out")"
 
   local want_code=0
   if [ -f "$sdir/expect.exit" ]; then want_code="$(tr -d '[:space:]' < "$sdir/expect.exit")"; fi

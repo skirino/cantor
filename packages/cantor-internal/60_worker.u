@@ -769,8 +769,9 @@ cantor.internal.worker.executeSince received store cancel action publish =
       else match argv with
         [marker, url, sha256] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 false
         [marker, url, sha256, "executable"] | marker == cantor.api.internal.fetch.builtinMarker -> fetched url sha256 true
-        [marker, shell, archive] | marker == cantor.api.internal.shellBundle.builtinMarker ->
-          cantor.internal.shellBundle.run (repository ++ "/" ++ shell) (repository ++ "/" ++ archive) (repository ++ "/" ++ fetchTo)
+        marker +: (shell +: (archive +: packages)) | marker == cantor.api.internal.shellBundle.builtinMarker ->
+          at p = repository ++ "/" ++ p
+          cantor.internal.shellBundle.run (at shell) (at archive) (List.map at packages) (at fetchTo)
         [marker, runtime, hex] | marker == cantor.internal.fn.marker ->
           cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt deadline cancel
         marker +: _ | marker == cantor.internal.fn.marker ->

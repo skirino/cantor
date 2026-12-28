@@ -8,6 +8,11 @@ cantor.internal.shellBundle.commands : [Text]
 cantor.internal.shellBundle.commands =
   Text.split ?\s "[ b2sum base32 base64 basename basenc cat chmod cksum comm cp csplit cut date dd df dirname du echo env expand expr factor false fmt fold head id join ln ls md5sum mkdir mkfifo mktemp mv nice nl nohup nproc numfmt od paste printenv printf ptx pwd readlink realpath rm rmdir seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat sum sync tac tail tee test timeout touch tr true truncate tsort uname unexpand uniq unlink wc whoami yes"
 
+-- The commands taken from the conda packages (the others of the packages are scripts for a host shell or
+-- are not offered).
+cantor.internal.shellBundle.packageCommands : [Text]
+cantor.internal.shellBundle.packageCommands = Text.split ?\s "awk find gawk grep gzip sed tar unxz xargs xz xzcat"
+
 cantor.internal.shellBundle.field : Nat -> Nat -> Bytes -> Bytes
 cantor.internal.shellBundle.field offset size header = Bytes.take size (Bytes.drop offset header)
 
@@ -22,47 +27,107 @@ cantor.internal.shellBundle.octal : Bytes -> Nat
 cantor.internal.shellBundle.octal bytes =
   List.foldLeft (n b -> (if b >= 48 && b <= 55 then n * 8 + Nat.diff b 48 else n)) 0 (Bytes.toList bytes)
 
--- The content of the first regular file of a tar archive whose base name is `name`.
-cantor.internal.shellBundle.tarMember : Text -> Bytes ->{Exception} Optional Bytes
-cantor.internal.shellBundle.tarMember name archive =
-  if Bytes.size archive < 512 || Optional.getOrElse 0 (Bytes.at 0 archive) == 0 then None
+cantor.internal.shellBundle.littleEndian : Bytes -> Nat
+cantor.internal.shellBundle.littleEndian bytes =
+  List.foldLeft (n b -> n * 256 + b) 0 (List.reverse (Bytes.toList bytes))
+
+-- Calls `f header content` for every entry of a tar archive. Entry names are at most 100 bytes here (longer
+-- ones would need the extended headers, which are skipped like any other entry).
+cantor.internal.shellBundle.tarEntries : (Bytes -> Bytes ->{g} ()) -> Bytes ->{g, Exception} ()
+cantor.internal.shellBundle.tarEntries f archive =
+  if Bytes.size archive < 512 || Optional.getOrElse 0 (Bytes.at 0 archive) == 0 then ()
   else
     header = Bytes.take 512 archive
     size = cantor.internal.shellBundle.octal (cantor.internal.shellBundle.field 124 12 header)
-    path = cantor.internal.shellBundle.text (cantor.internal.shellBundle.field 0 100 header)
-    -- "0", or NUL in old archives
-    kind = Optional.getOrElse 1 (Bytes.at 156 header)
-    regular = kind == 48 || kind == 0
-    if regular && Optional.getOrElse "" (List.last (Text.split ?/ path)) == name then
-      if Bytes.size archive < 512 + size then cantor.fail "the archive is truncated"
-      else Some (Bytes.take size (Bytes.drop 512 archive))
-    else cantor.internal.shellBundle.tarMember name (Bytes.drop (512 + (size + 511) / 512 * 512) archive)
+    if Bytes.size archive < 512 + size then cantor.fail "a tar archive is truncated"
+    else
+      f header (Bytes.take size (Bytes.drop 512 archive))
+      cantor.internal.shellBundle.tarEntries f (Bytes.drop (512 + (size + 511) / 512 * 512) archive)
 
-cantor.internal.shellBundle.write : Text -> Bytes ->{IO, Exception} ()
-cantor.internal.shellBundle.write path bytes =
+-- The content of the member of a zip archive (stored without compression, as in a .conda package) whose name
+-- starts with `prefix`.
+cantor.internal.shellBundle.zipMember : Text -> Bytes ->{Exception} Optional Bytes
+cantor.internal.shellBundle.zipMember prefix zip =
+  number offset size bytes = cantor.internal.shellBundle.littleEndian (cantor.internal.shellBundle.field offset size bytes)
+  if number 0 4 zip != 67324752 then None
+  else
+    nameSize = number 26 2 zip
+    extraSize = number 28 2 zip
+    name = Text.fromUtf8 (cantor.internal.shellBundle.field 30 nameSize zip)
+    extra = cantor.internal.shellBundle.field (30 + nameSize) extraSize zip
+    -- zip64: the sizes are in the extra field with id 1 (uncompressed, then compressed)
+    wide bytes =
+      if Bytes.size bytes < 4 then cantor.fail ("no zip64 size for " ++ name)
+      else if number 0 2 bytes == 1 then number 12 8 bytes
+      else wide (Bytes.drop (4 + number 2 2 bytes) bytes)
+    small = number 18 4 zip
+    size = if small == 4294967295 then wide extra else small
+    body = Bytes.drop (30 + nameSize + extraSize) zip
+    if number 6 2 zip != 0 || number 8 2 zip != 0 then cantor.fail ("unsupported zip entry: " ++ name)
+    else if Text.startsWith prefix name then Some (Bytes.take size body)
+    else cantor.internal.shellBundle.zipMember prefix (Bytes.drop size body)
+
+cantor.internal.shellBundle.write : Text -> Bytes -> Boolean ->{IO, Exception} ()
+cantor.internal.shellBundle.write path bytes executable =
   Exception.bracket (do FilePath.open (FilePath path) FileMode.Write) (h -> Handle.close h) (h -> Handle.putBytes h bytes)
-  cantor.internal.fs.setExecutable path
+  if executable then cantor.internal.fs.setExecutable path else ()
 
--- Writes the bundle into `directory` from the shell binary `shell` and the coreutils release `archive`.
-cantor.internal.shellBundle.assemble : Text -> Text -> Text ->{IO, Exception} ()
-cantor.internal.shellBundle.assemble shell archive directory =
-  unpacked = Bytes.gzip.decompress (FilePath.readFile (FilePath archive))
-  coreutils = match cantor.internal.shellBundle.tarMember "coreutils" unpacked with
+cantor.internal.shellBundle.link : Text -> Text ->{IO, Exception} ()
+cantor.internal.shellBundle.link target path =
+  if IO.Process.call "/bin/ln" ["-s", target, path] != 0 then cantor.fail ("cannot link " ++ path) else ()
+
+-- Which entries of a package go into the bundle: the offered commands and the libraries.
+cantor.internal.shellBundle.wanted : [Text] -> Boolean
+cantor.internal.shellBundle.wanted = cases
+  ["bin", name] -> List.contains name cantor.internal.shellBundle.packageCommands
+  ["lib", name] -> not (Text.endsWith ".a" name)
+  _ -> false
+
+cantor.internal.shellBundle.unpackPackage : Text -> Text ->{IO, Exception} ()
+cantor.internal.shellBundle.unpackPackage file directory =
+  inner = match cantor.internal.shellBundle.zipMember "pkg-" (FilePath.readFile (FilePath file)) with
     Some bytes -> bytes
-    None -> cantor.fail ("no coreutils in " ++ archive)
+    None -> cantor.fail ("not a .conda package: " ++ file)
+  entry header content =
+    name = cantor.internal.shellBundle.text (cantor.internal.shellBundle.field 0 100 header)
+    parts = Text.split ?/ name
+    kind = Optional.getOrElse 1 (Bytes.at 156 header)
+    path = directory ++ "/" ++ name
+    if cantor.internal.shellBundle.wanted parts && not (FilePath.exists (FilePath path)) then
+      -- "0" or NUL: a regular file; "2": a symbolic link
+      if kind == 48 || kind == 0 then
+        mode = cantor.internal.shellBundle.octal (cantor.internal.shellBundle.field 100 8 header)
+        cantor.internal.shellBundle.write path content (Nat.mod (mode / 64) 2 == 1)
+      else if kind == 50 then
+        target = cantor.internal.shellBundle.text (cantor.internal.shellBundle.field 157 100 header)
+        -- a link out of bin/ and lib/ would dangle
+        if Text.contains "share" target then () else cantor.internal.shellBundle.link target path
+      else ()
+    else ()
+  cantor.internal.shellBundle.tarEntries entry (Bytes.zstd.decompress inner)
+
+-- Writes the bundle into `directory` from the shell binary `shell`, the coreutils release `archive` and the
+-- conda `packages`.
+cantor.internal.shellBundle.assemble : Text -> Text -> [Text] -> Text ->{IO, Exception} ()
+cantor.internal.shellBundle.assemble shell archive packages directory =
   bin = directory ++ "/bin"
   cantor.internal.fs.mkdirp bin
-  cantor.internal.shellBundle.write (bin ++ "/bash") (FilePath.readFile (FilePath shell))
-  cantor.internal.shellBundle.write (bin ++ "/coreutils") coreutils
-  link target name =
-    code = IO.Process.call "/bin/ln" ["-s", target, bin ++ "/" ++ name]
-    if code != 0 then cantor.fail ("cannot link " ++ name) else ()
-  link "bash" "sh"
-  List.foreach (link "coreutils") cantor.internal.shellBundle.commands
+  cantor.internal.fs.mkdirp (directory ++ "/lib")
+  cantor.internal.shellBundle.write (bin ++ "/bash") (FilePath.readFile (FilePath shell)) true
+  coreutils header content =
+    path = cantor.internal.shellBundle.text (cantor.internal.shellBundle.field 0 100 header)
+    if Optional.getOrElse "" (List.last (Text.split ?/ path)) == "coreutils" && Bytes.size content > 0 then
+      cantor.internal.shellBundle.write (bin ++ "/coreutils") content true
+    else ()
+  cantor.internal.shellBundle.tarEntries coreutils (Bytes.gzip.decompress (FilePath.readFile (FilePath archive)))
+  if not (FilePath.exists (FilePath (bin ++ "/coreutils"))) then cantor.fail ("no coreutils in " ++ archive) else ()
+  cantor.internal.shellBundle.link "bash" (bin ++ "/sh")
+  List.foreach (name -> cantor.internal.shellBundle.link "coreutils" (bin ++ "/" ++ name)) cantor.internal.shellBundle.commands
+  List.foreach (file -> cantor.internal.shellBundle.unpackPackage file directory) packages
 
 -- The Action: the shape of a command's result (exit code, stdout, stderr).
-cantor.internal.shellBundle.run : Text -> Text -> Text ->{IO} (Nat, Bytes, Bytes)
-cantor.internal.shellBundle.run shell archive directory =
-  match catch do cantor.internal.shellBundle.assemble shell archive directory with
+cantor.internal.shellBundle.run : Text -> Text -> [Text] -> Text ->{IO} (Nat, Bytes, Bytes)
+cantor.internal.shellBundle.run shell archive packages directory =
+  match catch do cantor.internal.shellBundle.assemble shell archive packages directory with
     Right () -> (0, Bytes.empty, Bytes.empty)
     Left (Failure _ message _) -> (1, Bytes.empty, Text.toUtf8 ("cantor shell-bundle: " ++ message ++ "\n"))

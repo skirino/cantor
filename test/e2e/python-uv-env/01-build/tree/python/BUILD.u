@@ -7,8 +7,7 @@ uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/
 uvTool : cantor.TargetSpec -> cantor.TargetSpec
 uvTool archive =
   target here "uv-tool"
-    -- the bundle has no tar yet: the machine's, with its own PATH for gzip
-    (sh rootTools "set -eu; mkdir -p python/uv; PATH=/usr/bin:/bin /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1; ./python/uv/uv --version >/dev/null"
+    (sh rootTools "set -eu; mkdir -p python/uv; tar -xzf python/uv.tar.gz -C python/uv --strip-components 1; ./python/uv/uv --version >/dev/null"
       |> needs archive "uv.tar.gz" |> outTree "uv")
 
 environment : cantor.TargetSpec -> cantor.TargetSpec

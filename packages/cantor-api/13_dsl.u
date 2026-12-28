@@ -38,7 +38,9 @@ cantor.dsl.tool tools name = "./" ++ cantor.ArtifactRef.canonicalPath tools ++ "
 --   sh rootTools "tr a-z A-Z < pkg/in.txt > pkg/out.txt"
 cantor.dsl.sh : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
 cantor.dsl.sh tools script =
-  path = "export PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin\"\n"
+  root = "$PWD/" ++ cantor.ArtifactRef.canonicalPath tools
+  -- on macOS some libraries of the bundle name the directory they were built in: found by name here
+  path = "export PATH=\"" ++ root ++ "/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"" ++ root ++ "/lib:/usr/lib\"\n"
   cantor.dsl.cmd [cantor.dsl.tool tools "sh", "-c", path ++ script] |> cantor.dsl.reads tools
 
 -- Copies an input at its canonical path to this package's canonical output path.

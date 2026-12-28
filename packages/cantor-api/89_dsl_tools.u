@@ -48,28 +48,47 @@ cantor.dsl.lockedFile = cantor.dsl.lockedWith false
 cantor.dsl.lockedFileOn : Text -> cantor.dsl.Pkg -> Text -> Text -> Text ->{cantor.Build} cantor.TargetSpec
 cantor.dsl.lockedFileOn platform = cantor.dsl.lockedWithOn platform false
 
+-- The conda-forge packages whose commands are in the bundle.
+cantor.api.internal.shellBundle.condaTools : [Text]
+cantor.api.internal.shellBundle.condaTools =
+  ["conda:findutils", "conda:gawk", "conda:grep", "conda:gzip", "conda:sed", "conda:tar", "conda:xz"]
+
 -- The standard shell tool bundle for the platform of the configuration, pinned by `mise.lock`: the specs to
--- return from `targets` and the tree an Action declares as an input. In the tree: bin/sh, bin/bash and the
--- coreutils commands (docs/design/hermeticity/shell-tools.md).
+-- return from `targets` and the tree an Action declares as an input. In the tree: bin/sh, bin/bash, the
+-- coreutils commands, GNU grep, sed, gawk, find, xargs, tar, gzip and xz, and their libraries in lib/
+-- (docs/design/hermeticity/shell-tools.md).
 --   (specs, tools) = cantor.dsl.shellTools config here
 cantor.dsl.shellTools : cantor.Configuration -> cantor.dsl.Pkg ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
 cantor.dsl.shellTools config pkg =
   platform = cantor.Configuration.platform config
+  key = cantor.api.internal.mise.key platform
   lock = Optional.getOrElse "" (cantor.Build.readFile "mise.lock")
-  pinned tool = match cantor.mise.locked lock tool (cantor.api.internal.mise.key platform) with
+  missing tool = cantor.Build.fail ("shell tools: mise.lock has no url and checksum of " ++ tool ++ " for " ++ key)
+  pinned tool = match cantor.mise.locked lock tool key with
     Some pin -> pin
-    None -> cantor.Build.fail ("shell tools: mise.lock has no url and checksum of " ++ tool ++ " for " ++ cantor.api.internal.mise.key platform)
-  download name file executable tool =
-    (url, sha256) = pinned tool
+    None -> missing tool
+  condaPinned tool = match cantor.mise.lockedConda lock tool key with
+    Some pins -> pins
+    None -> missing tool
+  download name file executable pin =
+    (url, sha256) = pin
     fetchSpec = if executable then cantor.fetch.specExecutable else cantor.fetch.spec
     label = cantor.dsl.Pkg.label pkg name
     (cantor.TargetSpec.ofAction label [] (fetchSpec url sha256 file platform) [file] None, label, cantor.ArtifactRef.OutputRef label file)
-  (shellSpec, shellLabel, shell) = download "shell-tools-bash" "shell-tools-bash" true "github:robxu9/bash-static"
-  (archiveSpec, archiveLabel, archive) = download "shell-tools-coreutils" "shell-tools-coreutils.tar.gz" false "github:uutils/coreutils"
+  shell = download "shell-tools-bash" "shell-tools-bash" true (pinned "github:robxu9/bash-static")
+  coreutils = download "shell-tools-coreutils" "shell-tools-coreutils.tar.gz" false (pinned "github:uutils/coreutils")
+  -- tools share dependencies: one download each
+  packages = List.foldLeft (seen pin -> if List.contains (at1 pin) (List.map at1 seen) then seen else seen :+ pin) [] (List.flatMap condaPinned cantor.api.internal.shellBundle.condaTools)
+  package pin =
+    file = Optional.getOrElse "package" (List.last (Text.split ?/ (at1 pin)))
+    download ("shell-tools-conda-" ++ file) file false pin
+  conda = List.map package packages
+  downloads = shell +: (coreutils +: conda)
+  refs = List.map (cases (_, _, ref) -> ref) downloads
   assemble =
     cantor.ActionSpec.command
-      [cantor.api.internal.shellBundle.builtinMarker, cantor.ArtifactRef.canonicalPath shell, cantor.ArtifactRef.canonicalPath archive]
-      [shell, archive] [cantor.OutputDecl.OutputDecl "shell-tools" cantor.ArtifactForm.Tree] [] platform false 600
+      (cantor.api.internal.shellBundle.builtinMarker +: List.map cantor.ArtifactRef.canonicalPath refs)
+      refs [cantor.OutputDecl.OutputDecl "shell-tools" cantor.ArtifactForm.Tree] [] platform false 600
   label = cantor.dsl.Pkg.label pkg "shell-tools"
-  bundle = cantor.TargetSpec.ofAction label [shellLabel, archiveLabel] assemble ["shell-tools"] None
-  ([shellSpec, archiveSpec, bundle], cantor.ArtifactRef.OutputRef label "shell-tools")
+  bundle = cantor.TargetSpec.ofAction label (List.map (cases (_, l, _) -> l) downloads) assemble ["shell-tools"] None
+  (List.map (cases (spec, _, _) -> spec) downloads :+ bundle, cantor.ArtifactRef.OutputRef label "shell-tools")

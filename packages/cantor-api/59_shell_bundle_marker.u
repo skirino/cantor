@@ -1,6 +1,7 @@
 use lib.base
 
--- The built-in assembly of the standard shell tool bundle: argv = [marker, shell, coreutils], the canonical
--- paths of two inputs (a static shell and the .tar.gz release of a multi-call coreutils). Its output is a tree.
+-- The built-in assembly of the standard shell tool bundle: argv = [marker, shell, coreutils, package...], the
+-- canonical paths of the inputs (a static shell, the .tar.gz release of a multi-call coreutils and .conda
+-- packages). Its output is a tree.
 cantor.api.internal.shellBundle.builtinMarker : Text
 cantor.api.internal.shellBundle.builtinMarker = "cantor:shell-bundle"
