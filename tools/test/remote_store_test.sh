@@ -186,4 +186,22 @@ grep -q "answered 403" "$work/c.out" || { echo "FAIL: expected the 403 error"; c
 # an endpoint without credentials is a usage error
 if CANTOR_STORE="$work/store-d" CANTOR_S3_ACCESS_KEY= "$DEV/bin/cantor" build //hello:shout >"$work/d.out" 2>&1; then echo "FAIL"; exit 1; fi
 grep -q "CANTOR_S3_ACCESS_KEY must be set" "$work/d.out" || { echo "FAIL: expected the credentials error"; cat "$work/d.out"; exit 1; }
+# a dependent does not wait for the Action result of what it consumes to reach the store: with slow uploads of
+# results, //hello:shout looks for its own before the one of //hello:greeting has arrived
+S3_TEST_SLOW_ENTRY_MS=5000 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/slow.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/slow.log" 2>/dev/null && break; sleep 0.1; done
+port="$(awk '/listening/ {print $2}' "$work/slow.log")"
+[ -n "$port" ] || { echo "FAIL: the slow test server did not start" >&2; exit 1; }
+# (host commands: the shell tool bundle would add Actions of its own to the count)
+mkdir "$work/chain"
+cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/chain/"
+cd "$work/chain"
+sed -i -e 's|\["\./shell-tools/bin/cp", |["/bin/cp", |' -e 's|\["\./shell-tools/bin/sh", "-c", "[^"]*"\]|["/bin/sh", "-c", "/bin/cat hello/greeting.txt > hello/shout.txt"]|' \
+  -e 's|^targets _ = .*|targets _ = [greeting, shout]|' hello/BUILD.u
+CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor" CANTOR_STORE="$work/store-slow" "$DEV/bin/cantor" build //hello:shout >"$work/slow.out" 2>&1 \
+  || { echo "FAIL: build with slow result uploads"; cat "$work/slow.out"; exit 1; }
+looked="$(sed '/^PUT action-cache\//q' "$work/slow.log" | awk '$1 == "GET" && $2 ~ /^action-cache\// {print $2}' | sort -u | wc -l | tr -d ' ')"
+[ "$looked" = 2 ] || { echo "FAIL: the dependent waited for the upstream Action result ($looked looked up)"; cat "$work/slow.log"; exit 1; }
+[ "$(grep -c '^PUT action-cache/.* 200$' "$work/slow.log")" = 2 ] || { echo "FAIL: the build ended before its results were stored"; cat "$work/slow.log"; exit 1; }
 echo "REMOTE STORE OK"

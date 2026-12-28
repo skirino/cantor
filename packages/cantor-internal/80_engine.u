@@ -586,8 +586,10 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
               match r with
                 cantor.internal.ActionResult.ActionResult 0 _ _ _ ->
                   validateFinal action mineExecution r
-                  cantor.internal.engine.cacheStore config key r
+                  -- dependents go on from here: they do not wait for the entry, which may be far away. The
+                  -- build still does, because this task finishes only after it.
                   succeedExecution mineExecution r
+                  cantor.internal.engine.cacheStore config key r
                   (r, cantor.internal.engine.Status.Ran)
                 _ -> cantor.fail (cantor.internal.engine.failureMessage store label r)
         match outcome with

@@ -7,6 +7,7 @@ logged to stdout as "<METHOD> <key> <status>". POST __test-* operations are unsi
 usage: s3_test_server.py <bucket> <access key> <secret key> [region]   (prints "listening <port>")
 S3_TEST_CONTROL_BUCKET=<name> serves a second bucket; its keys are logged and held as "<name>:<key>".
 S3_TEST_READER=<key>:<secret> is a second credential that may write to the first bucket only.
+S3_TEST_SLOW_ENTRY_MS=<n> delays each PUT of an Action result by n milliseconds.
 S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).
 """
 import hashlib, hmac, os, sys, time
@@ -29,6 +30,7 @@ def sign(key, msg):
 
 
 latency = float(os.environ.get("S3_TEST_LATENCY_MS", "0")) / 1000.0
+slow_entry = float(os.environ.get("S3_TEST_SLOW_ENTRY_MS", "0")) / 1000.0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -115,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"partial")
             # "drop" and "hang" close without a response
             return
+        if self.command == "PUT" and key.startswith("action-cache/") and slow_entry:
+            time.sleep(slow_entry)
         source = self.headers.get("x-amz-copy-source")
         if self.command == "PUT" and source is not None:
             if source != self.path or key not in objects:

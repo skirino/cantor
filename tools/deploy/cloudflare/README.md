@@ -91,4 +91,4 @@ Create an **account** API token by hand in the dashboard (Manage account → Acc
 
 The R2 part has been applied to and destroyed on a real account, and builds against R2 work with its outputs (see [the design](../../../docs/design/storage/cloudflare.md)). The broker has been deployed with it and builds have run through it (see [the broker design](../../../docs/design/distribution/broker.md)).
 
-The two-bucket form with its two tokens has so far been checked with `terraform validate` and with `check_access.sh` against the test server, not on a real account.
+The two-bucket form with its two tokens has been applied to a real account, and `check_access.sh` passed there.
