@@ -1,4 +1,8 @@
 [frontend] compiled python/BUILD.u
+[frontend] compiled BUILD.u
+[ran]     //:shell-tools-bash
+[ran]     //:shell-tools-coreutils
+[ran]     //:shell-tools
 [ran]     //python:uv-archive
 [ran]     //python:uv-tool
 [ran]     //python:environment

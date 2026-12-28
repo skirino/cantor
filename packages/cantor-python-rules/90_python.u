@@ -102,12 +102,13 @@ cantor.python.internal.layoutProblem name interpreter modules resources =
 
 -- The application `name` of the package: the outputs `name` (launcher) and `name.runtime` (a tree with the
 -- interpreter, the bootstrap, app/main.py, the other modules under app/ and the resources under resources/).
---   cantor.python.application here "hello" env (src here "main.py") [("sibling.py", src here "sibling.py")] []
+-- `tools` is the shell tool bundle that assembles them.
+--   cantor.python.application rootTools here "hello" env (src here "main.py") [("sibling.py", src here "sibling.py")] []
 cantor.python.application :
-  cantor.dsl.Pkg -> Text -> cantor.Target cantor.python.EnvironmentInfo -> cantor.ArtifactRef
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.python.EnvironmentInfo -> cantor.ArtifactRef
   -> [(Text, cantor.ArtifactRef)] -> [(Text, cantor.ArtifactRef)]
   ->{cantor.Build} cantor.Target cantor.python.ApplicationInfo
-cantor.python.application pkg name environment main modules resources =
+cantor.python.application tools pkg name environment main modules resources =
   (tree, interpreter, compatibility) = match cantor.Target.info environment with
     cantor.python.EnvironmentInfo.EnvironmentInfo t i c -> (t, i, c)
   match cantor.python.internal.layoutProblem name interpreter (List.map at1 modules) (List.map at1 resources) with
@@ -124,23 +125,24 @@ cantor.python.application pkg name environment main modules resources =
       script =
         Text.join "\n"
           [ "set -eu"
+          , "export PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin\""
           , "out=$1; runtime=$2; environment=$3; launcher=$4; bootstrap=$5; interpreter=$6; shift 6"
-          , "/bin/mkdir -p \"$runtime/env\" \"$runtime/bootstrap\" \"$runtime/app\""
-          , "/bin/cp -R \"$environment/.\" \"$runtime/env/\""
-          , "while [ $# -gt 0 ]; do destination=$runtime/$2; /bin/mkdir -p \"${destination%/*}\"; /bin/cp -R \"$1\" \"$destination\"; shift 2; done"
+          , "mkdir -p \"$runtime/env\" \"$runtime/bootstrap\" \"$runtime/app\""
+          , "cp -R \"$environment/.\" \"$runtime/env/\""
+          , "while [ $# -gt 0 ]; do destination=$runtime/$2; mkdir -p \"${destination%/*}\"; cp -R \"$1\" \"$destination\"; shift 2; done"
           , "printf '%s' \"$bootstrap\" > \"$runtime/bootstrap/entry.py\""
           , "printf '%s' \"$launcher\" > \"$out\""
-          , "/bin/chmod 755 \"$out\""
+          , "chmod 755 \"$out\""
           , "test -x \"$out\""
           , "test -x \"$runtime/env/$interpreter\""
           , "test -f \"$runtime/app/main.py\""
           ]
       argv =
-        [ "/bin/sh", "-c", script, "sh", at name, at runtime, cantor.ArtifactRef.canonicalPath tree
+        [ cantor.dsl.tool tools "sh", "-c", script, "sh", at name, at runtime, cantor.ArtifactRef.canonicalPath tree
         , cantor.python.internal.launcher name (cantor.python.internal.labelText label) interpreter, cantor.python.internal.bootstrap, interpreter ]
           ++ List.flatMap (cases (dest, ref) -> [cantor.ArtifactRef.canonicalPath ref, dest]) files
       command =
-        List.foldLeft (c ref -> cantor.dsl.reads ref c) (cantor.dsl.cmd argv) (tree +: List.map at2 files)
+        List.foldLeft (c ref -> cantor.dsl.reads ref c) (cantor.dsl.cmd argv) (tools +: (tree +: List.map at2 files))
           |> cantor.dsl.outFile name |> cantor.dsl.outTree runtime |> cantor.dsl.timeout 600
       info =
         cantor.python.ApplicationInfo.ApplicationInfo

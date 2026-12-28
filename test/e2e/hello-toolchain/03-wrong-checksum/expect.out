@@ -1,3 +1,7 @@
 [frontend] cached   tc/BUILD.u
+[frontend] cached   BUILD.u
+[cached]  //:shell-tools-bash
+[cached]  //:shell-tools-coreutils
+[cached]  //:shell-tools
 [failed]  //tc:jq
 [skipped] //tc:version

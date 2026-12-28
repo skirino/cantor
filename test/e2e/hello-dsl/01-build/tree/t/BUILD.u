@@ -6,17 +6,17 @@ tested : Text -> Text -> cantor.TargetSpec
 tested name source =
   progName = "prog-" ++ name ++ ".sh"
   target here name
-    (copy here (src here source) progName
-      |> testedBy (sh ("/bin/sh t/" ++ progName) |> reads (outputOf here name progName)))
+    (copy rootTools here (src here source) progName
+      |> testedBy (sh rootTools ("sh t/" ++ progName) |> reads (outputOf here name progName)))
 
 pass = tested "pass" "pass.sh"
 fail = tested "fail" "fail.sh"
 
 broken =
   target here "broken"
-    (sh "exit 9" |> reads (src here "pass.sh") |> out "prog-broken.sh"
-      |> testedBy (sh "/bin/sh t/prog-broken.sh" |> reads (outputOf here "broken" "prog-broken.sh")))
+    (sh rootTools "exit 9" |> reads (src here "pass.sh") |> out "prog-broken.sh"
+      |> testedBy (sh rootTools "sh t/prog-broken.sh" |> reads (outputOf here "broken" "prog-broken.sh")))
 
-lib = target here "lib" (cmd ["/usr/bin/true"])
+lib = target here "lib" (cmd [tool rootTools "true"] |> reads rootTools)
 
 targets = targetsOf [pass, fail, broken, lib]

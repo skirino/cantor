@@ -5,6 +5,6 @@ use cantor.dsl
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
   (toolchain, rust) = cantor.rust.toolchain here "toolchain" cantor.rust.dist_1_100_1_aarch64AppleDarwin (cantor.Configuration.platform config)
-  check = sh "./rust/hello | /usr/bin/grep -q 'Hello, world'" |> reads (outputOf here "hello" "hello")
+  check = sh rootTools "[[ $(./rust/hello) == *'Hello, world'* ]]" |> reads (outputOf here "hello" "hello")
   hello = cantor.rust.binary here "hello" rust "2015" (src here "main.rs") [] (Some check)
   toolchain ++ [cantor.Target.erase hello]

@@ -47,7 +47,7 @@ PY
 application='
 app : cantor.Target cantor.python.EnvironmentInfo ->{cantor.Build} cantor.TargetSpec
 app env =
-  cantor.Target.erase (cantor.python.application here "hello" env (src here "main.py")
+  cantor.Target.erase (cantor.python.application rootTools here "hello" env (src here "main.py")
     [("sibling.py", src here "sibling.py")] [("messages.json", src here "messages.json")])
 '
 
@@ -85,9 +85,22 @@ rules() {
   cp -R "$ROOT/packages/cantor-python-types" "$ROOT/packages/cantor-python-rules" "$1/rules/"
   printf '[libs]\n"cantor-python-types" = "path:rules/cantor-python-types"\n"cantor-python-rules" = "path:rules/cantor-python-rules"\n' >>"$1/cantor.toml"
 }
+# the root package: the shell tool bundle
+root_build() {
+  cat >"$1/BUILD.u" <<'EOF_ROOT'
+use lib.base
+use cantor.dsl
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config = match cantor.dsl.shellTools config here with (specs, _) -> specs
+EOF_ROOT
+}
 echo "# repo" >"$repo/cantor.toml"
 rules "$repo"
 sources "$repo/app"
+cp "$ROOT/test/e2e/shell-tools.mise.lock" "$repo/mise.lock"
+export CANTOR_FETCH_CACHE="${CANTOR_FETCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/fetch}"
+root_build "$repo"
 cat >"$repo/app/BUILD.u" <<EOF_BUILD
 use lib.base
 use cantor.dsl
@@ -95,7 +108,7 @@ use cantor.dsl
 interpreter : cantor.TargetSpec
 interpreter =
   target here "interpreter"
-    (sh "set -eu; /bin/mkdir -p app/env/bin; printf '#!/bin/sh\\\\necho fake \"\$@\"\\\\n' > app/env/bin/python3; /bin/chmod 755 app/env/bin/python3"
+    (sh rootTools "set -eu; mkdir -p app/env/bin; printf '#!/bin/sh\\\\necho fake \"\$@\"\\\\n' > app/env/bin/python3; chmod 755 app/env/bin/python3"
       |> outTree "env")
 $application
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
@@ -130,6 +143,8 @@ mkdir -p "$repo"
 cp -R "$ROOT/test/e2e/python-uv-env/01-build/tree/." "$repo/"
 sources "$repo/python"
 rules "$repo"
+sed -n '/^\[\[tools/,$p' "$ROOT/test/e2e/shell-tools.mise.lock" >>"$repo/mise.lock"
+root_build "$repo"
 python3 - "$repo/python/BUILD.u" "$application" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
@@ -139,8 +154,8 @@ text += sys.argv[2] + '''
 checked : cantor.TargetSpec
 checked =
   target here "checked"
-    (sh "echo ok > python/checked.txt" |> out "checked.txt"
-      |> testedBy (sh "python/hello one > python/run.txt && /usr/bin/grep -q from-packaged-sibling python/run.txt"
+    (sh rootTools "echo ok > python/checked.txt" |> out "checked.txt"
+      |> testedBy (sh rootTools "python/hello one > python/run.txt && [[ $(< python/run.txt) == *from-packaged-sibling* ]]"
                     |> reads (outputOf here "hello" "hello") |> reads (outputOf here "hello" "hello.runtime")))
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]

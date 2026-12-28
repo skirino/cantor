@@ -44,6 +44,9 @@ else
   export CANTOR_UCM_RELEASE
 fi
 
+# the shell tool bundle is downloaded once per machine and taken from here afterwards
+export CANTOR_FETCH_CACHE="${CANTOR_FETCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/fetch}"
+
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/test/e2e" && ls -d */ | tr -d /)); fi
 
 # elapsed seconds (GNU date): one line per case and per step, ranked at the end
@@ -69,6 +72,12 @@ run_step() {
     # replace files (not overwrite): an existing file would keep its old mode
     (cd "$sdir/tree" && find . -type f) | while IFS= read -r f; do rm -f "$work/$f"; done
     cp -R "$sdir/tree/." "$work/"
+  fi
+  if [ -f "$case_dir/shell-tools" ]; then
+    local pins="$ROOT/test/e2e/shell-tools.mise.lock"
+    if [ ! -e "$work/mise.lock" ]; then cp "$pins" "$work/mise.lock"
+    elif ! grep -q 'robxu9/bash-static' "$work/mise.lock"; then sed -n '/^\[\[tools/,$p' "$pins" >> "$work/mise.lock"
+    fi
   fi
   local out="$work/.e2e.out" err="$work/.e2e.err" code=0
   # optional case-level environment (the case's `env` file): NAME=VALUE lines, $HOME and $RUN_ID expand

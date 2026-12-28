@@ -680,7 +680,7 @@ cantor.tests.baseEnvironment = do
     host = cantor.internal.platform.host()
     hostBase = cantor.internal.platform.baseEnvironment()
     identity machine libc = cantor.internal.platform.hostIdentity machine [("/lib/libc.so.6", Text.toUtf8 libc)]
-    dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh "true")) with
+    dslPlatform = match cantor.dsl.toAction (cantor.dsl.onHost (cantor.dsl.sh cantor.dsl.rootTools "true")) with
       cantor.ActionSpec.ActionSpec _ _ _ _ _ platform _ _ _ -> platform
     [ cantor.test.check "the same base environment gives the same Action key" (keyFor "macos-15" == keyFor "macos-15")
     , cantor.test.check "another base environment gives another Action key" (keyFor "macos-15" != keyFor "macos-14")

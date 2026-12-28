@@ -40,11 +40,10 @@ The worker sets `PWD` for every Action: this bash looks an unknown working direc
 
 ## Use
 
-```text
-(specs, tools) = cantor.dsl.shellTools config here
-command = cmd ["./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin/sh", "-c", "PATH=$PWD/...; ..."] |> reads tools
-```
+The root `BUILD.u` returns the specs of `shellTools config here`; other packages name the tree `cantor.dsl.rootTools` (`//:shell-tools`). `sh tools "script"` runs the bundle's shell with its `bin` as `PATH`, `copy` uses its `cp`, and `tool tools "name"` is the path of one command. All declare the tree as an input. A host-pinned Action (`onHost`) needs a bundle of the host's platform, which a build for another platform does not get from `rootTools`.
+
+`CANTOR_FETCH_CACHE` names a directory of downloaded files by SHA-256 that stores on one machine share; a file taken from it is verified like a download. The e2e tests keep one in the user's cache, so they need the network only the first time.
 
 ## Not yet
 
-The DSL helpers (`cantor.dsl.sh`, `dsl.copy`) and the rules still use host commands, and the sandboxes still show them (cantor-ccvd, the later steps). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.
+`sh`, `copy` and the Python application rule use the bundle. Many e2e targets, the Rust rules and the engine's unit tests still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.

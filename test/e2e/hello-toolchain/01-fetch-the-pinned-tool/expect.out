@@ -1,4 +1,8 @@
 [frontend] compiled tc/BUILD.u
+[frontend] compiled BUILD.u
+[ran]     //:shell-tools-bash
+[ran]     //:shell-tools-coreutils
+[ran]     //:shell-tools
 [ran]     //tc:jq
 [ran]     //tc:version
 built //tc:version

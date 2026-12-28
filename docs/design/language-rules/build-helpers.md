@@ -10,6 +10,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | --- | --- |
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
+| `sh tools "script"`, `tool tools "name"`, `rootTools` | the bundle's shell with its commands as `PATH`; a command's path; the tree of the root package's bundle |
 | `shellTools config here` | the [standard shell tool bundle](../hermeticity/shell-tools.md): specs and the tree to declare as an input |
 | `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`packages/cantor-api/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
 | `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in under canonical paths and it returns either a diagnostic or output bytes by package-relative declared path (`packages/cantor-api/89_dsl_tools.u`) |
@@ -17,7 +18,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `alias here "n" ref`, `aliasAs here "n" "dir/new" ref` | a pure graph alias at `hello/n` or `hello/dir/new`; exact file/tree/subpath content, no copy Action (`packages/cantor-api/13_dsl.u`) |
 | `fileSubpath ref "dir/file"`, `treeSubpath ref "include"` | an explicit file or directory inside a tree, at the base tree's canonical path plus the tree-relative path; the intended form is frozen |
 | `sh "script"`, `cmd [argv]` | the command (shell script or argv) |
-| `copy here (src p "in.txt") "out.txt"` | `/bin/cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
+| `copy rootTools here (src p "in.txt") "out.txt"` | the bundle's `cp` from the input's canonical path to the target's canonical output path; `target p` supplies the output package |
 | `\|> needs other "path"` | an input that is a complete output or alias of another target (and the dependency), at its own canonical path |
 | `\|> reads ref`, `src p "file"` | an Artifact input with no renaming; a repository source selected relative to package `p` |
 | `\|> outFile "path"`, `\|> outTree "path"` | a package-relative declared (and default) regular-file or tree output; actual collection must match |
@@ -39,7 +40,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | tc (jq pinned by mise.lock, one use) | 35 | 15 |
 
 ```unison
-greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy rootTools here (src here "input.txt") "greeting.txt")
 shout =
   target here "shout"
     (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")

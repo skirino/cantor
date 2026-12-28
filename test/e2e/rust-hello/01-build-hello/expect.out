@@ -1,7 +1,11 @@
 [frontend] compiled rust/BUILD.u
+[frontend] compiled BUILD.u
 [ran]     //rust:toolchain-rustc-archive
 [ran]     //rust:toolchain-std-archive
 [ran]     //rust:toolchain
+[ran]     //:shell-tools-bash
+[ran]     //:shell-tools-coreutils
+[ran]     //:shell-tools
 [ran]     //rust:hello
 built //rust:hello
   file hello -> $WORK/cantor-out/rust/hello/hello

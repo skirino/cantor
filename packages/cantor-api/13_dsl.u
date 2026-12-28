@@ -3,7 +3,7 @@ use lib.base
 -- Helpers that make a BUILD.u short (docs/design/language-rules/build-helpers.md). Commands consume
 -- Artifacts at their canonical repository paths; there is no consumer-selected `as` remapping.
 --
---   greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
+--   greeting = target here "greeting" (copy rootTools here (src here "input.txt") "greeting.txt")
 --   shout    = target here "shout" (sh "tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 --   targets = targetsOf [greeting, shout]
 -- `here` is the package of the BUILD.u: the frontend appends its definition to the file it compiles.
@@ -25,16 +25,29 @@ cantor.dsl.src pkg rel = match pkg with
 cantor.dsl.cmd : [Text] -> cantor.dsl.Cmd
 cantor.dsl.cmd argv = cantor.dsl.Cmd.Cmd argv [] [] [] [] false 600 None None []
 
--- A shell script (sh -c).
-cantor.dsl.sh : Text -> cantor.dsl.Cmd
-cantor.dsl.sh script = cantor.dsl.cmd ["/bin/sh", "-c", script]
+-- The tree of the root package's shell tool bundle: the root BUILD.u returns the specs of
+-- `cantor.dsl.shellTools config here` (docs/design/hermeticity/shell-tools.md).
+cantor.dsl.rootTools : cantor.ArtifactRef
+cantor.dsl.rootTools = cantor.ArtifactRef.OutputRef (cantor.Label.Label "//:shell-tools") "shell-tools"
+
+-- A command of the bundle, as a program path for `cmd`.
+cantor.dsl.tool : cantor.ArtifactRef -> Text -> Text
+cantor.dsl.tool tools name = "./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin/" ++ name
+
+-- A script of the bundle's shell (sh -c), with the bundle's commands as its PATH. The bundle is an input.
+--   sh rootTools "tr a-z A-Z < pkg/in.txt > pkg/out.txt"
+cantor.dsl.sh : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.dsl.sh tools script =
+  path = "export PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin\"\n"
+  cantor.dsl.cmd [cantor.dsl.tool tools "sh", "-c", path ++ script] |> cantor.dsl.reads tools
 
 -- Copies an input at its canonical path to this package's canonical output path.
-cantor.dsl.copy : cantor.dsl.Pkg -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
-cantor.dsl.copy pkg from to = match pkg with
+cantor.dsl.copy : cantor.ArtifactRef -> cantor.dsl.Pkg -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.dsl.copy tools pkg from to = match pkg with
   cantor.dsl.Pkg.Pkg package ->
     destination = if Text.size package == 0 then to else Text.join "/" [package, to]
-    cantor.dsl.cmd ["/bin/cp", cantor.ArtifactRef.canonicalPath from, destination] |> cantor.dsl.reads from |> cantor.dsl.outFile to
+    cantor.dsl.cmd [cantor.dsl.tool tools "cp", cantor.ArtifactRef.canonicalPath from, destination]
+      |> cantor.dsl.reads tools |> cantor.dsl.reads from |> cantor.dsl.outFile to
 
 -- Consume an Artifact at its canonical repository path.
 cantor.dsl.reads : cantor.ArtifactRef -> cantor.dsl.Cmd -> cantor.dsl.Cmd

@@ -2,6 +2,35 @@
 
 A package is a directory with a `BUILD.u`. It is a Unison file that lists the targets of the package; `cantor build //hello:shout` builds one of them. The helpers below are ordinary functions (`packages/cantor-api/13_dsl.u`, `packages/cantor-api/89_dsl_tools.u`, design: [build helpers](../design/language-rules/build-helpers.md)): nothing in them is special to the engine, and you can always write a `TargetSpec` out by hand.
 
+## The shell and the coreutils
+
+Commands run with tools that are inputs of the build, not with what happens to be on the machine. The standard shell tool bundle (`sh`, `bash` and the coreutils commands; not `grep`, `sed`, `awk`, `find` or `tar`) is pinned by the repository. Add the two tools to `mise.toml` and run `mise lock --platform macos-arm64,linux-arm64,linux-x64`:
+
+```toml
+[tools."github:robxu9/bash-static"]
+version = "5.2.015-1.2.3-2"
+
+[tools."github:uutils/coreutils"]
+version = "0.12.0"
+
+# Linux: the static (musl) builds, which do not depend on the worker's C library
+[tools."github:uutils/coreutils".platforms]
+linux-x64 = { asset_pattern = "coreutils-*-x86_64-unknown-linux-musl.tar.gz" }
+linux-arm64 = { asset_pattern = "coreutils-*-aarch64-unknown-linux-musl.tar.gz" }
+```
+
+and return the bundle's targets from the `BUILD.u` at the root of the repository:
+
+```unison
+use lib.base
+use cantor.dsl
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config = match cantor.dsl.shellTools config here with (specs, _) -> specs
+```
+
+The other packages name it `rootTools`.
+
 ## A first package
 
 `hello/BUILD.u`, with `hello/input.txt` next to it:
@@ -10,9 +39,9 @@ A package is a directory with a `BUILD.u`. It is a Unison file that lists the ta
 use lib.base
 use cantor.dsl
 
-greeting = target here "greeting" (copy here (src here "input.txt") "greeting.txt")
+greeting = target here "greeting" (copy rootTools here (src here "input.txt") "greeting.txt")
 
-shout = target here "shout" (sh "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
+shout = target here "shout" (sh rootTools "tr a-z A-Z < hello/greeting.txt > hello/shout.txt" |> needs greeting "greeting.txt" |> outFile "shout.txt")
 
 targets = targetsOf [greeting, shout]
 ```
@@ -26,8 +55,9 @@ targets = targetsOf [greeting, shout]
 | | |
 | --- | --- |
 | `target here "name" cmd` | a target running `cmd` |
-| `sh "script"`, `cmd ["prog", "arg"]` | the command: a shell script or a program with arguments |
-| `copy ref "out"` | copy an input to an output |
+| `sh rootTools "script"` | a script of the bundle's shell, with the bundle's commands as its `PATH` |
+| `cmd ["prog", "arg"]`, `tool rootTools "name"` | a program with arguments; the path of a command of the bundle |
+| `copy rootTools here ref "out"` | copy an input to an output |
 | `\|> outFile "path"`, `\|> outTree "path"` | declare a package-relative regular-file or tree output (also what `cantor-out/` gets); the actual kind must match |
 | `src here "file"` | a file of the package as an input; `\|> reads ref` adds any Artifact without renaming it |
 | `\|> needs other "path"` | a complete output of another target as an input at its canonical path |
@@ -48,7 +78,7 @@ targets = targetsOf [greeting, shout]
 ```unison
 pass =
   target here "pass"
-    (copy here (src here "pass.sh") "prog.sh" |> testedBy (sh "/bin/sh t/prog.sh" |> reads (outputOf here "pass" "prog.sh")))
+    (copy rootTools here (src here "pass.sh") "prog.sh" |> testedBy (sh rootTools "sh t/prog.sh" |> reads (outputOf here "pass" "prog.sh")))
 ```
 
 In package `t`, `cantor test //t:pass` builds `prog.sh`, then runs the test command against its canonical input `t/prog.sh`; the exit status is the result of the test, and a passing test is cached.
@@ -62,40 +92,12 @@ jq : '{cantor.Build} cantor.TargetSpec
 jq = do locked here "jq" "aqua:jqlang/jq" "jq"
 
 version : '{cantor.Build} cantor.TargetSpec
-version = do target here "version" (sh "./tc/jq -r .version tc/data.json > tc/version.txt" |> needs (jq()) "jq" |> reads (src here "data.json") |> outFile "version.txt")
+version = do target here "version" (sh rootTools "./tc/jq -r .version tc/data.json > tc/version.txt" |> needs (jq()) "jq" |> reads (src here "data.json") |> outFile "version.txt")
 
 targets _ = [jq(), version()]
 ```
 
 Targets that read the lockfile are `'{cantor.Build}` computations (a `Build` operation reads a file of the repository, and the read is recorded, so editing `mise.lock` rebuilds what depends on it).
-
-### Shell and coreutils
-
-`sh "..."` runs the machine's `/bin/sh` and whatever it finds. To use a pinned shell and coreutils instead, add the two tools to `mise.toml`, run `mise lock --platform macos-arm64,linux-arm64,linux-x64`, and declare the bundle as an input:
-
-```toml
-[tools."github:robxu9/bash-static"]
-version = "5.2.015-1.2.3-2"
-
-[tools."github:uutils/coreutils"]
-version = "0.12.0"
-
-# Linux: the static (musl) builds, which do not depend on the worker's C library
-[tools."github:uutils/coreutils".platforms]
-linux-x64 = { asset_pattern = "coreutils-*-x86_64-unknown-linux-musl.tar.gz" }
-linux-arm64 = { asset_pattern = "coreutils-*-aarch64-unknown-linux-musl.tar.gz" }
-```
-
-```text
-targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
-targets config =
-  (specs, tools) = cantor.dsl.shellTools config here
-  script = "set -e; PATH=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin; echo hello | tr a-z A-Z > pkg/out.txt"
-  shout = cmd ["./" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin/sh", "-c", script] |> reads tools |> outFile "out.txt"
-  specs ++ [target here "shout" shout]
-```
-
-`pkg` is the package of the BUILD.u. The bundle has `sh`, `bash` and the coreutils commands; not `grep`, `sed`, `awk`, `find` or `tar`.
 
 Use `lockedFile` for an archive rather than marking the archive itself executable. An ordinary non-network Action can then extract it into an ArtifactTree. In package `python`, both the archive and new tree have canonical package-qualified paths:
 
@@ -106,7 +108,8 @@ uvArchive platform = do lockedFileOn platform here "uv-archive" "aqua:astral-sh/
 uvTool : cantor.TargetSpec -> cantor.TargetSpec
 uvTool archive =
   target here "uv-tool"
-    (sh "/bin/mkdir -p python/uv && /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1"
+    -- the bundle has no tar yet: this Action still uses the machine's
+    (cmd ["/bin/sh", "-c", "/bin/mkdir -p python/uv && /usr/bin/tar -xzf python/uv.tar.gz -C python/uv --strip-components 1"]
       |> needs archive "uv.tar.gz" |> outTree "uv")
 
 targets config =
@@ -123,7 +126,7 @@ The complete `test/e2e/python-uv-env` rule uses this pattern to run `uv sync --l
   ```unison
   shout =
     target here "shout"
-      (sh "..." |> needs greeting "greeting.txt")
+      (sh rootTools "..." |> needs greeting "greeting.txt")
   ```
 - `where`, `use`, `do`, `let`, `type`, `ability` are keywords: they cannot be the name of a target value.
 - The helpers run no code at build time: the command is data, and it runs in the sandbox, not in your BUILD.u.

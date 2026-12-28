@@ -284,6 +284,36 @@ cantor.internal.http.location raw = match Bytes.indexOf (Text.toUtf8 "\r\n\r\n")
       n +: rest -> if Text.toLowercase n == "location" then Some (Text.trim (Text.join ":" rest)) else None
       [] -> None) lines)
 
+-- CANTOR_FETCH_CACHE: a directory of downloaded files named by their SHA-256, shared by any number of
+-- stores on this machine. What is taken from it is verified like a download.
+cantor.internal.fetch.cacheFile : Text ->{IO} Optional Text
+cantor.internal.fetch.cacheFile sha256 =
+  match catch do IO.getEnv "CANTOR_FETCH_CACHE" with
+    Right dir | dir != "" -> Some (dir ++ "/" ++ Text.toLowercase sha256)
+    _ -> None
+
+-- Puts the cached file of this content at `staging`; false when there is none that verifies.
+cantor.internal.fetch.cached : Text -> Text ->{IO, Exception} Boolean
+cantor.internal.fetch.cached sha256 staging =
+  match cantor.internal.fetch.cacheFile sha256 with
+    None -> false
+    Some file ->
+      if not (FilePath.exists (FilePath file)) then false
+      else if IO.Process.call "/bin/cp" [file, staging] != 0 then false
+      else cantor.internal.fs.fileSha256 staging == Text.toLowercase sha256
+
+-- Best effort: a cache that cannot be written only costs the next download.
+cantor.internal.fetch.remember : Text -> Text ->{IO} ()
+cantor.internal.fetch.remember sha256 verified =
+  match cantor.internal.fetch.cacheFile sha256 with
+    None -> ()
+    Some file ->
+      _ = catch do
+        cantor.internal.fs.mkdirp (Text.join "/" (List.dropRight 1 (Text.split ?/ file)))
+        partial = file ++ ".part." ++ Int.toText (Duration.countMicrosecondsInt (Clock.monotonic()))
+        if IO.Process.call "/bin/cp" [verified, partial] == 0 then FilePath.renameFile (FilePath partial) (FilePath file) else ()
+      ()
+
 cantor.internal.fetch.run : Text -> Text -> Text -> Boolean ->{IO} (Nat, Bytes, Bytes)
 cantor.internal.fetch.run url sha256 path executable =
   failed : Text -> (Nat, Bytes, Bytes)
@@ -291,12 +321,15 @@ cantor.internal.fetch.run url sha256 path executable =
   staging = path ++ ".cantor-fetch.part"
   work = do
     if FilePath.exists (FilePath staging) then FilePath.removeFile (FilePath staging) else ()
-    Exception.bracket (do FilePath.open (FilePath staging) FileMode.Write) (h -> Handle.close h) (h -> cantor.internal.http.getTo url 5 h)
+    cached = cantor.internal.fetch.cached sha256 staging
+    if cached then ()
+    else Exception.bracket (do FilePath.open (FilePath staging) FileMode.Write) (h -> Handle.close h) (h -> cantor.internal.http.getTo url 5 h)
     -- Digest tools must not observe a file whose userspace buffers are still open.
     actual = cantor.internal.fs.fileSha256 staging
     if actual != Text.toLowercase sha256 then
       cantor.fail ("checksum mismatch for " ++ url ++ ": expected " ++ sha256 ++ ", got " ++ actual)
     else
+      if cached then () else cantor.internal.fetch.remember sha256 staging
       if executable then cantor.internal.fs.setExecutable staging else ()
       FilePath.renameFile (FilePath staging) (FilePath path)
   match catch work with

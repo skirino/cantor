@@ -58,7 +58,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 **Using cantor for real**
 - Resident engine: start on demand, `cantor-engine` entry point, kill, drain, default routing (cantor-043j); retained local pools (cantor-6roh); daemon with retained state (cantor-yy2j); retained compiled and discovery values (cantor-2plo); materialization, source journal, compile identity (cantor-4i1p); cancellation of running Actions (cantor-kugs); startup of a client-only bundle (cantor-71l5); reuse of frozen graphs across sessions (cantor-bi7e).
 - The time to wait for workers as a setting (cantor-35hz).
-- The [standard shell tool bundle](../design/hermeticity/shell-tools.md) exists, but the DSL helpers and rules still use host commands and sandboxes show them (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
+- The [standard shell tool bundle](../design/hermeticity/shell-tools.md) exists, and `cantor.dsl.sh` / `copy` use it, but Rust rules and many tests still use host commands and sandboxes show them (cantor-ccvd). Rust rules link with the host's linker (cantor-6kgp).
 - Memory use for large single files (cantor-oiea).
 
 **Sharing and remote execution**
