@@ -61,7 +61,7 @@ For the author of a branch:
 2. `bd label add <id> merge-ready`, note the branch and what was verified, remove the worktree, keep the branch.
 3. Take the next issue. One that depends on a waiting change may branch from that branch.
 
-For whoever merges (on request, or anyone who takes it up; there is no dedicated agent):
+For whoever merges (a separate session works the queue; authors of branches stop at the steps above):
 
 1. In a fresh worktree, make an integration branch from `main`.
 2. Squash the waiting branches onto it, one commit per branch, oldest first; start with at most 3 to 5. A branch that conflicts is left out and goes back to its author.

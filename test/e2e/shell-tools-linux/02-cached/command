@@ -1,0 +1,1 @@
+build //tools:use --platform linux-arm64

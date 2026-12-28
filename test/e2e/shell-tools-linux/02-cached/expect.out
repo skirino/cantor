@@ -1,0 +1,7 @@
+[frontend] cached   tools/BUILD.u
+[cached]  //tools:shell-tools-bash
+[cached]  //tools:shell-tools-coreutils
+[cached]  //tools:shell-tools
+[cached]  //tools:use
+built //tools:use
+  file out.txt -> $WORK/cantor-out/tools/use/out.txt
