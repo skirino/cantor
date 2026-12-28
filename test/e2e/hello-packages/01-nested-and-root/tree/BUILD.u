@@ -7,7 +7,7 @@ top =
     (Label "//:top")
     []
     (command
-      ["/bin/cp", "data.txt", "./top.txt"]
+      ["./shell-tools/bin/cp", "data.txt", "./top.txt"]
       [SourceRef "data.txt"]
       [cantor.OutputDecl.OutputDecl "top.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -17,5 +17,7 @@ top =
     ["top.txt"]
     None
 
-targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [top]
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  (specs, tools) = cantor.dsl.shellTools config (cantor.dsl.package "")
+  specs List.++ List.map (cantor.dsl.withTools tools) [top]

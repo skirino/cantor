@@ -7,7 +7,7 @@ pass =
     (Label "//t:pass")
     []
     (command
-      ["/bin/cp", "t/pass.sh", "t/prog-pass.sh"]
+      ["./shell-tools/bin/cp", "t/pass.sh", "t/prog-pass.sh"]
       [SourceRef "t/pass.sh"]
       [cantor.OutputDecl.OutputDecl "prog-pass.sh" cantor.ArtifactForm.RegularFile]
       []
@@ -18,7 +18,7 @@ pass =
     (Some
       (testing
         (command
-          ["/bin/sh", "t/prog-pass.sh"]
+          ["./shell-tools/bin/sh", "t/prog-pass.sh"]
           [OutputRef (Label "//t:pass") "prog-pass.sh"]
           []
           []
@@ -32,7 +32,7 @@ fail =
     (Label "//t:fail")
     []
     (command
-      ["/bin/cp", "t/fail.sh", "t/prog-fail.sh"]
+      ["./shell-tools/bin/cp", "t/fail.sh", "t/prog-fail.sh"]
       [SourceRef "t/fail.sh"]
       [cantor.OutputDecl.OutputDecl "prog-fail.sh" cantor.ArtifactForm.RegularFile]
       []
@@ -43,7 +43,7 @@ fail =
     (Some
       (testing
         (command
-          ["/bin/sh", "t/prog-fail.sh"]
+          ["./shell-tools/bin/sh", "t/prog-fail.sh"]
           [OutputRef (Label "//t:fail") "prog-fail.sh"]
           []
           []
@@ -57,7 +57,7 @@ broken =
     (Label "//t:broken")
     []
     (command
-      ["/bin/sh", "-c", "exit 9"]
+      ["./shell-tools/bin/sh", "-c", "exit 9"]
       [SourceRef "t/pass.sh"]
       [cantor.OutputDecl.OutputDecl "prog-broken.sh" cantor.ArtifactForm.RegularFile]
       []
@@ -68,7 +68,7 @@ broken =
     (Some
       (testing
         (command
-          ["/bin/sh", "t/prog-broken.sh"]
+          ["./shell-tools/bin/sh", "t/prog-broken.sh"]
           [OutputRef (Label "//t:broken") "prog-broken.sh"]
           []
           []
@@ -81,9 +81,9 @@ lib =
   ofAction
     (Label "//t:lib")
     []
-    (command ["/usr/bin/true"] [] [] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/true"] [] [] [] cantor.platform false 60)
     []
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [pass, fail, broken, lib]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [pass, fail, broken, lib]

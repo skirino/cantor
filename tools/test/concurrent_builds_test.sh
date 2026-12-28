@@ -4,6 +4,7 @@
 # overlapping target sets, then the results are the same as those of a build that runs alone.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -17,6 +18,7 @@ CANTOR="$DEV/bin/cantor"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cp -R "$ROOT/test/e2e/hello-parallel/01-diamond-in-parallel/tree/." "$work/"
+add_shell_tools hello-parallel "$work"
 cd "$work"
 export XDG_CACHE_HOME="$work/.xdg-cache"
 

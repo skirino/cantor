@@ -7,7 +7,7 @@ t =
     (Label "//m:t")
     []
     (command
-      ["/bin/cp", "m/in.txt", "m/out.txt"]
+      ["./shell-tools/bin/cp", "m/in.txt", "m/out.txt"]
       [SourceRef "m/in.txt"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ t =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [t]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [t]

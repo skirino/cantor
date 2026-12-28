@@ -6,7 +6,7 @@ gen =
   ofAction
     (Label "//p:gen")
     []
-    (command ["/bin/sh", "-c", "mkdir -p p/out/lib p/out/other && echo one > p/out/lib/a.txt && echo two > p/out/other/b.txt"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "mkdir -p p/out/lib p/out/other && echo one > p/out/lib/a.txt && echo two > p/out/other/b.txt"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 
@@ -15,9 +15,9 @@ consumer =
   ofAction
     (Label "//p:part")
     [Label "//p:gen"]
-    (command ["/bin/sh", "-c", "cat p/out/lib/a.txt > p/got.txt"] [cantor.Target.fileSubpath (OutputRef (Label "//p:gen") "out") "lib/a.txt"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "cat p/out/lib/a.txt > p/got.txt"] [cantor.Target.fileSubpath (OutputRef (Label "//p:gen") "out") "lib/a.txt"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["got.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [gen, consumer]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [gen, consumer]

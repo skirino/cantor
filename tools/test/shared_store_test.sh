@@ -3,6 +3,7 @@
 # share it; clones, other repositories and nested cantor repositories do not.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -28,6 +29,7 @@ git_() { git -c user.name=test -c user.email=test@example.invalid -c commit.gpgs
 tree="$ROOT/test/e2e/hello-basic/01-first-build/tree"
 mkdir -p "$work/main"
 cp -R "$tree/." "$work/main/"
+add_shell_tools hello-basic "$work/main"
 git_ -C "$work/main" init -q
 git_ -C "$work/main" add -A
 git_ -C "$work/main" commit -qm initial
@@ -43,10 +45,12 @@ build "$work/clone"; ran "clone"; expect 2 "clone"
 
 mkdir -p "$work/main/nested"
 cp -R "$tree/." "$work/main/nested/"
+add_shell_tools hello-basic "$work/main/nested"
 build "$work/main/nested"; expect 3 "nested repository"
 
 mkdir -p "$work/plain"
 cp -R "$tree/." "$work/plain/"
+add_shell_tools hello-basic "$work/plain"
 build "$work/plain"; ran "directory without git"; expect 4 "directory without git"
 
 (cd "$work/linked/hello" && "$CANTOR" gc --dry-run >"$work/out" 2>&1) || fail "gc from a package directory"

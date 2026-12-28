@@ -7,7 +7,7 @@ main =
     (Label "//app:main")
     [Label "//lib:data"]
     (command
-      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < lib/data.txt > app/main.txt"]
+      ["./shell-tools/bin/sh", "-c", "tr a-z A-Z < lib/data.txt > app/main.txt"]
       [OutputRef (Label "//lib:data") "data.txt"]
       [cantor.OutputDecl.OutputDecl "main.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ main =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [main]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [main]

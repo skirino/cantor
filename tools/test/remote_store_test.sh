@@ -4,6 +4,7 @@
 # The server is tools/test/s3_test_server.py; it verifies the request signatures.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -19,6 +20,7 @@ pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
+add_shell_tools hello-basic "$work"
 
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
@@ -32,8 +34,13 @@ cd "$work"
 CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //hello:shout >"$work/a.out" 2>&1 || { echo "FAIL: first build"; cat "$work/a.out"; exit 1; }
 grep -q "\[ran\]     //hello:greeting" "$work/a.out" || { echo "FAIL: first build did not run"; cat "$work/a.out"; exit 1; }
 grep -q "^PUT cas/" "$work/s3.log" || { echo "FAIL: no object was uploaded"; cat "$work/s3.log"; exit 1; }
-# a small object is uploaded with one create-only PUT, without a HEAD first
-! grep -q "^HEAD cas/" "$work/s3.log" || { echo "FAIL: a small object was looked for before it was uploaded"; grep "^HEAD cas/" "$work/s3.log"; exit 1; }
+# a small object is uploaded with one create-only PUT, without a HEAD first (the input and the output of
+# hello; the files of the shell tool bundle are large and are looked for)
+for f in "$work/hello/input.txt" "$work/cantor-out/hello/shout/shout.txt"; do
+  digest="$(sha256sum "$f" | cut -d' ' -f1)"
+  grep -q "^PUT cas/../$digest" "$work/s3.log" || { echo "FAIL: $f was not uploaded"; cat "$work/s3.log"; exit 1; }
+  ! grep -q "^HEAD cas/../$digest" "$work/s3.log" || { echo "FAIL: a small object was looked for before it was uploaded"; grep "^HEAD cas/" "$work/s3.log"; exit 1; }
+done
 grep -q "^PUT action-cache/" "$work/s3.log" || { echo "FAIL: no Action result was uploaded"; cat "$work/s3.log"; exit 1; }
 
 # a second build with an empty local store: nothing runs, the result comes from the bucket
@@ -45,6 +52,7 @@ grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: output not res
 # tree and executable outputs restored from the bucket, and --digest-only on a store that has nothing
 mkdir "$work/outputs"
 cp -R "$ROOT/test/e2e/hello-outputs/01-digest-only/tree/." "$work/outputs/"
+add_shell_tools hello-outputs "$work/outputs"
 (
   cd "$work/outputs"
   CANTOR_STORE="$work/store-o1" "$DEV/bin/cantor" build //o:app >o1.out 2>&1 || { echo "FAIL: build of the outputs"; cat o1.out; exit 1; }
@@ -60,6 +68,7 @@ cp -R "$ROOT/test/e2e/hello-outputs/01-digest-only/tree/." "$work/outputs/"
 # the dependent consumed the uploaded snapshot while its producer was still running.
 mkdir "$work/early"
 cp -R "$ROOT/test/e2e/hello-early/01-overlap/tree/." "$work/early/"
+add_shell_tools hello-early "$work/early"
 early_puts_before="$(grep -c '^PUT cas/' "$work/s3.log" || true)"
 (
   cd "$work/early"

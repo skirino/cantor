@@ -7,7 +7,7 @@ t =
     (Label "//other:t")
     []
     (command
-      ["/usr/bin/true"]
+      ["./shell-tools/bin/true"]
       []
       []
       []
@@ -18,4 +18,4 @@ t =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [t]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [t]

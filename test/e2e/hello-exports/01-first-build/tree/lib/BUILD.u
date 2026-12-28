@@ -1,4 +1,4 @@
 use lib.base
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [cantor.Target.erase (pkg.lib.greeter "hello")]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [cantor.Target.erase (pkg.lib.greeter "hello")]

@@ -4,6 +4,7 @@
 # bundles, shipped codebase) are run here: e2e.sh runs the behaviour cases.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 archive="$(CANTOR_DIST="$tmp/dist" "$ROOT/tools/package.sh")"
@@ -48,6 +49,7 @@ grep -q "needs UCM" "$tmp/err2" || { echo "FAIL: UCM version message missing" >&
 # kept by digest, and fetched again only if what is kept no longer matches
 closure_repo="$tmp/closure-repo"
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree" "$closure_repo"
+add_shell_tools hello-basic "$closure_repo"
 dist="$(dirname "$archive")"
 export CANTOR_DIST_URL="file://$dist"
 version="$("$bin" version | awk '{print $2}')"

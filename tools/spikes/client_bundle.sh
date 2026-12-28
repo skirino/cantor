@@ -25,6 +25,8 @@ CANTOR_UCM_RELEASE="$(cat "$DEV/bin/.ucm-release")"
 export CANTOR_UCM_RELEASE
 repo="$work/repo"
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$repo"
+source "$ROOT/tools/lib/e2e_tree.sh"
+add_shell_tools hello-basic "$repo"
 export CANTOR_STORE="$work/store"
 cd "$repo"
 "$DEV/bin/cantor" engine serve >"$work/serve.log" 2>&1 &

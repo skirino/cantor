@@ -6,18 +6,18 @@ ok =
   ofAction
     (Label "//t/sub:ok")
     []
-    (command ["/bin/cp", "t/sub/ok.sh", "t/sub/prog.sh"] [SourceRef "t/sub/ok.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/cp", "t/sub/ok.sh", "t/sub/prog.sh"] [SourceRef "t/sub/ok.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["prog.sh"]
-    (Some (testing (command ["/bin/sh", "t/sub/prog.sh"] [OutputRef (Label "//t/sub:ok") "prog.sh"] [] [] cantor.platform false 60)))
+    (Some (testing (command ["./shell-tools/bin/sh", "t/sub/prog.sh"] [OutputRef (Label "//t/sub:ok") "prog.sh"] [] [] cantor.platform false 60)))
 
 data : cantor.TargetSpec
 data =
   ofAction
     (Label "//t/sub:data")
     []
-    (command ["/bin/sh", "-c", "echo data > t/sub/data.txt"] [] [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo data > t/sub/data.txt"] [] [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["data.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [ok, data]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [ok, data]

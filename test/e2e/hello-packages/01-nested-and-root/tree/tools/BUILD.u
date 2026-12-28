@@ -7,7 +7,7 @@ both =
     (Label "//tools:both")
     [Label "//:top", Label "//a/b/c:deep"]
     (command
-      ["/bin/sh", "-c", "/bin/cat top.txt a/b/c/deep.txt > tools/both.txt"]
+      ["./shell-tools/bin/sh", "-c", "cat top.txt a/b/c/deep.txt > tools/both.txt"]
       [OutputRef (Label "//:top") "top.txt", OutputRef (Label "//a/b/c:deep") "deep.txt"]
       [cantor.OutputDecl.OutputDecl "both.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ both =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [both]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [both]

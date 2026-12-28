@@ -52,8 +52,12 @@ The worker sets `PWD` for every Action: this bash looks an unknown working direc
 
 The root `BUILD.u` returns the specs of `shellTools config here`; other packages name the tree `cantor.dsl.rootTools` (`//:shell-tools`). `sh tools "script"` runs the bundle's shell with its `bin` as `PATH`, `copy` uses its `cp`, and `tool tools "name"` is the path of one command. All declare the tree as an input. A host-pinned Action (`onHost`) needs a bundle of the host's platform, which a build for another platform does not get from `rootTools`.
 
+A `TargetSpec` written out by hand gets the same from `cantor.dsl.withTools tools spec`: where its action or test runs a command of the bundle (`./shell-tools/bin/…` for `rootTools`), the tree is added to its inputs and dependencies and `bin/` becomes its `PATH`; other specs are unchanged.
+
+The e2e runner assembles the bundle once per run and copies that store into each case marked `seeded` (`tools/test/e2e.sh`); assembling it takes a few seconds per store.
+
 `CANTOR_FETCH_CACHE` names a directory of downloaded files by SHA-256 that stores on one machine share; a file taken from it is verified like a download. The e2e tests keep one in the user's cache, so they need the network only the first time.
 
 ## Not yet
 
-`sh`, `copy` and the Python application rule use the bundle. Many e2e targets, the Rust rules, the extraction of `uv` in the Python example and the engine's unit tests still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.
+`sh`, `copy`, the Python application rule and the e2e targets use the bundle. The Rust rules, the engine's unit tests and some e2e cases (discovery processes and the targets they write, scripts run by their `#!/bin/sh` line, a `python3` check, the Linux cases) still run host commands, and the sandboxes still show them (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.

@@ -1,4 +1,4 @@
 use lib.base
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [1]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [1]

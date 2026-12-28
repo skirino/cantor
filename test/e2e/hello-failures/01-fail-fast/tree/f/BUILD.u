@@ -7,7 +7,7 @@ ok =
     (Label "//f:ok")
     []
     (command
-      ["/bin/cp", "f/in.txt", "f/ok.txt"]
+      ["./shell-tools/bin/cp", "f/in.txt", "f/ok.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "ok.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ bad =
     (Label "//f:bad")
     []
     (command
-      ["/bin/sh", "-c", "echo boom 1>&2; exit 3"]
+      ["./shell-tools/bin/sh", "-c", "echo boom 1>&2; exit 3"]
       []
       []
       []
@@ -39,7 +39,7 @@ dep =
     (Label "//f:dep")
     [Label "//f:bad"]
     (command
-      ["/bin/cp", "f/in.txt", "f/dep.txt"]
+      ["./shell-tools/bin/cp", "f/in.txt", "f/dep.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "dep.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -55,7 +55,7 @@ indep =
     (Label "//f:indep")
     []
     (command
-      ["/bin/cp", "f/in.txt", "f/indep.txt"]
+      ["./shell-tools/bin/cp", "f/in.txt", "f/indep.txt"]
       [SourceRef "f/in.txt"]
       [cantor.OutputDecl.OutputDecl "indep.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -66,4 +66,4 @@ indep =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [ok, bad, dep, indep]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [ok, bad, dep, indep]

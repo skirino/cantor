@@ -7,7 +7,7 @@ copy =
     (Label "//m:copy")
     []
     (command
-      ["/bin/cp", "m/tool.sh", "m/copied-tool.sh"]
+      ["./shell-tools/bin/cp", "m/tool.sh", "m/copied-tool.sh"]
       [SourceRef "m/tool.sh"]
       [cantor.OutputDecl.OutputDecl "copied-tool.sh" cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ run =
     (Label "//m:run")
     [Label "//m:copy"]
     (command
-      ["/bin/sh", "-c", "./m/copied-tool.sh > m/out.txt"]
+      ["./shell-tools/bin/sh", "-c", "./m/copied-tool.sh > m/out.txt"]
       [OutputRef (Label "//m:copy") "copied-tool.sh"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -39,7 +39,7 @@ make =
     (Label "//m:make")
     []
     (command
-      ["/bin/sh", "-c", "printf '#!/bin/sh\\necho generated\\n' > m/gen.sh; chmod +x m/gen.sh"]
+      ["./shell-tools/bin/sh", "-c", "printf '#!/bin/sh\\necho generated\\n' > m/gen.sh; chmod +x m/gen.sh"]
       []
       [cantor.OutputDecl.OutputDecl "gen.sh" cantor.ArtifactForm.RegularFile]
       []
@@ -55,7 +55,7 @@ usegen =
     (Label "//m:usegen")
     [Label "//m:make"]
     (command
-      ["/bin/sh", "-c", "./m/gen.sh > m/generated-out.txt"]
+      ["./shell-tools/bin/sh", "-c", "./m/gen.sh > m/generated-out.txt"]
       [OutputRef (Label "//m:make") "gen.sh"]
       [cantor.OutputDecl.OutputDecl "generated-out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -66,4 +66,4 @@ usegen =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [copy, run, make, usegen]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [copy, run, make, usegen]

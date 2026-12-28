@@ -3,6 +3,7 @@
 # the worker, an unreachable broker is an error and does not fall back to a local pool.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -19,6 +20,7 @@ pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
+add_shell_tools hello-basic "$work"
 store="$work/.cantor/store"; mkdir -p "$store"
 export CANTOR_STORE="$store"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
@@ -106,7 +108,22 @@ case "$platform" in linux-x86_64) other=macos-arm64 ;; *) other=linux-x86_64 ;; 
 cp cantor.toml cantor.toml.orig 2>/dev/null || : >cantor.toml.orig
 if out="$(CANTOR_BROKER_TOKEN=ci-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" --platform "$other" //hello:shout 2>&1)"; then echo "FAIL: built for $other without its base environment: $out" >&2; exit 1; fi
 echo "$out" | grep -q "needs the base environment of its workers" || { echo "FAIL: expected the base environment error: $out" >&2; exit 1; }
-# the stand-in worker runs on this machine: the Actions of hello are portable shell commands
+# the stand-in worker runs on this machine, so it cannot run the bundle of the other platform: these two
+# targets use host commands that both platforms have
+cat >hello/BUILD.u <<'EOT'
+use lib.base
+use cantor.dsl
+
+greeting =
+  target here "greeting" (cmd ["/bin/cp", "hello/input.txt", "hello/greeting.txt"] |> reads (src here "input.txt") |> out "greeting.txt")
+
+shout =
+  target here "shout"
+    (cmd ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
+      |> needs greeting "greeting.txt" |> out "shout.txt")
+
+targets = targetsOf [greeting, shout]
+EOT
 CANTOR_BASE_ENVIRONMENT=test-base CANTOR_WORKER_TOKEN=pool-token "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port2" "$other" >"$work/worker5.out" 2>&1 &
 pids+=($!)
 printf '[base-environments]\n%s = "test-base"\n' "$other" >cantor.user.toml

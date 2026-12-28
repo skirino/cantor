@@ -7,7 +7,7 @@ greet cfg =
     (Label "//c:greet")
     []
     (command
-      ["/bin/sh", "-c", "echo \"$GREETING\" > c/out.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo \"$GREETING\" > c/out.txt"]
       []
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       [("GREETING", cantor.Configuration.setting cfg "GREETING" "hello")]
@@ -18,4 +18,4 @@ greet cfg =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets cfg = [greet cfg]
+targets cfg = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [greet cfg]

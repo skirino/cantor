@@ -11,13 +11,13 @@ greeter : Text -> cantor.Target GreeterInfo
 greeter word =
   me = Label "//p:greeter"
   new me []
-    (command ["/bin/sh", "-c", "echo " ++ word ++ " > p/word.txt"] [] [cantor.OutputDecl.OutputDecl "word.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo " ++ word ++ " > p/word.txt"] [] [cantor.OutputDecl.OutputDecl "word.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["word.txt"] None (GreeterInfo word (OutputRef me "word.txt"))
 
 other : cantor.Target OtherInfo
 other =
   new (Label "//p:other") []
-    (command ["/bin/sh", "-c", "echo x > p/x.txt"] [] [cantor.OutputDecl.OutputDecl "x.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo x > p/x.txt"] [] [cantor.OutputDecl.OutputDecl "x.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["x.txt"] None (OtherInfo "x")
 
 -- A rule that takes a greeter: it reads the word at plan time (into its command) and uses the file as
@@ -26,8 +26,8 @@ shout : cantor.Target GreeterInfo -> cantor.Target Nat
 shout g = match cantor.Target.info g with
   GreeterInfo word file ->
     new (Label "//p:shout") []
-      (command ["/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > p/out.txt; echo plan-time-word=" ++ word ++ " >> p/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+      (command ["./shell-tools/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > p/out.txt; echo plan-time-word=" ++ word ++ " >> p/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
       ["out.txt"] None (Text.size word)
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [cantor.Target.erase ((greeter "world")), cantor.Target.erase ((shout (greeter "world")))]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [cantor.Target.erase ((greeter "world")), cantor.Target.erase ((shout (greeter "world")))]

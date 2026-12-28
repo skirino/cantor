@@ -11,6 +11,7 @@ The helpers are ordinary library functions that build the same `TargetSpec` / `A
 | `here`, `package "hello"` | the package a BUILD.u belongs to (a value to pass to `target` and `src`); `here` is appended by the frontend to the file it compiles (at the end, so that line numbers do not change), `package` names one explicitly |
 | `targets = targetsOf [a, b]` | the `targets` of a BUILD.u when it is just a list |
 | `sh tools "script"`, `tool tools "name"`, `rootTools` | the bundle's shell with its commands as `PATH`; a command's path; the tree of the root package's bundle |
+| `withTools tools spec` | the bundle as input, dependency and `PATH` of a `TargetSpec` written by hand that runs its commands |
 | `shellTools config here` | the [standard shell tool bundle](../hermeticity/shell-tools.md) (bash, coreutils, GNU grep, sed, gawk, findutils, tar, gzip, xz): specs and the tree to declare as an input |
 | `fetch here "n" url sha "file"`, `locked here "n" "aqua:o/t" "file"`, `lockedFile here "n" "aqua:o/t" "file"` | a pinned download, an executable tool or a non-executable archive pinned by `mise.lock` (`packages/cantor-api/89_dsl_tools.u`, which needs `88_fetch.u`). `lockedOn` / `lockedFileOn` take a platform before `here`, for a BUILD.u that selects the entry with `Configuration.platform` |
 | `function here "n" f inputs outputs` | a pure byte-file-map Action: exact regular-file input bytes go in under canonical paths and it returns either a diagnostic or output bytes by package-relative declared path (`packages/cantor-api/89_dsl_tools.u`) |

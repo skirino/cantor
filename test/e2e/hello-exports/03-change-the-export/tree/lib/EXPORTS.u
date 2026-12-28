@@ -11,11 +11,11 @@ pkg.lib.greeter : Text -> cantor.Target pkg.lib.GreeterInfo
 pkg.lib.greeter word =
   me = Label "//lib:greeter"
   new me []
-    (command ["/bin/sh", "-c", "echo " ++ word ++ " there > lib/word.txt"] [] [cantor.OutputDecl.OutputDecl "word.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo " ++ word ++ " there > lib/word.txt"] [] [cantor.OutputDecl.OutputDecl "word.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["word.txt"] None (GreeterInfo word (OutputRef me "word.txt"))
 
 pkg.lib.other : cantor.Target pkg.lib.OtherInfo
 pkg.lib.other =
   new (Label "//lib:other") []
-    (command ["/bin/sh", "-c", "echo x > lib/x.txt"] [] [cantor.OutputDecl.OutputDecl "x.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo x > lib/x.txt"] [] [cantor.OutputDecl.OutputDecl "x.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["x.txt"] None (OtherInfo "x")

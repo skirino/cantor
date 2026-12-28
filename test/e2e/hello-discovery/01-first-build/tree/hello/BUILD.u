@@ -7,7 +7,7 @@ copy name =
     (Label ("//hello:copy-" ++ name))
     []
     (command
-      ["/bin/cp", "hello/inputs/" ++ name, "hello/part-" ++ name ++ ".txt"]
+      ["./shell-tools/bin/cp", "hello/inputs/" ++ name, "hello/part-" ++ name ++ ".txt"]
       [SourceRef ("hello/inputs/" ++ name)]
       [cantor.OutputDecl.OutputDecl ("part-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ combine names =
     (Label "//hello:combined")
     (List.map (n -> Label ("//hello:copy-" ++ n)) names)
     (command
-      ["/bin/sh", "-c", "/bin/cat hello/part-*.txt > hello/all.txt"]
+      ["./shell-tools/bin/sh", "-c", "cat hello/part-*.txt > hello/all.txt"]
       (List.map (n -> OutputRef (Label ("//hello:copy-" ++ n)) ("part-" ++ n ++ ".txt")) names)
       [cantor.OutputDecl.OutputDecl "all.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -36,4 +36,4 @@ combine names =
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets _ =
   names = Optional.getOrElse [] (cantor.Build.listDir "hello/inputs")
-  List.map copy names List.++ [combine names]
+  List.map (cantor.dsl.withTools cantor.dsl.rootTools) (List.map copy names List.++ [combine names])

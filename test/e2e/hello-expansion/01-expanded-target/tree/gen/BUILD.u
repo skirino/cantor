@@ -8,7 +8,7 @@ list =
     (Label "//gen:list")
     []
     (command
-      ["/bin/cp", "gen/names.txt", "gen/list.txt"]
+      ["./shell-tools/bin/cp", "gen/names.txt", "gen/list.txt"]
       [SourceRef "gen/names.txt"]
       [cantor.OutputDecl.OutputDecl "list.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -24,7 +24,7 @@ item name =
     (Label ("//gen:item-" ++ name))
     [Label "//gen:list"]
     (command
-      ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " > gen/item-" ++ name ++ ".txt"]
+      ["./shell-tools/bin/sh", "-c", "echo item " ++ name ++ " > gen/item-" ++ name ++ ".txt"]
       []
       [cantor.OutputDecl.OutputDecl ("item-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
       []
@@ -35,7 +35,7 @@ item name =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [list]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [list]
 
 expansions : cantor.Configuration -> [cantor.Expansion]
-expansions _ = [Expansion (Label "//gen:list") "list.txt" (text -> List.map item (Text.split ?\n (Text.trim text)))]
+expansions _ = [Expansion (Label "//gen:list") "list.txt" (text -> List.map (n -> cantor.dsl.withTools cantor.dsl.rootTools (item n)) (Text.split ?\n (Text.trim text)))]

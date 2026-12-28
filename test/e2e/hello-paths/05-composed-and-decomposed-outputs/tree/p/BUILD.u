@@ -7,7 +7,7 @@ clash =
     (Label "//p:clash")
     []
     (command
-      ["/usr/bin/true"]
+      ["./shell-tools/bin/true"]
       []
       [cantor.OutputDecl.OutputDecl "café" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "café" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ clash =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [clash]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [clash]

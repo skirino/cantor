@@ -8,7 +8,7 @@ list =
     (Label "//gen:list")
     []
     (command
-      ["/bin/cp", "gen/names.txt", "gen/list.txt"]
+      ["./shell-tools/bin/cp", "gen/names.txt", "gen/list.txt"]
       [SourceRef "gen/names.txt"]
       [cantor.OutputDecl.OutputDecl "list.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -24,7 +24,7 @@ item name message =
     (Label ("//gen:item-" ++ name))
     [Label "//gen:list"]
     (command
-      ["/bin/sh", "-c", "/bin/echo item " ++ name ++ " " ++ message ++ " > gen/item-" ++ name ++ ".txt"]
+      ["./shell-tools/bin/sh", "-c", "echo item " ++ name ++ " " ++ message ++ " > gen/item-" ++ name ++ ".txt"]
       []
       [cantor.OutputDecl.OutputDecl ("item-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
       []
@@ -32,10 +32,10 @@ item name message =
       false
       60)
     ["item-" ++ name ++ ".txt"]
-    (Some (testing (command ["/usr/bin/grep", "-q", name, "gen/item-" ++ name ++ ".txt"] [OutputRef (Label ("//gen:item-" ++ name)) ("item-" ++ name ++ ".txt")] [] [] cantor.platform false 60)))
+    (Some (testing (command ["./shell-tools/bin/grep", "-q", name, "gen/item-" ++ name ++ ".txt"] [OutputRef (Label ("//gen:item-" ++ name)) ("item-" ++ name ++ ".txt")] [] [] cantor.platform false 60)))
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [list]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [list]
 
 -- which files are read depends on the content of the anchor's output
 message : Text ->{cantor.Build} Text
@@ -45,4 +45,4 @@ message name = match cantor.Build.readFile ("gen/" ++ name ++ ".msg") with
 
 expansions : cantor.Configuration -> [cantor.Expansion]
 expansions _ =
-  [Expansion (Label "//gen:list") "list.txt" (text -> List.map (name -> item name (message name)) (Text.split ?\n (Text.trim text)))]
+  [Expansion (Label "//gen:list") "list.txt" (text -> List.map (name -> cantor.dsl.withTools cantor.dsl.rootTools (item name (message name))) (Text.split ?\n (Text.trim text)))]

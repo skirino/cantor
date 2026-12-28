@@ -6,7 +6,7 @@ dir =
   ofAction
     (Label "//s:dir")
     []
-    (command ["/bin/sh", "-c", "mkdir s/out && echo hello > s/out/a.txt && ln -s a.txt s/out/link && mkdir s/out/d && ln -s ../a.txt s/out/d/up"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "mkdir s/out && echo hello > s/out/a.txt && ln -s a.txt s/out/link && mkdir s/out/d && ln -s ../a.txt s/out/d/up"] [] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["out"]
     None
 
@@ -15,9 +15,9 @@ use1 =
   ofAction
     (Label "//s:read")
     [Label "//s:dir"]
-    (command ["/bin/sh", "-c", "cat s/out/link s/out/d/up > s/got.txt && test -L s/out/link"] [OutputRef (Label "//s:dir") "out"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "cat s/out/link s/out/d/up > s/got.txt && test -L s/out/link"] [OutputRef (Label "//s:dir") "out"] [cantor.OutputDecl.OutputDecl "got.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["got.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [dir, use1]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [dir, use1]

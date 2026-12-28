@@ -8,8 +8,8 @@ shout : cantor.Target pkg.lib.GreeterInfo -> cantor.Target Nat
 shout g = match cantor.Target.info g with
   pkg.lib.GreeterInfo.GreeterInfo word file ->
     new (Label "//app:shout") []
-      (command ["/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > app/out.txt; echo plan-time-word=" ++ word ++ " >> app/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+      (command ["./shell-tools/bin/sh", "-c", "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath file ++ " > app/out.txt; echo plan-time-word=" ++ word ++ " >> app/out.txt"] [file] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
       ["out.txt"] None (Text.size word)
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [cantor.Target.erase (shout (pkg.lib.greeter "hello"))]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [cantor.Target.erase (shout (pkg.lib.greeter "hello"))]

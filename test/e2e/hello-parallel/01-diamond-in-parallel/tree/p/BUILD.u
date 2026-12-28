@@ -7,7 +7,7 @@ a =
     (Label "//p:a")
     []
     (command
-      ["/bin/sh", "-c", "echo a > p/a.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo a > p/a.txt"]
       []
       [cantor.OutputDecl.OutputDecl "a.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ b =
     (Label "//p:b")
     []
     (command
-      ["/bin/sh", "-c", "echo b > p/b.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo b > p/b.txt"]
       []
       [cantor.OutputDecl.OutputDecl "b.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -39,7 +39,7 @@ c =
     (Label "//p:c")
     [Label "//p:a", Label "//p:b"]
     (command
-      ["/bin/sh", "-c", "echo c > p/c.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo c > p/c.txt"]
       []
       [cantor.OutputDecl.OutputDecl "c.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -50,4 +50,4 @@ c =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [a, b, c]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [a, b, c]

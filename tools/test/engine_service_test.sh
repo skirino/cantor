@@ -4,6 +4,7 @@
 # and a dead one is.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -44,6 +45,7 @@ if "$cantor" engine serve >"$work/second.out" 2>&1; then fail "a second engine s
 
 # build, test and query run by the engine give what they give here, with the same exit status
 cp -R "$ROOT"/test/e2e/hello-basic/01-first-build/tree/hello "$ROOT"/test/e2e/hello-test/01-pass/tree/t .
+add_shell_tools hello-basic .
 run() { # run <name> <args...>: the exit status goes to $code, the streams to <name>.out and <name>.err
   local name="$1"; shift
   code=0; "$cantor" "$@" >"$work/$name.out" 2>"$work/$name.err" || code=$?

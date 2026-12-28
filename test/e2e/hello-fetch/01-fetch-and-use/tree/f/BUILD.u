@@ -16,7 +16,7 @@ sizeOf =
     (Label "//f:size")
     [Label "//f:blob"]
     (command
-      ["/bin/sh", "-c", "/usr/bin/wc -c < f/blob.txt > f/size.txt"]
+      ["./shell-tools/bin/sh", "-c", "wc -c < f/blob.txt > f/size.txt"]
       [OutputRef (Label "//f:blob") "blob.txt"]
       [cantor.OutputDecl.OutputDecl "size.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -27,4 +27,4 @@ sizeOf =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [blob, sizeOf]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [blob, sizeOf]

@@ -18,7 +18,7 @@ greeting _ = match info() with
       (Label "//app:greeting")
       [Label "//ext:tool"]
       (command
-        ["/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > app/out.txt"]
+        ["./shell-tools/bin/sh", "-c", "echo hello " ++ name ++ " x" ++ Nat.toText count ++ " > app/out.txt"]
         []
         [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
         []
@@ -29,4 +29,4 @@ greeting _ = match info() with
       None
 
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
-targets cfg = [greeting cfg]
+targets cfg = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [greeting cfg]

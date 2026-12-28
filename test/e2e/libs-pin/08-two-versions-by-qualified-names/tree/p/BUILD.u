@@ -6,12 +6,12 @@ copy =
   ofAction
     (Label "//p:copy")
     []
-    (command ["/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/cp", "p/in.txt", "p/out.txt"] [SourceRef "p/in.txt"] [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["out.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [copy]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [copy]
 
 old = lib.unison_json_1_3_0.core.Json.toText lib.unison_json_1_3_0.core.Json.null
 new = lib.unison_json_1_4_2.core.Json.toText lib.unison_json_1_4_2.core.Json.null

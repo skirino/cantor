@@ -7,7 +7,7 @@ greeting =
     (Label "//hello:greeting")
     []
     (command
-      ["/bin/cp", "hello/input.txt", "hello/greeting.txt"]
+      ["./shell-tools/bin/cp", "hello/input.txt", "hello/greeting.txt"]
       [SourceRef "hello/input.txt"]
       [cantor.OutputDecl.OutputDecl "greeting.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ shout =
     (Label "//hello:shout")
     [Label "//hello:greeting"]
     (command
-      ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
+      ["./shell-tools/bin/sh", "-c", "tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
       [OutputRef (Label "//hello:greeting") "greeting.txt"]
       [cantor.OutputDecl.OutputDecl "shout.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -39,7 +39,7 @@ other =
     (Label "//hello:other")
     []
     (command
-      ["/bin/cp", "hello/other_input.txt", "hello/other.txt"]
+      ["./shell-tools/bin/cp", "hello/other_input.txt", "hello/other.txt"]
       [SourceRef "hello/other_input.txt"]
       [cantor.OutputDecl.OutputDecl "other.txt" cantor.ArtifactForm.RegularFile]
       [("NOTE", "v2")]
@@ -50,4 +50,4 @@ other =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [greeting, shout, other]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [greeting, shout, other]

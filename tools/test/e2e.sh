@@ -47,6 +47,21 @@ fi
 # the shell tool bundle is downloaded once per machine and taken from here afterwards
 export CANTOR_FETCH_CACHE="${CANTOR_FETCH_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/cantor-dev/fetch}"
 
+# A case whose `shell-tools` file says "seeded" gets a root BUILD.u with the bundle (unless it has its own)
+# and a default store that already holds it: assembled once per run, and no part of what the case expects.
+seed=""
+seed_bundle() {
+  seed="$(mktemp -d)"
+  mkdir -p "$seed/repo"
+  echo '# repo' >"$seed/repo/cantor.toml"
+  cp "$ROOT/test/e2e/shell-tools.mise.lock" "$seed/repo/mise.lock"
+  cp "$ROOT/test/e2e/shell-tools.BUILD.u" "$seed/repo/BUILD.u"
+  (cd "$seed/repo" && env CANTOR_STORE="$seed/store" "$CANTOR" build //:shell-tools >"$seed/log" 2>&1) || { cat "$seed/log" >&2; exit 1; }
+}
+seeded() { [ -f "$1/shell-tools" ] && grep -qx seeded "$1/shell-tools"; }
+# the default store of a repository that is no git work tree (docs/design/storage/local-store.md)
+default_store() { printf '%s/.xdg-cache/cantor/store/%s' "$1" "$(printf 'cantor-store-v1\ndir\n%s' "$(cd "$1" && pwd -P)" | sha256sum | cut -d' ' -f1)"; }
+
 if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/test/e2e" && ls -d */ | tr -d /)); fi
 
 # elapsed seconds (GNU date): one line per case and per step, ranked at the end
@@ -73,6 +88,10 @@ run_step() {
     (cd "$sdir/tree" && find . -type f) | while IFS= read -r f; do rm -f "$work/$f"; done
     cp -R "$sdir/tree/." "$work/"
   fi
+  if seeded "$case_dir" && [ ! -e "$work/BUILD.u" ]; then
+    cp "$ROOT/test/e2e/shell-tools.BUILD.u" "$work/BUILD.u"
+    : >"$work/.e2e.own-root"
+  fi
   if [ -f "$case_dir/shell-tools" ]; then
     local pins="$ROOT/test/e2e/shell-tools.mise.lock"
     if [ ! -e "$work/mise.lock" ]; then cp "$pins" "$work/mise.lock"
@@ -97,7 +116,14 @@ run_step() {
   if [ "$code" -eq 124 ]; then printf 'cantor step timed out after %s seconds\n' "${CANTOR_E2E_TIMEOUT:-600}" >> "$err"; fi
   local actual
   # the packages of the shell tool bundle differ by platform and version: not part of what a case expects
-  actual="$(sed -e "s|$work|\$WORK|g" -e '/:shell-tools-conda-/d' "$out")"
+  local hidden=(-e '/:shell-tools-conda-/d')
+  if seeded "$case_dir"; then
+    hidden+=(-e '/\/\/:shell-tools/d')
+    if [ -e "$work/.e2e.own-root" ]; then hidden+=(-e '/^\[frontend\] [a-z]* *BUILD\.u$/d'); fi
+  fi
+  actual="$(sed -e "s|$work|\$WORK|g" "${hidden[@]}" "$out")"
+  # `normalize`: sed -E expressions for what differs by platform or with the bundle's size
+  if [ -f "$case_dir/normalize" ]; then actual="$(printf '%s' "$actual" | sed -E -f "$case_dir/normalize")"; fi
 
   local want_code=0
   if [ -f "$sdir/expect.exit" ]; then want_code="$(tr -d '[:space:]' < "$sdir/expect.exit")"; fi
@@ -183,6 +209,10 @@ run_case() {
       [ -n "$lib" ] && cp -R "$ROOT/packages/$lib" "$work/rules/"
     done < "$case_dir/libs"
   fi
+  if [ -n "$seed" ] && seeded "$case_dir" && ! grep -qs '^CANTOR_STORE=' "$case_dir/env"; then
+    mkdir -p "$(dirname "$(default_store "$work")")"
+    cp -a --reflink=auto "$seed/store" "$(default_store "$work")"
+  fi
   for step in $(cd "$case_dir" && ls -d [0-9]*/ | tr -d /); do
     step_start="$(now)"
     run_step "$case_dir" "$step" "$work" "$isolated_codebase"
@@ -209,6 +239,11 @@ done
 # E2E_JOBS cases run at the same time (each has its own work directory and store); the report of a case is
 # printed when it has finished, so with more than one job the order of the cases varies.
 jobs_max="${E2E_JOBS:-4}"
+if [ -z "${CANTOR_E2E_BIN:-}" ]; then
+  for c in "${cases[@]}"; do
+    if seeded "$ROOT/test/e2e/$c"; then seed_bundle; break; fi
+  done
+fi
 res="$(mktemp -d)"
 for c in "${cases[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do wait -n || true; done
@@ -222,6 +257,7 @@ wait
 failures=0
 for f in "$res"/*.failures; do [ -e "$f" ] && failures=$((failures + $(cat "$f"))); done
 rm -rf "$res"
+if [ -n "$seed" ]; then chmod -R u+w "$seed" && rm -rf "$seed"; fi
 
 echo "slowest cases (seconds):"
 { grep '^case ' "$timings" || true; } | sort -k2 -n -r | head -10 | awk '{ printf "  %8s  %s\n", $2, $3 }'

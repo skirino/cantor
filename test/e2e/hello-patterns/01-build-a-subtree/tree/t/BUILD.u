@@ -6,18 +6,18 @@ pass =
   ofAction
     (Label "//t:pass")
     []
-    (command ["/bin/cp", "t/pass.sh", "t/prog.sh"] [SourceRef "t/pass.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/cp", "t/pass.sh", "t/prog.sh"] [SourceRef "t/pass.sh"] [cantor.OutputDecl.OutputDecl "prog.sh" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["prog.sh"]
-    (Some (testing (command ["/bin/sh", "t/prog.sh"] [OutputRef (Label "//t:pass") "prog.sh"] [] [] cantor.platform false 60)))
+    (Some (testing (command ["./shell-tools/bin/sh", "t/prog.sh"] [OutputRef (Label "//t:pass") "prog.sh"] [] [] cantor.platform false 60)))
 
 lib : cantor.TargetSpec
 lib =
   ofAction
     (Label "//t:lib")
     []
-    (command ["/bin/sh", "-c", "echo lib > t/lib.txt"] [] [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "echo lib > t/lib.txt"] [] [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
     ["lib.txt"]
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [pass, lib]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [pass, lib]

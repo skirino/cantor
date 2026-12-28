@@ -7,7 +7,7 @@ noisy =
     (Label "//o:noisy")
     []
     (command
-      ["/bin/sh", "-c", "echo build-out; echo build-err 1>&2; /bin/cp o/in.txt o/out.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo build-out; echo build-err 1>&2; cp o/in.txt o/out.txt"]
       [SourceRef "o/in.txt"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ noisy =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [noisy]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [noisy]

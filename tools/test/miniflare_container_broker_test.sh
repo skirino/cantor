@@ -5,6 +5,7 @@
 # Needs a Docker-compatible engine that can run linux/amd64 images (see the spike's README.md).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 HERE="$ROOT/tools/test/miniflare-container-broker"
 source "$ROOT/tools/lib/proc.sh"
 cd "$HERE"
@@ -43,6 +44,8 @@ trap cleanup EXIT
 mkdir "$work/basic" "$work/early"
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/basic/"
 cp -R "$ROOT/test/e2e/hello-early/01-overlap/tree/." "$work/early/"
+add_shell_tools hello-basic "$work/basic"
+add_shell_tools hello-early "$work/early"
 store="$work/store"; mkdir -p "$store"
 export CANTOR_STORE="$store"
 

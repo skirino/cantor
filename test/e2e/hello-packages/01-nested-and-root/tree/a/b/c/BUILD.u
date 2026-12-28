@@ -7,7 +7,7 @@ deep =
     (Label "//a/b/c:deep")
     []
     (command
-      ["/bin/cp", "a/b/c/data.txt", "a/b/c/deep.txt"]
+      ["./shell-tools/bin/cp", "a/b/c/data.txt", "a/b/c/deep.txt"]
       [SourceRef "a/b/c/data.txt"]
       [cantor.OutputDecl.OutputDecl "deep.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -18,4 +18,4 @@ deep =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [deep]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [deep]

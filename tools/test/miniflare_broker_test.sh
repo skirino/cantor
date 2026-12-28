@@ -4,6 +4,7 @@
 #   2. a real build: the Unison worker and the Unison build tool talk to it through ws://
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 cd "$ROOT/tools/test/miniflare-broker"
 # the mise shims fail when no Node version is selected: use `mise exec` then
@@ -28,6 +29,7 @@ pids=()
 cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
+add_shell_tools hello-basic "$work"
 store="$work/.cantor/store"; mkdir -p "$store"
 export CANTOR_STORE="$store"
 

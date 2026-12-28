@@ -7,7 +7,7 @@ peek =
     (Label "//s:peek")
     []
     (command
-      ["/bin/ls", "/Users"]
+      ["./shell-tools/bin/ls", "/Users"]
       []
       []
       []
@@ -23,7 +23,7 @@ scribble =
     (Label "//s:scribble")
     []
     (command
-      ["/bin/sh", "-c", "echo x > /private/tmp/cantor-e2e-must-not-exist"]
+      ["./shell-tools/bin/sh", "-c", "echo x > /private/tmp/cantor-e2e-must-not-exist"]
       []
       []
       []
@@ -39,7 +39,7 @@ clobber =
     (Label "//s:clobber")
     []
     (command
-      ["/bin/sh", "-c", "echo changed > s/in.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo changed > s/in.txt"]
       [SourceRef "s/in.txt"]
       []
       []
@@ -72,6 +72,7 @@ loopback =
     (Label "//s:loopback")
     []
     (command
+      -- the bundle has no interpreter: the host's (an exception, cantor-ccvd)
       ["/usr/bin/python3", "-c", loopbackProgram]
       []
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
@@ -83,4 +84,4 @@ loopback =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [peek, scribble, clobber, loopback]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [peek, scribble, clobber, loopback]

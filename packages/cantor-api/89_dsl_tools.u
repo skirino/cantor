@@ -92,3 +92,34 @@ cantor.dsl.shellTools config pkg =
   label = cantor.dsl.Pkg.label pkg "shell-tools"
   bundle = cantor.TargetSpec.ofAction label (List.map (cases (_, l, _) -> l) downloads) assemble ["shell-tools"] None
   (List.map (cases (spec, _, _) -> spec) downloads :+ bundle, cantor.ArtifactRef.OutputRef label "shell-tools")
+
+-- For a TargetSpec written out by hand: where its action or test runs a command of the bundle
+-- (`cantor.dsl.tool tools "name"`), the bundle becomes an input and a dependency, and its `bin` the PATH.
+-- Other targets are returned as they are, so it can be mapped over a whole list.
+--   targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [a, b]
+cantor.dsl.withTools : cantor.ArtifactRef -> cantor.TargetSpec -> cantor.TargetSpec
+cantor.dsl.withTools tools spec =
+  root = cantor.ArtifactRef.canonicalPath tools
+  dependency = match tools with
+    cantor.ArtifactRef.OutputRef label _ -> [label]
+    _ -> []
+  uses = cases
+    cantor.ActionSpec.ActionSpec (cantor.Execution.Command (program +: _)) _ _ _ _ _ _ _ _ -> Text.startsWith ("./" ++ root ++ "/bin/") program
+    _ -> false
+  extend action =
+    if not (uses action) then action
+    else match action with
+      cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout extensions ->
+        own = List.map at1 env
+        paths = [("PATH", root ++ "/bin"), ("DYLD_FALLBACK_LIBRARY_PATH", root ++ "/lib:/usr/lib")]
+        added = List.filter (kv -> not (List.contains (at1 kv) own)) paths
+        cantor.ActionSpec.ActionSpec execution (inputs :+ tools) outputs early (env List.++ added) platform network timeout extensions
+  match spec with
+    cantor.TargetSpec.TargetSpec label deps finalDeps (cantor.Production.Action action defaults test) extensions ->
+      tested = match test with
+        Some (cantor.TestInfo.TestInfo check info) -> Some (cantor.TestInfo.TestInfo (extend check) info)
+        None -> None
+      needed = uses action || Optional.isSome (Optional.filter (cases cantor.TestInfo.TestInfo check _ -> uses check) test)
+      deps2 = if needed then deps List.++ List.filter (d -> not (List.contains d deps)) dependency else deps
+      cantor.TargetSpec.TargetSpec label deps2 finalDeps (cantor.Production.Action (extend action) defaults tested) extensions
+    _ -> spec

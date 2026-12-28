@@ -7,7 +7,7 @@ make =
     (Label "//t:make")
     []
     (command
-      ["/bin/sh", "-c", "mkdir -p t/lib/sub && echo one > t/lib/a.txt && echo two > t/lib/sub/b.txt"]
+      ["./shell-tools/bin/sh", "-c", "mkdir -p t/lib/sub && echo one > t/lib/a.txt && echo two > t/lib/sub/b.txt"]
       []
       [cantor.OutputDecl.OutputDecl "lib" cantor.ArtifactForm.Tree]
       []
@@ -23,7 +23,7 @@ consume =
     (Label "//t:consume")
     [Label "//t:make"]
     (command
-      ["/bin/sh", "-c", "cat t/lib/a.txt t/lib/sub/b.txt > t/out.txt"]
+      ["./shell-tools/bin/sh", "-c", "cat t/lib/a.txt t/lib/sub/b.txt > t/out.txt"]
       [OutputRef (Label "//t:make") "lib"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -39,7 +39,7 @@ fromsrc =
     (Label "//t:fromsrc")
     []
     (command
-      ["/bin/sh", "-c", "cat t/data/x.txt t/data/y/z.txt > t/source-out.txt"]
+      ["./shell-tools/bin/sh", "-c", "cat t/data/x.txt t/data/y/z.txt > t/source-out.txt"]
       [SourceRef "t/data"]
       [cantor.OutputDecl.OutputDecl "source-out.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -50,4 +50,4 @@ fromsrc =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [make, consume, fromsrc]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [make, consume, fromsrc]

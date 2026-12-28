@@ -7,7 +7,7 @@ lib =
     (Label "//o:lib")
     []
     (command
-      ["/bin/sh", "-c", "echo from-lib > o/lib.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo from-lib > o/lib.txt"]
       []
       [cantor.OutputDecl.OutputDecl "lib.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -23,7 +23,7 @@ app =
     (Label "//o:app")
     [Label "//o:lib"]
     (command
-      ["/bin/sh", "-c", "mkdir -p o/app.runtime/env && cp o/lib.txt o/app.runtime/env/data.txt && printf '#!/bin/sh\\necho hi\\n' > o/app && chmod +x o/app"]
+      ["./shell-tools/bin/sh", "-c", "mkdir -p o/app.runtime/env && cp o/lib.txt o/app.runtime/env/data.txt && printf '#!/bin/sh\\necho hi\\n' > o/app && chmod +x o/app"]
       [OutputRef (Label "//o:lib") "lib.txt"]
       [cantor.OutputDecl.OutputDecl "app" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "app.runtime" cantor.ArtifactForm.Tree]
       []
@@ -39,7 +39,7 @@ data =
     (Label "//o:data")
     []
     (command
-      ["/bin/sh", "-c", "echo data > o/data.txt"]
+      ["./shell-tools/bin/sh", "-c", "echo data > o/data.txt"]
       []
       [cantor.OutputDecl.OutputDecl "data.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -50,4 +50,4 @@ data =
     None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [lib, app, data]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [lib, app, data]
