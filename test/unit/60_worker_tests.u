@@ -247,6 +247,13 @@ cantor.tests.workerEarlyExecution = do
     inFlightOk = match inFlightResult with
       Right result -> cantor.test.exitOf result == 143 && Text.join "," (TVar.readIO inFlightEvents) == "a"
       Left _ -> false
+    -- what happened instead, for a failure that only a loaded machine shows
+    if not inFlightOk then
+      what = match inFlightResult with
+        Right result -> "exit " ++ Nat.toText (cantor.test.exitOf result)
+        Left failure -> "failure: " ++ cantor.internal.failureText failure
+      printLine ("in-flight cancellation: " ++ what ++ ", events " ++ Text.join "," (TVar.readIO inFlightEvents))
+    else ()
     unsupported argv =
       action = cantor.test.earlyAction argv [] ["a"] ["a"] [] 300
       result = cantor.internal.worker.executeWithEarly store (Promise.new()) action (_ -> ())
