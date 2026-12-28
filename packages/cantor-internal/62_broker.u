@@ -1035,6 +1035,10 @@ cantor.internal.broker.Client.connectAs : Text -> Text -> Nat -> (Text ->{IO} ()
 cantor.internal.broker.Client.connectAs host port ownLimit notify noticeSeconds token =
   cantor.internal.broker.Client.connectResilient 0 0 host port ownLimit notify noticeSeconds token
 
+cantor.internal.broker.noAnswer : Text -> Text -> Text
+cantor.internal.broker.noAnswer host port =
+  "no answer from a cantor broker at " ++ host ++ ":" ++ port ++ ": the connection was closed, or the peer speaks another protocol"
+
 -- One session: Left is the broker's reason for rejecting the client; a broker that cannot be reached
 -- raises.
 cantor.internal.broker.Client.handshake : Text -> Text -> Text ->{IO, Exception} Either Text (cantor.internal.net.Link, cantor.internal.net.Out, Nat)
@@ -1052,7 +1056,7 @@ cantor.internal.broker.Client.handshake host port token =
         (reason, _) = cantor.internal.codec.readText r0
         Left reason
       else cantor.fail "the broker did not welcome the client (is it an older cantor-broker?)"
-    None -> cantor.fail "the broker closed the connection"
+    None -> cantor.fail (cantor.internal.broker.noAnswer host port)
 
 -- A handshake that gives up after `micros` (a connect can hang): None if there is no session yet.
 cantor.internal.broker.Client.attempt : Text -> Text -> Text -> Nat
@@ -1425,7 +1429,7 @@ cantor.internal.worker.stayCapable capabilities drain seconds store host port pl
       Some (nextLink, nextOut) -> sessions (Some deadline) nextLink nextOut
       None ->
         if cantor.internal.worker.Drain.requested drain then ()
-        else printLine ("the broker could not be reached for " ++ Nat.toText seconds ++ "s: the worker ends")
+        else printLine ("the broker at " ++ host ++ ":" ++ port ++ " could not be reached for " ++ Nat.toText seconds ++ "s (or the peer there speaks another protocol): the worker ends")
   (link, out) = open()
   sessions None link out
 
@@ -1599,7 +1603,7 @@ cantor.internal.broker.observeOnce host port token =
   cantor.internal.net.Link.write link (cantor.internal.broker.helloObserver token)
   cantor.internal.net.Link.write link cantor.internal.broker.observe
   match cantor.internal.net.Link.read link with
-    None -> cantor.fail "the broker closed the connection"
+    None -> cantor.fail (cantor.internal.broker.noAnswer host port)
     Some msg ->
       (tag, r0) = cantor.internal.codec.readText msg
       (text, _) = cantor.internal.codec.readText r0

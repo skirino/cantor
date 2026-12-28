@@ -14,13 +14,18 @@ cantor.internal.net.readExactly s n =
       Right chunk -> if Bytes.size chunk == 0 then None else go (acc Bytes.++ chunk)
   go Bytes.empty
 
+-- Messages carry references, not contents. A peer that speaks another protocol (TLS, HTTP) is read as an
+-- enormous length, and allocating for it ends the runtime.
+cantor.internal.net.maxFrame : Nat
+cantor.internal.net.maxFrame = 67108864
+
 -- None when the peer closed the connection (or sent a broken frame)
 cantor.internal.net.readFrame : Socket ->{IO} Optional Bytes
 cantor.internal.net.readFrame s = match cantor.internal.net.readExactly s 8 with
   None -> None
   Some lenBytes -> match Bytes.decodeNat64be lenBytes with
     None -> None
-    Some (n, _) -> cantor.internal.net.readExactly s n
+    Some (n, _) -> if n > cantor.internal.net.maxFrame then None else cantor.internal.net.readExactly s n
 
 cantor.internal.net.writeFrame : Socket -> Bytes ->{IO, Exception} ()
 cantor.internal.net.writeFrame s payload = Socket.send s (cantor.api.internal.canon.nat (Bytes.size payload) Bytes.++ payload)
