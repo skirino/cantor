@@ -64,4 +64,35 @@ CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build //f:upper >"$work/edited.ou
 grep -q '\[ran\]     //f:upper' "$work/edited.out" || { echo "FAIL: editing the function did not change the Action key"; cat "$work/edited.out"; exit 1; }
 printf 'xy\nzz\n' >"$work/expected"
 cmp -s "$work/expected" cantor-out/f/upper/out || { echo "FAIL: wrong output after editing the function"; cat "$work/edited.out"; exit 1; }
+
+# Two buckets, and a worker that may only read the control one: action-cache/ and unison-objects/ are there,
+# everything a worker writes is in the other. An old object of unison-objects/ is not rewritten when read
+# (CANTOR_REMOTE_REFRESH_DAYS=0 makes every object old).
+S3_TEST_CONTROL_BUCKET=control S3_TEST_READER=AKIAWORKER:workersecret \
+  python3 "$ROOT/tools/test/s3_test_server.py" data AKIATESTKEY testsecret >"$work/split.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/split.log" 2>/dev/null && break; sleep 0.1; done
+port="$(awk '/listening/ {print $2}' "$work/split.log")"
+[ -n "$port" ] || { echo "FAIL: the second test server did not start" >&2; exit 1; }
+case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") platform=linux-arm64 ;; *) platform=linux-x86_64 ;; esac
+broker="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$broker" 30 >"$work/broker.out" 2>&1 ) &
+pids+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+# a worker with a local store of its own, as on another machine: it reads from the buckets
+CANTOR_REMOTE_STORE="http://127.0.0.1:$port/data" CANTOR_REMOTE_CONTROL_STORE="http://127.0.0.1:$port/control" \
+  CANTOR_REMOTE_REFRESH_DAYS=0 CANTOR_S3_ACCESS_KEY=AKIAWORKER CANTOR_S3_SECRET_KEY=workersecret \
+  "$DEV/bin/cantor-worker" "$work/store-worker" "127.0.0.1:$broker" "$platform" >"$work/worker.out" 2>&1 &
+pids+=($!)
+printf 'Qr\n' >f/input.txt
+CANTOR_REMOTE_STORE="http://127.0.0.1:$port/data" CANTOR_REMOTE_CONTROL_STORE="http://127.0.0.1:$port/control" \
+  CANTOR_REMOTE_REFRESH_DAYS=0 CANTOR_STORE="$work/store-split" \
+  "$DEV/bin/cantor" build --broker "127.0.0.1:$broker" //f:upper >"$work/split.out" 2>&1 || { echo "FAIL: build with a read-only worker"; cat "$work/split.out" "$work/split.log" "$work/worker.out"; exit 1; }
+grep -q '\[ran\]     //f:upper' "$work/split.out" || { echo "FAIL: the read-only worker did not execute"; cat "$work/split.out"; exit 1; }
+grep -q '^PUT control:action-cache/.* 200$' "$work/split.log" && grep -q '^PUT control:unison-objects/.* 200$' "$work/split.log" \
+  || { echo "FAIL: the results and closures are not in the control bucket"; cat "$work/split.log"; exit 1; }
+grep -q '^GET control:unison-objects/' "$work/split.log" || { echo "FAIL: the closure was not read from the control bucket"; cat "$work/split.log"; exit 1; }
+# (the worker's refused attempt to create the bucket-id of the control bucket is expected)
+! grep -v ' control:bucket-id ' "$work/split.log" | grep -qE '^[A-Z]+ (action-cache|unison-objects)/|^PUT control:cas/| 403$|^COPY control:unison' \
+  || { echo "FAIL: an object went to the wrong bucket, or a write was refused"; cat "$work/split.log"; exit 1; }
 echo "FUNCTION ACTION OK"

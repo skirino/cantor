@@ -54,7 +54,7 @@ The following are checked.
 - A closure that is missing from object storage, or does not contain every definition it refers to, is an error.
 - The compatibility of code closures across runtime versions and serialize formats is confirmed, and is handled in [runtime compatibility](runtime-compatibility.md).
 - The worker-local definition cache and the identity of the long-term Action Cache are not confused.
-- Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code. A worker only reads it: its access to the shared store is read-only.
+- Write access to `unison-objects/` amounts to the ability to run code on workers, and is granted only to those trusted to supply code. A worker only reads it: it has no write access to `unison-objects/` in the shared store.
 
 ## Open questions
 

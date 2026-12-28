@@ -4,6 +4,8 @@ use lib.base
 -- (<endpoint>/<bucket>/<key>), AWS Signature Version 4, HTTP/1.1 with one connection per request.
 -- It is configured through the environment, so the build tool and every worker see the same bucket:
 --   CANTOR_REMOTE_STORE   http(s)://host[:port]/bucket
+--   CANTOR_REMOTE_CONTROL_STORE   the same form: a second bucket for action-cache/ and unison-objects/, which
+--                         workers need not (and should not) be able to write
 --   CANTOR_S3_ACCESS_KEY, CANTOR_S3_SECRET_KEY, CANTOR_S3_REGION (default "auto", which R2 expects)
 -- The credentials are not accepted anywhere else (not in cantor.toml, which is committed).
 
@@ -32,24 +34,33 @@ cantor.internal.Remote.parse url region access secret =
     _ -> bad()
 
 -- The store named by CANTOR_REMOTE_STORE, or else by `setting` (`remote-store` in a settings file, "off"
--- for none). Credentials come from the environment only. None when neither names one.
-cantor.internal.Remote.configured : Optional Text ->{IO, Exception} Optional cantor.internal.Remote
-cantor.internal.Remote.configured setting =
+-- for none), and the control store likewise (the same store unless named). Credentials come from the
+-- environment only. None when no store is named.
+cantor.internal.Remote.configured : Optional Text -> Optional Text ->{IO, Exception} Optional (cantor.internal.Remote, cantor.internal.Remote)
+cantor.internal.Remote.configured setting controlSetting =
   env name = match catch do IO.getEnv name with
     Right v -> if v == "" then None else Some v
     Left _ -> None
-  url = match env "CANTOR_REMOTE_STORE" with
+  named name fallback = match env name with
     Some url -> Some url
-    None -> match setting with
+    None -> match fallback with
       Some "off" -> None
       other -> other
-  match url with
+  match named "CANTOR_REMOTE_STORE" setting with
     None -> None
     Some url ->
       need name = match env name with
         Some v -> v
         None -> cantor.internal.failUser (name ++ " must be set when a remote store is configured (CANTOR_REMOTE_STORE, remote-store)")
-      Some (cantor.internal.Remote.parse url (Optional.getOrElse "auto" (env "CANTOR_S3_REGION")) (need "CANTOR_S3_ACCESS_KEY") (need "CANTOR_S3_SECRET_KEY"))
+      region = Optional.getOrElse "auto" (env "CANTOR_S3_REGION")
+      access = need "CANTOR_S3_ACCESS_KEY"
+      secret = need "CANTOR_S3_SECRET_KEY"
+      parse u = cantor.internal.Remote.parse u region access secret
+      store = parse url
+      control = match named "CANTOR_REMOTE_CONTROL_STORE" controlSetting with
+        Some u -> parse u
+        None -> store
+      Some (store, control)
 
 cantor.internal.Remote.describe : cantor.internal.Remote -> Text
 cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ _ ->
@@ -452,7 +463,9 @@ cantor.internal.s3.failStatus remote what key status body =
 -- Copies an old object onto itself, which makes it new for the bucket's expiry. False if it is gone.
 cantor.internal.s3.keep : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} Boolean
 cantor.internal.s3.keep remote key response =
-  match (cantor.internal.s3.refreshSeconds(), cantor.internal.s3.lastModified response) with
+  -- unison-objects/ never expires, and a worker may only read it
+  if Text.startsWith "unison-objects/" key then true
+  else match (cantor.internal.s3.refreshSeconds(), cantor.internal.s3.lastModified response) with
     (Some limit, Some modified) ->
       if cantor.internal.s3.sub (cantor.internal.s3.now()) modified < limit then true
       else

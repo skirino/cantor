@@ -1,17 +1,34 @@
 # Set these in the environment of the build tool and of every worker (docs/design/storage/cloudflare.md).
 
 output "CANTOR_REMOTE_STORE" {
-  description = "The endpoint with the bucket (path style)."
-  value       = "https://${var.account_id}.r2.cloudflarestorage.com/${cloudflare_r2_bucket.cantor.name}"
+  description = "The endpoint with the data bucket (path style)."
+  value       = "https://${var.account_id}.r2.cloudflarestorage.com/${cloudflare_r2_bucket.data.name}"
+}
+
+output "CANTOR_REMOTE_CONTROL_STORE" {
+  description = "The endpoint with the control bucket."
+  value       = "https://${var.account_id}.r2.cloudflarestorage.com/${cloudflare_r2_bucket.control.name}"
 }
 
 output "CANTOR_S3_ACCESS_KEY" {
-  value = cloudflare_account_token.r2_objects.id
+  description = "For the build tool."
+  value       = cloudflare_account_token.r2_build.id
 }
 
 output "CANTOR_S3_SECRET_KEY" {
-  description = "SHA-256 of the token value. Sensitive: `terraform output -raw CANTOR_S3_SECRET_KEY`."
-  value       = sha256(cloudflare_account_token.r2_objects.value)
+  description = "For the build tool: `terraform output -raw CANTOR_S3_SECRET_KEY`."
+  value       = sha256(cloudflare_account_token.r2_build.value)
+  sensitive   = true
+}
+
+output "CANTOR_WORKER_S3_ACCESS_KEY" {
+  description = "For the workers, as their CANTOR_S3_ACCESS_KEY."
+  value       = cloudflare_account_token.r2_worker.id
+}
+
+output "CANTOR_WORKER_S3_SECRET_KEY" {
+  description = "For the workers, as their CANTOR_S3_SECRET_KEY."
+  value       = sha256(cloudflare_account_token.r2_worker.value)
   sensitive   = true
 }
 

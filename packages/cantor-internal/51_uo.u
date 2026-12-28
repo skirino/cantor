@@ -19,7 +19,7 @@ cantor.internal.uo.put : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, 
 cantor.internal.uo.put store key bytes =
   path = cantor.internal.Store.objectPath "unison-objects" store key
   if not (FilePath.exists (FilePath path)) then cantor.internal.fs.writeAtomic path bytes else ()
-  match cantor.internal.Store.remote store with
+  match cantor.internal.Store.control store with
     None -> ()
     Some r ->
       objectKey = cantor.internal.Store.objectKey "unison-objects" key
@@ -34,7 +34,7 @@ cantor.internal.uo.getWithCaching : Boolean -> cantor.internal.Store -> cantor.D
 cantor.internal.uo.getWithCaching caching store key =
   path = cantor.internal.Store.objectPath "unison-objects" store key
   if FilePath.exists (FilePath path) then Some (FilePath.readFile (FilePath path))
-  else match cantor.internal.Store.remote store with
+  else match cantor.internal.Store.control store with
     None -> None
     Some r -> match cantor.internal.s3.get r (cantor.internal.Store.objectKey "unison-objects" key) with
       None -> None
@@ -83,7 +83,7 @@ cantor.internal.uo.closureBytes tag valueBytes entries =
 -- Whether the commit record of a completed publication is present where a worker can load it.
 cantor.internal.uo.has : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Boolean
 cantor.internal.uo.has store key =
-  match cantor.internal.Store.remote store with
+  match cantor.internal.Store.control store with
     None -> FilePath.exists (FilePath (cantor.internal.Store.objectPath "unison-objects" store key))
     -- A local plan cache may predate this remote configuration; its local envelope alone does not
     -- make the closure available to another worker.

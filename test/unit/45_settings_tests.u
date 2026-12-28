@@ -9,7 +9,7 @@ cantor.tests.settings = do
   optIs t = cases
     Some x -> x == t
     None -> false
-  machine = cantor.internal.settings.parse "cantor.user.toml" "broker = \"local\"\nremote-store = \"off\"\nstore = \"/s\"\njobs = \"2\"\n"
+  machine = cantor.internal.settings.parse "cantor.user.toml" "broker = \"local\"\nremote-store = \"off\"\nremote-control-store = \"http://h/c\"\nstore = \"/s\"\njobs = \"2\"\n"
   overMachine = cantor.internal.Settings.merge (cantor.internal.settings.parse "cantor.toml" "broker = \"host:9\"\nremote-store = \"http://h/b\"\njobs = \"8\"\n") machine
   oneSide = cantor.internal.Settings.merge (cantor.internal.settings.parse "cantor.toml" "local-cache = \"off\"\n") (cantor.internal.settings.parse "cantor.user.toml" "cache = \"rw\"\n")
   brokered = cantor.internal.settings.parse "cantor.toml" "broker = \"host:9\"\n"
@@ -33,6 +33,7 @@ cantor.tests.settings = do
       (cantor.internal.settings.orEmpty (cantor.internal.Settings.platform repo) == "linux-x86_64" && cantor.internal.settings.orEmpty (cantor.internal.Settings.cache repo) == "ro")
   , check "machine settings are read and override the repository's"
       (optIs "local" (cantor.internal.Settings.broker overMachine) && optIs "off" (cantor.internal.Settings.remoteStore overMachine)
+        && optIs "http://h/c" (cantor.internal.Settings.remoteControlStore overMachine)
         && optIs "/s" (cantor.internal.Settings.store overMachine) && optIs "2" (cantor.internal.Settings.jobs overMachine))
   , check "a cache of the user's file replaces what the repository says about one side" (Optional.isNone (cantor.internal.Settings.localCache oneSide))
   , check "env values may contain '='" (cantor.internal.settings.orEmpty (Map.get "PATH_LIKE" (cantor.internal.Settings.env repo)) == "a=b")

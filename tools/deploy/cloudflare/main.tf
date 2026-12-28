@@ -8,8 +8,8 @@ variable "account_id" {
   type        = string
 }
 
-variable "bucket_name" {
-  description = "Name of the R2 bucket that holds cas/ and action-cache/."
+variable "name_prefix" {
+  description = "Prefix of the names of the two R2 buckets (<prefix>-data, <prefix>-control) and of their tokens."
   type        = string
   default     = "cantor-test"
 }
@@ -20,11 +20,20 @@ variable "bucket_location" {
   default     = null
 }
 
-# The bucket. force_destroy makes `terraform destroy` remove it even when it holds objects: this is a
-# test/cache bucket, everything in it can be rebuilt.
-resource "cloudflare_r2_bucket" "cantor" {
+# Two buckets, because R2 grants permissions by bucket. "data" holds what workers write (cas/ and the tree
+# packs). "control" holds action-cache/ and unison-objects/, which only the build tool writes.
+# force_destroy makes `terraform destroy` remove a bucket even when it holds objects: these are test/cache
+# buckets, everything in them can be rebuilt.
+resource "cloudflare_r2_bucket" "data" {
   account_id    = var.account_id
-  name          = var.bucket_name
+  name          = "${var.name_prefix}-data"
+  location      = var.bucket_location
+  force_destroy = true
+}
+
+resource "cloudflare_r2_bucket" "control" {
+  account_id    = var.account_id
+  name          = "${var.name_prefix}-control"
   location      = var.bucket_location
   force_destroy = true
 }
@@ -34,26 +43,54 @@ data "cloudflare_account_api_token_permission_groups_list" "all" {
   account_id = var.account_id
 }
 
-# The credential of the build tool and the workers: read and write of the objects of this one bucket.
+locals {
+  permission_group_ids = {
+    for name in ["Read", "Write"] : name => one([
+      for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.id
+      if group.name == "Workers R2 Storage Bucket Item ${name}"
+    ])
+  }
+  bucket_resources = {
+    data    = "com.cloudflare.edge.r2.bucket.${var.account_id}_default_${cloudflare_r2_bucket.data.name}"
+    control = "com.cloudflare.edge.r2.bucket.${var.account_id}_default_${cloudflare_r2_bucket.control.name}"
+  }
+}
+
 # R2's S3 API credentials are derived from an API token (the token's id is the access key id and the SHA-256
 # of its value is the secret access key), so no separate S3 key resource exists.
-# The token is owned by the account, not by a user: creating user tokens needs a Terraform token that can
+# The tokens are owned by the account, not by a user: creating user tokens needs a Terraform token that can
 # create tokens with access to anything its user has.
-resource "cloudflare_account_token" "r2_objects" {
+
+# The build tool: read and write of the objects of both buckets.
+resource "cloudflare_account_token" "r2_build" {
   account_id = var.account_id
-  name       = "cantor-${var.bucket_name}-objects"
+  name       = "${var.name_prefix}-build"
   policies = [{
-    effect = "allow"
-    permission_groups = [{
-      id = one([
-        for group in data.cloudflare_account_api_token_permission_groups_list.all.result : group.id
-        if group.name == "Workers R2 Storage Bucket Item Write"
-      ])
-    }]
+    effect            = "allow"
+    permission_groups = [{ id = local.permission_group_ids["Write"] }]
     resources = jsonencode({
-      "com.cloudflare.edge.r2.bucket.${var.account_id}_default_${cloudflare_r2_bucket.cantor.name}" = "*"
+      (local.bucket_resources.data)    = "*"
+      (local.bucket_resources.control) = "*"
     })
   }]
+}
+
+# Workers: read and write of the data bucket, read of the control bucket.
+resource "cloudflare_account_token" "r2_worker" {
+  account_id = var.account_id
+  name       = "${var.name_prefix}-worker"
+  policies = [
+    {
+      effect            = "allow"
+      permission_groups = [{ id = local.permission_group_ids["Write"] }]
+      resources         = jsonencode({ (local.bucket_resources.data) = "*" })
+    },
+    {
+      effect            = "allow"
+      permission_groups = [{ id = local.permission_group_ids["Read"] }]
+      resources         = jsonencode({ (local.bucket_resources.control) = "*" })
+    },
+  ]
 }
 
 # The cache does not grow without bound: objects are deleted a number of days after they were written.
@@ -70,10 +107,15 @@ variable "remote_cache_days" {
 }
 
 # unison-objects/ is not listed: some of its objects are not looked at again while others still need them.
+# unison-objects/ is kept.
 resource "cloudflare_r2_bucket_lifecycle" "cantor" {
+  for_each = {
+    (cloudflare_r2_bucket.data.name)    = ["cas/", "packs/", "pack-indexes/", "pack-chunks/"]
+    (cloudflare_r2_bucket.control.name) = ["action-cache/"]
+  }
   account_id  = var.account_id
-  bucket_name = cloudflare_r2_bucket.cantor.name
-  rules = [for prefix in ["cas/", "action-cache/", "packs/", "pack-indexes/", "pack-chunks/"] : {
+  bucket_name = each.key
+  rules = [for prefix in each.value : {
     id         = "expire-${trimsuffix(prefix, "/")}"
     enabled    = true
     conditions = { prefix = prefix }

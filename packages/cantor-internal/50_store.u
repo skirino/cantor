@@ -8,26 +8,37 @@ use cantor Digest
 -- `unique`: see the note on cantor.Label (a structural single-Text wrapper would equal Label).
 -- The local directory is always used (scratch space, sandboxes, a read-through copy); when a remote
 -- store is configured (src/49_s3.u) it is the shared place and the directory is its local cache.
-unique type cantor.internal.Store = Store Text (Optional cantor.internal.Remote)
+-- The two remotes are the store and the control store (action-cache/ and unison-objects/).
+unique type cantor.internal.Store = Store Text (Optional cantor.internal.Remote) (Optional cantor.internal.Remote)
 
 cantor.internal.Store.root : cantor.internal.Store -> Text
-cantor.internal.Store.root = cases cantor.internal.Store.Store r _ -> r
+cantor.internal.Store.root = cases cantor.internal.Store.Store r _ _ -> r
 
 cantor.internal.Store.remote : cantor.internal.Store -> Optional cantor.internal.Remote
-cantor.internal.Store.remote = cases cantor.internal.Store.Store _ r -> r
+cantor.internal.Store.remote = cases cantor.internal.Store.Store _ r _ -> r
+
+cantor.internal.Store.control : cantor.internal.Store -> Optional cantor.internal.Remote
+cantor.internal.Store.control = cases cantor.internal.Store.Store _ _ r -> r
 
 cantor.internal.Store.local : Text -> cantor.internal.Store
-cantor.internal.Store.local root = cantor.internal.Store.Store root None
+cantor.internal.Store.local root = cantor.internal.Store.Store root None None
 
 -- The remote store, if CANTOR_REMOTE_STORE names one.
 cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.open root = cantor.internal.Store.openWith None root
+cantor.internal.Store.open root = cantor.internal.Store.openWith None None root
 
--- `setting`: `remote-store` of the settings files, used when the variable is not set
-cantor.internal.Store.openWith : Optional Text -> Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.openWith setting root =
-  remote = Optional.map (cantor.internal.Remote.recording root) (cantor.internal.Remote.configured setting)
-  cantor.internal.Store.Store root remote
+-- `setting`, `controlSetting`: `remote-store` and `remote-control-store` of the settings files, used when
+-- the variables are not set
+cantor.internal.Store.openWith : Optional Text -> Optional Text -> Text ->{IO, Exception} cantor.internal.Store
+cantor.internal.Store.openWith setting controlSetting root =
+  recording = cantor.internal.Remote.recording root
+  match cantor.internal.Remote.configured setting controlSetting with
+    None -> cantor.internal.Store.Store root None None
+    Some (store, control) ->
+      remote = recording store
+      -- one store: ask for its identity once
+      same = cantor.internal.Remote.describe store == cantor.internal.Remote.describe control
+      cantor.internal.Store.Store root (Some remote) (Some (if same then remote else recording control))
 
 -- A new directory inside the system's temporary directory. createTempDirectory takes a name prefix, which it
 -- resolves in that directory: the directory itself as the prefix names a sibling of it when it does not end in

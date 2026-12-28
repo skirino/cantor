@@ -341,7 +341,7 @@ cantor.internal.sandbox.profileWithAccess dir inputPaths readPaths executables n
   Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ net) ++ "\n"
 
 cantor.internal.worker.functionReservedEnv : [Text]
-cantor.internal.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION", "CANTOR_REMOTE_REFRESH_DAYS"]
+cantor.internal.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION", "CANTOR_REMOTE_REFRESH_DAYS", "CANTOR_REMOTE_CONTROL_STORE"]
 
 -- Store settings, rather than user-authored Action environment variables, for the loader child only.
 -- The final Function Action child receives no remote configuration or credentials.

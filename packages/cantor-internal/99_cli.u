@@ -164,7 +164,7 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStore : Optional Text, workerWait : Optional Nat }
+type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStores : (Optional Text, Optional Text), workerWait : Optional Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
@@ -191,7 +191,7 @@ cantor.internal.cli.readSettings root =
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStore : Optional Text, jobs : Optional Nat, remoteBase : Optional Text, workerWait : Optional Nat }
+type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStores : (Optional Text, Optional Text), jobs : Optional Nat, remoteBase : Optional Text, workerWait : Optional Nat }
 
 cantor.internal.cli.context : cantor.internal.session.SessionHandle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
 cantor.internal.cli.context sess cwd opts =
@@ -266,7 +266,7 @@ cantor.internal.cli.context sess cwd opts =
   workerWait = match cantor.internal.cli.Options.workerWait opts with
     Some n -> Some n
     None -> fromSettings
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings) jobs remoteBase workerWait
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings, cantor.internal.Settings.remoteControlStore settings) jobs remoteBase workerWait
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
@@ -328,7 +328,8 @@ cantor.internal.cli.prepare sess cwd args =
         cantor.internal.fs.mkdirp (mainRoot ++ "/scratch")
         scratch = FilePath.toText (FilePath.createTempDirectory (FilePath (mainRoot ++ "/scratch")))
         (scratch, scratch)
-    store = cantor.internal.Store.openWith (cantor.internal.cli.Context.remoteStore ctx) storeRoot
+    (remoteSetting, controlSetting) = cantor.internal.cli.Context.remoteStores ctx
+    store = cantor.internal.Store.openWith remoteSetting controlSetting storeRoot
     config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
       Some given -> given
       None -> cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
@@ -341,7 +342,7 @@ cantor.internal.cli.prepare sess cwd args =
       Some n -> n
       None -> match cantor.internal.cli.Context.jobs ctx with
         Some n -> n
-        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStore ctx) (cantor.internal.cli.Context.workerWait ctx)
+        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStores ctx) (cantor.internal.cli.Context.workerWait ctx)
 
 -- What of the source tree the plan was constructed from and is not so any more, if anything: the
 -- repository was edited during the build.
@@ -465,17 +466,23 @@ cantor.internal.cli.withLocalPool session f =
   onContainer = cantor.internal.container.route platform (cantor.internal.platform.host())
   -- a Linux worker on a macOS host runs in a container that sees only the store (and the host through its name)
   -- workers read the remote store from their environment: give them the one of the settings files
-  remoteSetting = match (cantor.internal.cli.env "CANTOR_REMOTE_STORE", cantor.internal.cli.Session.remoteStore session) with
+  -- the value for the worker's environment of a store that only a settings file names
+  forward name setting = match (cantor.internal.cli.env name, setting) with
     (None, Some url) | url != "off" -> Some url
     (Some "", Some url) | url != "off" -> Some url
     _ -> None
-  remoteVariable = match remoteSetting with
-    Some url -> "CANTOR_REMOTE_STORE=" ++ url
-    None -> "CANTOR_REMOTE_STORE"
+  (storeSetting, controlSetting) = cantor.internal.cli.Session.remoteStores session
+  remoteSetting = forward "CANTOR_REMOTE_STORE" storeSetting
+  controlForward = forward "CANTOR_REMOTE_CONTROL_STORE" controlSetting
+  assignment name = cases
+    Some url -> name ++ "=" ++ url
+    None -> name
+  remoteVariable = assignment "CANTOR_REMOTE_STORE" remoteSetting
+  controlVariable = assignment "CANTOR_REMOTE_CONTROL_STORE" controlForward
   containerCmd =
     [ "/usr/bin/env", "docker", "run", "-i", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
     , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ engine.Config.baseEnvironment config
-    , "-e", remoteVariable, "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_REMOTE_REFRESH_DAYS", "-e", "CANTOR_REMOTE_TIMEOUT_SECONDS", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
+    , "-e", remoteVariable, "-e", controlVariable, "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_REMOTE_REFRESH_DAYS", "-e", "CANTOR_REMOTE_TIMEOUT_SECONDS", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
     , cantor.internal.container.workerImage(), "/cantor/cantor-worker" ]
   -- the container shares the store through the VM's mount of the home directory: check that it sees it
   if onContainer then
@@ -486,9 +493,8 @@ cantor.internal.cli.withLocalPool session f =
     if code == 0 then ()
     else cantor.internal.failUser ("the Linux worker container cannot see the store " ++ storeRoot ++ " (only the home directory is shared with the VM): put the store under it, e.g. CANTOR_STORE=$HOME/.cache/cantor-store")
   else ()
-  localWorker = match remoteSetting with
-    Some _ -> ["/usr/bin/env", remoteVariable, workerExe]
-    None -> [workerExe]
+  forwarded = List.filter (Text.contains "=") [remoteVariable, controlVariable]
+  localWorker = if List.isEmpty forwarded then [workerExe] else ["/usr/bin/env"] ++ forwarded ++ [workerExe]
   workerCmd = if onContainer then containerCmd else localWorker
   workerHost = if onContainer then "host.docker.internal" else "127.0.0.1"
   jobs = cantor.internal.cli.Session.jobs session
@@ -752,7 +758,8 @@ cantor.internal.cli.query sess cwd args =
     [] -> cantor.internal.failUser cantor.internal.cli.queryUsage
     sub +: rest ->
       ctx = cantor.internal.cli.context sess cwd opts
-      store = cantor.internal.Store.openWith (cantor.internal.cli.Context.remoteStore ctx) (cantor.internal.cli.Context.mainRoot ctx)
+      (remoteSetting, controlSetting) = cantor.internal.cli.Context.remoteStores ctx
+      store = cantor.internal.Store.openWith remoteSetting controlSetting (cantor.internal.cli.Context.mainRoot ctx)
       repo = cantor.internal.cli.Context.repo ctx
       configuration = cantor.internal.cli.Context.configuration ctx
       labelOf t = cantor.internal.label.parse (cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t)

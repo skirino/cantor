@@ -23,10 +23,11 @@ unique type cantor.internal.Settings =
   , store : Optional Text
   , jobs : Optional Text
   , baseEnvironments : Map Text Text
-  , workerWait : Optional Text }
+  , workerWait : Optional Text
+  , remoteControlStore : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -67,6 +68,7 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.jobs base) (cantor.internal.Settings.jobs over))
     (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.baseEnvironments base) (Map.toList (cantor.internal.Settings.baseEnvironments over)))
     (pick (cantor.internal.Settings.workerWait base) (cantor.internal.Settings.workerWait over))
+    (pick (cantor.internal.Settings.remoteControlStore base) (cantor.internal.Settings.remoteControlStore over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -159,6 +161,7 @@ cantor.internal.settings.parse file content =
         else if key == "max-in-flight" then set (cantor.internal.Settings.maxInFlight.set (Some value))
         else if key == "worker-wait" then set (cantor.internal.Settings.workerWait.set (Some value))
         else if key == "remote-store" then set (cantor.internal.Settings.remoteStore.set (Some value))
+        else if key == "remote-control-store" then set (cantor.internal.Settings.remoteControlStore.set (Some value))
         else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
         else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)

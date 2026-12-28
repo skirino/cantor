@@ -24,6 +24,12 @@ A request that fails for a passing reason is retried; one that makes no progress
 
 Whoever can write to the bucket can put a wrong result into the cache that others use: give write access only to those you trust.
 
+To keep workers from doing that, name a second bucket for the cached results and the published functions, and give workers credentials that can only read it:
+
+```sh
+export CANTOR_REMOTE_CONTROL_STORE=https://host/second-bucket   # or remote-control-store in the settings
+```
+
 ## External broker
 
 The executables are in `libexec/` of an installation. Start a broker, then workers, then build:

@@ -317,7 +317,7 @@ cantor.test.stalledStore local = do
     _ = catch do accept()
     ()
   remote = cantor.internal.Remote.Remote "127.0.0.1" port false "bucket" "auto" "access" "secret" None
-  (cantor.internal.Store.Store (cantor.internal.Store.root local) (Some remote), held)
+  (cantor.internal.Store.Store (cantor.internal.Store.root local) (Some remote) (Some remote), held)
 
 cantor.tests.timeoutTransfers : '{IO, Exception} [Result]
 cantor.tests.timeoutTransfers = do

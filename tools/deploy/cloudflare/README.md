@@ -4,8 +4,9 @@ Creates what the remote object store and the broker need on Cloudflare, so that 
 
 | Created | Used as |
 | --- | --- |
-| an **R2 bucket** (default `cantor-test`) | the remote store: `cas/` and `action-cache/` (`CANTOR_REMOTE_STORE`) |
-| an **account API token** limited to the objects of that bucket | the S3 credentials of the build tool and the workers (`CANTOR_S3_ACCESS_KEY`, `CANTOR_S3_SECRET_KEY`) |
+| an **R2 bucket** `<name_prefix>-data` (default prefix `cantor-test`) | `cas/` and the tree packs (`CANTOR_REMOTE_STORE`): the build tool and workers write it |
+| an **R2 bucket** `<name_prefix>-control` | `action-cache/` and `unison-objects/` (`CANTOR_REMOTE_CONTROL_STORE`): only the build tool writes it |
+| two **account API tokens** limited to the objects of these buckets | the S3 credentials of the build tool (both buckets read-write) and of the workers (control bucket read-only) |
 | a **Worker** with a **Durable Object** (default `cantor-broker`), public on `workers.dev` | the broker (`--broker wss://...`) |
 | three random **broker tokens** | `CANTOR_BROKER_TOKEN` (build tool), `CANTOR_WORKER_TOKEN` (workers), `CANTOR_BROKER_OBSERVER_TOKEN` (reading demand: `cantor-broker observe wss://<broker host> 443`) |
 
@@ -17,10 +18,12 @@ First, once: enable R2 in the dashboard (it has its own checkout), register the 
 cd tools/deploy/cloudflare
 export CLOUDFLARE_API_TOKEN=...          # see "The token that runs Terraform"
 terraform init
-terraform apply -var account_id=<your account id> -var workers_subdomain=<subdomain> [-var bucket_name=...]
+terraform apply -var account_id=<your account id> -var workers_subdomain=<subdomain> [-var name_prefix=...]
 
 # the build tool and every worker:
 export CANTOR_REMOTE_STORE="$(terraform output -raw CANTOR_REMOTE_STORE)"
+export CANTOR_REMOTE_CONTROL_STORE="$(terraform output -raw CANTOR_REMOTE_CONTROL_STORE)"
+# the build tool (a worker takes CANTOR_WORKER_S3_ACCESS_KEY and CANTOR_WORKER_S3_SECRET_KEY instead):
 export CANTOR_S3_ACCESS_KEY="$(terraform output -raw CANTOR_S3_ACCESS_KEY)"
 export CANTOR_S3_SECRET_KEY="$(terraform output -raw CANTOR_S3_SECRET_KEY)"
 export CANTOR_S3_REGION=auto
@@ -31,11 +34,19 @@ An externally started `cantor-worker` also needs `CANTOR_UCM_RELEASE`: set it fr
 
 The variables can be kept in `terraform.tfvars` (ignored by git) instead of `-var`.
 
-Remove everything with one command: `terraform destroy` (the bucket is deleted together with its objects: `force_destroy`; it is a cache, everything in it is rebuilt by the next build).
+The workers that the build tool starts itself (the local pool) use its credentials: they run on its machine.
+
+Check the permissions after the first `apply` (writes two small objects under `check/`, one of which must be refused):
+
+```sh
+./check_access.sh
+```
+
+Remove everything with one command: `terraform destroy` (the buckets are deleted together with their objects: `force_destroy`; they are caches, everything in them is rebuilt by the next build).
 
 ## Expiry of cached objects
 
-The bucket deletes objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). `unison-objects/` is not expired. This bounds the age of what is stored, not its size.
+The buckets delete objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). `unison-objects/` is not expired. This bounds the age of what is stored, not its size.
 
 ## Staying within the free allowances
 
@@ -66,7 +77,7 @@ To see what Cloudflare measured (requests, errors, CPU time, Durable Object usag
 
 ## The token that runs Terraform
 
-Create an **account** API token by hand in the dashboard (Manage account → Account API tokens → Create token, starting from scratch), with the account permissions **Workers R2 Storage: Edit**, **Account API Tokens: Edit** (to create the bucket token) and **Workers Scripts: Edit** (to deploy the broker). Creating account tokens needs the Super Administrator role or the API Token Provisioning capability. Use it only for `terraform`; do not put it in a file of the repository.
+Create an **account** API token by hand in the dashboard (Manage account → Account API tokens → Create token, starting from scratch), with the account permissions **Workers R2 Storage: Edit**, **Account API Tokens: Edit** (to create the bucket tokens) and **Workers Scripts: Edit** (to deploy the broker). Creating account tokens needs the Super Administrator role or the API Token Provisioning capability. Use it only for `terraform`; do not put it in a file of the repository.
 
 ## State and secrets
 
@@ -74,8 +85,10 @@ Create an **account** API token by hand in the dashboard (Manage account → Acc
 - The state holds the **token value** (and so the S3 secret) and the broker tokens in clear text. Treat `terraform.tfstate` as a secret: it is ignored by git here (`.gitignore`), and for anything shared use a remote backend with encryption and access control (for example an R2 bucket of its own, or Terraform Cloud) instead of the local file.
 - The secret outputs are marked sensitive: they are not printed by `apply`; ask for it with `terraform output -raw`.
 - The secret is not accepted in `cantor.toml` (committed): only the environment variables above.
-- Rotate by `terraform apply -replace=cloudflare_account_token.r2_objects`.
+- Rotate by `terraform apply -replace=cloudflare_account_token.r2_build` (or `r2_worker`).
 
 ## What is verified
 
 The R2 part has been applied to and destroyed on a real account, and builds against R2 work with its outputs (see [the design](../../../docs/design/storage/cloudflare.md)). The broker has been deployed with it and builds have run through it (see [the broker design](../../../docs/design/distribution/broker.md)).
+
+The two-bucket form with its two tokens has so far been checked with `terraform validate` and with `check_access.sh` against the test server, not on a real account.
