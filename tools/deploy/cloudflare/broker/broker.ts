@@ -97,6 +97,7 @@ interface Conn {
   draining?: boolean; // worker: to be removed, hand it no new job
   inflight: number; // client: jobs submitted and not answered
   lastServed: number; // client: when it was last handed a worker (fairness)
+  workerWait?: number; // client: its own waiting time for a worker (seconds)
   reportTimer?: ReturnType<typeof setInterval>;
   heard: number;
   silenceTimer?: ReturnType<typeof setInterval>;
@@ -295,6 +296,10 @@ export class Broker {
       else conn.held.set(platform, { count, at: Date.now() });
       return;
     }
+    if (conn.kind === "client" && tag === "worker-wait") {
+      conn.workerWait = r.nat();
+      return;
+    }
     if (conn.kind === "client" && tag === "submit") {
       const id = r.nat();
       const platform = r.text();
@@ -365,7 +370,7 @@ export class Broker {
   // (workers that are only busy are waited for). A platform with a pool gets the pool's time.
   watchNoWorker(job: Job) {
     const pooled = this.pools.has(job.platform);
-    const seconds = pooled ? this.provisionSeconds : this.waitSeconds;
+    const seconds = job.client.workerWait ?? (pooled ? this.provisionSeconds : this.waitSeconds);
     setTimeout(() => {
       const q = this.queues.get(job.platform) ?? [];
       const queued = q.some((j) => j.key === job.key);

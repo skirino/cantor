@@ -657,6 +657,14 @@ cantor.tests.brokerSharing = do
     nextRun = runIn next "drop+e" ["/usr/bin/true"]
     droppedOk = waitFor 300 do (Optional.isSome (Promise.tryRead nextRun))
 
+    -- a client's own waiting time for a worker replaces the broker's
+    port6 = startBroker 100 1 30
+    hurried = cantor.internal.broker.Client.connect "127.0.0.1" port6
+    cantor.internal.broker.Client.setWorkerWait hurried 1
+    refused = match catch do cantor.internal.broker.Client.run hurried store (action "nobody+e" ["/usr/bin/true"]) with
+      Left f -> Text.contains "no worker is registered for platform nobody+e (waited 1s)" (cantor.internal.failureText f)
+      Right _ -> false
+
     -- 4. why a job waits: a second connection that has to wait is told how busy the workers are
     port4 = startBroker 100 1 30
     startWorker port4 "why+e"
@@ -707,6 +715,7 @@ cantor.tests.brokerSharing = do
     , check "the limit on jobs in flight is told at connect and the lower one is in force" (limitsOk && welcomed)
     , check "a submission beyond the broker's limit is refused, naming the limit" refusal
     , check "when a connection goes away its waiting jobs are dropped and its running job is stopped" droppedOk
+    , check "a client's own waiting time for a worker replaces the broker's" refused
     , check "a job that waits is told why (workers busy)" (told && waiterDone)
     , check "the client's own limit holds Actions back, says so, and they run in the end" (heldStarted && heldTold && heldDone)
     ]

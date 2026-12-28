@@ -48,6 +48,8 @@ cantor.tests.settings = do
   , check "a user setting overrides the required version" (optIs "9.9.9" (cantor.internal.Settings.version (cantor.internal.Settings.merge versioned (cantor.internal.settings.parse "u" "version = \"9.9.9\"\n"))))
   , check "the limit on jobs in flight is read and a user setting overrides it"
       (optIs "5" (cantor.internal.Settings.maxInFlight (cantor.internal.Settings.merge (cantor.internal.settings.parse "cantor.toml" "max-in-flight = \"9\"\n") (cantor.internal.settings.parse "u" "max-in-flight = \"5\"\n"))))
+  , check "the waiting time for workers is read and a user setting overrides it"
+      (optIs "30" (cantor.internal.Settings.workerWait (cantor.internal.Settings.merge (cantor.internal.settings.parse "cantor.toml" "worker-wait = \"90\"\n") (cantor.internal.settings.parse "u" "worker-wait = \"30\"\n"))))
   , check "the broker endpoint is read and a user setting overrides it"
       (optIs "other:1" (cantor.internal.Settings.broker (cantor.internal.Settings.merge brokered (cantor.internal.settings.parse "u" "broker = \"other:1\"\n"))) && optIs "host:9" (cantor.internal.Settings.broker brokered))
   , check "unquoted value is a user error" (isUser (bad "platform = linux\n"))

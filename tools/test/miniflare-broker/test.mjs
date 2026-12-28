@@ -121,6 +121,15 @@ ok("a client of another or of no protocol version is rejected");
   ok("a job for a platform with no worker fails");
 }
 
+{
+  const c = await client();
+  c.send(concat([text("worker-wait"), nat(0)]));
+  submit(c, 0, "nobody", 60, enc.encode("x"));
+  assert.match(errorText((await resultOf(c)).response), /no worker is registered for platform nobody \(waited 0s\)/);
+  c.close();
+  ok("a client's own waiting time for a worker replaces the broker's");
+}
+
 // a job is run by a worker of its platform and the answer returns to the client
 {
   const w = await worker("p1");

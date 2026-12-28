@@ -31,6 +31,7 @@ store = "/Users/me/cantor-store"
 | `remote-store` | `"http(s)://host[:port]/bucket"` or `"off"`. `CANTOR_REMOTE_STORE` wins ([remote](remote.md)) |
 | `broker` | `"host:port"`, `"ws://…"`, `"wss://…"` or `"local"` |
 | `max-in-flight` | as `--max-in-flight` |
+| `worker-wait` | as `--worker-wait` |
 
 Tables:
 

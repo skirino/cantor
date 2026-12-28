@@ -1,13 +1,14 @@
 use lib.base
 
 -- Settings files: cantor.toml (repo) and cantor.user.toml (optional, not committed).
--- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, `broker = "host:port"`, `max-in-flight = "N"`, an [env] table
+-- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, `broker = "host:port"`, `max-in-flight = "N"`, `worker-wait = "N"`, an [env] table
 -- of `NAME = "value"`, and a [libs] table of `"@user/project/releases/X" = "#namespace-hash"` (the
 -- pinned rule libraries, docs/design/build-sources/rule-libraries.md). Precedence: repo < user < command line.
 
 -- `cache` sets the usage of both Action Caches, `localCache` / `remoteCache` of one of them.
 -- `version` is the cantor-build version the repository requires, `broker` is used instead of starting a
--- local pool, `maxInFlight` is the limit on the jobs one build keeps in flight at the broker.
+-- local pool, `maxInFlight` is the limit on the jobs one build keeps in flight at the broker, `workerWait`
+-- how long its jobs wait there for a compatible worker (seconds).
 unique type cantor.internal.Settings =
   { platform : Optional Text
   , cache : Optional Text
@@ -21,10 +22,11 @@ unique type cantor.internal.Settings =
   , remoteStore : Optional Text
   , store : Optional Text
   , jobs : Optional Text
-  , baseEnvironments : Map Text Text }
+  , baseEnvironments : Map Text Text
+  , workerWait : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -64,6 +66,7 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.store base) (cantor.internal.Settings.store over))
     (pick (cantor.internal.Settings.jobs base) (cantor.internal.Settings.jobs over))
     (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.baseEnvironments base) (Map.toList (cantor.internal.Settings.baseEnvironments over)))
+    (pick (cantor.internal.Settings.workerWait base) (cantor.internal.Settings.workerWait over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -154,6 +157,7 @@ cantor.internal.settings.parse file content =
         else if key == "broker" then set (cantor.internal.Settings.broker.set (Some value))
         else if key == "version" then set (cantor.internal.Settings.version.set (Some value))
         else if key == "max-in-flight" then set (cantor.internal.Settings.maxInFlight.set (Some value))
+        else if key == "worker-wait" then set (cantor.internal.Settings.workerWait.set (Some value))
         else if key == "remote-store" then set (cantor.internal.Settings.remoteStore.set (Some value))
         else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
         else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))

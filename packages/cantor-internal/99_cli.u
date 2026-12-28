@@ -89,10 +89,10 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
-type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text] }
+type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text], workerWait : Optional Nat }
 
 cantor.internal.cli.parseOptions : [Text] ->{Exception} cantor.internal.cli.Options
 cantor.internal.cli.parseOptions args =
@@ -106,6 +106,9 @@ cantor.internal.cli.parseOptions args =
       Some "max-in-flight" -> match Nat.fromText a with
         Some n -> if n == 0 then cantor.internal.failUser "--max-in-flight must be at least 1" else (cantor.internal.cli.Options.maxInFlight.set (Some n) acc, None)
         None -> cantor.internal.failUser ("--max-in-flight expects a number: " ++ a)
+      Some "worker-wait" -> match Nat.fromText a with
+        Some n -> (cantor.internal.cli.Options.workerWait.set (Some n) acc, None)
+        None -> cantor.internal.failUser ("--worker-wait expects a number of seconds: " ++ a)
       Some "jobs" -> match Nat.fromText a with
         Some n -> if n == 0 then cantor.internal.failUser "--jobs must be at least 1" else (cantor.internal.cli.Options.jobs.set (Some n) acc, None)
         None -> cantor.internal.failUser ("--jobs expects a number: " ++ a)
@@ -130,6 +133,7 @@ cantor.internal.cli.parseOptions args =
         else if a == "--experimental-lib" then (acc, Some "experimental-lib")
         else if a == "--broker" then (acc, Some "broker")
         else if a == "--max-in-flight" then (acc, Some "max-in-flight")
+        else if a == "--worker-wait" then (acc, Some "worker-wait")
         else if a == "--jobs" || a == "-j" then (acc, Some "jobs")
         else if a == "--cache=rw" then (mode engine.CacheMode.ReadWrite acc, None)
         else if a == "--cache=ro" then (mode engine.CacheMode.ReadOnly acc, None)
@@ -141,10 +145,15 @@ cantor.internal.cli.parseOptions args =
           (cantor.internal.cli.Options.remoteCache.set (Some (cantor.internal.cli.parseCacheMode (Text.drop 15 a))) acc, None)
         else if Text.startsWith "-" a then cantor.internal.failUser ("unknown option: " ++ a ++ "\n" ++ cantor.internal.cli.usage)
         else (cantor.internal.cli.Options.labels.modify (ls -> ls :+ a) acc, None)
-  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None None None false false None Map.empty None None None Map.empty [] None [], None) args
+  (opts, pending) = List.foldLeft step (cantor.internal.cli.Options.Options false None None None false false None Map.empty None None None Map.empty [] None [] None, None) args
   match pending with
     Some name -> cantor.internal.failUser ("--" ++ name ++ " needs a value")
     None -> opts
+
+cantor.internal.cli.parseWorkerWait : Text ->{Exception} Nat
+cantor.internal.cli.parseWorkerWait t = match Nat.fromText t with
+  Some n -> n
+  None -> cantor.internal.failUser ("worker-wait expects a number of seconds: " ++ t)
 
 cantor.internal.cli.parseCacheMode : Text ->{Exception} engine.CacheMode
 cantor.internal.cli.parseCacheMode t =
@@ -155,7 +164,7 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStore : Optional Text }
+type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStore : Optional Text, workerWait : Optional Nat }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
@@ -182,7 +191,7 @@ cantor.internal.cli.readSettings root =
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStore : Optional Text, jobs : Optional Nat, remoteBase : Optional Text }
+type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStore : Optional Text, jobs : Optional Nat, remoteBase : Optional Text, workerWait : Optional Nat }
 
 cantor.internal.cli.context : cantor.internal.session.SessionHandle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
 cantor.internal.cli.context sess cwd opts =
@@ -253,7 +262,11 @@ cantor.internal.cli.context sess cwd opts =
         Some n -> if n == 0 then cantor.internal.failUser "max-in-flight must be at least 1" else n
         None -> cantor.internal.failUser ("max-in-flight expects a number: " ++ t)
       None -> cantor.internal.broker.defaultInFlight
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings) jobs remoteBase
+  fromSettings = Optional.map cantor.internal.cli.parseWorkerWait (cantor.internal.Settings.workerWait settings)
+  workerWait = match cantor.internal.cli.Options.workerWait opts with
+    Some n -> Some n
+    None -> fromSettings
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings) jobs remoteBase workerWait
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
@@ -328,7 +341,7 @@ cantor.internal.cli.prepare sess cwd args =
       Some n -> n
       None -> match cantor.internal.cli.Context.jobs ctx with
         Some n -> n
-        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStore ctx)
+        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStore ctx) (cantor.internal.cli.Context.workerWait ctx)
 
 -- What of the source tree the plan was constructed from and is not so any more, if anything: the
 -- repository was edited during the build.
@@ -436,7 +449,9 @@ cantor.internal.cli.withExternalBroker session endpoint f =
       (cantor.internal.cli.Session.maxInFlight session) (cantor.internal.cli.waiting session) 5 (cantor.internal.broker.envToken "CANTOR_BROKER_TOKEN")
   match catch connect with
     Left e -> cantor.internal.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.internal.failureText e)
-    Right client -> f (cantor.internal.broker.Client.runWithEarly client (cantor.internal.cli.Session.store session))
+    Right client ->
+      _ = Optional.map (cantor.internal.broker.Client.setWorkerWait client) (cantor.internal.cli.Session.workerWait session)
+      f (cantor.internal.broker.Client.runWithEarly client (cantor.internal.cli.Session.store session))
 
 -- The local pool (a broker and workers) of this build is started by the first Action that has to run:
 -- starting and stopping it costs seconds, and a fully cached build runs none.

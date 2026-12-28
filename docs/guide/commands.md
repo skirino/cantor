@@ -41,6 +41,7 @@ Builds, then runs the test of each selected target: `[passed]`, `[FAILED]`, `[no
 | `--local-cache=…`, `--remote-cache=…` | the same for one of the two caches |
 | `--broker HOST:PORT` | use a running broker instead of starting workers; `local` to start them although the settings name a broker ([remote](remote.md)) |
 | `--max-in-flight N` | most jobs this build keeps at the broker (default 64) |
+| `--worker-wait SECONDS` | how long jobs wait at a broker (`--broker`) for a compatible worker before they fail; without it the broker decides |
 | `--digest-only` (build) | report the digests of the outputs, write nothing to `cantor-out/` |
 | `--test-arg ARG` (test) | append an argument to the test command; repeatable |
 | `--test-filter F` (test) | set `CANTOR_TEST_FILTER=F` for the test; what it selects is up to the test program |

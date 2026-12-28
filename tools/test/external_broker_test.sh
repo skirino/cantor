@@ -47,6 +47,13 @@ printf 'changed\n' > hello/input.txt
 if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port" //hello:shout 2>&1)"; then echo "FAIL: built without a worker: $out" >&2; exit 1; fi
 echo "$out" | grep -q "no worker is registered" || { echo "FAIL: expected the no-worker error: $out" >&2; exit 1; }
 
+# the build's own waiting time replaces the broker's (3 seconds), from the option or a settings file
+if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port" --worker-wait 1 //hello:shout 2>&1)"; then echo "FAIL: built without a worker: $out" >&2; exit 1; fi
+echo "$out" | grep -q "(waited 1s)" || { echo "FAIL: --worker-wait did not reach the broker: $out" >&2; exit 1; }
+printf 'worker-wait = "2"\n' >cantor.user.toml
+if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port" //hello:shout 2>&1)"; then echo "FAIL: built without a worker: $out" >&2; exit 1; fi
+echo "$out" | grep -q "(waited 2s)" || { echo "FAIL: the worker-wait setting did not reach the broker: $out" >&2; exit 1; }
+rm cantor.user.toml
 # an unreachable broker is an error
 if out="$("$DEV/bin/cantor" build --broker 127.0.0.1:1 //hello:shout 2>&1)"; then echo "FAIL: built without a broker" >&2; exit 1; fi
 echo "$out" | grep -q "cannot connect to the broker 127.0.0.1:1" || { echo "FAIL: expected the connection error: $out" >&2; exit 1; }
