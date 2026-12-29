@@ -286,12 +286,11 @@ cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel 
 -- the repository was edited during the build.
 cantor.internal.engine.sourceChanged : cantor.internal.engine.Config -> [(Text, cantor.Digest)] ->{IO} Optional Text
 cantor.internal.engine.sourceChanged config reads =
-  store = cantor.internal.engine.Config.store config
   repo = cantor.internal.engine.Config.repo config
   changed = cases (rel, d) ->
     now = catch do
       full = cantor.internal.engine.sourcePath repo rel
-      if FilePath.isDirectory (FilePath full) then cantor.internal.tree.put store full else cantor.internal.fs.fileDigest store full
+      if FilePath.isDirectory (FilePath full) then cantor.internal.tree.digestOnly full else cantor.internal.fs.fileDigestOnly full
     match now with
       Right x -> Digest.toHex x != Digest.toHex d
       Left _ -> true

@@ -25,6 +25,7 @@ cantor.tests.tree = do
     writeText (src ++ "/a.txt") "alpha\n"
     FilePath.setPermissions (FilePath (src ++ "/run.sh")) (Permissions.Permissions true true false false)
     d3 = cantor.internal.tree.put store src
+    d3only = cantor.internal.tree.digestOnly src
     -- symlinks: relative ones inside the tree are kept, others are rejected
     link = root ++ "/linked"
     writeText (link ++ "/real.txt") "x\n"
@@ -61,6 +62,7 @@ cantor.tests.tree = do
     , check "a tree with symlinks has the same digest after a round trip" (hex dl == hex dlAgain)
     , check "an absolute symlink in a tree is rejected" (Either.isLeft absoluteErr)
     , check "a symlink leaving the tree is rejected" (Either.isLeft escapeErr)
+    , check "the digest taken without storing is that of storing" (hex d3only == hex d3 && hex (cantor.internal.tree.digestOnly link) == hex dl)
     , check "a declared output that is a symlink is rejected" (Either.isLeft topErr)
     ]
 

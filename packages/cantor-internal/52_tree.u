@@ -66,6 +66,15 @@ cantor.internal.fs.fileDigestLocal store path =
   d = cantor.internal.cas.putFileLocal store path
   if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
 
+-- The digests of `fs.fileDigest` and `tree.put` without storing or uploading anything: for comparing a
+-- source with what was taken from it.
+cantor.internal.fs.fileDigestOnly : Text ->{IO, Exception} cantor.Digest
+cantor.internal.fs.fileDigestOnly path =
+  d =
+    if FilePath.getSize (FilePath path) <= cantor.internal.cas.largeFile then Digest.ofBytes (FilePath.readFile (FilePath path))
+    else cantor.Digest.Digest (Bytes.fromBase16 (Text.toUtf8 (cantor.internal.fs.fileSha256 path)))
+  if Permissions.executable (FilePath.getPermissions (FilePath path)) then Digest.executable d else d
+
 cantor.internal.tree.manifestMagic : Text
 cantor.internal.tree.manifestMagic = "cantor-tree-v1"
 
@@ -414,6 +423,19 @@ cantor.internal.tree.put store dir =
     _ = cantor.internal.cas.put store bytes
     d
   else Digest.tree (cantor.internal.cas.put store bytes)
+
+cantor.internal.tree.digestOnly : Text ->{IO, Exception} cantor.Digest
+cantor.internal.tree.digestOnly dir =
+  links = cantor.internal.tree.symlinks dir
+  files = cantor.internal.tree.walk dir links ""
+  cantor.internal.path.requireDistinct "a directory (a tree output or a source directory)" files
+  digestEntry rel =
+    if List.contains rel links then
+      (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/readlink" [dir ++ "/" ++ rel]
+      Digest.symlink (Digest.ofBytes (Text.toUtf8 (cantor.internal.tree.checkLink rel (Text.dropEnd 1 out))))
+    else cantor.internal.fs.fileDigestOnly (dir ++ "/" ++ rel)
+  entries = List.sortBy at1 (cantor.internal.par.map (rel -> (rel, digestEntry rel)) files)
+  Digest.tree (Digest.ofBytes (cantor.internal.tree.encode entries))
 
 cantor.internal.tree.entries : cantor.internal.Store -> cantor.Digest ->{IO, Exception} [(Text, cantor.Digest)]
 cantor.internal.tree.entries store d = match cantor.internal.cas.get store d with
