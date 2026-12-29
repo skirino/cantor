@@ -181,11 +181,11 @@ cantor.tests.earlyPublicationProtocol = do
     symlink = catch do cantor.internal.worker.publishEarlyChildAt repository control "link"
     unsafeRepository = catch do cantor.internal.worker.publishEarlyChildAt "../repository" control "a"
     undeclared = catch do
-      cantor.internal.worker.publishEarlySnapshot store ["a"] state publish "other" bytes false
+      cantor.internal.worker.publishEarlySnapshot store ["a"] state publish "other" (repository ++ "/other") false
     cantor.internal.worker.stopPublication server
     duplicateState = cantor.internal.worker.EarlyState.EarlyState (TVar.newIO false) (TVar.newIO Map.empty) (TVar.newIO None)
-    cantor.internal.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
-    duplicate = catch do cantor.internal.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" bytes false
+    cantor.internal.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" (repository ++ "/a") false
+    duplicate = catch do cantor.internal.worker.publishEarlySnapshot store ["a"] duplicateState (_ -> ()) "a" (repository ++ "/a") false
     invalidAction = cantor.test.earlyAction ["/usr/bin/true"] [] ["declared"] ["other"] [] 300
     invalidSubset = catch do cantor.internal.worker.execute store invalidAction
     digest = cantor.api.internal.Digest.ofBytes bytes

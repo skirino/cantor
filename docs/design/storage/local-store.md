@@ -74,7 +74,7 @@ A regular file over 8 MiB is stored, and written to `cantor-out/`, without being
 
 With a remote store a large object is sent from its file as it goes (the digest is the payload hash of the request; the local object is checked against it first), and a response body over 8 MiB is written to a file in `file-staging/` as it arrives, checked, and renamed to its object.
 
-Still read whole, with no size limit: the inputs and outputs of Function Actions, early outputs, and the logs of an Action.
+An early output is stored from the snapshot file the same way. Still read whole, with no size limit: the inputs and outputs of Function Actions (the ABI passes bytes) and the logs of an Action.
 
 Measured (macOS arm64, one cold build of a target that copies a source file of random bytes to its output, peak RSS sampled every 0.1 s, the worker figure being the largest single worker process):
 

@@ -507,15 +507,15 @@ cantor.internal.engine.buildRecording sourceReads config run targets keepGoing p
         Some cell ->
           accepted = cantor.internal.gc.withContentLock (cantor.internal.Store.root store) (cantor.internal.Digest.toHex (cantor.internal.Digest.content digest)) do
             retain digest
-            match cantor.internal.cas.get store digest with
-              None -> cantor.fail ("early output is not retrievable from the store: " ++ path)
-              Some _ ->
-                STM.atomically do
-                  (terminal, published, previous) = TVar.read state
-                  if terminal || Map.contains path published || Optional.isSome previous then false
-                  else
-                    TVar.write state (false, Map.insert path digest published, None)
-                    true
+            if not (cantor.internal.cas.fetch store digest) then
+              cantor.fail ("early output is not retrievable from the store: " ++ path)
+            else
+              STM.atomically do
+                (terminal, published, previous) = TVar.read state
+                if terminal || Map.contains path published || Optional.isSome previous then false
+                else
+                  TVar.write state (false, Map.insert path digest published, None)
+                  true
           artifact = cantor.internal.ResolvedArtifact.ResolvedArtifact digest cantor.ArtifactForm.RegularFile
           if accepted then Promise.write_ cell (Right artifact) else reject ("invalid duplicate or post-final early output: " ++ path)
   succeedExecution execution result = match (execution, result) with

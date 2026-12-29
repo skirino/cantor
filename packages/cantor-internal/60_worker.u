@@ -524,8 +524,8 @@ cantor.internal.worker.recordEarlyError state message = match state with
 -- never opens an Action-owned FIFO or follows an Action-owned symbolic link.
 cantor.internal.worker.publishEarlySnapshot :
   cantor.internal.Store -> [Text] -> cantor.internal.worker.EarlyState
-  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Text -> Bytes -> Boolean ->{IO, Exception} ()
-cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish path bytes executable = match state with
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Text -> Text -> Boolean ->{IO, Exception} ()
+cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish path snapshot executable = match state with
   cantor.internal.worker.EarlyState.EarlyState terminal published _ ->
     reject message =
       cantor.internal.worker.recordEarlyError state message
@@ -534,7 +534,7 @@ cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish pat
     else
       _ = cantor.internal.worker.checkPath path
       attempt = catch do
-        contentDigest = cantor.internal.cas.put store bytes
+        contentDigest = cantor.internal.cas.putFile store snapshot
         digest = if executable then cantor.internal.Digest.executable contentDigest else contentDigest
         accepted = STM.atomically do
           done = TVar.read terminal
@@ -545,9 +545,9 @@ cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish pat
             true
         if not accepted then cantor.fail ("invalid duplicate or post-final early output: " ++ path)
         else
-          match cantor.internal.cas.get store digest with
-            None -> cantor.fail ("early output is not retrievable from the store: " ++ path)
-            Some _ -> publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest)
+          if cantor.internal.cas.fetch store digest then
+            publish (cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest)
+          else cantor.fail ("early output is not retrievable from the store: " ++ path)
       match attempt with
         Right () -> ()
         Left failure ->
@@ -566,9 +566,8 @@ cantor.internal.worker.servePublication control store earlyOutputs state publish
       message = FilePath.readFileUtf8 (FilePath ready)
       snapshot = FilePath (dir ++ "/snapshot")
       response = catch do
-        bytes = FilePath.readFile snapshot
         executable = Permissions.executable (FilePath.getPermissions snapshot)
-        cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish message bytes executable
+        cantor.internal.worker.publishEarlySnapshot store earlyOutputs state publish message (FilePath.toText snapshot) executable
       text = match response with
         Right () -> "ok"
         Left failure -> cantor.internal.failureText failure
