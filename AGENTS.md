@@ -31,9 +31,9 @@
   addressing review feedback from a human, also create a fresh temporary worktree instead of
   reusing the old one.
 - Before committing on a topic branch run `tools/ci.sh --fast` (documentation-only changes need no CI).
-  A finished branch is not merged into `main` on its own: label the issue `merge-ready`, remove the
-  worktree, keep the branch, and take the next issue. Branches reach `main` through the
-  [merge queue](docs/development/dev-workflow.md#merge-queue).
+  A finished branch is not merged into `main` on its own: put it on the queue with
+  `tools/merge_queue.sh add <id>`, remove the worktree, keep the branch, and take the next issue.
+  Branches reach `main` through the [merge queue](docs/development/dev-workflow.md#merge-queue).
 - Commit freely and often on topic branches; do not leave the worktree dirty, because
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
   instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
@@ -100,8 +100,8 @@ from e.g. user.
      exact next step so the next agent session can resume seamlessly.
    - When finished, close the task with a clear summary of changes:
      `bd close <id> --reason "<summary of implementation & verification>"`. A task that changes files
-     is closed only when the change is in `main`: until then label it `merge-ready`
-     (`bd label add <id> merge-ready`) and note what was verified.
+     is closed only when the change is in `main`: until then put it on the merge queue
+     (`tools/merge_queue.sh add <id>`, which closes it) and note what was verified.
    - Sync the database if remote sync is configured: `bd dolt push`.
    - If you obtain an insight that is valuable across other tasks during the work, create or update
      the beads-managed memory by `bd remember` with an explicit `--key`.

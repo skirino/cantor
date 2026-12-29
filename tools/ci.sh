@@ -27,7 +27,7 @@ done
 # In the order in which they run.
 ALL_STAGES=(reset build check-packages public-types api-report api-check package e2e unit containment launcher
   interrupt pool-args engine-service external-broker remote-store remote-tree-pack fn-action miniflare
-  concurrent-builds codebase-snapshot shared-store python-app linux)
+  concurrent-builds codebase-snapshot shared-store python-app merge-queue linux)
 CORE_E2E=(hello-basic hello-failures hello-test hello-cross-package hello-discovery hello-expansion hello-outputs
   hello-fn)
 
@@ -60,6 +60,7 @@ select_for() {
     packages/*) want check-packages public-types api-report api-check ;;
     api/*|tools/api/*|tools/test/api_report_test.py|tools/test/public_types_test.py) want public-types api-report api-check ;;
     tools/packages.py) want check-packages ;;
+    tools/merge_queue.sh) want merge-queue ;;
     tools/deploy/cloudflare/broker/*|tools/test/miniflare*) want miniflare ;;
     tools/cantor-launcher.sh) want launcher package ;;
     tools/package.sh|tools/managed_hashes.py) want package ;;
@@ -143,7 +144,7 @@ run_stage() {
     miniflare) stage "$ROOT/tools/test/miniflare_broker_test.sh" ;;
     # opt-in: needs docker and the Linux worker image (a few minutes)
     linux) stage "$ROOT/tools/test/linux_ci.sh" ;;
-    package|launcher|interrupt|pool-args|engine-service|external-broker|remote-store|remote-tree-pack|fn-action|concurrent-builds|codebase-snapshot|shared-store|python-app)
+    package|launcher|interrupt|pool-args|engine-service|external-broker|remote-store|remote-tree-pack|fn-action|concurrent-builds|codebase-snapshot|shared-store|python-app|merge-queue)
       stage "$ROOT/tools/test/${1//-/_}_test.sh" ;;
     *) echo "CI FAILED: unknown stage $1" >&2; exit 1 ;;
   esac

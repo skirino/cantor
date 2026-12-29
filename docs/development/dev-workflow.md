@@ -53,22 +53,29 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 ## Merge queue
 
-Topic branches are tested **together** and `main` is only fast-forwarded to what a full run has passed, so `main` never holds a combination that no run has seen. Documentation-only changes need no CI and can be merged directly.
+Topic branches are tested **together** and `main` is only fast-forwarded to what a full run has passed, so `main` never holds a combination that no run has seen. `tools/merge_queue.sh` does this; no agent is needed.
 
 For the author of a branch:
 
 1. Pass `tools/ci.sh --fast` on the topic branch and commit.
-2. `bd label add <id> merge-ready`, note the branch and what was verified, remove the worktree, keep the branch.
-3. Take the next issue. One that depends on a waiting change may branch from that branch.
+2. File follow-up issues for what is not verified, and note what was verified. Label the issue `keep-open` if it must stay open once the change is in `main` (something is left to check there).
+3. `tools/merge_queue.sh add <id> [branch]` (default: the current branch) records the branch in the issue and labels it `merge-ready`. Remove the worktree, keep the branch.
+4. Take the next issue. One that depends on a waiting change may branch from that branch.
 
-For whoever merges (a separate session works the queue; authors of branches stop at the steps above):
+Running the queue (one terminal, left open):
 
-1. In a fresh worktree, make an integration branch from `main`.
-2. Squash the waiting branches onto it, one commit per branch, oldest first; start with at most 3 to 5. A branch that conflicts is left out and goes back to its author.
-3. Run the full `tools/ci.sh`.
-4. If it passes, fast-forward `main` (`git merge --ff-only <integration branch>`). If `main` has moved meanwhile, rebuild the integration branch on it and run again.
-5. If it fails, remove the commit at fault (bisect when it is not clear; rerun once if it looks like a flaky test) and run again.
-6. Close the issues whose change is now in `main`, remove their `merge-ready` label, delete their branches and the integration branch.
+```sh
+tools/merge_queue.sh loop        # every 600 s; `run` works it once, `list` shows what waits
+```
+
+Each run:
+
+- squashes the waiting branches onto `main`, one commit per branch, oldest first, a branch before those stacked on it. What a stacked branch shares with an already merged one is left out;
+- runs the full `tools/ci.sh` on the result, and once more if it fails. A change to documentation only (`docs/`, `*.md` at the root) needs no CI;
+- if it passes, fast-forwards `main` (testing again if `main` has moved meanwhile), closes the issues (unless `keep-open`) and deletes the branches that no worktree has;
+- if it fails twice, tries the branches one by one. A branch that fails alone, where `main` alone passes, is **returned**: the `merge-ready` label is removed and the reason is noted in the issue. A branch that conflicts with `main` is returned too.
+
+CI logs are kept in `~/.cache/cantor-dev/merge-queue/`. The queue does not read the notes: a deployment step or a breaking change has to be told to the user by the author. Its rules are tested by `tools/test/merge_queue_test.sh` (stage `merge-queue`).
 
 ## Self-built UCM
 
