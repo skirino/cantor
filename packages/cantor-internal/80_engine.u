@@ -1129,8 +1129,34 @@ cantor.internal.query.repoTreeProblems repo targets owner action =
   List.flatMap (cases (pair, index) -> one pair index) (List.indexed occurrences)
 
 -- The directory entries that one repository validation has looked at: by folded name, and which are
--- symbolic links. Outputs share their parent directories, and asking about links starts a process.
+-- symbolic links. Outputs share their parent directories, and asking about links starts a process, so
+-- the parents of all outputs are asked about at once beforehand.
 unique type cantor.internal.query.Directories = Directories (TVar (Map Text (Map Text [Text]))) (TVar (Map Text (Set Text)))
+
+cantor.internal.query.nameOf : Text -> Text
+cantor.internal.query.nameOf path = Optional.getOrElse "" (List.last (Text.split ?/ path))
+
+-- Lists the links of every existing parent directory of an output of `targets` with few processes.
+cantor.internal.query.askLinks : cantor.internal.query.Directories -> Text -> [cantor.TargetSpec] ->{IO, Exception} ()
+cantor.internal.query.askLinks directories repo targets =
+  match directories with
+    cantor.internal.query.Directories.Directories _ links ->
+      parents t =
+        package = cantor.internal.label.package (cantor.internal.target.label t)
+        oneOutput local =
+          segments = Text.split ?/ (cantor.internal.package.path package local)
+          step pair segment = match pair with
+            (dir, found) -> (dir ++ "/" ++ segment, found :+ dir)
+          at2 (List.foldLeft step (repo, []) segments)
+        List.flatMap oneOutput (cantor.internal.query.ownedOutputPaths t)
+      candidates = Set.toList (Set.fromList (List.flatMap parents targets))
+      dirs = List.filter (dir -> FilePath.isDirectory (FilePath dir)) candidates
+      add found path =
+        parent = Text.join "/" (dropLast (Text.split ?/ path))
+        Map.insert parent (Set.insert (cantor.internal.query.nameOf path) (Map.getOrElse Set.empty parent found)) found
+      none = List.foldLeft (m dir -> Map.insert dir Set.empty m) Map.empty dirs
+      found = List.foldLeft add none (cantor.internal.tree.symlinksIn dirs)
+      cantor.internal.tvar.modify links (known -> List.foldLeft (m pair -> Map.insert (at1 pair) (at2 pair) m) known (Map.toList found))
 
 cantor.internal.query.memo : TVar (Map Text a) -> Text -> '{IO, Exception} a ->{IO, Exception} a
 cantor.internal.query.memo cache key compute = match Map.get key (TVar.readIO cache) with
@@ -1148,7 +1174,6 @@ cantor.internal.query.sourceOutputProblems :
 cantor.internal.query.sourceOutputProblems directories repo owner canonical =
   match directories with
     cantor.internal.query.Directories.Directories listings links ->
-      nameOf path = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText path)))
       addName m name =
         key = cantor.internal.path.fold name
         Map.insert key (Map.getOrElse [] key m :+ name) m
@@ -1157,7 +1182,7 @@ cantor.internal.query.sourceOutputProblems directories repo owner canonical =
           List.foldLeft addName Map.empty (List.map FilePath.toText (FilePath.directoryContents (FilePath dir)))
       linksIn dir =
         cantor.internal.query.memo links dir do
-          Set.fromList (List.map (path -> nameOf (FilePath path)) (cantor.internal.tree.symlinksIn dir))
+          Set.fromList (List.map cantor.internal.query.nameOf (cantor.internal.tree.symlinksIn [dir]))
       walk : Text -> [Text] ->{IO, Exception} [Text]
       walk parent remaining = match remaining with
         [] -> []
@@ -1217,6 +1242,7 @@ cantor.internal.query.repositoryPathProblems directories repo targets t =
 cantor.internal.query.repositoryProblemsOn : Text -> Map Text cantor.TargetSpec -> [cantor.TargetSpec] ->{IO, Exception} [Text]
 cantor.internal.query.repositoryProblemsOn repo targets order =
   directories = cantor.internal.query.Directories.Directories (TVar.newIO Map.empty) (TVar.newIO Map.empty)
+  cantor.internal.query.askLinks directories repo (Map.values targets)
   indexedOutputs = List.flatMap (cantor.internal.query.repositoryOutputPathProblems directories repo) (Map.values targets)
   active = List.flatMap (cantor.internal.query.repositoryPathProblems directories repo targets) order
   Set.toList (Set.fromList (indexedOutputs ++ active))
