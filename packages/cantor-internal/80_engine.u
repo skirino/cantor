@@ -309,7 +309,7 @@ unique type cantor.internal.engine.Report = Report [(cantor.Label, cantor.intern
 cantor.internal.engine.failureMessage : cantor.internal.Store -> cantor.Label -> cantor.internal.ActionResult ->{IO, Exception} Text
 cantor.internal.engine.failureMessage store label = cases cantor.internal.ActionResult.ActionResult code _ out err ->
   textOf d = match cantor.internal.cas.get store d with
-    Some b -> Text.fromUtf8 b
+    Some b -> cantor.internal.log.text b
     None -> ""
   "action failed (exit " ++ Nat.toText code ++ "): " ++ cantor.api.internal.label.text label
     ++ "\n--- stdout ---\n" ++ textOf out ++ "--- stderr ---\n" ++ textOf err

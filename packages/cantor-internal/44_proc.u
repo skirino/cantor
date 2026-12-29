@@ -43,3 +43,97 @@ cantor.internal.repo.requireInside repo full =
   root = cantor.internal.repo.realpath repo
   if real == root || Text.startsWith (root ++ "/") real then ()
   else cantor.fail ("a symlink leads outside the repository: " ++ full ++ " -> " ++ real)
+
+-- How stdout or stderr of a child is kept. `Whole` is for output that is read as data.
+unique type cantor.internal.proc.Capture = Whole | Log
+
+-- What is kept of a log, for each of stdout and stderr: the end is where the errors usually are.
+cantor.internal.log.headLimit : Nat
+cantor.internal.log.headLimit = 1048576
+
+cantor.internal.log.tailLimit : Nat
+cantor.internal.log.tailLimit = 9437184
+
+cantor.internal.log.assemble : Bytes -> Bytes -> Nat -> Bytes
+cantor.internal.log.assemble head tail omitted =
+  if omitted == 0 then head ++ tail
+  else head ++ Text.toUtf8 ("\n... [cantor: " ++ Nat.toText omitted ++ " bytes of the log omitted] ...\n") ++ tail
+
+cantor.internal.log.drain : Handle ->{IO, Exception} Bytes
+cantor.internal.log.drain h =
+  go head tail omitted =
+    if Handle.isEOF h then cantor.internal.log.assemble head tail omitted
+    else
+      chunk = Handle.getBytes h 65536
+      room = cantor.internal.log.headLimit Nat.- Bytes.size head
+      longer = tail ++ Bytes.drop room chunk
+      excess = Bytes.size longer Nat.- cantor.internal.log.tailLimit
+      go (head ++ Bytes.take room chunk) (Bytes.drop excess longer) (omitted + excess)
+  go Bytes.empty Bytes.empty 0
+
+-- The same for a log in a file.
+cantor.internal.log.ends : Handle -> Nat ->{IO, Exception} Bytes
+cantor.internal.log.ends h size =
+  head = Handle.getBytes h cantor.internal.log.headLimit
+  Handle.seek h SeekMode.AbsoluteSeek (Nat.toInt (size Nat.- cantor.internal.log.tailLimit))
+  tail = Handle.getBytes h cantor.internal.log.tailLimit
+  omitted = size Nat.- (cantor.internal.log.headLimit + cantor.internal.log.tailLimit)
+  cantor.internal.log.assemble head tail omitted
+
+cantor.internal.log.readFile : Text ->{IO, Exception} Bytes
+cantor.internal.log.readFile path =
+  if not (FilePath.exists (FilePath path)) then Bytes.empty
+  else
+    size = FilePath.getSize (FilePath path)
+    if size <= cantor.internal.log.headLimit + cantor.internal.log.tailLimit then FilePath.readFile (FilePath path)
+    else
+      Exception.bracket
+        (do FilePath.open (FilePath path) FileMode.Read)
+        (h -> Handle.close h)
+        (h -> cantor.internal.log.ends h size)
+
+-- A log as text: bytes that are not UTF-8 (binary output, or a character cut by the truncation) become
+-- U+FFFD.
+cantor.internal.log.text : Bytes -> Text
+cantor.internal.log.text bytes =
+  byte i = Optional.getOrElse 0 (Bytes.at i bytes)
+  continuation i = byte i >= 128 && byte i < 192
+  -- the length of the well-formed sequence that starts at `i`, 0 if there is none
+  length i =
+    b = byte i
+    second lower upper = byte (i + 1) >= lower && byte (i + 1) <= upper
+    if b < 128 then 1
+    else if b >= 194 && b < 224 then (if continuation (i + 1) then 2 else 0)
+    else if b >= 224 && b < 240 then
+      lower = if b == 224 then 160 else 128
+      upper = if b == 237 then 159 else 191
+      if second lower upper && continuation (i + 2) then 3 else 0
+    else if b >= 240 && b < 245 then
+      lower = if b == 240 then 144 else 128
+      upper = if b == 244 then 143 else 191
+      if second lower upper && continuation (i + 2) && continuation (i + 3) then 4 else 0
+    else 0
+  decoded from to = match catch do Text.fromUtf8 (Bytes.take (to Nat.- from) (Bytes.drop from bytes)) with
+    Right t -> t
+    Left _ -> "�"
+  go from i pieces =
+    if i >= Bytes.size bytes then Text.join "" (List.reverse (decoded from i +: pieces))
+    else
+      n = length i
+      if n == 0 then go (i + 1) (i + 1) ("�" +: (decoded from i +: pieces))
+      else go from (i + n) pieces
+  match catch do Text.fromUtf8 bytes with
+    Right t -> t
+    Left _ -> go 0 0 []
+
+cantor.internal.proc.captureInto : cantor.internal.proc.Capture -> Handle -> IO.concurrent.Promise Bytes ->{IO} ()
+cantor.internal.proc.captureInto capture h promise =
+  _ = IO.concurrent.fork do
+    read = do match capture with
+      cantor.internal.proc.Capture.Whole -> cantor.internal.proc.drain h
+      cantor.internal.proc.Capture.Log -> cantor.internal.log.drain h
+    bytes = match catch read with
+      Right b -> b
+      Left _ -> Bytes.empty
+    IO.concurrent.Promise.write_ promise bytes
+  ()

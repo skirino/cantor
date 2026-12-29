@@ -86,21 +86,21 @@ cantor.internal.proc.within deadline cancel work =
 -- children, so loader setup and execution cannot each receive a fresh timeout or exceed it by rounding.
 cantor.internal.proc.runCancellableUntil : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
 cantor.internal.proc.runCancellableUntil wrapper argv env cwd deadline cancel =
-  cantor.internal.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel (do ())
+  cantor.internal.proc.runCancellableUntilEnv cantor.internal.proc.Capture.Whole false wrapper argv env cwd deadline cancel (do ())
 
 -- `onTerminal` synchronizes process completion, cancellation, and timeout with early-output admission.
 cantor.internal.proc.runCancellableUntilTerminal : [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
 cantor.internal.proc.runCancellableUntilTerminal wrapper argv env cwd deadline cancel onTerminal =
-  cantor.internal.proc.runCancellableUntilEnv false wrapper argv env cwd deadline cancel onTerminal
+  cantor.internal.proc.runCancellableUntilEnv cantor.internal.proc.Capture.Whole false wrapper argv env cwd deadline cancel onTerminal
 
 -- Privileged worker helpers may need the worker's proxy and CA settings rather than an Action's
 -- declared environment. Ordinary Actions always use the isolated-environment form above.
 cantor.internal.proc.runCancellableInheritedEnvUntil : [Text] -> [Text] -> Text -> Int -> IO.concurrent.Promise () ->{IO, Exception} cantor.internal.ProcOutcome
 cantor.internal.proc.runCancellableInheritedEnvUntil wrapper argv cwd deadline cancel =
-  cantor.internal.proc.runCancellableUntilEnv true wrapper argv [] cwd deadline cancel (do ())
+  cantor.internal.proc.runCancellableUntilEnv cantor.internal.proc.Capture.Whole true wrapper argv [] cwd deadline cancel (do ())
 
-cantor.internal.proc.runCancellableUntilEnv : Boolean -> [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
-cantor.internal.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal =
+cantor.internal.proc.runCancellableUntilEnv : cantor.internal.proc.Capture -> Boolean -> [Text] -> [Text] -> [(Text, Text)] -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
+cantor.internal.proc.runCancellableUntilEnv capture inheritEnvironment wrapper argv env cwd deadline cancel onTerminal =
   cancelledBeforeStart = Optional.isSome (IO.concurrent.Promise.tryRead cancel)
   expiredBeforeStart = Duration.countMicrosecondsInt (Clock.monotonic()) >= deadline
   if cancelledBeforeStart then cantor.internal.ProcOutcome.ProcOutcome 143 Bytes.empty Bytes.empty
@@ -123,8 +123,8 @@ cantor.internal.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env 
     finished = IO.concurrent.Promise.new()
     timedOut = IO.concurrent.Promise.new()
     cancelled = IO.concurrent.Promise.new()
-    cantor.internal.proc.drainInto stdout po
-    cantor.internal.proc.drainInto stderr pe
+    cantor.internal.proc.captureInto capture stdout po
+    cantor.internal.proc.captureInto capture stderr pe
     _ = IO.concurrent.fork do
       stop outcome =
         _ = catch do onTerminal()
@@ -494,14 +494,14 @@ cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs ou
         transport = if remote then cantor.internal.worker.functionTransportEnv() else []
         stageWrapper = cantor.internal.worker.functionWrapperWithExtra attempt repository private stagedChild [] [] executableReads [sourceRoot] remote
         stageArgv = [stagedChild, "--stage-fn", sourceRoot, stagedRoot, hex]
-        staged = cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
+        staged = cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Log (cantor.internal.Store.root store) infrastructureExecutable false stageWrapper stageArgv (limitedEnv ++ transport) repository attempt deadline cancel (do ())
         outcome = match staged with
           cantor.internal.ProcOutcome.ProcOutcome 0 out err ->
             protectedInputs = List.map (cases (p, _) -> p) inputs
             privateReadOnly = ["function/store", "function/inputs"] ++ executableReads
             runWrapper = cantor.internal.worker.functionWrapperWithExtra attempt repository private stagedChild [] protectedInputs privateReadOnly [] false
             runArgv = [stagedChild, "--run-fn", stagedRoot, hex, inputPath, resultPath]
-            cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv repository attempt deadline cancel (do ())
+            cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Log (cantor.internal.Store.root store) infrastructureExecutable false runWrapper runArgv limitedEnv repository attempt deadline cancel (do ())
           other -> other
         match outcome with
           cantor.internal.ProcOutcome.ProcOutcome code out err ->
@@ -522,7 +522,7 @@ cantor.internal.worker.executeFetch :
   Text -> Text -> Text -> Text -> Text -> Text -> Text -> Boolean -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Nat, Bytes, Bytes)
 cantor.internal.worker.executeFetch storeRoot executable repository attempt url sha256 path exec deadline cancel =
   mode = if exec then "executable" else "plain"
-  outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] repository attempt deadline cancel (do ())
+  outcome = cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Log storeRoot executable true [] [executable, "--fetch", url, sha256, path, mode] [] repository attempt deadline cancel (do ())
   match outcome with
     cantor.internal.ProcOutcome.ProcOutcome 0 out err ->
       match Nat.fromText (Text.fromUtf8 out) with
@@ -823,7 +823,7 @@ cantor.internal.worker.executeSince received store cancel action publish =
           cantor.internal.worker.executeFunction store runtime hex inputs outputs declaringPackage fullEnv attempt deadline cancel
         marker +: _ | marker == cantor.internal.fn.marker ->
           (1, Bytes.empty, Text.toUtf8 "incompatible Function Action protocol: expected marker, byte-file-map runtime identity, and closure digest\n")
-        _ -> match cantor.internal.proc.runCancellableContainedUntilEnv (cantor.internal.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
+        _ -> match cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Log (cantor.internal.Store.root store) publisher false wrapper argv fullEnv repository attempt deadline cancel observeTerminal with
           cantor.internal.ProcOutcome.ProcOutcome c o e -> (c, o, e)
     match TVar.readIO serverRef with
       Some server -> stopEarly server
@@ -1445,9 +1445,9 @@ cantor.internal.containment.finishJob helper label directory cleanupPath ready g
       cantor.internal.containment.retainForRecovery directory cleanupPath label
       Exception.raise failure
 
-cantor.internal.containment.runMac : Text -> Text -> Boolean -> Text -> Text -> Int -> IO.concurrent.Promise ()
+cantor.internal.containment.runMac : cantor.internal.proc.Capture -> Text -> Text -> Boolean -> Text -> Text -> Int -> IO.concurrent.Promise ()
   -> '{IO, Exception} () -> [Text] ->{IO, Exception} cantor.internal.ProcOutcome
-cantor.internal.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal argv =
+cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal argv =
   match cantor.internal.containment.prelaunchCode deadline cancel with
     Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
     None ->
@@ -1517,7 +1517,10 @@ cantor.internal.containment.runMac storeRoot worker inheritEnvironment cwd clean
               cantor.internal.containment.discardRegistration directory
               cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
             else
-              readOutput path = if FilePath.exists (FilePath path) then FilePath.readFile (FilePath path) else Bytes.empty
+              readOutput path = match capture with
+                cantor.internal.proc.Capture.Log -> cantor.internal.log.readFile path
+                cantor.internal.proc.Capture.Whole ->
+                  if FilePath.exists (FilePath path) then FilePath.readFile (FilePath path) else Bytes.empty
               outputDirectory = cantor.internal.containment.outputDirectory directory
               out = readOutput (outputDirectory ++ "/stdout")
               err = readOutput (outputDirectory ++ "/stderr") Bytes.++ readOutput (directory ++ "/launch-problem")
@@ -1632,11 +1635,11 @@ cantor.internal.containment.serveLoop storeRoot worker =
 
 -- Every site that can run Action-controlled code uses this boundary. Linux retains the established
 -- runner; on macOS there is deliberately no process-group fallback if native containment fails.
-cantor.internal.proc.runCancellableContainedUntilEnv : Text -> Text -> Boolean -> [Text] -> [Text] -> [(Text, Text)]
+cantor.internal.proc.runCancellableContainedUntilEnv : cantor.internal.proc.Capture -> Text -> Text -> Boolean -> [Text] -> [Text] -> [(Text, Text)]
   -> Text -> Text -> Int -> IO.concurrent.Promise () -> '{IO, Exception} () ->{IO, Exception} cantor.internal.ProcOutcome
-cantor.internal.proc.runCancellableContainedUntilEnv storeRoot worker inheritEnvironment wrapper argv env cwd cleanupPath deadline cancel onTerminal =
+cantor.internal.proc.runCancellableContainedUntilEnv capture storeRoot worker inheritEnvironment wrapper argv env cwd cleanupPath deadline cancel onTerminal =
   host = cantor.internal.platform.host()
   if Text.startsWith "macos" host then
     args = wrapper ++ (if inheritEnvironment then [] else ["/usr/bin/env", "-i"] ++ List.map (cases (k, v) -> k ++ "=" ++ v) env) ++ argv
-    cantor.internal.containment.runMac storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal args
-  else cantor.internal.proc.runCancellableUntilEnv inheritEnvironment wrapper argv env cwd deadline cancel onTerminal
+    cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment cwd cleanupPath deadline cancel onTerminal args
+  else cantor.internal.proc.runCancellableUntilEnv capture inheritEnvironment wrapper argv env cwd deadline cancel onTerminal

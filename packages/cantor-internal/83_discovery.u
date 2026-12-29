@@ -449,12 +449,12 @@ cantor.internal.discovery.run repo storeRoot platform toolDirs bundle command ti
       , ("CANTOR_PLATFORM", platform), ("CANTOR_PROTOCOL_VERSION", Nat.toText cantor.internal.discovery.protocolVersion) ]
     executable = cantor.internal.fn.workerExecutable()
     deadline = cantor.internal.proc.deadlineAfter timeout
-    outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot executable false wrapper command env repo scratch deadline (IO.concurrent.Promise.new()) (do ())
+    outcome = cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Whole storeRoot executable false wrapper command env repo scratch deadline (IO.concurrent.Promise.new()) (do ())
     match outcome with
       cantor.internal.ProcOutcome.ProcOutcome code out err ->
         if code == 0 then Text.fromUtf8 out
         else if code == 124 then cantor.fail ("the discovery process timed out after " ++ Nat.toText timeout ++ "s")
-        else cantor.fail ("the discovery process failed (exit " ++ Nat.toText code ++ "): " ++ Text.take 500 (Text.trim (Text.fromUtf8 err)))
+        else cantor.fail ("the discovery process failed (exit " ++ Nat.toText code ++ "): " ++ Text.take 500 (Text.trim (cantor.internal.log.text err)))
   if Either.isLeft result || FilePath.exists (FilePath (cantor.internal.containment.quarantine scratch)) then ()
   else
     cantor.internal.worker.rmrf scratch

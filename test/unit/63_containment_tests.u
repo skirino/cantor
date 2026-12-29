@@ -36,7 +36,7 @@ cantor.test.containmentRunIn storeRoot fixture mode wait timeout cancel sandbox 
   profileFile = sandbox ++ ".sb"
   FilePath.writeFileUtf8 (FilePath profileFile) (cantor.internal.sandbox.profileWithAccess real [] [] [fixture] false)
   deadline = cantor.internal.proc.deadlineAfter timeout
-  outcome = cantor.internal.proc.runCancellableContainedUntilEnv storeRoot worker false [cantor.internal.sandbox.exe, "-f", profileFile] argv [("PATH", "/usr/bin:/bin")] sandbox sandbox deadline cancel (do ())
+  outcome = cantor.internal.proc.runCancellableContainedUntilEnv cantor.internal.proc.Capture.Log storeRoot worker false [cantor.internal.sandbox.exe, "-f", profileFile] argv [("PATH", "/usr/bin:/bin")] sandbox sandbox deadline cancel (do ())
   (outcome, sandbox, record)
 
 cantor.test.containmentRun : Text -> Text -> Text -> Boolean -> Nat -> IO.concurrent.Promise ()

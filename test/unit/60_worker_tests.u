@@ -382,3 +382,33 @@ cantor.tests.timeoutTransfers = do
     , cantor.test.check "a stage that finishes returns its value, and its failure is raised"
         (finished === Some 1 && Either.isLeft raised)
     ]
+
+cantor.tests.logLimit : '{IO, Exception} [Result]
+cantor.tests.logLimit = do
+  cantor.test.withStore cases store ->
+    head = cantor.internal.log.headLimit
+    tail = cantor.internal.log.tailLimit
+    script = "printf first; /bin/dd if=/dev/zero bs=1048576 count=12 2>/dev/null; printf last; printf short >&2"
+    ran = cantor.test.exec store ["/bin/sh", "-c", script] [] [] [] 60
+    (out, err) = match ran with
+      cantor.internal.ActionResult.ActionResult _ _ o e ->
+        read d = Optional.getOrElse Bytes.empty (cantor.internal.cas.get store d)
+        (read o, read e)
+    omitted = 12 * 1048576 + 9 - head - tail
+    note = "\n... [cantor: " ++ Nat.toText omitted ++ " bytes of the log omitted] ...\n"
+    path = FilePath.toText (FilePath.getTempDirectory()) ++ "/cantor-log-" ++ Nat.toText omitted ++ "-" ++ Nat.toText (Int.truncate0 (Duration.countMicrosecondsInt (Clock.monotonic())))
+    zeros n = if n <= 4096 then Bytes.fromList (List.fill n 0) else
+      half = zeros (n Nat.- n / 2)
+      Bytes.take n (half ++ half)
+    whole = Text.toUtf8 "first" ++ zeros (head + tail) ++ Text.toUtf8 "last"
+    FilePath.writeFile (FilePath path) whole
+    fromFile = cantor.internal.log.readFile path
+    FilePath.removeFile (FilePath path)
+    [ cantor.test.check "a long log keeps its beginning and end and says what was left out"
+        (Bytes.size out == head + tail + Text.size note && Bytes.take 5 out === Text.toUtf8 "first" && Bytes.drop (Bytes.size out Nat.- 4) out === Text.toUtf8 "last" && Bytes.take (Text.size note) (Bytes.drop head out) === Text.toUtf8 note)
+    , cantor.test.check "a short log is kept as it is" (err === Text.toUtf8 "short")
+    , cantor.test.check "a log in a file is truncated the same way"
+        (Bytes.take 5 fromFile === Text.toUtf8 "first" && Bytes.drop (Bytes.size fromFile Nat.- 4) fromFile === Text.toUtf8 "last" && Bytes.size fromFile < Bytes.size whole + Text.size note)
+    , cantor.test.check "bytes that are not UTF-8 are replaced"
+        (cantor.internal.log.text (Text.toUtf8 "a" ++ Bytes.fromList [255, 227, 129] ++ Text.toUtf8 "bあ") == "a���bあ")
+    ]

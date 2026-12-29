@@ -6,7 +6,7 @@ Defines the Action representation commonly required for local / remote external 
 
 ## ActionSpec / ActionResult
 
-For external execution and the Action Cache, `ActionSpec` must be able to represent at least the following: command argv, inputs (references to Artifacts), declared output paths or ArtifactTrees, environment / cwd, platform / worker requirements, network access policy, timeout, executor / tool identity, and execution policy ([ExecutionPolicy](../determinism/execution-policy.md)). `ActionResult` must be able to represent at least the exit status, output digests, references to stdout / stderr, and execution metadata.
+For external execution and the Action Cache, `ActionSpec` must be able to represent at least the following: command argv, inputs (references to Artifacts), declared output paths or ArtifactTrees, environment / cwd, platform / worker requirements, network access policy, timeout, executor / tool identity, and execution policy ([ExecutionPolicy](../determinism/execution-policy.md)). `ActionResult` must be able to represent at least the exit status, output digests, references to stdout / stderr, and execution metadata. The logs are for diagnosis, not products of the build: a long stdout or stderr may be stored in part, keeping its beginning and its end and saying how much was left out. It does not change the result of the Action. What must be kept in full is a declared output.
 
 Which `ActionSpec` items go into the Action key and which do not is defined in [Items included in the key](../caching/action-cache-identity.md).
 
