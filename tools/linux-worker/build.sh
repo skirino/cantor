@@ -15,10 +15,36 @@ WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-linux-worker:current}"
 # environment of the worker), and BuildKit gives an image a new id on every build even when every layer is
 # cached (the config has the time of the build), so building it again would make every Linux result of the
 # Action Cache a miss. The Dockerfile's hash is kept as a label to tell.
+# CANTOR_LINUX_UCM_DIR: a self-built linux-arm64 UCM (`ucm` with `unison/` beside it) that replaces the
+# release in the base image, so that a self-built UCM on the host and the Linux worker name the same runtime.
+UCM_DIR="${CANTOR_LINUX_UCM_DIR:-}"
 dockerfile_hash="$(sha256sum "$ROOT/tools/linux-worker/Dockerfile" | cut -d' ' -f1)"
+if [ -n "$UCM_DIR" ]; then
+  [ -x "$UCM_DIR/ucm" ] && [ -x "$UCM_DIR/unison/unison" ] || { echo "CANTOR_LINUX_UCM_DIR: no ucm and unison/unison in $UCM_DIR" >&2; exit 1; }
+  dockerfile_hash="$dockerfile_hash-$(cd "$UCM_DIR" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+fi
 have="$(docker image inspect --format '{{index .Config.Labels "cantor.dockerfile"}}' "$BASE" 2>/dev/null || true)"
 if [ "$have" != "$dockerfile_hash" ]; then
-  docker build -q --label "cantor.dockerfile=$dockerfile_hash" -t "$BASE" "$ROOT/tools/linux-worker" >/dev/null
+  if [ -z "$UCM_DIR" ]; then
+    docker build -q --label "cantor.dockerfile=$dockerfile_hash" -t "$BASE" "$ROOT/tools/linux-worker" >/dev/null
+  else
+    docker build -q -t cantor-linux-base:release "$ROOT/tools/linux-worker" >/dev/null
+    ucm_ctx="$(mktemp -d)"
+    cp -R "$UCM_DIR/." "$ucm_ctx/ucm"
+    # the image runs ucm through a link in /usr/local/bin, which a launcher that goes by $0 does not survive
+    cat >"$ucm_ctx/Dockerfile" <<'DOCKERFILE'
+FROM cantor-linux-base:release
+RUN rm -rf /opt/ucm
+COPY ucm /opt/ucm
+RUN printf '#!/bin/sh\nexec /opt/ucm/unison/unison "$@"\n' > /opt/ucm/ucm && chmod +x /opt/ucm/ucm
+DOCKERFILE
+    docker build -q -t cantor-linux-base:self-built "$ucm_ctx" >/dev/null
+    release="$(docker run --rm cantor-linux-base:self-built ucm version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
+    [ -n "$release" ] || { echo "CANTOR_LINUX_UCM_DIR: ucm in $UCM_DIR does not run in the base image" >&2; exit 1; }
+    printf 'FROM cantor-linux-base:self-built\nENV CANTOR_UCM_RELEASE=%s\n' "$release" |
+      docker build -q --label "cantor.dockerfile=$dockerfile_hash" -t "$BASE" - >/dev/null
+    rm -rf "$ucm_ctx"
+  fi
 fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

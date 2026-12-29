@@ -90,6 +90,8 @@ printf '#!/bin/sh\nexec "$(dirname "$0")/unison/unison" "$@"\n' > <dir>/ucm && c
 
 Put `<dir>` on `PATH` and check that `ucm version` names the commit that was built. This is the layout of the official releases (`ucm` and `unison/` beside it, no links); `tools/package.sh` also takes a directory with the two binaries in it.
 
+For the Linux worker image, build the same commit on linux-arm64 with the same `stack build` command, in a container of the image's base (the `FROM` of `tools/linux-worker/Dockerfile`; packages `build-essential ca-certificates curl git libffi-dev libgmp-dev libncurses-dev libtinfo-dev netbase xz-utils zlib1g-dev`, `LANG=C.UTF-8`, and about 12 GB of memory), from a clone, so that the version string names the commit. Lay it out as above and set `CANTOR_LINUX_UCM_DIR` to that directory when running `tools/linux-worker/build.sh` or `tools/test/linux_ci.sh`.
+
 ## Rules
 
 - Write tests in the form `cantor.tests.<name> : '{IO, Exception} [Result]`. Put them in `test/unit/` (a file named after the source file it tests, `test/unit/<NN>_<name>_tests.u`). Definitions whose names start with `cantor.tests.` are run automatically.
@@ -125,7 +127,7 @@ On Apple silicon macOS, a Linux arm64 worker can be run in a colima (docker) con
 | `tools/test/linux_worker_test.sh` | Runs the unit tests for tree, mode, worker, and sandbox in a Linux container. |
 | `CANTOR_E2E_LINUX=1 tools/test/e2e.sh hello-linux` | The e2e with `--platform linux-arm64`. The store is created under the home directory (`test/e2e/hello-linux/env`). |
 
-The base image pins its own Linux UCM release, verifies the token reported by `ucm version` while building, and exports it through image `ENV CANTOR_UCM_RELEASE`. Do not pass the host macOS `CANTOR_UCM_RELEASE` into the Linux worker. The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. `tools/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `tools/test/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
+The base image pins its own Linux UCM release, verifies the token reported by `ucm version` while building, and exports it through image `ENV CANTOR_UCM_RELEASE`. Do not pass the host macOS `CANTOR_UCM_RELEASE` into the Linux worker. The containers are disposable (`docker run --rm`) and are visible in `docker ps` only while these run. With a [self-built UCM](#self-built-ucm) on the host, set `CANTOR_LINUX_UCM_DIR` to a linux-arm64 build of the same commit: otherwise the worker rejects Function Actions (runtime mismatch). `tools/ci.sh` runs them only with `CANTOR_CI_LINUX=1` (docker is a prerequisite; `tools/test/linux_ci.sh` builds the images and runs the Linux unit tests and `hello-linux`).
 
 ## Packaging
 
