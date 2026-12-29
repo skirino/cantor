@@ -51,7 +51,7 @@ The implementation stages are deliberately separated:
 | --- | --- | --- |
 | 1 | Engine/control plane, non-resident routing, session snapshot journal, conservative retained evaluation, and existing per-build pools | `cantor-g29m` |
 | 2 | Retained compatible local broker/worker pools and optional worker caches | `cantor-6roh` |
-| Deferred independent design | Optional later identities and observations for cross-session graph/validation reuse; does not block core implementation | `cantor-bi7e` |
+| Deferred independent design | [Cross-session graph validation reuse](graph-validation-reuse.md): examined and not adopted | `cantor-bi7e` |
 | Deferred independent experiment | Optional baseline-ordered, non-authoritative filesystem watching; does not block core implementation | `cantor-n63k` |
 | Integration | End-to-end implementation acceptance across the selected stages | `cantor-yy2j` |
 
