@@ -1,4 +1,5 @@
 use lib.base
+use cantor.dsl here
 use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
 
 peek : cantor.TargetSpec
@@ -70,11 +71,11 @@ loopback : cantor.TargetSpec
 loopback =
   ofAction
     (Label "//s:loopback")
-    []
+    [Label "//s:python-dist"]
     (command
-      -- the bundle has no interpreter: the host's (an exception, cantor-ccvd)
-      ["/usr/bin/python3", "-c", loopbackProgram]
-      []
+      -- the bundle has no interpreter: the distribution that mise.lock pins
+      [ "./shell-tools/bin/sh", "-c", "set -eu; tar -xzf s/python.tar.gz; ./python/bin/python3 -I -c \"$1\"", "sh", loopbackProgram ]
+      [OutputRef (Label "//s:python-dist") "python.tar.gz"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
@@ -83,5 +84,7 @@ loopback =
     ["out.txt"]
     None
 
-targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [peek, scribble, clobber, loopback]
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets _ =
+  python = cantor.dsl.lockedFile here "python-dist" "python" "python.tar.gz"
+  python +: List.map (cantor.dsl.withTools cantor.dsl.rootTools) [peek, scribble, clobber, loopback]
