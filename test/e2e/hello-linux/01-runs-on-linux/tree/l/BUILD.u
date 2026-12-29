@@ -6,7 +6,7 @@ shOn platform name script network =
   ofAction
     (Label ("//l:" ++ name))
     []
-    (command ["/bin/sh", "-c", script] [] [cantor.OutputDecl.OutputDecl (name ++ ".txt") cantor.ArtifactForm.RegularFile] [] platform network 60)
+    (command ["./shell-tools/bin/sh", "-c", script] [] [cantor.OutputDecl.OutputDecl (name ++ ".txt") cantor.ArtifactForm.RegularFile] [] platform network 60)
     [name ++ ".txt"]
     None
 
@@ -18,7 +18,14 @@ os : cantor.TargetSpec
 os = sh "os" "sleep 6; uname -s > l/os.txt" false
 
 hostOs : cantor.TargetSpec
-hostOs = shOn "host" "host-os" "sleep 6; uname -s > l/host-os.txt" false
+hostOs =
+  ofAction
+    (Label "//l:host-os")
+    []
+    -- the host's shell (an exception, cantor-ccvd): the bundle is built for the target platform only
+    (command ["/bin/sh", "-c", "sleep 6; uname -s > l/host-os.txt"] [] [cantor.OutputDecl.OutputDecl "host-os.txt" cantor.ArtifactForm.RegularFile] [] "host" false 60)
+    ["host-os.txt"]
+    None
 
 mixed : cantor.TargetSpec
 mixed =
@@ -26,7 +33,7 @@ mixed =
     (Label "//l:mixed")
     [Label "//l:host-os", Label "//l:os"]
     (command
-      ["/bin/sh", "-c", "cat l/host-os.txt l/os.txt > l/mixed.txt"]
+      ["./shell-tools/bin/sh", "-c", "cat l/host-os.txt l/os.txt > l/mixed.txt"]
       [OutputRef (Label "//l:host-os") "host-os.txt", OutputRef (Label "//l:os") "os.txt"]
       [cantor.OutputDecl.OutputDecl "mixed.txt" cantor.ArtifactForm.RegularFile]
       []
@@ -64,4 +71,4 @@ fnUpper =
     ["out"]
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = [os, hostOs, mixed, isolated, workdir, fnUpper]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [os, hostOs, mixed, isolated, workdir, fnUpper]

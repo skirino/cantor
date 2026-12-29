@@ -5,13 +5,13 @@ fileDeclaration path = cantor.OutputDecl.OutputDecl path cantor.ArtifactForm.Reg
 
 generated =
   cantor.Target.new (Label "//l:generated") []
-    (command ["/bin/sh", "-c", "printf 'generated\\n' > l/shared/generated.txt"] [] [fileDeclaration "shared/generated.txt"] [] cantor.platform false 60)
+    (command ["./shell-tools/bin/sh", "-c", "printf 'generated\\n' > l/shared/generated.txt"] [] [fileDeclaration "shared/generated.txt"] [] cantor.platform false 60)
     ["shared/generated.txt"] None ()
 
 treeProducer =
   cantor.Target.new (Label "//l:tree-producer") []
     (command
-      ["/bin/sh", "-c", "mkdir -p l/generated-tree/nested && printf 'tree-root\\n' > l/generated-tree/root.txt && printf 'inner-file\\n' > l/generated-tree/nested/inner.txt"]
+      ["./shell-tools/bin/sh", "-c", "mkdir -p l/generated-tree/nested && printf 'tree-root\\n' > l/generated-tree/root.txt && printf 'inner-file\\n' > l/generated-tree/nested/inner.txt"]
       [] [cantor.OutputDecl.OutputDecl "generated-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
     ["generated-tree"] None ()
 
@@ -27,7 +27,7 @@ treePart =
 census =
   cantor.Target.new (Label "//l:census") []
     (command
-      ["/bin/sh", "-c", ": > l/nested/out.txt; : > l/census.txt; find . -print | sort > l/census.txt"]
+      ["./shell-tools/bin/sh", "-c", ": > l/nested/out.txt; : > l/census.txt; find . -path ./shell-tools -prune -o -print | sort > l/census.txt"]
       [SourceRef "l/shared/source.txt", OutputRef (Label "//l:generated") "shared/generated.txt"]
       [fileDeclaration "census.txt", fileDeclaration "nested/out.txt"] [] cantor.platform false 60)
     ["census.txt", "nested/out.txt"] None ()
@@ -35,7 +35,7 @@ census =
 verify =
   cantor.Target.new (Label "//l:verify") []
     (command
-      ["/bin/sh", "-c", "{ cat l/aliases/file.txt l/aliases/tree/root.txt l/aliases/file-part.txt l/aliases/tree-part/inner.txt; } > l/report.txt && test ! -e l/generated-tree && test ! -e l/shared && if mkdir l/aliases/tree/forbidden 2>/dev/null; then exit 1; fi && if (printf denied > l/aliases/file.txt) 2>/dev/null; then exit 1; fi"]
+      ["./shell-tools/bin/sh", "-c", "{ cat l/aliases/file.txt l/aliases/tree/root.txt l/aliases/file-part.txt l/aliases/tree-part/inner.txt; } > l/report.txt && test ! -e l/generated-tree && test ! -e l/shared && if mkdir l/aliases/tree/forbidden 2>/dev/null; then exit 1; fi && if (printf denied > l/aliases/file.txt) 2>/dev/null; then exit 1; fi"]
       [ OutputRef (Label "//l:file-alias") "aliases/file.txt"
       , OutputRef (Label "//l:tree-alias") "aliases/tree"
       , OutputRef (Label "//l:file-part") "aliases/file-part.txt"
@@ -47,7 +47,7 @@ earlyProducer =
   ofAction
     (Label "//l:early-producer") []
     (cantor.ActionSpec.earlyCommand
-      ["/bin/sh", "-c", "printf immutable > l/early-a.txt && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" l/early-a.txt && sleep 3 && date +%s > l/early-final.txt"]
+      ["./shell-tools/bin/sh", "-c", "printf immutable > l/early-a.txt && \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" l/early-a.txt && sleep 3 && date +%s > l/early-final.txt"]
       [] [fileDeclaration "early-a.txt", fileDeclaration "early-final.txt"] ["early-a.txt"] [] cantor.platform false 60)
     ["early-final.txt"] None
 
@@ -55,7 +55,7 @@ earlyConsumer =
   ofAction
     (Label "//l:early-consumer") [Label "//l:early-producer"]
     (command
-      ["/bin/sh", "-c", "date +%s > l/early-start.txt && cat l/early-a.txt > l/early-consumed.txt"]
+      ["./shell-tools/bin/sh", "-c", "date +%s > l/early-start.txt && cat l/early-a.txt > l/early-consumed.txt"]
       [OutputRef (Label "//l:early-producer") "early-a.txt"]
       [fileDeclaration "early-start.txt", fileDeclaration "early-consumed.txt"] [] cantor.platform false 60)
     ["early-consumed.txt"] None
@@ -64,7 +64,7 @@ earlyProof =
   ofAction
     (Label "//l:early-proof") [Label "//l:early-producer", Label "//l:early-consumer"]
     (command
-      ["/bin/sh", "-c", "start=$(cat l/early-start.txt); final=$(cat l/early-final.txt); consumed=$(cat l/early-consumed.txt); printf 'start=%s final=%s consumed=%s\\n' \"$start\" \"$final\" \"$consumed\" >&2; test \"$start\" -lt \"$final\" && test \"$consumed\" = immutable && printf '%s\\n' 'dependent consumed the early output before producer completion' > l/early-proof.txt"]
+      ["./shell-tools/bin/sh", "-c", "start=$(cat l/early-start.txt); final=$(cat l/early-final.txt); consumed=$(cat l/early-consumed.txt); printf 'start=%s final=%s consumed=%s\\n' \"$start\" \"$final\" \"$consumed\" >&2; test \"$start\" -lt \"$final\" && test \"$consumed\" = immutable && printf '%s\\n' 'dependent consumed the early output before producer completion' > l/early-proof.txt"]
       [ OutputRef (Label "//l:early-consumer") "early-start.txt"
       , OutputRef (Label "//l:early-producer") "early-final.txt"
       , OutputRef (Label "//l:early-consumer") "early-consumed.txt" ]
@@ -72,4 +72,4 @@ earlyProof =
     ["early-proof.txt"] None
 
 targets : cantor.Configuration -> [cantor.TargetSpec]
-targets _ = List.map cantor.Target.erase [generated, treeProducer, fileAlias, treeAlias, filePart, treePart, census, verify] ++ [earlyProducer, earlyConsumer, earlyProof]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) (List.map cantor.Target.erase [generated, treeProducer, fileAlias, treeAlias, filePart, treePart, census, verify] ++ [earlyProducer, earlyConsumer, earlyProof])
