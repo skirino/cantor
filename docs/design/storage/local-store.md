@@ -42,7 +42,7 @@ Implementation: `packages/cantor-internal/56_gc.u`, command `cantor gc [--keep-d
 - **plan-cache/**: `compile/`, `instantiation/` and `discovery/` entries older than the limit are removed one by one (they reference nothing). Leftovers of interrupted runs (`plan-cache/tmp`, `sandbox`, `scratch`, older than a day) are removed too.
 - **action-cache/**: entries older than the limit are removed. Age is the modification time; a hit rewrites the entry if it is more than a day old, so the age says when it was last used (LRU).
 - **cas/**: the roots are the Action Cache entries that remain: everything such an entry refers to (outputs, the files of output trees, stdout, stderr) is kept. Any other blob is removed unless it is younger than the grace period (a build that is running now has put inputs and outputs that no entry refers to yet).
-- **unison-objects/**: kept (no roots are defined for it yet).
+- **unison-objects/**: objects older than the longer of the two limits are removed. A closure pack that a build publishes again is written anew if it is more than an hour old, so the age says when it was last published. No roots are needed: a build publishes a missing pack again.
 - **Order and safety**: entries are removed first and blobs last, and only blobs that no remaining entry refers to. An interruption or error therefore leaves every entry with its blobs. A concurrent build can at worst lose an unreferenced, old blob that an entry it just wrote needs; the lookup then misses and the Action runs again, so no result is wrong.
 - `--dry-run` prints what would be removed and changes nothing. The counts per store go to standard output, the bytes freed to standard error.
 - Tests: `cantor.tests.gc` (including a blob that cannot be removed, in the middle of the sweep) and the e2e case `hello-gc`.
@@ -51,7 +51,7 @@ Implementation: `packages/cantor-internal/56_gc.u`, command `cantor gc [--keep-d
 
 `cantor gc` also removes what the launcher installed under `<cache>/cantor/closures` ([closure pin](../build-sources/packaging.md#closure-pin-closure-cantor-m5ds)), which belongs to the user, not to one repository: a release that no launcher has started for `--keep-days` (by the mtime of its `used` file) and that no running launcher holds (a process id in its `running/`), releases moved aside after a failed verification and codebases the frontend moved aside (same age), and interrupted installations (older than a day). A process id that was reused keeps a release longer, never shorter. A removal renames the directory first and looks for marks again, so a launcher that starts meanwhile either gets it back or installs it anew; one that marks between the two and verifies before the directory is back fails and has to be run again. Archives fetched for a `version` pin without `[closure]` (`<cache>/cantor/dist/`) are not collected. Tests: `cantor.tests.gcClosures`, `tools/test/package_test.sh`.
 
-Not done: a setting that runs it by itself, a size-based limit (only age), GC of the remote store, `unison-objects/`.
+Not done: a setting that runs it by itself, a size-based limit (only age), GC of the remote store.
 
 ## Known limitations
 

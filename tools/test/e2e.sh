@@ -112,6 +112,8 @@ run_step() {
   # shellcheck disable=SC2046
   local cwd="."
   if [ -f "$sdir/cwd" ]; then cwd="$(tr -d '[:space:]' < "$sdir/cwd")"; fi
+  # `delay`: seconds to wait first, for a step that depends on the age of files (kept in whole seconds)
+  if [ -f "$sdir/delay" ]; then sleep "$(tr -d '[:space:]' < "$sdir/delay")"; fi
   (cd "$work/$cwd" && run_limited "${CANTOR_E2E_TIMEOUT:-600}" env ${envs[@]+"${envs[@]}"} ${codebase_env[@]+"${codebase_env[@]}"} "$CANTOR" $(cat "$sdir/command")) >"$out" 2>"$err" || code=$?
   if [ "$code" -eq 124 ]; then printf 'cantor step timed out after %s seconds\n' "${CANTOR_E2E_TIMEOUT:-600}" >> "$err"; fi
   local actual

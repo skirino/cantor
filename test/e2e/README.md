@@ -22,6 +22,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
     tree/...                     files copied over the work directory before the step (additions and overwrites)
     command                      the arguments passed to `cantor` (one line)
     cwd                          optional. The directory to run in (relative to the work directory; default `.`)
+    delay                        optional. Seconds to wait before the step, when it depends on the age of files (compared in whole seconds)
     expect.out                   the expected stdout (exact match)
     expect.err                   optional. Lines that must be contained in stderr (partial match)
     expect.err-not               optional. Lines that must not be contained in stderr (partial match)

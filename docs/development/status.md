@@ -63,7 +63,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 
 **Sharing and remote execution**
 - Execution requirements and worker capabilities beyond the platform id (cantor-pkyp).
-- Workers still get write access to `unison-objects/` in the remote store (cantor-1w0q).
 - Developer machines as volunteer workers, including credentials per machine and capacity classes (cantor-z6ha).
 - Tree packs and the Linux worker container against R2, limits and restarts of the deployed broker (cantor-8ufx).
 - Unison broker on Cloudflare Containers: only if the TypeScript broker reaches a limit (cantor-0cuy).
@@ -83,7 +82,7 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Pipelining of graph loading and execution: not planned ([measurement and decision](spikes/graph-load-pipelining.md)).
 
 **Storage**
-- Scheduled or size-limited `gc`, `gc` of a remote store other than by the R2 expiry (cantor-pvyq); roots of `unison-objects/` (cantor-8yk6).
+- Scheduled or size-limited `gc`, `gc` of a remote store other than by the R2 expiry (cantor-pvyq).
 - Large code closures of Function Actions are unmeasured (cantor-gzjs).
 
 **Isolation and later**

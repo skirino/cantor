@@ -40,7 +40,7 @@ See [design: early outputs](../../design/execution/early-outputs.md).
 - The code closure can be traced from the root value published by the build tool.
 - The worker's definition cache is a copy for speed, and does not replace publishing / retention on the shared object storage side.
 - Even if serialized values and code are under the same prefix, their owner / retention are not necessarily the same.
-- Root judgment and GC of unreferenced definitions, and the handling of remaining objects on runtime / codec updates, are undecided.
+- It is a regenerable cache of what the build tool publishes: a build publishes every object it needs again if it is missing. Objects may therefore be removed by elapsed time, without computing reachability, as long as an object that a running build has published stays.
 
 ### `action-cache/`
 
@@ -67,7 +67,7 @@ The worker-local definition cache, the disk cache on a container / host, and the
 ## Open questions
 
 - The owner of each store, and who is responsible for its roots and reference relationships.
-- Reachability and GC of the CAS, opaque definitions / values, and the Action Cache.
+- Reachability and GC of the CAS and the Action Cache.
 - The deletion order of cache entries and referenced objects, protection of references during execution, and consistency after abnormal termination.
 - Retention of remote / local caches, the cache unit, and update / eviction policy.
 

@@ -41,7 +41,6 @@ stalled incumbent's workers are neither adopted nor duplicated.
 
 ## Not done
 
-- No garbage collection of the store: its roots are not defined ([retention and GC](../../spec/storage/retention-and-gc.md)).
 - Large packs are held in memory like the existing whole-object transport, and are **not chunked** (decided with the measurement below, cantor-gzjs): even a closure that reaches the whole of cantor is about 1 MB, and what grows with it is the time to decode the code, which chunking would not change.
 
   Measured on 2026-12-28 with `tools/spikes/fn_action.sh` (macOS arm64, self-built UCM, local store, load average 8 to 20). "Run" is a fresh `cantor-worker` that loads the pack and applies the function, starting the process included.

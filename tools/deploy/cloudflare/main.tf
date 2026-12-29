@@ -106,12 +106,10 @@ variable "remote_cache_days" {
   }
 }
 
-# unison-objects/ is not listed: some of its objects are not looked at again while others still need them.
-# unison-objects/ is kept.
 resource "cloudflare_r2_bucket_lifecycle" "cantor" {
   for_each = {
     (cloudflare_r2_bucket.data.name)    = ["cas/", "packs/", "pack-indexes/", "pack-chunks/"]
-    (cloudflare_r2_bucket.control.name) = ["action-cache/"]
+    (cloudflare_r2_bucket.control.name) = ["action-cache/", "unison-objects/"]
   }
   account_id  = var.account_id
   bucket_name = each.key

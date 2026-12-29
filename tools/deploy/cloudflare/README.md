@@ -46,7 +46,7 @@ Remove everything with one command: `terraform destroy` (the buckets are deleted
 
 ## Expiry of cached objects
 
-The buckets delete objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). `unison-objects/` is not expired. This bounds the age of what is stored, not its size.
+The buckets delete objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). This bounds the age of what is stored, not its size.
 
 ## Staying within the free allowances
 

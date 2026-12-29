@@ -5,9 +5,11 @@ use lib.base
 --   plan-cache/   entries older than `keepSeconds` are removed, one by one (regenerable, references nothing)
 --   action-cache/ entries older than `keepSeconds` are removed (age = since written or last used)
 --   remote-seen/  records older than a day are removed
+--   unison-objects/ objects older than the longer of the two periods are removed (a build publishes a
+--                 missing closure again, and writes a used one anew: 51_uo.u)
 --   cas/          a blob is kept if a remaining Action Cache entry refers to it (through its outputs, trees,
 --                 stdout and stderr) or if it is younger than `graceSeconds`; the others are removed
--- The remote store is not touched. unison-objects/ has no roots yet and is kept.
+-- The remote store is not touched.
 -- Order matters for safety: entries go first, blobs last, and a blob is removed only if no remaining entry
 -- refers to it, so an interruption at any point leaves a store in which every entry still has its blobs.
 
@@ -158,6 +160,8 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   -- action-cache: old entries go
   entries = cantor.internal.gc.twoLevel (root ++ "/action-cache")
   (acN, acBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds entries
+  uoSeconds = if keepSeconds > graceSeconds then keepSeconds else graceSeconds
+  (uoN, uoBytes) = cantor.internal.gc.removeOlder dryRun uoSeconds (cantor.internal.gc.twoLevel (root ++ "/unison-objects"))
   -- cas: the roots are the remaining entries (with dryRun, those that are not about to go)
   remaining = List.filter (p -> dryRun == false || cantor.internal.fs.ageSeconds p <= keepSeconds) (cantor.internal.gc.twoLevel (root ++ "/action-cache"))
   referencedBy path =
@@ -178,7 +182,8 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   ([ cantor.internal.gc.line "plan-cache" dryRun planN
    , cantor.internal.gc.line "leftovers" dryRun totalLeftN
    , cantor.internal.gc.line "action-cache" dryRun acN
-   , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ], planBytes + leftBytes + acBytes + casBytes)
+   , cantor.internal.gc.line "unison-objects" dryRun uoN
+   , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ], planBytes + leftBytes + acBytes + uoBytes + casBytes)
 
 -- Installed releases (<cache>/cantor/closures, docs/design/build-sources/packaging.md#closure-pin-closure-cantor-m5ds):
 -- a release not started for `keepSeconds` is removed unless a launcher that started it is still running.

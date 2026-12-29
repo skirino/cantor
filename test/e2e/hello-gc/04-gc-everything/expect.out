@@ -1,6 +1,7 @@
 plan-cache: removed N
 leftovers: removed 0
 action-cache: removed N
+unison-objects: removed 0
 cas: removed N, kept 0
 tools: removed 0
 closures: removed 0

@@ -573,9 +573,7 @@ cantor.internal.s3.failStatus remote what key status body =
 -- Copies an old object onto itself, which makes it new for the bucket's expiry. False if it is gone.
 cantor.internal.s3.keep : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} Boolean
 cantor.internal.s3.keep remote key response =
-  -- unison-objects/ never expires, and a worker may only read it
-  if Text.startsWith "unison-objects/" key then true
-  else match (cantor.internal.s3.refreshSeconds(), cantor.internal.s3.lastModified response) with
+  match (cantor.internal.s3.refreshSeconds(), cantor.internal.s3.lastModified response) with
     (Some limit, Some modified) ->
       if cantor.internal.s3.sub (cantor.internal.s3.now()) modified < limit then true
       else
@@ -605,7 +603,11 @@ cantor.internal.s3.get remote key =
   response = cantor.internal.s3.requestRaw remote "GET" key [] Bytes.empty
   (status, body) = cantor.internal.s3.parseResponse response
   if status == 200 then
-    _ = cantor.internal.s3.keep remote key response
+    -- a worker may only read unison-objects/; the build tool keeps it new when it publishes (`has`)
+    if Text.startsWith "unison-objects/" key then ()
+    else
+      _ = cantor.internal.s3.keep remote key response
+      ()
     Some body
   else if status == 404 then
     cantor.internal.s3.forget remote key

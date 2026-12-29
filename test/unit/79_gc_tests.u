@@ -37,6 +37,13 @@ cantor.tests.gc = do
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/old")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/compile/new")) "x"
     FilePath.writeFileUtf8 (FilePath (root ++ "/plan-cache/instantiation/old")) "x"
+    -- unison-objects
+    oldPack = cantor.internal.uo.putClosure store (Text.toUtf8 "old") Bytes.empty []
+    usedPack = cantor.internal.uo.putClosure store (Text.toUtf8 "used again") Bytes.empty []
+    newPack = cantor.internal.uo.putClosure store (Text.toUtf8 "new") Bytes.empty []
+    packPath d = cantor.internal.Store.objectPath "unison-objects" store d
+    List.foreach cantor.test.makeOld [packPath oldPack, packPath usedPack]
+    _ = cantor.internal.uo.putClosure store (Text.toUtf8 "used again") Bytes.empty []
     -- ages
     List.foreach cantor.test.makeOld [entryPath keyOld, blobPath goneRef, blobPath orphanOld, blobPath earlyOnly, root ++ "/plan-cache/compile/old", root ++ "/plan-cache/instantiation/old", root ++ "/plan-cache/discovery/old"]
     exists p = FilePath.exists (FilePath p)
@@ -55,6 +62,7 @@ cantor.tests.gc = do
     unreferencedGone = not (exists (blobPath goneRef)) && not (exists (blobPath orphanOld))
     youngKept = exists (blobPath orphanYoung)
     stillHits = hit keyNew && freed > 0
+    packsOk = not (exists (packPath oldPack)) && exists (packPath usedPack) && exists (packPath newPack)
     earlyRetained = exists (blobPath earlyOnly)
     staleOnly = blob "early output retained by a crashed build"
     staleDir = root ++ "/inflight/run-stale"
@@ -85,6 +93,7 @@ cantor.tests.gc = do
     , check "blobs that no remaining entry refers to are removed" unreferencedGone
     , check "a young blob is kept for the grace period" youngKept
     , check "the remaining entry still hits after the run" stillHits
+    , check "an old closure is removed; a new one and one published again stay" packsOk
     , check "an old early-only blob stays while its in-flight marker exists" earlyRetained
     , check "an early-only blob becomes collectable after its in-flight marker is released" earlyReclaimedAfterRelease
     , check "an expired heartbeat stops a crashed build from retaining early-only blobs" staleReclaimed

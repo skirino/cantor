@@ -89,12 +89,21 @@ cantor.internal.uo.has store key =
     -- make the closure available to another worker.
     Some r -> cantor.internal.s3.has r (cantor.internal.Store.objectKey "unison-objects" key)
 
+-- `cantor gc` removes packs by age, so a local pack that is published again is written anew.
+cantor.internal.uo.touch : cantor.internal.Store -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.internal.uo.touch store key bytes =
+  path = cantor.internal.Store.objectPath "unison-objects" store key
+  if FilePath.exists (FilePath path) && cantor.internal.fs.ageSeconds path > 3600 then
+    cantor.internal.fs.writeAtomic path bytes
+  else ()
+
 -- Publishes one self-contained closure object from an already serialized value and code entries.
 -- Entry order is canonical, so staging and independent publication produce the same object bytes.
 cantor.internal.uo.putClosure : cantor.internal.Store -> Bytes -> Bytes -> [(Text, Bytes)] ->{IO, Exception} cantor.Digest
 cantor.internal.uo.putClosure store tag valueBytes entries =
   bytes = cantor.internal.uo.closureBytes tag valueBytes entries
   key = cantor.api.internal.Digest.ofBytes bytes
+  cantor.internal.uo.touch store key bytes
   if cantor.internal.uo.has store key then key
   else
     cantor.internal.uo.put store key bytes

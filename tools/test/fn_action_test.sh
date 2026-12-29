@@ -66,8 +66,9 @@ printf 'xy\nzz\n' >"$work/expected"
 cmp -s "$work/expected" cantor-out/f/upper/out || { echo "FAIL: wrong output after editing the function"; cat "$work/edited.out"; exit 1; }
 
 # Two buckets, and a worker that may only read the control one: action-cache/ and unison-objects/ are there,
-# everything a worker writes is in the other. An old object of unison-objects/ is not rewritten when read
-# (CANTOR_REMOTE_REFRESH_DAYS=0 makes every object old).
+# everything a worker writes is in the other. An old object of unison-objects/ is rewritten by the build
+# tool when it publishes it again, never by a worker that reads it (CANTOR_REMOTE_REFRESH_DAYS=0 makes
+# every object old).
 S3_TEST_CONTROL_BUCKET=control S3_TEST_READER=AKIAWORKER:workersecret \
   python3 "$ROOT/tools/test/s3_test_server.py" data AKIATESTKEY testsecret >"$work/split.log" 2>&1 &
 pids+=($!)
@@ -92,7 +93,16 @@ grep -q '\[ran\]     //f:upper' "$work/split.out" || { echo "FAIL: the read-only
 grep -q '^PUT control:action-cache/.* 200$' "$work/split.log" && grep -q '^PUT control:unison-objects/.* 200$' "$work/split.log" \
   || { echo "FAIL: the results and closures are not in the control bucket"; cat "$work/split.log"; exit 1; }
 grep -q '^GET control:unison-objects/' "$work/split.log" || { echo "FAIL: the closure was not read from the control bucket"; cat "$work/split.log"; exit 1; }
+! grep -q '^COPY control:unison-objects/' "$work/split.log" \
+  || { echo "FAIL: a closure was rewritten before it was published again"; cat "$work/split.log"; exit 1; }
+printf 'St\n' >f/input.txt
+CANTOR_REMOTE_STORE="http://127.0.0.1:$port/data" CANTOR_REMOTE_CONTROL_STORE="http://127.0.0.1:$port/control" \
+  CANTOR_REMOTE_REFRESH_DAYS=0 CANTOR_STORE="$work/store-split" \
+  "$DEV/bin/cantor" build --broker "127.0.0.1:$broker" //f:upper >"$work/again.out" 2>&1 || { echo "FAIL: second build with a read-only worker"; cat "$work/again.out" "$work/split.log" "$work/worker.out"; exit 1; }
+grep -q '\[ran\]     //f:upper' "$work/again.out" || { echo "FAIL: the read-only worker did not execute again"; cat "$work/again.out"; exit 1; }
+[ "$(grep -c '^COPY control:unison-objects/' "$work/split.log")" = "1" ] \
+  || { echo "FAIL: the old closure was not rewritten once by the publication"; cat "$work/split.log"; exit 1; }
 # (the worker's refused attempt to create the bucket-id of the control bucket is expected)
-! grep -v ' control:bucket-id ' "$work/split.log" | grep -qE '^[A-Z]+ (action-cache|unison-objects)/|^PUT control:cas/| 403$|^COPY control:unison' \
+! grep -v ' control:bucket-id ' "$work/split.log" | grep -qE '^[A-Z]+ (action-cache|unison-objects)/|^PUT control:cas/| 403$' \
   || { echo "FAIL: an object went to the wrong bucket, or a write was refused"; cat "$work/split.log"; exit 1; }
 echo "FUNCTION ACTION OK"
