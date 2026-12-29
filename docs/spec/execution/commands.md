@@ -6,15 +6,16 @@ Defines the initial scope of the commands that cantor-build provides to users. T
 
 ## Initial commands
 
-Initially, the commands that build and inspect are limited to the following three. The other commands are the [resident-engine controls](#resident-engine-controls) and [maintenance commands](#maintenance-commands).
+Initially, the commands that build and inspect are limited to the following four. The other commands are the [resident-engine controls](#resident-engine-controls) and [maintenance commands](#maintenance-commands).
 
 - **`build`**: Builds the default outputs of the specified targets. How results are returned follows [Build outputs and result reporting for build / test](build-results.md).
 - **`test`**: Runs the tests of the specified targets after building the necessary outputs. Result reporting follows the same spec.
 - **`query`**: Obtains information about the graph. It is a [read-only query](../planning/graph-validation.md) and does not run build Actions.
+- **`fingerprint`**: Reports the [target fingerprints](../planning/target-fingerprint.md) of the specified targets, for detecting changes between source trees. It does not build the targets.
 
 ## Resident-engine controls
 
-The user can select the non-resident path for these operations and explicitly inspect, retire, or discard the resident engine and its managed local execution state as required by [resident engine](../planning/resident-engine.md). Ordinary build / test / query does not require the user to invoke separate service-management operations. These controls do not change the meaning of the three build operations. Concrete command names, options, status output, and confirmation behavior for destructive control operations are decided in design.
+The user can select the non-resident path for these operations and explicitly inspect, retire, or discard the resident engine and its managed local execution state as required by [resident engine](../planning/resident-engine.md). Ordinary build / test / query / fingerprint does not require the user to invoke separate service-management operations. These controls do not change the meaning of the build and inspection operations. Concrete command names, options, status output, and confirmation behavior for destructive control operations are decided in design.
 
 ## Maintenance commands
 

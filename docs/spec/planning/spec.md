@@ -57,3 +57,4 @@ Details follow [Target discovery](target-discovery.md) and [dynamic graph expans
 - [Graph freezing](graph-freezing.md)
 - [Dynamic graph expansion](dynamic-graph.md)
 - [Graph validation and read-only queries](graph-validation.md)
+- [Target fingerprints](target-fingerprint.md)
