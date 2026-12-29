@@ -74,7 +74,7 @@ cantor.tests.engineErrors = do
     failing =
       cantor.TargetSpec.ofAction
         (cantor.Label.Label "//x:fail") []
-        (cantor.ActionSpec.command ["/bin/sh", "-c", "echo boom 1>&2; exit 3"] [] [] [] cantor.platform false 30)
+        (cantor.test.hostSpec (cantor.ActionSpec.command ["/bin/sh", "-c", "echo boom 1>&2; exit 3"] [] [] [] cantor.platform false 30))
         []
         None
     cyclicA = cantor.TargetSpec.ofAction (cantor.Label.Label "//x:a") [cantor.Label.Label "//x:b"] (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
@@ -135,7 +135,7 @@ cantor.tests.engineKeepGoing = do
     mk label deps argv =
       cantor.TargetSpec.ofAction
         (cantor.Label.Label label) (List.map cantor.Label.Label deps)
-        (cantor.ActionSpec.command argv [] [] [] cantor.platform false 30)
+        (cantor.test.hostSpec (cantor.ActionSpec.command argv [] [] [] cantor.platform false 30))
         []
         None
     bad = mk "//x:bad" [] ["/bin/sh", "-c", "echo boom 1>&2; exit 3"]
@@ -178,7 +178,7 @@ cantor.tests.engineParallel = do
     mk label deps argv =
       cantor.TargetSpec.ofAction
         (cantor.Label.Label label) (List.map cantor.Label.Label deps)
-        (cantor.ActionSpec.command argv [] [] [] cantor.platform false 30)
+        (cantor.test.hostSpec (cantor.ActionSpec.command argv [] [] [] cantor.platform false 30))
         []
         None
     timed = ["/bin/sh", "-c", "/usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'; sleep 0.5; /usr/bin/perl -MTime::HiRes=time -e 'printf \"%d\\n\", time * 1000'"]
@@ -305,8 +305,8 @@ cantor.tests.engineEarlyLocalWorkers = do
     config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base"
     pl = cantor.Label.Label "//local-early:producer"
     cl = cantor.Label.Label "//local-early:consumer"
-    producerAction = cantor.ActionSpec.earlyCommand ["/bin/sh", "-c", "printf immutable > local-early/a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" local-early/a; printf final > local-early/b"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "b" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
-    consumerAction = cantor.ActionSpec.command ["/bin/cp", "local-early/a", "local-early/out"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30
+    producerAction = cantor.test.hostSpec (cantor.ActionSpec.earlyCommand ["/bin/sh", "-c", "printf immutable > local-early/a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" local-early/a; printf final > local-early/b"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "b" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30)
+    consumerAction = cantor.test.hostSpec (cantor.ActionSpec.command ["/bin/cp", "local-early/a", "local-early/out"] [cantor.ArtifactRef.OutputRef pl "a"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 30)
     producer = cantor.TargetSpec.ofAction pl [] producerAction [] None
     consumer = cantor.TargetSpec.ofAction cl [pl] consumerAction [] None
     targets = Map.fromList [(cantor.api.internal.label.text pl, producer), (cantor.api.internal.label.text cl, consumer)]
@@ -550,7 +550,7 @@ cantor.tests.engineAliases = do
     original = cantor.ArtifactRef.OutputRef producerLabel "produced.txt"
     forwarded = cantor.Target.erase (cantor.Target.aliasAs aliasLabel "alias.txt" original ())
     forwardedAgain = cantor.Target.erase (cantor.Target.aliasAs secondAliasLabel "nested/alias.txt" (cantor.ArtifactRef.OutputRef aliasLabel "alias.txt") ())
-    consumerAction = cantor.ActionSpec.command ["/bin/cp", "hello/nested/alias.txt", "hello/final.txt"] [cantor.ArtifactRef.OutputRef secondAliasLabel "nested/alias.txt"] [cantor.test.fileDeclaration "final.txt"] [] cantor.platform false 30
+    consumerAction = cantor.test.hostSpec (cantor.ActionSpec.command ["/bin/cp", "hello/nested/alias.txt", "hello/final.txt"] [cantor.ArtifactRef.OutputRef secondAliasLabel "nested/alias.txt"] [cantor.test.fileDeclaration "final.txt"] [] cantor.platform false 30)
     consumer = cantor.TargetSpec.ofAction consumerLabel [secondAliasLabel] consumerAction ["final.txt"] None
     targets =
       Map.fromList
@@ -566,7 +566,7 @@ cantor.tests.engineAliases = do
     consumed = engine.materialize config consumer report
     linkedText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/forwarded-again/nested/alias.txt"))
     finalText = FilePath.readFileUtf8 (FilePath (repo ++ "/cantor-out/hello/consumer/final.txt"))
-    failingAction = cantor.ActionSpec.command ["/bin/sh", "-c", "echo intentional > hello/produced.txt; exit 7"] [] [cantor.test.fileDeclaration "produced.txt"] [] cantor.platform false 30
+    failingAction = cantor.test.hostSpec (cantor.ActionSpec.command ["/bin/sh", "-c", "echo intentional > hello/produced.txt; exit 7"] [] [cantor.test.fileDeclaration "produced.txt"] [] cantor.platform false 30)
     failingProducer = cantor.TargetSpec.ofAction producerLabel [] failingAction ["produced.txt"] None
     failingTargets = Map.insert (cantor.api.internal.label.text producerLabel) failingProducer targets
     failed = engine.build config runner failingTargets true cantor.test.noProgress [consumerLabel]

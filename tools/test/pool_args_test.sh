@@ -44,7 +44,7 @@ pwait =
   ofAction
     (Label "//pw:pwait")
     []
-    (command ["/bin/sleep", "27.5183"] [] [] [] cantor.platform false 60)
+    (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sleep", "27.5183"] [] [] [] cantor.platform false 60))
     []
     None
 

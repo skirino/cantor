@@ -82,3 +82,35 @@ cantor.tests.bwrap = do
       (Text.contains "--bind|/s/x|/s/x|--ro-bind|/s/x/in|/s/x/in" (Text.join "|" noNet))
   , check "the command starts in the sandbox" (Text.endsWith "--chdir|/s/x|--" (Text.join "|" noNet))
   ]
+
+cantor.tests.sandboxHidesHostCommands : '{IO, Exception} [Result]
+cantor.tests.sandboxHidesHostCommands = do
+  cantor.test.withStore cases store ->
+    inD = cantor.internal.cas.put store (Text.toUtf8 "payload")
+    inputs = [("in.txt", cantor.test.artifact inD)]
+    copy =
+      cantor.internal.ResolvedAction.ResolvedAction ["/bin/cp", "in.txt", "out.txt"] inputs (cantor.test.fileOutputs ["out.txt"]) [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
+    hidden = cantor.internal.worker.execute store copy
+    declared = cantor.internal.worker.execute store (cantor.test.onHost copy)
+    [ cantor.test.check "an Action cannot run a command of the host" (cantor.test.exitOf hidden != 0)
+    , cantor.test.check "an Action that declares host commands runs them" (cantor.test.exitOf declared == 0)
+    ]
+
+cantor.tests.sandboxHidesHostCommandsBwrap : '{IO, Exception} [Result]
+cantor.tests.sandboxHidesHostCommandsBwrap = do
+  args = cantor.internal.bwrap.hideCommands ["/bin/true"] ["--ro-bind", "/usr", "/usr", "--dev", "/dev"]
+  [ cantor.test.check "bubblewrap binds no more of /usr than the libraries and the named programs, read-only"
+      (args === ["--tmpfs", "/usr", "--ro-bind-try", "/usr/lib", "/usr/lib", "--ro-bind-try", "/usr/lib64", "/usr/lib64", "--ro-bind-try", "/usr/share", "/usr/share", "--ro-bind", "/usr/bin/env", "/usr/bin/env", "--ro-bind", "/bin/true", "/bin/true", "--remount-ro", "/usr", "--dev", "/dev"])
+  ]
+
+cantor.tests.sandboxHostShell : '{IO, Exception} [Result]
+cantor.tests.sandboxHostShell = do
+  cantor.test.withStore cases store ->
+    shellAction script =
+      cantor.internal.ResolvedAction.ResolvedAction ["/bin/sh", "-c", script] [] (cantor.test.fileOutputs ["out.txt"]) [] cantor.platform [cantor.internal.capability.hostShell] false 30 cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    exitOf script = cantor.test.exitOf (cantor.internal.worker.execute store (shellAction script))
+    ran = exitOf "echo from-the-shell > out.txt"
+    other = exitOf "/bin/cp /dev/null out.txt"
+    [ cantor.test.check "an Action that declares the host's shell runs it" (ran == 0)
+    , cantor.test.check "and no other command of the host" (other != 0)
+    ]

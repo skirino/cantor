@@ -30,7 +30,7 @@ slow =
   ofAction
     (Label "//s:slow")
     []
-    (command ["/bin/sleep", "@MARKER@"] [] [] [] cantor.platform false 60)
+    (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sleep", "@MARKER@"] [] [] [] cantor.platform false 60))
     []
     None
 

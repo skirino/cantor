@@ -42,6 +42,10 @@ platform (`x86-64-v3` on `linux-arm64`) is an error when the Action is resolved,
 is a wait for a worker that cannot exist. A rule that builds for several platforms adds the requirement according to
 the configuration's platform.
 
+`host-shell` and `host-commands` are tokens of every platform and do not stand for hardware: they let the Action run
+`/bin/sh`, or any program of the host ([sandbox](../hermeticity/sandbox.md#host-commands)). Every worker offers them
+without advertising them, and they are not sent to the broker.
+
 ## Declaring requirements
 
 `ActionSpec` has an extension slot, so the public type does not change. The item is

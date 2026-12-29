@@ -19,7 +19,7 @@ cantor.tests.broker = do
     workersReady = cantor.internal.pool.awaitWorkers "127.0.0.1" port "" cantor.platform 2
     client = cantor.internal.broker.Client.connect "127.0.0.1" port
     actionOn platform argv inputs outputs =
-      cantor.internal.ResolvedAction.ResolvedAction argv inputs (cantor.test.fileOutputs outputs) [] platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
+      cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv inputs (cantor.test.fileOutputs outputs) [] platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs))
     action = actionOn cantor.platform
     inD = cantor.internal.cas.put store (Text.toUtf8 "via the broker")
     copied = cantor.internal.broker.Client.run client store (action ["/bin/cp", "in", "out"] [("in", cantor.test.artifact inD)] ["out"])
@@ -127,7 +127,7 @@ cantor.tests.brokerFailures = do
           serve()
         ()
       ()
-    action argv = cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    action argv = cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
     submit platform lease argv =
       p = Promise.new()
       attempt = do
@@ -347,7 +347,7 @@ cantor.tests.brokerEarly = do
     digest = cantor.internal.cas.put store (Text.toUtf8 "early metadata")
     result = cantor.internal.ActionResult.ActionResult 0 [("a", cantor.test.artifact digest)] empty empty
     answer = cantor.internal.wire.encodeResponse (Right result)
-    earlyAction platform = cantor.internal.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] (cantor.test.fileOutputs ["a"]) ["a"] [] platform [] false 30 cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    earlyAction platform = cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedEarlyAction ["/usr/bin/true"] [] (cantor.test.fileOutputs ["a"]) ["a"] [] platform [] false 30 cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
     event = cantor.internal.codec.encodeEarly (cantor.internal.EarlyOutputPublication.EarlyOutputPublication "a" digest)
     receiveRun socket =
       match cantor.internal.net.readFrame socket with
@@ -538,7 +538,7 @@ cantor.tests.brokerSharing = do
         _ = catch do cantor.internal.worker.connectLoop store "127.0.0.1" port platform
         ()
       ()
-    action platform argv = cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] platform [] false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    action platform argv = cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv [] [] [] platform [] false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
     -- runs an Action in a thread of its own; the promise holds when it finished and whether it succeeded
     runIn client platform argv =
       p = Promise.new()
@@ -744,7 +744,7 @@ cantor.tests.brokerAuth = do
     workerReady = cantor.internal.pool.awaitWorkers "127.0.0.1" port "ci-secret" cantor.platform 1
     served = match connect "ci-secret" with
       Right client ->
-        action = cantor.internal.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+        action = cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction ["/usr/bin/true"] [] [] [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
         Either.isRight (catch do cantor.internal.broker.Client.run client store action)
       Left _ -> false
     answerTo hello = match catch do
@@ -1125,7 +1125,7 @@ cantor.tests.brokerDrain = do
     client = cantor.internal.broker.Client.connect "127.0.0.1" port
     run platform script =
       argv = ["/bin/sh", "-c", script]
-      action = cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["out"]) [] platform [] false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+      action = cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv [] (cantor.test.fileOutputs ["out"]) [] platform [] false 60 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot []))
       catch do cantor.internal.broker.Client.run client store action
     worker platform deadline =
       request = Promise.new()

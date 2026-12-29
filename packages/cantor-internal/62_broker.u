@@ -1347,7 +1347,8 @@ cantor.internal.broker.Client.runWithEarly : cantor.internal.broker.Client -> ca
 cantor.internal.broker.Client.runWithEarly client store action onEarly =
   ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved action)
   platform = cantor.internal.ResolvedAction.platform action
-  requires = cantor.internal.ResolvedAction.requirements action
+  -- every worker offers the host's commands, so brokers are not asked to match them
+  requires = List.filter (r -> not (List.contains r cantor.internal.capability.hostAccess)) (cantor.internal.ResolvedAction.requirements action)
   lease = cantor.internal.ResolvedAction.timeout action + cantor.internal.broker.leaseGrace
   response = cantor.internal.broker.Client.callRequiring client platform requires lease (cantor.internal.wire.encodeRequest ref) onEarly
   match cantor.internal.wire.decodeResponse response with

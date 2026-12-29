@@ -32,7 +32,7 @@ treeTarget label name format =
   ofAction
     label
     []
-    (command
+    (cantor.ActionSpec.requiring ["host-commands"] (command
       [ "/bin/sh"
       , "-c"
       , "mkdir -p " ++ root ++ "/lib/deep " ++ root ++ "/small && i=0 && while [ $i -lt 40 ]; do echo $i > " ++ root ++ "/lib/deep/f$i.txt; i=$((i+1)); done && : > " ++ root ++ "/lib/deep.html && echo a > " ++ root ++ "/small/a.txt && echo b > " ++ root ++ "/small/b.txt && ln -s a.txt " ++ root ++ "/small/alias && echo tool > " ++ root ++ "/run.sh && chmod +x " ++ root ++ "/run.sh"
@@ -42,7 +42,7 @@ treeTarget label name format =
       [("format", format)]
       cantor.platform
       false
-      60)
+      60))
     [output]
     None
 
@@ -51,7 +51,7 @@ consumer label upstream input script output =
   ofAction
     label
     [upstream]
-    (command ["/bin/sh", "-c", script] [input] [cantor.OutputDecl.OutputDecl output cantor.ArtifactForm.RegularFile] [] cantor.platform false 60)
+    (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sh", "-c", script] [input] [cantor.OutputDecl.OutputDecl output cantor.ArtifactForm.RegularFile] [] cantor.platform false 60))
     [output]
     None
 
@@ -69,7 +69,7 @@ tiny =
   ofAction
     (Label "//pack:tiny")
     []
-    (command ["/bin/sh", "-c", "mkdir pack/tiny-tree && echo one > pack/tiny-tree/one && echo two > pack/tiny-tree/two"] [] [cantor.OutputDecl.OutputDecl "tiny-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60)
+    (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sh", "-c", "mkdir pack/tiny-tree && echo one > pack/tiny-tree/one && echo two > pack/tiny-tree/two"] [] [cantor.OutputDecl.OutputDecl "tiny-tree" cantor.ArtifactForm.Tree] [] cantor.platform false 60))
     ["tiny-tree"]
     None
 

@@ -10,7 +10,7 @@ cantor.internal.fixture.copy label srcPath outName deps note =
   cantor.TargetSpec.ofAction
     (cantor.Label.Label label)
     deps
-    (cantor.ActionSpec.command
+    (cantor.test.hostCommand
       ["/bin/cp", srcPath, "hello/" ++ outName]
       [cantor.ArtifactRef.SourceRef srcPath]
       [cantor.test.fileDeclaration outName]
@@ -29,7 +29,7 @@ cantor.internal.fixture.shout =
   cantor.TargetSpec.ofAction
     (cantor.Label.Label "//hello:shout")
     [cantor.Label.Label "//hello:greeting"]
-    (cantor.ActionSpec.command
+    (cantor.test.hostCommand
       ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
       [cantor.ArtifactRef.OutputRef (cantor.Label.Label "//hello:greeting") "greeting.txt"]
       [cantor.OutputDecl.OutputDecl "shout.txt" cantor.ArtifactForm.RegularFile]

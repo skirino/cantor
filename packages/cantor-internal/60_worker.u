@@ -309,6 +309,32 @@ cantor.internal.fs.realpath dir =
   code = IO.Process.wait p
   if code == 0 && out != "" then out else dir
 
+cantor.internal.sandbox.findCommand : Text
+cantor.internal.sandbox.findCommand = "/usr/bin/find"
+
+cantor.internal.sandbox.copyCommand : Text
+cantor.internal.sandbox.copyCommand = "/bin/cp"
+
+-- Appended to a profile: only what is under `dir` (the Action's own tree, with its declared tools) and the
+-- named executables can be run. /usr/bin/env is what starts the Action with its environment.
+cantor.internal.sandbox.hideCommands : Text -> [Text] ->{Exception} Text
+cantor.internal.sandbox.hideCommands dir executables =
+  q = cantor.internal.sandbox.quote
+  allowed = List.map (p -> "(allow process-exec* (literal " ++ q p ++ "))") ("/usr/bin/env" +: executables)
+  Text.join "\n" (["(deny process-exec*)", "(allow process-exec* (subpath " ++ q dir ++ "))"] ++ allowed) ++ "\n"
+
+-- The same for bubblewrap: of /usr only the libraries and data are mounted, and the named executables.
+cantor.internal.bwrap.hideCommands : [Text] -> [Text] -> [Text]
+cantor.internal.bwrap.hideCommands executables args = match args with
+  "--ro-bind" +: ("/usr" +: ("/usr" +: rest)) ->
+    libraries = List.flatMap (d -> ["--ro-bind-try", d, d]) ["/usr/lib", "/usr/lib64", "/usr/share"]
+    commands = List.flatMap (p -> ["--ro-bind", p, p]) ("/usr/bin/env" +: executables)
+    -- the directories that the binds create would be writable: /usr is a file system of its own, made
+    -- read-only once it is filled
+    ["--tmpfs", "/usr"] ++ libraries ++ commands ++ ["--remount-ro", "/usr"] ++ rest
+  arg +: rest -> arg +: cantor.internal.bwrap.hideCommands executables rest
+  [] -> []
+
 cantor.internal.sandbox.quote : Text ->{Exception} Text
 cantor.internal.sandbox.quote p =
   if Text.contains "\"" p || Text.contains "\\" p then cantor.fail ("unsupported character in a sandbox path: " ++ p)
@@ -606,6 +632,14 @@ cantor.internal.worker.checkEarlyRepository repository =
     cantor.fail ("early output repository must be a normalized absolute path: " ++ repository)
   else repository
 
+-- The directory of one publication request holds plain files only. Removed without a process: the
+-- sandbox of the Action does not run /bin/rm.
+cantor.internal.worker.removeRequest : Text ->{IO, Exception} ()
+cantor.internal.worker.removeRequest dir =
+  names = List.filter (n -> n != "." && n != "..") (List.map FilePath.toText (FilePath.directoryContents (FilePath dir)))
+  List.foreach (n -> FilePath.removeFile (FilePath (dir ++ "/" ++ n))) names
+  FilePath.removeDirectory (FilePath dir)
+
 cantor.internal.worker.publishEarlyChildAt : Text -> Text -> Text ->{IO, Exception} ()
 cantor.internal.worker.publishEarlyChildAt repository control path =
   _ = cantor.internal.worker.checkEarlyRepository repository
@@ -614,8 +648,11 @@ cantor.internal.worker.publishEarlyChildAt repository control path =
   dir = FilePath.toText requestDir
   snapshot = dir ++ "/.snapshot"
   source = repository ++ "/" ++ path
-  copy = "if [ ! -f \"$1\" ] || [ -L \"$1\" ]; then exit 1; fi; /bin/cp -p \"$1\" \"$2\""
-  copied = IO.Process.call "/bin/sh" ["-c", copy, "publish-early", source, snapshot]
+  -- no shell: the sandbox of an Action runs only these two commands of the host for this
+  (_, regular, _) = cantor.internal.proc.runInherit cantor.internal.sandbox.findCommand [source, "-maxdepth", "0", "-type", "f"]
+  copied =
+    if regular == "" then 1
+    else IO.Process.call cantor.internal.sandbox.copyCommand ["-p", source, snapshot]
   wait recurse =
     reply = dir ++ "/reply"
     if FilePath.exists (FilePath reply) then
@@ -625,14 +662,14 @@ cantor.internal.worker.publishEarlyChildAt repository control path =
       IO.concurrent.sleepMicroseconds 5000
       wait()
   if copied != 0 then
-    cantor.internal.worker.rmrf dir
+    cantor.internal.worker.removeRequest dir
     cantor.fail ("early output must be an existing regular file and not a symbolic link: " ++ path)
   else
     FilePath.renameFile (FilePath snapshot) (FilePath (dir ++ "/snapshot"))
     FilePath.writeFileUtf8 (FilePath (dir ++ "/.request")) path
     FilePath.renameFile (FilePath (dir ++ "/.request")) (FilePath (dir ++ "/ready"))
     result = catch do wait()
-    cantor.internal.worker.rmrf dir
+    cantor.internal.worker.removeRequest dir
     match result with
       Right () -> ()
       Left failure -> Exception.raise failure
@@ -698,6 +735,9 @@ cantor.internal.worker.executeSince received store cancel action publish =
       (argv, inputs, outputs, env, network, timeout)
     cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform _requirements network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
+  hostCommands = List.contains cantor.internal.capability.hostCommands (cantor.internal.ResolvedAction.requirements action)
+  hostShell = List.contains cantor.internal.capability.hostShell (cantor.internal.ResolvedAction.requirements action)
+  publishes = not (List.isEmpty earlyOutputs)
   declaringPackage = cantor.internal.ResolvedAction.declaringPackage action
   outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
   List.foreach cantor.internal.worker.requirePath outputPaths
@@ -749,11 +789,19 @@ cantor.internal.worker.executeSince received store cancel action publish =
       inputPaths = List.map (cases (p, _) -> realRepository ++ "/" ++ p) inputs
       profileFile = private ++ "/sandbox.sb"
       profile = cantor.internal.sandbox.profileWithAccess real inputPaths [] readExecutables network
-      FilePath.writeFileUtf8 (FilePath profileFile) profile
+      publication = if publishes then [cantor.internal.sandbox.findCommand, cantor.internal.sandbox.copyCommand] else []
+      -- /bin/sh of macOS starts the shell that /private/var/select/sh names
+      shell = if hostShell then ["/bin/sh", "/bin/bash", "/bin/dash"] else []
+      restriction = if hostCommands then "" else cantor.internal.sandbox.hideCommands real (readExecutables ++ publication ++ shell)
+      FilePath.writeFileUtf8 (FilePath profileFile) (profile ++ restriction)
       [cantor.internal.sandbox.exe, "-f", profileFile]
     else if cantor.internal.bwrap.available() then
       inputPaths = List.map (cases (p, _) -> p) inputs
-      cantor.internal.bwrap.exe +: cantor.internal.bwrap.actionArgsAtWithAccess repository private inputPaths [] [] readExecutables network
+      args = cantor.internal.bwrap.actionArgsAtWithAccess repository private inputPaths [] [] readExecutables network
+      -- by their names under /usr: /bin is a link into it in the sandbox
+      publication = if publishes then [cantor.internal.sandbox.findCommand, "/usr" ++ cantor.internal.sandbox.copyCommand] else []
+      shell = if hostShell then ["/usr/bin/sh"] else []
+      cantor.internal.bwrap.exe +: (if hostCommands then args else cantor.internal.bwrap.hideCommands (publication ++ shell) args)
     else []
     fetchTo = Optional.getOrElse "" (List.head outputPaths)
     fetched url sha256 executable =
@@ -898,7 +946,8 @@ cantor.internal.worker.serveChecking capabilities fetchLimit store cancel reques
       Some (Some actionBytes) ->
         action = cantor.internal.codec.decodeResolved actionBytes
         requirements = cantor.internal.ResolvedAction.requirements action
-        if not (cantor.internal.capability.satisfies capabilities requirements) then
+        offered = cantor.internal.capability.hostAccess ++ capabilities
+        if not (cantor.internal.capability.satisfies offered requirements) then
           cantor.fail ("this worker does not provide what the Action requires: " ++ Text.join ", " requirements)
         else cantor.internal.worker.executeSince received store cancel action publish
       Some None -> cantor.fail "action object not in the store"

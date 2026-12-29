@@ -115,12 +115,12 @@ use lib.base
 use cantor.dsl
 
 greeting =
-  target here "greeting" (cmd ["/bin/cp", "hello/input.txt", "hello/greeting.txt"] |> reads (src here "input.txt") |> out "greeting.txt")
+  target here "greeting" (cmd ["/bin/cp", "hello/input.txt", "hello/greeting.txt"] |> reads (src here "input.txt") |> out "greeting.txt" |> requires "host-commands")
 
 shout =
   target here "shout"
     (cmd ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/shout.txt"]
-      |> needs greeting "greeting.txt" |> out "shout.txt")
+      |> needs greeting "greeting.txt" |> out "shout.txt" |> requires "host-commands")
 
 targets = targetsOf [greeting, shout]
 EOT

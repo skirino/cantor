@@ -23,7 +23,7 @@ hostOs =
     (Label "//l:host-os")
     []
     -- the host's shell (an exception, cantor-ccvd): the bundle is built for the target platform only
-    (command ["/bin/sh", "-c", "sleep 6; uname -s > l/host-os.txt"] [] [cantor.OutputDecl.OutputDecl "host-os.txt" cantor.ArtifactForm.RegularFile] [] "host" false 60)
+    (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sh", "-c", "sleep 6; uname -s > l/host-os.txt"] [] [cantor.OutputDecl.OutputDecl "host-os.txt" cantor.ArtifactForm.RegularFile] [] "host" false 60))
     ["host-os.txt"]
     None
 

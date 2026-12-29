@@ -86,7 +86,7 @@ cantor.tests.expansion = do
       outputPath = name ++ ".txt"
       renameAction action = match action with
         cantor.ActionSpec.ActionSpec _ inputs _ _ env p network timeout _ ->
-          cantor.ActionSpec.command ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/" ++ outputPath] inputs [cantor.test.fileDeclaration outputPath] env p network timeout
+          cantor.test.hostSpec (cantor.ActionSpec.command ["/bin/sh", "-c", "/usr/bin/tr a-z A-Z < hello/greeting.txt > hello/" ++ outputPath] inputs [cantor.test.fileDeclaration outputPath] env p network timeout)
       match cantor.internal.fixture.shout with
         cantor.TargetSpec.TargetSpec _ deps finals (cantor.Production.Action a _ t) extra ->
           cantor.TargetSpec.TargetSpec (cantor.Label.Label ("//hello:" ++ name)) deps finals (cantor.Production.Action (renameAction a) [outputPath] t) extra
@@ -142,7 +142,7 @@ cantor.tests.expansionEarly = do
     generatedLabel = cantor.Label.Label "//expand-early:generated"
     anchorSpec = cantor.ActionSpec.earlyCommand ["anchor"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30
     anchor = cantor.TargetSpec.ofAction anchorLabel [] anchorSpec [] None
-    generated = cantor.TargetSpec.ofAction generatedLabel [] (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30) [] None
+    generated = cantor.TargetSpec.ofAction generatedLabel [] (cantor.test.hostSpec (cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] cantor.platform false 30)) [] None
     targets = Map.fromList [(cantor.api.internal.label.text anchorLabel, anchor)]
     expansion = cantor.Expansion.Expansion anchorLabel "a" (_text -> [generated])
     release = Promise.new()

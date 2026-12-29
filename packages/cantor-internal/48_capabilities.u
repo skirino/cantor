@@ -21,21 +21,35 @@ cantor.internal.capability.features =
   , ("vaes", "vaes"), ("vpclmulqdq", "vpclmulqdq")
   ]
 
+-- Not properties of a machine: an Action that requires one sees commands of its worker's host, which are
+-- otherwise hidden (docs/design/hermeticity/sandbox.md). Every worker of every platform offers them without
+-- advertising them.
+cantor.internal.capability.hostCommands : Text
+cantor.internal.capability.hostCommands = "host-commands"
+
+-- /bin/sh alone, for a script's `#!/bin/sh` line and for programs that call system() or popen()
+cantor.internal.capability.hostShell : Text
+cantor.internal.capability.hostShell = "host-shell"
+
+cantor.internal.capability.hostAccess : [Text]
+cantor.internal.capability.hostAccess = [cantor.internal.capability.hostCommands, cantor.internal.capability.hostShell]
+
 -- The tokens that requiring `name` stands for; None for a name that is not known.
 cantor.internal.capability.expand : Text -> Optional [Text]
 cantor.internal.capability.expand name =
   names = List.map at1 cantor.internal.capability.levels
-  if name == "x86-64" || name == "x86-64-v1" then Some []
+  if List.contains name cantor.internal.capability.hostAccess then Some [name]
+  else if name == "x86-64" || name == "x86-64-v1" then Some []
   else match List.find (cases (level, _) -> level == name) (List.indexed names) with
     Some (_, index) -> Some (List.take (index + 1) names)
     None -> if List.contains name (List.map at1 cantor.internal.capability.features) then Some [name] else None
 
 -- The canonical requirements (expanded, sorted, without duplicates) of an Action of `platform` that
--- names `names`. Only linux-x86_64 has capabilities so far.
+-- names `names`. Only linux-x86_64 has capabilities of the machine so far.
 cantor.internal.capability.requirements : Text -> [Text] ->{Exception} [Text]
 cantor.internal.capability.requirements platform names =
   if List.isEmpty names then []
-  else if platform != "linux-x86_64" then
+  else if platform != "linux-x86_64" && List.any (name -> not (List.contains name cantor.internal.capability.hostAccess)) names then
     cantor.internal.failUser ("platform " ++ platform ++ " has no capability " ++ Text.join ", " names ++ " (only linux-x86_64 has capabilities)")
   else
     expanded = List.flatMap (name -> match cantor.internal.capability.expand name with

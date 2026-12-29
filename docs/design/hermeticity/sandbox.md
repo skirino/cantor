@@ -54,6 +54,20 @@ not alternative Artifact namespaces.
 - Pinned environment variables: `TMPDIR=<attempt>/private/tmp` and `HOME=<attempt>/private/home`, outside the sparse repository. `PATH` is not set; `PWD` is the working directory. Early control/snapshot requests use `<attempt>/private/early`, while canonical event paths continue to resolve below `<attempt>/repository`.
 - The paths of the executable and the sandbox directory are written as canonical paths (`pwd -P`) (because macOS's temporary directory goes through a symlink).
 
+## Host commands
+
+An Action runs the programs among its inputs, and no program of the host, unless it requires one of two capabilities (`cantor.ActionSpec.requiring`, `dsl.requires`, `"requires"` of external discovery):
+
+- `host-shell`: `/bin/sh` alone (on macOS it starts `/bin/bash` or `/bin/dash`, which are allowed with it).
+- `host-commands`: every program of the host.
+
+The requirement is part of the Action key and of the resolved Action, so declaring and not declaring never share a result. Every worker offers both without advertising them, and brokers are not asked to match them (`cantor.internal.broker.Client.runWithEarly` leaves them out).
+
+- macOS: the profile denies `process-exec*` except below the attempt directory, `/usr/bin/env` (which starts the Action) and, for an Action with early outputs, the programs that publication runs (`/usr/bin/find`, `/bin/cp`).
+- Linux: instead of all of `/usr`, the sandbox binds `/usr/lib`, `/usr/lib64`, `/usr/share` and the same few programs.
+- A script run by its `#!/bin/sh` line, and a program that calls `system()` or `popen()`, start the host's `/bin/sh`: they need `host-shell`. GNU tar does so to run a compression program (`tar -czf`; extraction works without).
+- The processes of target discovery and the wrappers around Unison function Actions still use `/bin/sh`: discovery is not an Action, and function code is pure.
+
 ## Linux (bubblewrap)
 
 Implementation: `packages/cantor-internal/60_worker.u` (`cantor.internal.bwrap.args`), `tools/linux-worker/`. The worker runs an Action's command under `/usr/bin/bwrap`.

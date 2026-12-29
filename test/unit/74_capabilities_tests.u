@@ -21,6 +21,8 @@ cantor.tests.capabilities = do
   , check "an unknown capability is an error" (fails "linux-x86_64" ["x86-64-v5"] "unknown capability: x86-64-v5")
   , check "a capability of another architecture is an error" (fails "linux-arm64" ["x86-64-v3"] "linux-arm64 has no capability")
   , check "no requirement is fine on every platform" (gives "macos-arm64" [] [])
+  , check "the host's shell and commands can be required on every platform"
+      (gives "macos-arm64" ["host-shell", "host-commands"] ["host-commands", "host-shell"])
   , check "levels and named features come from the cpuinfo flags"
       (detected (processor (v3Flags ++ " sha_ni")) ["sha", "x86-64-v2", "x86-64-v3"])
   , check "a level needs the lower levels"

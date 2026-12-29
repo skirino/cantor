@@ -1,13 +1,33 @@
 use lib.base
 
+-- Most tests run programs of the host, which an Action sees only when it says so: the same Action with
+-- the declaration.
+cantor.test.onHost : cantor.internal.ResolvedAction -> cantor.internal.ResolvedAction
+cantor.test.onHost action =
+  required = [cantor.internal.capability.hostCommands]
+  version = cantor.internal.requiringActionProtocolVersion
+  match action with
+    cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform _ network timeout _ package root ->
+      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env platform required network timeout version package root
+    cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs early env platform _ network timeout _ package root ->
+      cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs early env platform required network timeout version package root
+
+cantor.test.hostSpec : cantor.ActionSpec -> cantor.ActionSpec
+cantor.test.hostSpec = cantor.ActionSpec.requiring [cantor.internal.capability.hostCommands]
+
+cantor.test.hostCommand :
+  [Text] -> [cantor.ArtifactRef] -> [cantor.OutputDecl] -> [(Text, Text)] -> Text -> Boolean -> Nat -> cantor.ActionSpec
+cantor.test.hostCommand argv inputs outputs env platform network timeout =
+  cantor.test.hostSpec (cantor.ActionSpec.command argv inputs outputs env platform network timeout)
+
 cantor.test.earlyAction : [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [Text] -> [Text] -> [(Text, Text)] -> Nat -> cantor.internal.ResolvedAction
 cantor.test.earlyAction argv inputs outputs early env timeout =
-  cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs (cantor.test.fileOutputs outputs) early env cantor.platform [] false timeout cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
+  cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs (cantor.test.fileOutputs outputs) early env cantor.platform [] false timeout cantor.internal.actionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs))
 
 cantor.test.execOutputs : cantor.internal.Store -> [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [cantor.internal.ResolvedOutput] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.internal.ActionResult
 cantor.test.execOutputs store argv inputs outputs env timeout =
   cantor.internal.worker.execute store
-    (cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" [] false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs))
+    (cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs env "macos-arm64" [] false timeout cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)))
 
 cantor.test.exec : cantor.internal.Store -> [Text] -> [(Text, cantor.internal.ResolvedArtifact)] -> [Text] -> [(Text, Text)] -> Nat ->{IO, Exception} cantor.internal.ActionResult
 cantor.test.exec store argv inputs outputs env timeout =
@@ -326,7 +346,7 @@ cantor.tests.timeoutTransfers = do
     absent = cantor.api.internal.Digest.ofBytes (Text.toUtf8 "only in the remote store")
     fileOut name = cantor.internal.ResolvedOutput.ResolvedOutput name cantor.ArtifactForm.RegularFile
     resolved argv inputs outputs =
-      cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform [] false 2 cantor.internal.finalActionProtocolVersion "" (cantor.api.internal.Digest.ofBytes Bytes.empty)
+      cantor.test.onHost (cantor.internal.ResolvedAction.ResolvedAction argv inputs outputs [] cantor.platform [] false 2 cantor.internal.finalActionProtocolVersion "" (cantor.api.internal.Digest.ofBytes Bytes.empty))
     now _ = Duration.countMicrosecondsInt (Clock.monotonic())
     -- (exit code, ended in time)
     timed action =

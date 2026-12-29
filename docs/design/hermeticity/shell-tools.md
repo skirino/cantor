@@ -60,4 +60,8 @@ The e2e runner assembles the bundle once per run and copies that store into each
 
 ## Not yet
 
-`sh`, `copy`, the Python application rule, the Rust rules, external discovery processes and the e2e targets use the bundle. Scripts run by their `#!/bin/sh` line are an accepted exception. Tests that still run host commands are accepted exceptions too: the `host-os` Action of `hello-linux` (it runs on the macOS host, and the bundle is built for the target platform), the engine's unit tests that run `/bin/sh`, `/bin/cp` and `perl` (they call the engine directly and have no way to fetch the bundle), and the cross-platform part of `tools/test/external_broker_test.sh` (its stand-in worker cannot run the bundle of the other platform). The sandboxes still show the host commands (cantor-ccvd). With the macOS profile, `(deny process-exec (subpath "/bin") (subpath "/usr/bin"))` was checked by hand to stop the bundle's shell from running host commands.
+`sh`, `copy`, the Python application rule, external discovery processes and the e2e targets use the bundle. An Action sees no host command unless it requires `host-shell` or `host-commands` ([sandbox](sandbox.md#host-commands)). Compressing with the bundle's `tar` and `system()` of its `awk` need `host-shell`. These declare one:
+
+- The compilation of the Rust rules: no hermetic linker exists yet (cantor-6kgp).
+- `host-shell`: scripts run by their `#!/bin/sh` line (`hello-modes`), and the e2e cases `shell-tools` and `shell-tools-linux` (compression).
+- Tests that run host commands: the `host-os` Action of `hello-linux` (it runs on the macOS host, and the bundle is built for the target platform), the engine's unit tests (they call the engine directly and have no way to fetch the bundle), the shell scripts under `tools/test/`, the Rust fixtures, and the cross-platform part of `tools/test/external_broker_test.sh` (its stand-in worker cannot run the bundle of the other platform).

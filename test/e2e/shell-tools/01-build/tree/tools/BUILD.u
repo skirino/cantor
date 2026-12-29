@@ -4,7 +4,8 @@ use cantor.dsl
 targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
 targets config =
   (specs, tools) = cantor.dsl.shellTools config here
-  -- every command comes from the bundle, the programs that tar runs to compress included
+  -- every command comes from the bundle, the programs that tar runs to compress included; tar and awk
+  -- start them through /bin/sh of the host
   script =
     Text.join "\n"
       [ "set -eu"
@@ -19,4 +20,4 @@ targets config =
       , "test \"$(cat tools/out.txt)\" = \"$(printf 'a 1 b 2 2\\nA 1\\n3\\nin\\ntools/in\\ntools/in')\""
       , "for c in sort grep sed awk find xargs tar gzip xz; do test \"$(command -v $c)\" = \"$PATH/$c\"; done"
       ]
-  specs ++ [target here "use" (sh tools script |> outFile "out.txt")]
+  specs ++ [target here "use" (sh tools script |> requires "host-shell" |> outFile "out.txt")]

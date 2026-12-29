@@ -22,14 +22,15 @@ run =
   ofAction
     (Label "//m:run")
     [Label "//m:copy"]
-    (command
+    -- the script runs by its #!/bin/sh line, which is the host's shell
+    (cantor.ActionSpec.requiring ["host-shell"] (command
       ["./shell-tools/bin/sh", "-c", "./m/copied-tool.sh > m/out.txt"]
       [OutputRef (Label "//m:copy") "copied-tool.sh"]
       [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
-      60)
+      60))
     ["out.txt"]
     None
 
@@ -54,14 +55,15 @@ usegen =
   ofAction
     (Label "//m:usegen")
     [Label "//m:make"]
-    (command
+    -- the script runs by its #!/bin/sh line, which is the host's shell
+    (cantor.ActionSpec.requiring ["host-shell"] (command
       ["./shell-tools/bin/sh", "-c", "./m/gen.sh > m/generated-out.txt"]
       [OutputRef (Label "//m:make") "gen.sh"]
       [cantor.OutputDecl.OutputDecl "generated-out.txt" cantor.ArtifactForm.RegularFile]
       []
       cantor.platform
       false
-      60)
+      60))
     ["generated-out.txt"]
     None
 

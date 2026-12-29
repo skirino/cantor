@@ -67,7 +67,9 @@ targets = []
 def target(label, argv, inputs, outputs, tree_outputs=()):
     declarations = [{"path": path, "form": "tree" if path in tree_outputs else "file"} for path in outputs]
     targets.append({"label": label, "kind": "cantor.command", "kind_version": 2,
-                    "attributes": {"argv": argv, "inputs": inputs, "outputs": declarations, "env": ENV, "timeout": 600}})
+                    "attributes": {"argv": argv, "inputs": inputs, "outputs": declarations, "env": ENV, "timeout": 600,
+                                   # the host's shell and linker
+                                   "requires": ["host-commands"]}})
 
 
 files = ["ws/cargo-metadata.json"]

@@ -76,7 +76,7 @@ use cantor Label.Label ActionSpec.command TargetSpec.ofAction
 targets : cantor.Configuration -> [cantor.TargetSpec]
 targets _ =
   script = "/bin/cat r/big.bin r/big.bin > r/out && /bin/chmod 755 r/out"
-  [ofAction (Label "//r:copy") [] (command ["/bin/sh", "-c", script] [cantor.ArtifactRef.SourceRef "r/big.bin"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 300) ["out"] None]
+  [ofAction (Label "//r:copy") [] (cantor.ActionSpec.requiring ["host-commands"] (command ["/bin/sh", "-c", script] [cantor.ArtifactRef.SourceRef "r/big.bin"] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] [] cantor.platform false 300)) ["out"] None]
 BUILD
   head -c 9437184 /dev/urandom >r/big.bin
   cat r/big.bin r/big.bin >expected
@@ -239,6 +239,7 @@ mkdir "$work/chain"
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/chain/"
 cd "$work/chain"
 sed -i -e 's|\["\./shell-tools/bin/cp", |["/bin/cp", |' -e 's|\["\./shell-tools/bin/sh", "-c", "[^"]*"\]|["/bin/sh", "-c", "/bin/cat hello/greeting.txt > hello/shout.txt"]|' \
+  -e 's|^    (command$|    (cantor.ActionSpec.requiring ["host-commands"] (command|' -e 's|^      60)$|      60))|' \
   -e 's|^targets _ = .*|targets _ = [greeting, shout]|' hello/BUILD.u
 CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor" CANTOR_STORE="$work/store-slow" "$DEV/bin/cantor" build //hello:shout >"$work/slow.out" 2>&1 \
   || { echo "FAIL: build with slow result uploads"; cat "$work/slow.out"; exit 1; }

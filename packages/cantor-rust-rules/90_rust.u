@@ -79,7 +79,7 @@ cantor.rust.toolchain tools pkg name dist platform =
 -- The program `name` of the package, compiled by `rust` from the crate whose root is `root`; `sources` are the
 -- other files the compiler reads. `check` is the test of the target: a command that reads the program.
 -- The program is linked by the host's linker and system libraries, which are not inputs of the Action:
--- `binaryLinkedBy` takes a declared one.
+-- `binaryLinkedBy` takes a declared one. The compilation sees the host's commands for this.
 -- `tools` is the shell tool bundle whose shell runs the compiler.
 --   cantor.rust.binary rootTools here "hello" rust "2024" (src here "main.rs") [] None
 cantor.rust.binary :
@@ -115,7 +115,9 @@ cantor.rust.internal.binary tools pkg name rust edition root sources check linke
       argv =
         [ cantor.dsl.tool tools "sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc, edition
         , cantor.ArtifactRef.canonicalPath root, cantor.rust.internal.path pkg name ] ++ linkerArgs
+      -- the host's linker (and a declared one may start it too): no hermetic linker exists yet
       compile =
-        cantor.ActionSpec.command argv ([tree, root, tools] ++ sources ++ linkerRefs) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
+        cantor.ActionSpec.requiring ["host-commands"]
+          (cantor.ActionSpec.command argv ([tree, root, tools] ++ sources ++ linkerRefs) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600)
       tested = Optional.map (command -> cantor.TestInfo.testing (cantor.dsl.toAction command)) check
       cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.rust.internal.labelOf tools) compile [name] tested (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
