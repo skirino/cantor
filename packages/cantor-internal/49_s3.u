@@ -10,9 +10,9 @@ use lib.base
 -- The credentials are not accepted anywhere else (not in cantor.toml, which is committed).
 
 -- host, port, TLS, bucket, region, access key, secret key, the directory of the upload records (see `seen`)
-unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text (Optional Text)
+unique type cantor.internal.Remote = Remote Text Nat Boolean Text Text Text Text (Optional Text) (TVar Nat)
 
-cantor.internal.Remote.parse : Text -> Text -> Text -> Text ->{Exception} cantor.internal.Remote
+cantor.internal.Remote.parse : Text -> Text -> Text -> Text ->{IO, Exception} cantor.internal.Remote
 cantor.internal.Remote.parse url region access secret =
   bad : '{Exception} a
   bad = do cantor.internal.failUser ("the remote store must be http(s)://host[:port]/bucket: " ++ url)
@@ -30,7 +30,7 @@ cantor.internal.Remote.parse url region access secret =
             Some n -> (h, n)
             None -> bad()
           _ -> bad()
-        cantor.internal.Remote.Remote host port secure bucket region access secret None
+        cantor.internal.Remote.Remote host port secure bucket region access secret None (TVar.newIO cantor.internal.s3.connections)
     _ -> bad()
 
 -- The store named by CANTOR_REMOTE_STORE, or else by `setting` (`remote-store` in a settings file, "off"
@@ -63,7 +63,7 @@ cantor.internal.Remote.configured setting controlSetting =
       Some (store, control)
 
 cantor.internal.Remote.describe : cantor.internal.Remote -> Text
-cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ _ ->
+cantor.internal.Remote.describe = cases cantor.internal.Remote.Remote host port secure bucket _ _ _ _ _ ->
   (if secure then "https://" else "http://") ++ host ++ ":" ++ Nat.toText port ++ "/" ++ bucket
 
 -- ---------------------------------------------------------------------------------------------
@@ -155,7 +155,7 @@ cantor.internal.s3.exchange :
   cantor.internal.Remote -> ((Bytes ->{IO, Exception} ()) ->{IO, Exception} ())
   -> ((Nat ->{IO, Exception} Bytes) ->{IO, Exception} Bytes) -> TVar Nat ->{IO, Exception} Bytes
 cantor.internal.s3.exchange remote write read progress =
-  (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ _ -> (h, p, s)
+  (host, port, secure) = match remote with cantor.internal.Remote.Remote h p s _ _ _ _ _ _ -> (h, p, s)
   moved _ = STM.atomically do TVar.modify progress (n -> n + 1)
   socket = Socket.client (HostName host) (Port (Nat.toText port))
   sendAll : (Bytes ->{IO, Exception} ()) -> Bytes ->{IO, Exception} ()
@@ -183,6 +183,11 @@ cantor.internal.s3.exchange remote write read progress =
   _ = catch do Socket.close socket
   response
 
+-- The connections a process has open to one bucket at once. A build asks for thousands of objects together,
+-- and the store (or the path to it) drops a burst of handshakes.
+cantor.internal.s3.connections : Nat
+cantor.internal.s3.connections = 32
+
 -- How long a request may make no progress before it is given up.
 cantor.internal.s3.idleSeconds : '{IO} Nat
 cantor.internal.s3.idleSeconds = do
@@ -198,13 +203,24 @@ cantor.internal.s3.exchangeWithin :
   Nat -> cantor.internal.Remote -> ((Bytes ->{IO, Exception} ()) ->{IO, Exception} ())
   -> ((Nat ->{IO, Exception} Bytes) ->{IO, Exception} Bytes) ->{IO, Exception} Bytes
 cantor.internal.s3.exchangeWithin limit remote write read =
+  permits = match remote with cantor.internal.Remote.Remote _ _ _ _ _ _ _ _ free -> free
+  STM.atomically do
+    n = TVar.read permits
+    if n == 0 then STM.retry() else TVar.write permits (cantor.internal.s3.sub n 1)
+  released = TVar.newIO false
+  -- by whichever of the two threads ends the connection, not by the caller: it may be killed while waiting
+  release _ = STM.atomically do
+    if not (TVar.read released) then
+      TVar.write released true
+      TVar.modify permits (n -> n + 1)
+    else ()
   progress = TVar.newIO 0
   outcome : IO.concurrent.Promise (Either Failure Bytes)
   outcome = Promise.new()
   exchanging = IO.concurrent.fork do
     result = catch do cantor.internal.s3.exchange remote write read progress
     _ = Promise.write_ outcome result
-    ()
+    release()
   watch : Nat ->{IO, Exception} ()
   watch seen =
     IO.concurrent.sleepMicroseconds (limit * 1000000)
@@ -213,7 +229,7 @@ cantor.internal.s3.exchangeWithin limit remote write read =
       silent = catch do cantor.fail ("no progress for " ++ Nat.toText limit ++ " seconds")
       _ = Promise.write_ outcome silent
       _ = IO.concurrent.kill exchanging
-      ()
+      release()
     else watch now
   watching = IO.concurrent.fork do
     _ = catch do watch 0
@@ -309,7 +325,7 @@ cantor.internal.s3.signedHead :
   cantor.internal.Remote -> Text -> Text -> [(Text, Text)] -> Text -> Nat ->{IO, Exception} Bytes
 cantor.internal.s3.signedHead remote method key extra payloadHash length =
   (host, port, secure, bucket, region, access, secret) = match remote with
-    cantor.internal.Remote.Remote h p s b r a k _ -> (h, p, s, b, r, a, k)
+    cantor.internal.Remote.Remote h p s b r a k _ _ -> (h, p, s, b, r, a, k)
   hostHeader = if (secure && port == 443) || (not secure && port == 80) then host else host ++ ":" ++ Nat.toText port
   uri = "/" ++ bucket ++ "/" ++ key
   amzDate = cantor.internal.s3.amzDate (cantor.internal.s3.now())
@@ -491,12 +507,12 @@ cantor.internal.fs.ageSeconds path =
 -- Without records when the bucket cannot be asked for its identity; the requests of the build then report why.
 cantor.internal.Remote.recording : Text -> cantor.internal.Remote ->{IO} cantor.internal.Remote
 cantor.internal.Remote.recording root = cases
-  remote@(cantor.internal.Remote.Remote h p s b r a k _) ->
+  remote@(cantor.internal.Remote.Remote h p s b r a k _ permits) ->
     match catch do cantor.internal.s3.bucketId remote with
       Left _ -> remote
       Right id ->
         scope = cantor.internal.s3.sha256Hex (Text.toUtf8 (cantor.internal.Remote.describe remote ++ "\n" ++ a ++ "\n" ++ id))
-        cantor.internal.Remote.Remote h p s b r a k (Some (root ++ "/remote-seen/" ++ scope))
+        cantor.internal.Remote.Remote h p s b r a k (Some (root ++ "/remote-seen/" ++ scope)) permits
 
 -- A random value kept in the bucket (no lifecycle rule covers it): a bucket that was emptied or replaced
 -- has another one, which voids the records made before.
@@ -517,7 +533,7 @@ cantor.internal.s3.bucketId remote =
 
 cantor.internal.s3.record : cantor.internal.Remote -> Text -> Optional Text
 cantor.internal.s3.record = cases
-  cantor.internal.Remote.Remote _ _ _ _ _ _ _ dir -> key -> Optional.map (d -> d ++ "/" ++ key) dir
+  cantor.internal.Remote.Remote _ _ _ _ _ _ _ dir _ -> key -> Optional.map (d -> d ++ "/" ++ key) dir
 
 -- True while these bytes need not be sent again. Bounded by a day, like the check of a local Action result, and
 -- by the refresh age, so that an object in use is still looked at in time to be kept.
@@ -563,7 +579,7 @@ cantor.internal.s3.keep remote key response =
     (Some limit, Some modified) ->
       if cantor.internal.s3.sub (cantor.internal.s3.now()) modified < limit then true
       else
-        bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ _ -> b
+        bucket = match remote with cantor.internal.Remote.Remote _ _ _ b _ _ _ _ _ -> b
         source = [("x-amz-copy-source", "/" ++ bucket ++ "/" ++ key), ("x-amz-metadata-directive", "REPLACE")]
         (status, reply) = cantor.internal.s3.request remote "PUT" key source Bytes.empty
         -- 429: the object is being written by someone else just now (R2 limits the writes of one key)
