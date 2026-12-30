@@ -37,5 +37,20 @@ JSON
 ask
 cd ..
 
-cat app/joined.txt "$TMPDIR/sub.out" "$TMPDIR/sub.err" "$TMPDIR/below.txt" > app/result.txt
+# an early output is in place while the one that made it still runs
+cat > "$TMPDIR/request.json" <<JSON
+{ "argv": ["./shell-tools/bin/sh", "-c", "echo published-early > app/early.txt; \"\$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"\$CANTOR_EARLY_OUTPUT_CONTROL\" app/early.txt && sleep 3"],
+  "env": { "PATH": "$PATH" },
+  "inputs": ["shell-tools"],
+  "outputs": ["app/early.txt"],
+  "earlyOutputs": ["app/early.txt"] }
+JSON
+sh "$helper" "$TMPDIR/request.json" "$TMPDIR/marker" &
+asked=$!
+while [ ! -e "$TMPDIR/marker" ] && kill -0 $asked 2>/dev/null; do sleep 0.05; done
+if [ -e "$TMPDIR/marker" ] && kill -0 $asked 2>/dev/null; then when=while-running; else when=with-the-result; fi
+echo "$when $(cat app/early.txt)" > "$TMPDIR/early.out"
+wait $asked
+
+cat app/joined.txt "$TMPDIR/sub.out" "$TMPDIR/sub.err" "$TMPDIR/below.txt" "$TMPDIR/early.out" > app/result.txt
 echo "status $status" >> app/result.txt

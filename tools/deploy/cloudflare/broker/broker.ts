@@ -7,7 +7,7 @@
 //   client -> broker   hello-client token version | submit id platform lease request requires [used [parent exempt]] | ping
 //   worker -> broker   hello-worker platform version token capabilities | early id event | done id response | drain
 //                      sub id subId request (the running job asks for a sub-Action; passed on to the client)
-//   client -> broker   sub-reply id subId response (passed on to the worker)
+//   client -> broker   sub-reply id subId response | sub-early id subId event (passed on to the worker)
 //   client -> broker   also held platform count requires
 //   observer -> broker hello-observer token | observe
 //   broker -> observer observation json
@@ -38,7 +38,7 @@ interface Env {
   REQUIRE_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 10;
+const PROTOCOL_VERSION = 11;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (packages/cantor-internal/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -355,12 +355,12 @@ export class Broker {
         return;
       }
       this.enqueue(job);
-    } else if (conn.kind === "client" && tag === "sub-reply") {
+    } else if (conn.kind === "client" && (tag === "sub-reply" || tag === "sub-early")) {
       const id = r.nat();
       const subId = r.nat();
       const response = r.bytes();
       const worker = this.runningJob(conn, id);
-      if (worker) this.send(worker, concat([text("sub-reply"), nat(id), nat(subId), bytes(response)]));
+      if (worker) this.send(worker, concat([text(tag), nat(id), nat(subId), bytes(response)]));
     } else if (conn.kind === "worker") {
       // one frame leases no slots, renews no leases, and frees no workers: only done is terminal.
       const answerId = r.nat();
@@ -373,6 +373,11 @@ export class Broker {
         this.reply(lent, payload);
         if (conn.draining && !conn.current) this.retire(conn);
         this.dispatch(conn.platform);
+        return;
+      }
+      // of the sub-job in the lent slot: it is not leased and never retried
+      if (lent && answerId === lent.id && tag === "early") {
+        this.send(lent.client, concat([text("early"), nat(lent.id), bytes(payload)]));
         return;
       }
       const job = conn.current;

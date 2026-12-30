@@ -65,13 +65,13 @@ function connect(p = port) {
 
 const client = async (p = port, token = "") => {
   const c = await connect(p);
-  c.send(concat([text("hello-client"), text(token), nat(10)]));
+  c.send(concat([text("hello-client"), text(token), nat(11)]));
   const welcome = new Reader(await c.next());
   assert.equal(welcome.text(), "welcome");
   c.limit = welcome.nat();
   return c;
 };
-const worker = async (platform, version = 10, p = port, token = "", capabilities = []) => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token), textList(capabilities)])); return w; };
+const worker = async (platform, version = 11, p = port, token = "", capabilities = []) => { const w = await connect(p); w.send(concat([text("hello-worker"), text(platform), nat(version), text(token), textList(capabilities)])); return w; };
 const submit = (c, id, platform, lease, request, requires = []) => c.send(concat([text("submit"), nat(id), text(platform), nat(lease), bytes(request), textList(requires)]));
 const parseRun = (m) => { const r = new Reader(m); assert.equal(r.text(), "run"); return { id: r.nat(), request: r.bytes() }; };
 // the next `result`, skipping the reports of why jobs wait
@@ -360,15 +360,15 @@ ok("a client of another or of no protocol version is rejected");
     return r.text();
   };
   const noToken = await connect(secured.port);
-  noToken.send(concat([text("hello-client"), text(""), nat(10)]));
+  noToken.send(concat([text("hello-client"), text(""), nat(11)]));
   assert.match(await rejection(noToken), /unauthorized: the client token/);
   const workerAsClient = await connect(secured.port);
-  workerAsClient.send(concat([text("hello-client"), text("worker-secret"), nat(10)]));
+  workerAsClient.send(concat([text("hello-client"), text("worker-secret"), nat(11)]));
   assert.match(await rejection(workerAsClient), /unauthorized: the client token/);
-  assert.match(await rejection(await worker("p", 10, secured.port, "")), /unauthorized: the worker token/);
-  assert.match(await rejection(await worker("p", 10, secured.port, "client-secret")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 11, secured.port, "")), /unauthorized: the worker token/);
+  assert.match(await rejection(await worker("p", 11, secured.port, "client-secret")), /unauthorized: the worker token/);
   // the right tokens work together
-  const w = await worker("sec", 10, secured.port, "worker-secret");
+  const w = await worker("sec", 11, secured.port, "worker-secret");
   const c = await client(secured.port, "ci-secret");
   submit(c, 0, "sec", 60, enc.encode("secured"));
   const run = parseRun(await w.next());
@@ -428,7 +428,7 @@ ok("a client of another or of no protocol version is rejected");
   let seen = await observe(o);
   assert.equal(seen.complete, false);
   assert.deepEqual(seen.pools, [{ platform: "obs", queued: 2, running: 0, held: 7, slots: { registered: 0, idle: 0, busy: 0, draining: 0 }, oldest_waiting_seconds: 1, provisionable: false, unsatisfiable: true }]);
-  const w1 = await worker("obs", 10, observed.port, "w");
+  const w1 = await worker("obs", 11, observed.port, "w");
   const run1 = parseRun(await w1.next());
   c.send(concat([text("held"), text("obs"), nat(0), textList([])]));
   await settle(200);
@@ -457,7 +457,7 @@ ok("a client of another or of no protocol version is rejected");
   const c = await client(pooled.port);
   submit(c, 1, "pooled", 60, enc.encode("a"));
   await settle(1500); // longer than the no-worker time
-  const w = await worker("pooled", 10, pooled.port);
+  const w = await worker("pooled", 11, pooled.port);
   const run = parseRun(await w.next());
   done(w, run.id, enc.encode("ok"));
   assert.equal(dec.decode((await resultOf(c)).response), "ok");
@@ -496,8 +496,8 @@ ok("a client of another or of no protocol version is rejected");
 // requirements: only a worker that has every one of them gets the job (cantor.tests.brokerCapabilities)
 {
   const c = await client();
-  const a = await worker("m", 10, port, "", ["a"]);
-  const b = await worker("m", 10, port, "", ["b"]);
+  const a = await worker("m", 11, port, "", ["a"]);
+  const b = await worker("m", 11, port, "", ["b"]);
   submit(c, 1, "m", 60, enc.encode("for-b"), ["b"]);
   const run = parseRun(await b.next());
   assert.equal(dec.decode(run.request), "for-b");
@@ -515,7 +515,7 @@ ok("a client of another or of no protocol version is rejected");
 {
   const capable = await startBroker({ waitSeconds: 1, pools: "q x, q y", provisionSeconds: 30, observerTokens: "" });
   const c = await client(capable.port);
-  const plain = await worker("q", 10, capable.port);
+  const plain = await worker("q", 11, capable.port);
   submit(c, 1, "q", 60, enc.encode("older"), ["x"]);
   submit(c, 2, "q", 60, enc.encode("later"));
   const run = parseRun(await plain.next());
@@ -528,7 +528,7 @@ ok("a client of another or of no protocol version is rejected");
   const r = new Reader(await o.next());
   assert.equal(r.text(), "observation");
   assert.deepEqual(JSON.parse(r.text()).pools[0].requirements, [{ requires: ["x"], queued: 1, running: 0, held: 0, unsatisfiable: false }]);
-  const x = await worker("q", 10, capable.port, "", ["x"]);
+  const x = await worker("q", 11, capable.port, "", ["x"]);
   const second = parseRun(await x.next());
   assert.equal(dec.decode(second.request), "older");
   done(x, second.id, enc.encode("ok"));
@@ -541,7 +541,7 @@ ok("a client of another or of no protocol version is rejected");
 {
   const c = await client();
   const plain = await worker("r");
-  const z = await worker("r", 10, port, "", ["z"]);
+  const z = await worker("r", 11, port, "", ["z"]);
   submit(c, 1, "r", 60, enc.encode("x"), ["z"]);
   parseRun(await z.next());
   z.close();
@@ -554,7 +554,7 @@ ok("a client of another or of no protocol version is rejected");
 {
   const w = await worker("sub");
   const c = await client(small.port);
-  const sw = await worker("sub", 10, small.port);
+  const sw = await worker("sub", 11, small.port);
   const submitSub = (id, parent, exempt, request) => c.send(concat([text("submit"), nat(id), text("sub"), nat(60), bytes(enc.encode(request)), textList([]), nat(0), nat(parent), nat(exempt)]));
   submit(c, 1, "sub", 60, enc.encode("outer"));
   assert.equal(parseRun(await sw.next()).id, 1);
@@ -568,6 +568,13 @@ ok("a client of another or of no protocol version is rejected");
   assert.equal(dec.decode(lent.request), "lent");
   submitSub(4, 1, 0, "over");
   assert.match(errorText((await resultOf(c)).response), /jobs in flight per connection/);
+  // an early output of the lent job reaches its client, and the client's notice of it the asking worker
+  sw.send(concat([text("early"), nat(lent.id), bytes(enc.encode("lent-early"))]));
+  const early = new Reader(await c.next());
+  assert.deepEqual([early.text(), early.nat(), dec.decode(early.bytes())], ["early", lent.id, "lent-early"]);
+  c.send(concat([text("sub-early"), nat(1), nat(7), bytes(enc.encode("ready"))]));
+  const notice = new Reader(await sw.next());
+  assert.deepEqual([notice.text(), notice.nat(), notice.nat(), dec.decode(notice.bytes())], ["sub-early", 1, 7, "ready"]);
   done(sw, lent.id, enc.encode("sub-done"));
   assert.equal((await resultOf(c)).id, 3);
   c.send(concat([text("sub-reply"), nat(1), nat(7), bytes(enc.encode("answer"))]));

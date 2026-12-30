@@ -751,8 +751,8 @@ cantor.internal.worker.publishEarlyChild control path =
 -- Paths of a request are repository-relative, or "@tmp/..." for the temporary area.
 -- ---------------------------------------------------------------------------------------------
 
--- command, environment, directory of the caller, inputs, outputs, timeout in seconds
-unique type cantor.internal.worker.SubRequest = SubRequest [Text] [(Text, Text)] Text [Text] [cantor.internal.ResolvedOutput] Nat
+-- command, environment, directory of the caller, inputs, outputs, timeout in seconds, early outputs
+unique type cantor.internal.worker.SubRequest = SubRequest [Text] [(Text, Text)] Text [Text] [cantor.internal.ResolvedOutput] Nat [Text]
 
 cantor.internal.worker.subRootPlaceholder : Text
 cantor.internal.worker.subRootPlaceholder = "@CANTOR_ROOT@"
@@ -800,7 +800,7 @@ cantor.internal.worker.subRequestFromJson roots placeholders cwd text =
   fields = match json with
     Json.Object fields -> fields
     other -> cantor.fail ("sub-Action: the request must be an object, found " ++ cantor.internal.json.describe other)
-  known = ["argv", "env", "inputs", "outputs", "outputTrees", "timeout"]
+  known = ["argv", "env", "inputs", "outputs", "outputTrees", "earlyOutputs", "timeout"]
   List.foreach (cases (k, _) -> if List.contains k known then () else cantor.fail ("sub-Action: unknown key in the request: " ++ k)) fields
   field name = Optional.map at2 (List.find (cases (k, _) -> k == name) fields)
   textOf name = cases
@@ -836,17 +836,21 @@ cantor.internal.worker.subRequestFromJson roots placeholders cwd text =
     (List.distinct (List.map canonical (texts "inputs")))
     (files ++ trees)
     timeout
+    (List.map canonical (texts "earlyOutputs"))
 
--- The side of the running command: `sh "$CANTOR_SUB_ACTION" <request file>`. A script of the command's own
+-- The side of the running command: `sh "$CANTOR_SUB_ACTION" <request file> [marker]`; the marker is made
+-- when the early outputs of the request are in place. A script of the command's own
 -- shell, because a call of cantor-worker takes 0.1 s to start and every call pays it, hits included.
 cantor.internal.worker.subHelper : Text
 cantor.internal.worker.subHelper =
   """
-[ $# -eq 1 ] || { echo 'sub-Action: usage: sh "$CANTOR_SUB_ACTION" <request file>' >&2; exit 125; }
+[ $# -eq 1 ] || [ $# -eq 2 ] || { echo 'sub-Action: usage: sh "$CANTOR_SUB_ACTION" <request file> [marker]' >&2; exit 125; }
+marker=${2:-}
 dir=$(mktemp -d "$CANTOR_SUB_ACTION_CONTROL/request.XXXXXX") || exit 125
 cat -- "$1" >"$dir/request" && realpath . >"$dir/cwd" && : >"$dir/ready" || exit 125
 delay=0.002 polls=0
 while [ ! -e "$dir/status" ] && [ ! -e "$dir/error" ]; do
+  if [ -n "$marker" ] && [ -e "$dir/early" ]; then : >"$marker"; marker=; fi
   sleep $delay || exit 125
   polls=$((polls + 1))
   case $polls in 5) delay=0.01 ;; 30) delay=0.05 ;; esac
@@ -888,7 +892,7 @@ cantor.internal.worker.splitPlace repository private path =
 cantor.internal.worker.subAction : cantor.internal.worker.SubHost -> cantor.internal.worker.SubRequest
   ->{IO, Exception} cantor.internal.ResolvedAction
 cantor.internal.worker.subAction host request = match (host, request) with
-  (cantor.internal.worker.SubHost.SubHost store declared repository private requirements platform, cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout) ->
+  (cantor.internal.worker.SubHost.SubHost store declared repository private requirements platform, cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout early) ->
     outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
     List.foreach cantor.internal.worker.requirePath (inputs ++ outputPaths)
     if cwd == "" then () else cantor.internal.worker.requirePath cwd
@@ -915,7 +919,13 @@ cantor.internal.worker.subAction host request = match (host, request) with
     own = List.filter (r -> r != cantor.internal.capability.askingSubActions) requirements
     required = List.sortBy id (List.distinct (own :+ cantor.internal.capability.isSubAction))
     fullEnv = if cwd == "" then env else env :+ (cantor.internal.worker.subDirectoryEntry, cwd)
-    action = cantor.internal.ResolvedAction.ResolvedAction argv resolved outputs fullEnv platform required false timeout cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot resolved)
+    -- the publisher reads the repository, not the temporary area
+    List.foreach (path -> if Text.startsWith "@tmp/" path then cantor.fail ("sub-Action: an early output must be under the repository root: " ++ path) else ()) early
+    action =
+      if List.isEmpty early then
+        cantor.internal.ResolvedAction.ResolvedAction argv resolved outputs fullEnv platform required false timeout cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot resolved)
+      else
+        cantor.internal.ResolvedAction.ResolvedEarlyAction argv resolved outputs early fullEnv platform required false timeout cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot resolved)
     cantor.internal.validation.requireResolved action
     action
 
@@ -938,25 +948,37 @@ cantor.internal.worker.placeSubOutput host = cases (path, artifact) -> match hos
 -- Builds the Action, asks for its result and, on success, puts its outputs in place (`install` runs what
 -- writes into the sandbox, unless the attempt is over). The reply to the caller.
 cantor.internal.worker.answerSubRequest : cantor.internal.worker.SubHost
-  -> Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
+  -> Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> ('{IO, Exception} () ->{IO, Exception} ())
+  -> '{IO, Exception} ()
   -> cantor.internal.worker.SubRequest
   ->{IO, Exception} (Nat, Bytes, Bytes)
-cantor.internal.worker.answerSubRequest host ask install request = match host with
+cantor.internal.worker.answerSubRequest host ask install earlyReady request = match host with
   cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ ->
     asker = match ask with
       Some asker -> asker
       None -> cantor.fail "sub-Action: this Action does not run through a broker"
     action = cantor.internal.worker.subAction host request
     ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved action)
-    result = match asker ref with
+    -- what an early output put in place is not written again: something may be reading it
+    early = cantor.internal.ResolvedAction.earlyOutputs action
+    placed = TVar.newIO Map.empty
+    place = cases
+      cantor.internal.EarlyOutputPublication.EarlyOutputPublication path digest ->
+        if not (List.contains path early) then cantor.fail ("sub-Action: an early output that was not asked for: " ++ path) else ()
+        artifact = cantor.internal.ResolvedArtifact.ResolvedArtifact digest cantor.ArtifactForm.RegularFile
+        install do cantor.internal.worker.placeSubOutput host (path, artifact)
+        STM.atomically do TVar.modify placed (Map.insert path digest)
+        if Map.size (TVar.readIO placed) == List.size early then install earlyReady else ()
+    result = match asker ref place with
       Right result -> result
       Left message -> cantor.fail message
     match result with
       cantor.internal.ActionResult.ActionResult code outputs outDigest errDigest ->
         if code == 0 then
           cantor.internal.validation.requireResult action result
-          install do List.foreach (cantor.internal.worker.placeSubOutput host) outputs
+          inPlace = cases (path, artifact) -> Map.get path (TVar.readIO placed) === Some (cantor.internal.ResolvedArtifact.digest artifact)
+          install do List.foreach (cantor.internal.worker.placeSubOutput host) (List.filter (output -> not (inPlace output)) outputs)
         else ()
         log digest = match cantor.internal.cas.get store digest with
           Some content -> content
@@ -968,7 +990,7 @@ cantor.internal.worker.answerSubRequest host ask install request = match host wi
 unique type cantor.internal.worker.SubServer = SubServer (TVar Boolean) (Promise ()) (TVar (Optional Text)) (MVar ()) Text
 
 cantor.internal.worker.serveSubActions : Text -> cantor.internal.worker.SubHost -> [(Text, Text)] -> [(Text, Text)]
-  -> Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
+  -> Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   ->{IO, Exception} cantor.internal.worker.SubServer
 cantor.internal.worker.serveSubActions control host directories placeholders ask =
   staging = match host with
@@ -993,7 +1015,8 @@ cantor.internal.worker.serveSubActions control host directories placeholders ask
       cantor.internal.worker.requireNoLinks [(control, name ++ "/request"), (control, name ++ "/cwd")]
       read file = FilePath.readFileUtf8 (FilePath (dir ++ "/" ++ file))
       request = cantor.internal.worker.subRequestFromJson directories placeholders (Text.replaceAll "\n" "" (read "cwd")) (read "request")
-      cantor.internal.worker.answerSubRequest host ask install request
+      earlyReady = do reply "early" Bytes.empty
+      cantor.internal.worker.answerSubRequest host ask install earlyReady request
     match outcome with
       Right (code, out, err) -> install do
         reply "stdout" out
@@ -1071,7 +1094,7 @@ cantor.internal.worker.executeSince received store cancel action publish =
   cantor.internal.worker.executeAsking None received store cancel action publish
 
 -- executeSince of a worker that can pass on requests for sub-Actions.
-cantor.internal.worker.executeAsking : Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
+cantor.internal.worker.executeAsking : Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.worker.executeAsking ask received store cancel action publish =
@@ -1083,7 +1106,7 @@ cantor.internal.worker.executeAsking ask received store cancel action publish =
     cantor.internal.gc.withMarker (root ++ "/running") run
   else cantor.internal.gc.whileRunning root run
 
-cantor.internal.worker.executeRegistered : Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
+cantor.internal.worker.executeRegistered : Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.worker.executeRegistered ask received store cancel action publish =
@@ -1128,7 +1151,7 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
   builtin = match List.head authoredArgv with
     Some first -> List.contains first [cantor.api.internal.fetch.builtinMarker, cantor.internal.fn.marker, cantor.api.internal.shellBundle.builtinMarker]
     None -> false
-  if sub && (builtin || asking || network || publishes) then cantor.fail "a sub-Action is a plain command without network" else ()
+  if sub && (builtin || asking || network) then cantor.fail "a sub-Action is a plain command without network" else ()
   declaringPackage = cantor.internal.ResolvedAction.declaringPackage action
   outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
   List.foreach cantor.internal.worker.requirePath outputPaths
@@ -1406,7 +1429,7 @@ cantor.internal.worker.serveChecking capabilities fetchLimit store cancel reques
   cantor.internal.worker.serveAsking None capabilities fetchLimit store cancel request publish
 
 -- serveChecking of a worker that can pass on requests for sub-Actions.
-cantor.internal.worker.serveAsking : Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
+cantor.internal.worker.serveAsking : Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> [Text] -> Nat -> cantor.internal.Store -> IO.concurrent.Promise () -> Bytes
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO} Bytes
 cantor.internal.worker.serveAsking ask capabilities fetchLimit store cancel request publish =

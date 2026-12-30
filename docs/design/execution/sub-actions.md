@@ -17,16 +17,18 @@ The Action gets these variables:
 | `CANTOR_SUB_ACTION_REPOSITORY`, `_REPOSITORY_REAL` | the repository root of the sandbox, as given and with links resolved |
 | `CANTOR_SUB_ACTION_TMP`, `_TMP_REAL` | the temporary area |
 
-A wrapper writes a request file and runs `sh "$CANTOR_SUB_ACTION" <request file>`:
+A wrapper writes a request file and runs `sh "$CANTOR_SUB_ACTION" <request file> [marker]`:
 
 ```json
 { "argv": ["cc", "-c", "a.c"], "env": {"LANG": "C"},
-  "inputs": ["a.c", "a.h"], "outputs": ["a.o"], "outputTrees": [], "timeout": 600 }
+  "inputs": ["a.c", "a.h"], "outputs": ["a.o"], "outputTrees": [], "earlyOutputs": [], "timeout": 600 }
 ```
 
 Only `argv` is required; the default timeout is 600 seconds. Relative paths are relative to the directory the helper is run in, which is also the directory the sub-Action starts in. The sub-Action's stdout and stderr go to those of the helper, and the helper exits with its status. It exits 125 when the request cannot be answered.
 
 The helper is a script and not `cantor-worker` itself, whose start alone takes about 0.1 s, paid by every call, hits included. It only copies the request and the current directory into the control directory and waits for the reply. It has no `#!` line that could serve every Action (without `host-commands` the sandbox hides `/bin/sh`): the caller runs it with its own `sh`, and needs `mktemp`, `realpath`, `cat`, `sleep` and `rm` on `PATH`, as the shell tool bundle has.
+
+`earlyOutputs` are files of `outputs` under the repository root; the Action is then a `ResolvedEarlyAction`, and its command publishes them as [early outputs](early-outputs.md) are published. When all of them have arrived, the worker of the asking Action has put them in place and the helper makes the file `marker`. They are not written again at the end, since something may be reading them. A result from the Action Cache makes no marker.
 
 The worker rewrites paths: inputs and outputs become relative to the repository root, or `@tmp/<path>` in the temporary area; in `argv` and `env` values the two directories become `@CANTOR_ROOT@` and `@CANTOR_TMP@`, so that they do not change the key. The worker that runs the sub-Action puts its own directories back. The directory to start in travels as the environment entry `cantor.cwd`.
 
@@ -53,10 +55,11 @@ Two builds, or two outer Actions of one build, that ask for the same sub-Action 
 
 ## Broker: the lent slot
 
-Messages (protocol version 10):
+Messages (protocol version 11):
 
 ```text
 worker -> broker -> client   sub id subId request
+client -> broker -> worker   sub-early id subId event          (any number, before the reply)
 client -> broker -> worker   sub-reply id subId response
 client -> broker             submit ... used parent exempt
 ```
@@ -66,4 +69,4 @@ client -> broker             submit ... used parent exempt
 
 With these two, a sub-Action never waits for a slot that only the Action waiting for it could free, even with one worker and `-j 1`. There is therefore no time in which an outer Action has sub-Actions waiting for a worker and none running, and neither the outer timeout nor the lease needs to be suspended.
 
-When the outer job ends or loses its worker, the broker answers its queued sub-jobs with an error and cancels those running. A lent job is not leased; the liveness of the worker's connection covers it.
+When the outer job ends or loses its worker, the broker answers its queued sub-jobs with an error and cancels those running. A lent job is not leased; the liveness of the worker's connection covers it. Its `early` frames are passed on to its client like those of a leased job.

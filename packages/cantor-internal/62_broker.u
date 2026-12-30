@@ -28,7 +28,7 @@ cantor.internal.broker.helloClientVersion token version =
 -- Version of the messages between broker, workers and clients. A worker or client that announces
 -- another version is rejected when it connects (docs/spec/distribution/broker-protocol.md).
 cantor.internal.broker.protocolVersion : Nat
-cantor.internal.broker.protocolVersion = 9 Nat.+ 1
+cantor.internal.broker.protocolVersion = 10 Nat.+ 1
 
 -- (written as a sum: a bare literal can be the same term as a lib constant, see maxAttempts)
 
@@ -142,6 +142,12 @@ cantor.internal.broker.subReply : Nat -> Nat -> Bytes -> Bytes
 cantor.internal.broker.subReply id subId response =
   cantor.api.internal.canon.text "sub-reply" Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.nat subId
     Bytes.++ cantor.api.internal.canon.bytes response
+
+-- from the client (and passed on to the worker), before the answer: an early output of the sub-Action
+cantor.internal.broker.subEarly : Nat -> Nat -> Bytes -> Bytes
+cantor.internal.broker.subEarly id subId event =
+  cantor.api.internal.canon.text "sub-early" Bytes.++ cantor.api.internal.canon.nat id Bytes.++ cantor.api.internal.canon.nat subId
+    Bytes.++ cantor.api.internal.canon.bytes event
 
 -- from a worker that is to be removed: hand it no new job; the broker closes the connection once it has
 -- accepted the result of the job the worker has
@@ -750,7 +756,7 @@ cantor.internal.broker.serveClient state waitSeconds socket =
             (n, r2) = cantor.internal.codec.readNat r1
             (requires, _) = cantor.internal.codec.readList cantor.internal.codec.readText r2
             (tag, n, platform, 0, Bytes.empty, 0, requires, None)
-          else if tag == "sub-reply" then
+          else if tag == "sub-reply" || tag == "sub-early" then
             (id, r1) = cantor.internal.codec.readNat r0
             (subId, r2) = cantor.internal.codec.readNat r1
             (response, _) = cantor.internal.codec.readBytes r2
@@ -785,10 +791,10 @@ cantor.internal.broker.serveClient state waitSeconds socket =
           Right ("held", n, platform, _, _, _, requires, _) ->
             cantor.internal.broker.noteHeld state conn platform requires n
             loop()
-          Right ("sub-reply", id, _, subId, response, _, _, _) ->
+          Right (tag, id, _, subId, response, _, _, _) | tag == "sub-reply" || tag == "sub-early" ->
             match runningJob id with
               Some (_, cantor.internal.broker.Running.Running _ _ worker _ _ _ _ _) ->
-                _ = catch do cantor.internal.net.Out.send worker (cantor.internal.broker.subReply id subId response)
+                _ = catch do cantor.internal.net.Out.send worker ((if tag == "sub-early" then cantor.internal.broker.subEarly id subId response else cantor.internal.broker.subReply id subId response))
                 ()
               None -> ()
             loop()
@@ -1003,6 +1009,12 @@ cantor.internal.broker.serveWorker state waitSeconds platform capabilities socke
                 match sent with
                   Right () -> (u, None)
                   Left _ -> (u, Some "the client stopped accepting early output")
+            -- of the lent job: it is not leased and never retried
+            forwardLent event = match TVar.readIO lent with
+              Some (cantor.internal.broker.Job.Job _ _ _ forward _ _ _ _ _ _ _ _) ->
+                _ = catch do forward event
+                ()
+              None -> ()
             -- After the job itself has ended, the worker is taken again only once the lent job has ended too.
             drainLent _ =
               match TVar.readIO lent with
@@ -1015,6 +1027,9 @@ cantor.internal.broker.serveWorker state waitSeconds platform capabilities socke
                       (payload, _) = cantor.internal.codec.readBytes r1
                       (tag, payload)
                     match parsed with
+                      Right ("early", event) ->
+                        forwardLent event
+                        drainLent()
                       Right ("done", response) ->
                         cantor.internal.broker.count state "completed"
                         answerLent response
@@ -1042,13 +1057,13 @@ cantor.internal.broker.serveWorker state waitSeconds platform capabilities socke
                     (tag, r0) = cantor.internal.codec.readText msg
                     (answerId, r1) = cantor.internal.codec.readNat r0
                     lentId = Optional.map cantor.internal.broker.Job.id (TVar.readIO lent)
-                    asLent = lentId === Some answerId && tag == "done"
+                    asLent = lentId === Some answerId && (tag == "done" || tag == "early")
                     if answerId != id && not asLent then cantor.fail "worker answered for the wrong job"
                     else
                       (subId, r2) = if tag == "sub" then cantor.internal.codec.readNat r1 else (0, r1)
                       (payload, trailing) = cantor.internal.codec.readBytes r2
                       if Bytes.size trailing != 0 then cantor.fail "trailing worker response data"
-                      else (if asLent then "lent" else tag, subId, payload)
+                      else (if asLent then "lent-" ++ tag else tag, subId, payload)
                   match parsed with
                     Right ("early", _, event) ->
                       attempted = catch do MVar.modify earlyGate (forwardHeld event)
@@ -1059,7 +1074,10 @@ cantor.internal.broker.serveWorker state waitSeconds platform capabilities socke
                     Right ("sub", subId, asked) ->
                       _ = catch do send (cantor.internal.broker.sub id subId asked)
                       receive()
-                    Right ("lent", _, response) ->
+                    Right ("lent-early", _, event) ->
+                      forwardLent event
+                      receive()
+                    Right ("lent-done", _, response) ->
                       cantor.internal.broker.count state "completed"
                       answerLent response
                       receive()
@@ -1186,7 +1204,7 @@ unique type cantor.internal.broker.Client =
   , reconnections : Nat
   , workerWait : TVar (Optional Nat)
   -- per job that may ask for sub-Actions, what answers it: given the job's number and the request
-  , askers : TVar (Map Nat (Nat -> Bytes ->{IO} Bytes))
+  , askers : TVar (Map Nat (Nat -> Bytes -> (Bytes ->{IO} ()) ->{IO} Bytes))
   -- the submitted sub-jobs: the job that asked, and whether it is not counted against the limit
   , subJobs : TVar (Map Nat (Nat, Boolean)) }
 
@@ -1282,7 +1300,7 @@ cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds ho
   heldBack = TVar.newIO Map.empty
   dead = TVar.newIO None
   workerWait = TVar.newIO None
-  askers : TVar (Map Nat (Nat -> Bytes ->{IO} Bytes))
+  askers : TVar (Map Nat (Nat -> Bytes -> (Bytes ->{IO} ()) ->{IO} Bytes))
   askers = TVar.newIO Map.empty
   subJobs = TVar.newIO Map.empty
   giveUp msg =
@@ -1350,8 +1368,13 @@ cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds ho
       asker = Map.get id (TVar.readIO askers)
       _ = IO.concurrent.fork do
         _ = catch do
+          early event = match current with
+            Some session ->
+              _ = catch do cantor.internal.net.Out.send session (cantor.internal.broker.subEarly id subId event)
+              ()
+            None -> ()
           response = match asker with
-            Some answer -> answer id request
+            Some answer -> answer id request early
             None -> cantor.internal.wire.encodeResponse (Left "sub-Action: this build tool cannot run it")
           match current with
             Some session -> cantor.internal.net.Out.send session (cantor.internal.broker.subReply id subId response)
@@ -1520,7 +1543,7 @@ cantor.internal.broker.Client.callRequiring client platform requires lease reque
 
 -- `asker` answers the sub-Actions that the job asks for; `parent` is the job that asked for this one.
 cantor.internal.broker.Client.callJob : cantor.internal.broker.Client -> Text -> [Text] -> Nat -> Bytes
-  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Optional (Nat -> Bytes ->{IO} Bytes) -> Optional Nat
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Optional (Nat -> Bytes -> (Bytes ->{IO} ()) ->{IO} Bytes) -> Optional Nat
   ->{IO, Exception} Bytes
 cantor.internal.broker.Client.callJob client platform requires lease request onEarly asker parent = match client with
   cantor.internal.broker.Client.Client out pending counter inflight limit _ heldBack dead reconnections _ askers subJobs ->
@@ -1607,7 +1630,8 @@ cantor.internal.broker.Client.runAsking client store action onEarly answer =
   if not (List.contains cantor.internal.capability.askingSubActions (cantor.internal.ResolvedAction.requirements action)) then
     cantor.internal.broker.Client.runWithEarly client store action onEarly
   else
-    respond parent request =
+    respond : Nat -> Bytes -> (Bytes ->{IO} ()) ->{IO} Bytes
+    respond parent request early =
       outcome = catch do
         ref = cantor.internal.wire.decodeRequest request
         bytes = match cantor.internal.cas.get store ref with
@@ -1617,12 +1641,13 @@ cantor.internal.broker.Client.runAsking client store action onEarly answer =
         requirements = cantor.internal.ResolvedAction.requirements sub
         allowed = List.contains cantor.internal.capability.isSubAction requirements && not (List.contains cantor.internal.capability.askingSubActions requirements) && cantor.internal.ResolvedAction.platform sub == cantor.internal.ResolvedAction.platform action
         if not allowed then cantor.fail "sub-Action: not an Action that this one may ask for" else ()
-        answer sub do cantor.internal.broker.Client.runJob client store sub (_ -> ()) None (Some parent)
+        forward event = early (cantor.internal.codec.encodeEarly event)
+        answer sub do cantor.internal.broker.Client.runJob client store sub forward None (Some parent)
       cantor.internal.wire.encodeResponse (Either.mapLeft cantor.internal.failureText outcome)
     cantor.internal.broker.Client.runJob client store action onEarly (Some respond) None
 
 cantor.internal.broker.Client.runJob : cantor.internal.broker.Client -> cantor.internal.Store -> cantor.internal.ResolvedAction
-  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Optional (Nat -> Bytes ->{IO} Bytes) -> Optional Nat
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) -> Optional (Nat -> Bytes -> (Bytes ->{IO} ()) ->{IO} Bytes) -> Optional Nat
   ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.broker.Client.runJob client store action onEarly asker parent =
   ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved action)
@@ -1749,27 +1774,46 @@ cantor.internal.worker.serveCapable capabilities heartbeat drain store link out 
   -- interrupted, the broker went away) and then kills the running commands instead of letting them run on
   active = TVar.newIO (Map.empty : Map Nat (IO.concurrent.Promise (), IO.concurrent.Promise ()))
   -- requests for sub-Actions that wait for their answer, by job and request number
-  asked = TVar.newIO (Map.empty : Map (Nat, Nat) (IO.concurrent.Promise (Either Text Bytes)))
+  -- what has arrived for each: early outputs (Right (Left event)), then the answer
+  asked = TVar.newIO (Map.empty : Map (Nat, Nat) [Either Text (Either Bytes Bytes)])
+  arrived key message = STM.atomically do
+    TVar.modify asked (m -> match Map.get key m with
+      Some queued -> Map.insert key (queued :+ message) m
+      None -> m)
   counter = TVar.newIO 0
   stopRunning = do
     jobs = Map.values (TVar.readIO active)
     List.foreach (cases (cancel, _) -> IO.concurrent.Promise.write_ cancel ()) jobs
-    List.foreach (promise -> IO.concurrent.Promise.write_ promise (Left "sub-Action: the asking Action was stopped")) (Map.values (TVar.readIO asked))
+    List.foreach (key -> arrived key (Left "sub-Action: the asking Action was stopped")) (Map.keys (TVar.readIO asked))
     List.foreach (cases (_, done) -> IO.concurrent.Promise.read done) jobs
-  ask id cancel ref =
-    promise = IO.concurrent.Promise.new()
+  ask id cancel ref onEarly =
     subId = STM.atomically do
       n = TVar.read counter
       TVar.write counter (n + 1)
-      TVar.modify asked (Map.insert (id, n) promise)
+      TVar.modify asked (Map.insert (id, n) [])
       n
     if Optional.isSome (IO.concurrent.Promise.tryRead cancel) then cantor.fail "sub-Action: the asking Action was stopped" else ()
     cantor.internal.net.Out.send out (cantor.internal.broker.sub id subId (cantor.internal.wire.encodeRequest ref))
-    answered = IO.concurrent.Promise.read promise
+    await recurse =
+      message = STM.atomically do
+        m = TVar.read asked
+        match Optional.getOrElse [] (Map.get (id, subId) m) with
+          first +: rest ->
+            TVar.write asked (Map.insert (id, subId) rest m)
+            first
+          [] -> STM.retry()
+      match message with
+        Right (Left event) ->
+          onEarly (cantor.internal.codec.decodeEarly event)
+          await()
+        Right (Right response) -> Right response
+        Left failure -> Left failure
+    answered = catch do await()
     STM.atomically do TVar.modify asked (Map.delete (id, subId))
     match answered with
-      Right response -> cantor.internal.wire.decodeResponse response
-      Left message -> cantor.fail message
+      Right (Right response) -> cantor.internal.wire.decodeResponse response
+      Right (Left message) -> cantor.fail message
+      Left failure -> Exception.raise failure
   live = cantor.internal.broker.Liveness.new()
   cantor.internal.broker.Liveness.pinging heartbeat live out do cantor.internal.net.Link.close link
   loop = do
@@ -1786,15 +1830,11 @@ cantor.internal.worker.serveCapable capabilities heartbeat drain store link out 
         else if tag == "cancel" then
           stopRunning()
           loop()
-        else if tag == "sub-reply" then
+        else if tag == "sub-reply" || tag == "sub-early" then
           (id, r1) = cantor.internal.codec.readNat r0
           (subId, r2) = cantor.internal.codec.readNat r1
-          (response, _) = cantor.internal.codec.readBytes r2
-          match Map.get (id, subId) (TVar.readIO asked) with
-            Some promise ->
-              _ = IO.concurrent.Promise.write promise (Right response)
-              ()
-            None -> ()
+          (payload, _) = cantor.internal.codec.readBytes r2
+          arrived (id, subId) (Right (if tag == "sub-early" then Left payload else Right payload))
           loop()
         else if tag == "run" then
           (id, r1) = cantor.internal.codec.readNat r0

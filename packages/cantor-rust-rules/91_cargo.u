@@ -62,13 +62,19 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{exit, Command};
+use std::process::{exit, Command, Stdio};
+use std::time::Duration;
 
 fn main() {
     let mut args = env::args().skip(1);
-    let Some(rustc) = args.next() else { exit(2) };
+    let Some(mut rustc) = args.next() else { exit(2) };
+    if rustc == "--cantor-publish" {
+        let (Some(metadata), Some(compiler)) = (args.next(), args.next()) else { exit(2) };
+        rustc = compiler;
+        exit(publishing(&metadata, &rustc, args));
+    }
     let args: Vec<String> = args.collect();
     match Unit::parse(&args).and_then(|unit| unit.run(&rustc, &args)) {
         Some(code) => exit(code),
@@ -82,11 +88,46 @@ fn main() {
     }
 }
 
+// Inside a sub-Action: the compiler, whose metadata is published as soon as it says that the file is written,
+// so that cargo can start dependents (pipelining).
+fn publishing(metadata: &str, rustc: &str, args: impl Iterator<Item = String>) -> i32 {
+    let mut child = match Command::new(rustc).args(args).stderr(Stdio::piped()).spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("cantor rustc shim: {rustc}: {error}");
+            return 1;
+        }
+    };
+    let Some(diagnostics) = child.stderr.take() else { return 1 };
+    for line in BufReader::new(diagnostics).split(b'\n').map_while(Result::ok) {
+        let mut out = std::io::stderr();
+        let _ = out.write_all(&line);
+        let _ = out.write_all(b"\n");
+        if is_metadata_notice(&line) {
+            if let (Ok(publisher), Ok(control)) = (env::var("CANTOR_EARLY_OUTPUT_PUBLISHER"), env::var("CANTOR_EARLY_OUTPUT_CONTROL")) {
+                // without it, dependents merely wait for the end of the compilation
+                match Command::new(publisher).args(["--publish-early", &control, metadata]).output() {
+                    Ok(published) if published.status.success() => {}
+                    Ok(published) => eprintln!("cantor rustc shim: publishing {metadata}: {}", String::from_utf8_lossy(&published.stderr).trim()),
+                    Err(error) => eprintln!("cantor rustc shim: publishing {metadata}: {error}"),
+                }
+            }
+        }
+    }
+    child.wait().ok().and_then(|status| status.code()).unwrap_or(1)
+}
+
+fn is_metadata_notice(line: &[u8]) -> bool {
+    let line = String::from_utf8_lossy(line);
+    line.starts_with('{') && line.contains("\"$message_type\":\"artifact\"") && line.contains("\"emit\":\"metadata\"")
+}
+
 struct Unit {
     name: String,
     out_dir: PathBuf,
     links: bool,
     dep_info: bool,
+    metadata: bool,
     externs: Vec<PathBuf>,
     search: Vec<PathBuf>,
 }
@@ -118,7 +159,7 @@ fn value<'a>(args: &'a [String], at: usize, name: &str) -> Option<&'a str> {
 impl Unit {
     fn parse(args: &[String]) -> Option<Unit> {
         let (mut name, mut out_dir, mut extra, mut source) = (None, None, String::new(), false);
-        let (mut links, mut dep_info) = (false, false);
+        let (mut links, mut dep_info, mut metadata) = (false, false, false);
         let (mut externs, mut search) = (Vec::new(), Vec::new());
         for (i, arg) in args.iter().enumerate() {
             if arg.starts_with('@') || arg.contains("incremental=") || arg.starts_with("--print") {
@@ -135,6 +176,7 @@ impl Unit {
             }
             if let Some(v) = value(args, i, "--emit") {
                 dep_info |= v.split(',').any(|e| e == "dep-info");
+                metadata |= v.split(',').any(|e| e == "metadata");
             }
             if let Some(v) = value(args, i, "--extern") {
                 if let Some((_, path)) = v.split_once('=') {
@@ -159,7 +201,7 @@ impl Unit {
         if !source {
             return None;
         }
-        Some(Unit { name: name + &extra, out_dir: out_dir?, links, dep_info, externs, search })
+        Some(Unit { name: name + &extra, out_dir: out_dir?, links, dep_info, metadata, externs, search })
     }
 
     fn run(&self, rustc: &str, args: &[String]) -> Option<i32> {
@@ -254,8 +296,22 @@ impl Unit {
         }
 
         let output = work.join("out");
+        let repository_bases = [env::var("CANTOR_SUB_ACTION_REPOSITORY"), env::var("CANTOR_SUB_ACTION_REPOSITORY_REAL")];
+        let early = (self.metadata && !self.links)
+            .then(|| self.out_dir.join(format!("lib{}.rmeta", self.name)))
+            .and_then(|path| {
+                let relative = repository_bases.iter().flatten().find_map(|base| path.strip_prefix(base).ok())?;
+                Some((path.display().to_string(), relative.display().to_string()))
+            });
+        let early = early.zip(env::var("RUSTC_WRAPPER").ok());
         // rustc writes the dependency file before it makes the directory, and the pre-pass has it already
-        let mut argv = vec![rustc.to_string()];
+        let mut argv = Vec::new();
+        if let Some(((_, relative), shim)) = &early {
+            argv.extend([shim.clone(), "--cantor-publish".into(), relative.clone()]);
+            inputs.insert(absolute(Path::new(shim)));
+        }
+        argv.push(rustc.to_string());
+        let path = early.as_ref().map(|((path, _), _)| path.as_str());
         let (mut skip, mut emit_next) = (false, false);
         for arg in args {
             if skip {
@@ -263,13 +319,13 @@ impl Unit {
             } else if arg == "--out-dir" {
                 skip = true;
             } else if let Some(emit) = arg.strip_prefix("--emit=") {
-                argv.push(format!("--emit={}", without_dep_info(emit)));
+                argv.push(format!("--emit={}", emitted(emit, path)));
             } else if arg == "--emit" {
                 emit_next = true;
                 argv.push(arg.clone());
             } else if emit_next {
                 emit_next = false;
-                argv.push(without_dep_info(arg));
+                argv.push(emitted(arg, path));
             } else if !arg.starts_with("--out-dir=") {
                 argv.push(arg.clone());
             }
@@ -285,24 +341,29 @@ impl Unit {
         let texts = |items: &[String]| format!("[{}]", items.iter().map(|s| json(s)).collect::<Vec<_>>().join(","));
         let entries = environment.iter().map(|(k, v)| format!("{}:{}", json(k), json(v))).collect::<Vec<_>>().join(",");
         let names: Vec<String> = inputs.iter().map(|p| p.display().to_string()).collect();
+        let published: Vec<String> = early.iter().map(|((path, _), _)| path.clone()).collect();
         fs::write(
             &request,
             format!(
-                "{{\"argv\":{},\"env\":{{{entries}}},\"inputs\":{},\"outputTrees\":{}}}",
+                "{{\"argv\":{},\"env\":{{{entries}}},\"inputs\":{},\"outputs\":{},\"earlyOutputs\":{},\"outputTrees\":{}}}",
                 texts(&argv),
                 texts(&names),
+                texts(&published),
+                texts(&published),
                 texts(&[output.display().to_string()])
             ),
         )
         .ok()?;
-        let reply = match Command::new("sh").arg(&helper).arg(&request).output() {
+        let marker = work.join("metadata-ready");
+        let _ = fs::remove_file(&marker);
+        let notice = published.first().map(|path| format!("{{\"$message_type\":\"artifact\",\"artifact\":{},\"emit\":\"metadata\"}}", json(path)));
+        let (code, reply_stdout, reply_stderr, told) = match ask(&helper, &request, &marker, &work, notice.as_deref()) {
             Ok(reply) => reply,
             Err(error) => {
                 eprintln!("cantor rustc shim: sh {helper}: {error}");
                 return Some(1);
             }
         };
-        let code = reply.status.code().unwrap_or(1);
         if code == 0 {
             if let Err(error) = self.install(&output, &scan) {
                 eprintln!("cantor rustc shim: {}: {error}", self.name);
@@ -310,8 +371,13 @@ impl Unit {
             }
         }
         // after the outputs are in place: cargo starts dependents when it reads that the metadata is ready
-        let _ = std::io::stdout().write_all(&reply.stdout);
-        let _ = std::io::stderr().write_all(&reply.stderr);
+        let _ = std::io::stdout().write_all(&reply_stdout);
+        // cargo must hear of the metadata once
+        for line in reply_stderr.split_inclusive(|b| *b == b'\n') {
+            if !(told && is_metadata_notice(line)) {
+                let _ = std::io::stderr().write_all(line);
+            }
+        }
         Some(code)
     }
 
@@ -364,8 +430,42 @@ fn move_into(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn without_dep_info(emit: &str) -> String {
-    emit.split(',').filter(|e| *e != "dep-info").collect::<Vec<_>>().join(",")
+// The helper's status, standard output and error, and whether `notice` was printed because the early output
+// arrived before the end.
+fn ask(helper: &str, request: &Path, marker: &Path, work: &Path, notice: Option<&str>) -> std::io::Result<(i32, Vec<u8>, Vec<u8>, bool)> {
+    // files, not pipes: nothing reads until the helper has ended
+    let (out, err) = (work.join("stdout"), work.join("stderr"));
+    let mut child = Command::new("sh")
+        .arg(helper)
+        .arg(request)
+        .arg(marker)
+        .stdout(fs::File::create(&out)?)
+        .stderr(fs::File::create(&err)?)
+        .spawn()?;
+    let mut told = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if let Some(notice) = notice.filter(|_| !told && marker.exists()) {
+            eprintln!("{notice}");
+            told = true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    Ok((status.code().unwrap_or(1), fs::read(out)?, fs::read(err)?, told))
+}
+
+// what the sub-Action is to emit: no dependency file, and the metadata at `metadata` when it is given
+fn emitted(emit: &str, metadata: Option<&str>) -> String {
+    emit.split(',')
+        .filter(|e| *e != "dep-info")
+        .map(|e| match metadata {
+            Some(path) if e == "metadata" => format!("metadata={path}"),
+            _ => e.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn through_link(path: &Path, bases: &[String]) -> bool {

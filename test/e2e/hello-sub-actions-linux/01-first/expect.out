@@ -4,7 +4,7 @@
 --- stderr ---
 no-such-thing
 
-[sub-actions] app/result.txt: 3 ran, 0 cached
+[sub-actions] app/result.txt: 4 ran, 0 cached
 [ran]     //app:proof
 built //app:proof
   file result.txt -> $WORK/cantor-out/app/proof/result.txt

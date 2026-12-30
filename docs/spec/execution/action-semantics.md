@@ -64,9 +64,11 @@ An Action can run an existing build tool that starts many compilations of its ow
 - A request names the directory the command starts in, which is the repository root of the outer Action or a directory below it.
 - The paths of the outer Action's sandbox may differ between attempts. Where the command or an environment value of a request holds the path of the repository root or of the temporary area of the outer Action, such a difference does not change the [Action key](../caching/action-cache-identity.md#sub-actions), and the sub-Action sees its own path in that place.
 
-Everything else said here about Actions (input protection, containment, output verification) applies to a sub-Action too, except that none of its outputs can be [published early](#early-output-publication).
+- A request may name some of its output files to be [published early](#early-output-publication). They must be under the repository root of the outer Action.
 
-**Result.** The request is answered when the sub-Action has finished; the outputs are in place when the answer arrives. It may be answered from the Action Cache. A request that is made by the outer Action can only ask: it cannot supply or store a result.
+Everything else said here about Actions (input protection, containment, output verification) applies to a sub-Action too.
+
+**Result.** The request is answered when the sub-Action has finished; the outputs are in place when the answer arrives. Before that, once the sub-Action has published every output that the request names as early, those are put in place and the one who asked can learn of it; they are not changed afterwards. A sub-Action answered from the Action Cache has only the answer. It may be answered from the Action Cache. A request that is made by the outer Action can only ask: it cannot supply or store a result.
 
 - A command that ran and exited, with status 0 and all declared outputs or with another status, is answered with its exit status, stdout and stderr. A non-zero status does not by itself fail the outer Action: the tool that asked decides what it means (a configure step expects some compilations to fail).
 - Anything else makes the outer Action unsuccessful, whatever its command then does: an invalid request, a timeout or a missing declared output of the sub-Action, lost workers, or an error of the workers or the stores. The tool must not take such a condition for a failed compilation and cache what follows from that.

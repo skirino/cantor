@@ -46,7 +46,7 @@ grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: wrong output" 
 # sub-Actions with the only worker and one job: the slot of the waiting Action is lent to them
 cp -R "$ROOT/test/e2e/hello-sub-actions/01-first/tree/app" "$work/"
 out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port" -j 1 //app:proof 2>&1)" || { echo "FAIL: sub-Actions through the external broker: $out" >&2; exit 1; }
-echo "$out" | grep -q "3 ran, 0 cached" || { echo "FAIL: the sub-Actions did not run: $out" >&2; exit 1; }
+echo "$out" | grep -q "4 ran, 0 cached" || { echo "FAIL: the sub-Actions did not run: $out" >&2; exit 1; }
 cmp -s cantor-out/app/proof/result.txt "$ROOT/test/e2e/hello-sub-actions/01-first/expect.files/cantor-out/app/proof/result.txt" \
   || { echo "FAIL: wrong output with sub-Actions: $(cat cantor-out/app/proof/result.txt)" >&2; exit 1; }
 

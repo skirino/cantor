@@ -160,7 +160,8 @@ app = target here "app"
 - **Environment**: the `CARGO*` variables, `OUT_DIR` and the variables that the dep-info names with `env!`.
 - **Outputs** are written to a directory of the sub-Action, taken as a tree and moved to cargo's `--out-dir`. The dependency file is the one of the pre-pass.
 - **Not supported on macOS: a path of the sandbox that is compiled into a program**, as `env!("CARGO_MANIFEST_DIR")` does, and used when the program runs. A sub-Action has a sandbox of its own, which is gone afterwards, so a test that opens a fixture by such a path does not find it (one that skips when the file is absent passes without testing anything). Use paths relative to the working directory or read the variable at run time. Linux has fixed paths.
-- **Cost**: a hit is about 0.1 s. A sub-Action returns only when the compiler exits, so cargo's pipelining (dependents start when the `.rmeta` is written) is lost: 8 crates that depend on each other in a chain took 22 s from nothing against 5 s with plain cargo, on an M-series Mac in release mode, where the metadata of one is ready after 0.44 s of 2 s. The first run of a freshly staged compiler adds about 3 s on macOS.
+- **Pipelining**: the compilation of a library that does not link asks for its `.rmeta` as an early output. Inside the sub-Action the shim runs `rustc` and publishes the file when `rustc` says it is written; outside, it tells cargo when the file is in place.
+- **Cost**: a hit is about 0.1 s. 8 crates that depend on each other in a chain, on an M-series Mac in release mode: 9 s when all of them are compiled again, against 5 s with plain cargo. A store that has not run this many compilers at once takes longer (22 s in all from an empty one): macOS checks each freshly staged compiler on its first run, about 3 s, one at a time.
 
 Tests: e2e `rust-cargo`, `rust-cargo-linux` (slow).
 

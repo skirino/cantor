@@ -11,7 +11,7 @@ cantor.tests.subActionRequest = do
     Left failure -> Text.contains part (cantor.internal.failureText failure)
     Right _ -> false
   understood = match parse "/s/repository/app" "{\"argv\": [\"cc\", \"-o/s/private/tmp/o\", \"-I/s/repository/inc\"], \"env\": {\"D\": \"/s/repository\"}, \"inputs\": [\"a.c\", \"/s/repository/inc/h.h\", \"../b.c\"], \"outputs\": [\"/s/private/tmp/o\"]}" with
-    Right (cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs _) ->
+    Right (cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs _ _) ->
       argv === ["cc", "-o@CANTOR_TMP@/o", "-I@CANTOR_ROOT@/inc"] && env === [("D", "@CANTOR_ROOT@")] && cwd == "app"
         && inputs === ["app/a.c", "inc/h.h", "b.c"] && List.map cantor.internal.ResolvedOutput.path outputs === ["@tmp/o"]
     Left _ -> false
@@ -38,7 +38,7 @@ cantor.tests.subActionAction = do
     host = cantor.internal.worker.SubHost.SubHost store declared repository private ["sub-actions", "tool"] "p"
     build inputs outputs env = catch do
       cantor.internal.worker.subAction host
-        (cantor.internal.worker.SubRequest.SubRequest ["x"] env "" inputs (List.map (p -> cantor.internal.ResolvedOutput.ResolvedOutput p cantor.ArtifactForm.RegularFile) outputs) 60)
+        (cantor.internal.worker.SubRequest.SubRequest ["x"] env "" inputs (List.map (p -> cantor.internal.ResolvedOutput.ResolvedOutput p cantor.ArtifactForm.RegularFile) outputs) 60 [])
     rejected part = cases
       Left failure -> Text.contains part (cantor.internal.failureText failure)
       Right _ -> false
