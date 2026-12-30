@@ -1498,13 +1498,6 @@ cantor.internal.containment.field name text =
   Optional.map (line -> Text.drop (Text.size prefix) line)
     (List.head (List.filter (line -> Text.startsWith prefix line) (Text.split ?\n text)))
 
--- A direct child of the runtime reports its parent's pid without exposing a runtime-specific FFI.
-cantor.internal.containment.pid : '{IO, Exception} Text
-cantor.internal.containment.pid = do
-  (code, out, err) = cantor.internal.proc.runInherit "/bin/sh" ["-c", "printf %s \"$PPID\""]
-  if code == 0 && Optional.isSome (Nat.fromText (Text.trim out)) then Text.trim out
-  else cantor.fail ("cantor containment: cannot identify worker process: " ++ err)
-
 cantor.internal.containment.identity : Text -> Text ->{IO, Exception} cantor.internal.containment.WorkerIdentity
 cantor.internal.containment.identity helper pid =
   (code, out, err) = cantor.internal.proc.runInherit helper ["identity", pid]
@@ -1516,10 +1509,23 @@ cantor.internal.containment.identity helper pid =
     (3, _, _) -> cantor.fail ("cantor containment: process is absent: " ++ pid)
     _ -> cantor.fail ("cantor containment: cannot obtain process identity for " ++ pid ++ ": " ++ err ++ out)
 
+-- The identity of this process and its real UID. The helper is a direct child of the runtime, so its
+-- parent is this process.
+cantor.internal.containment.self : Text ->{IO, Exception} (cantor.internal.containment.WorkerIdentity, Text)
+cantor.internal.containment.self helper =
+  (code, out, err) = cantor.internal.proc.runInherit helper ["self"]
+  pid = cantor.internal.containment.field "pid" out
+  uid = cantor.internal.containment.field "uid" out
+  uniqueId = cantor.internal.containment.field "unique_id" out
+  match (code, pid, uid, uniqueId) with
+    (0, Some pid, Some uid, Some actual) | Optional.isSome (Nat.fromText pid) && Optional.isSome (Nat.fromText uid) && Optional.isSome (Nat.fromText actual) ->
+      (cantor.internal.containment.WorkerIdentity.WorkerIdentity pid actual, uid)
+    _ -> cantor.fail ("cantor containment: cannot identify worker process: " ++ err ++ out)
+
 cantor.internal.containment.selfIdentity : Text ->{IO, Exception} cantor.internal.containment.WorkerIdentity
 cantor.internal.containment.selfIdentity helper =
-  pid = cantor.internal.containment.pid()
-  cantor.internal.containment.identity helper pid
+  (identity, _) = cantor.internal.containment.self helper
+  identity
 
 cantor.internal.containment.matches : Text -> cantor.internal.containment.WorkerIdentity ->{IO, Exception} Boolean
 cantor.internal.containment.matches helper expected = match expected with
@@ -1693,26 +1699,31 @@ cantor.internal.containment.ensureService storeRoot worker =
 -- not hold its worker for the rest of the readiness bound.
 cantor.internal.containment.ensureServiceUnless : '{IO, Exception} Boolean -> Text -> Text ->{IO, Exception} ()
 cantor.internal.containment.ensureServiceUnless abandoned storeRoot worker =
-  root = cantor.internal.containment.root storeRoot
   helper = (cantor.internal.containment.executable worker)()
-  (checked, probeOut, probeErr) = cantor.internal.proc.runInherit helper ["check"]
-  if checked != 0 then cantor.fail ("cantor containment: unsupported macOS containment ABI: " ++ probeErr ++ probeOut)
+  uid = cantor.internal.containment.uid()
+  cantor.internal.containment.ensureServiceAt abandoned storeRoot worker helper uid
+
+cantor.internal.containment.ensureServiceAt : '{IO, Exception} Boolean -> Text -> Text -> Text -> Text ->{IO, Exception} ()
+cantor.internal.containment.ensureServiceAt abandoned storeRoot worker helper uid =
+  root = cantor.internal.containment.root storeRoot
+  label = cantor.internal.containment.serviceLabel root helper
+  target = "gui/" ++ uid ++ "/" ++ label
+  inspected = cantor.internal.containment.launchd ["print", target]
+  (inspectedCode, inspectedMessage) = inspected
+  if inspectedCode != 0 && not (cantor.internal.containment.launchdAbsent inspected) then
+    cantor.fail ("cantor containment: could not inspect recovery service " ++ target ++ ": " ++ inspectedMessage)
   else
-    cantor.internal.fs.mkdirp (root ++ "/jobs")
-    chmodRoot = IO.Process.call "/bin/chmod" ["700", root]
-    chmodJobs = IO.Process.call "/bin/chmod" ["700", root ++ "/jobs"]
-    if chmodRoot != 0 || chmodJobs != 0 then cantor.fail "cantor containment: cannot protect the registry directory"
-    else
-      uid = cantor.internal.containment.uid()
-      label = cantor.internal.containment.serviceLabel root helper
-      target = "gui/" ++ uid ++ "/" ++ label
-      inspected = cantor.internal.containment.launchd ["print", target]
-      (inspectedCode, inspectedMessage) = inspected
-      if inspectedCode != 0 && not (cantor.internal.containment.launchdAbsent inspected) then
-        cantor.fail ("cantor containment: could not inspect recovery service " ++ target ++ ": " ++ inspectedMessage)
+    -- A service that is ready has already passed the checks below.
+    healthy = inspectedCode == 0 && cantor.internal.containment.serviceReady root helper
+    if healthy then () else
+      (checked, probeOut, probeErr) = cantor.internal.proc.runInherit helper ["check"]
+      if checked != 0 then cantor.fail ("cantor containment: unsupported macOS containment ABI: " ++ probeErr ++ probeOut)
       else
-        healthy = inspectedCode == 0 && cantor.internal.containment.serviceReady root helper
-        if healthy then () else cantor.internal.containment.waitService abandoned storeRoot worker target 400
+        cantor.internal.fs.mkdirp (root ++ "/jobs")
+        chmodRoot = IO.Process.call "/bin/chmod" ["700", root]
+        chmodJobs = IO.Process.call "/bin/chmod" ["700", root ++ "/jobs"]
+        if chmodRoot != 0 || chmodJobs != 0 then cantor.fail "cantor containment: cannot protect the registry directory"
+        else cantor.internal.containment.waitService abandoned storeRoot worker target 400
 
 cantor.internal.containment.parseReady : Text ->{Exception} (cantor.internal.containment.WorkerIdentity, Text)
 cantor.internal.containment.parseReady text =
@@ -1736,11 +1747,10 @@ cantor.internal.containment.reap helper readyText label graceMicroseconds =
       if code != 0 then cantor.fail ("cantor containment: teardown failed for " ++ label ++ ": " ++ err ++ out)
       else ()
 
-cantor.internal.containment.reapJob : Text -> Text -> Text -> Nat ->{IO, Exception} ()
-cantor.internal.containment.reapJob helper label readyText grace =
+cantor.internal.containment.reapJob : Text -> Text -> Text -> Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.reapJob helper uid label readyText grace =
   cantor.internal.containment.reap helper readyText label grace
   -- Empty membership, rather than service exit or bootout, authorizes job removal.
-  uid = cantor.internal.containment.uid()
   cantor.internal.containment.removeJob uid label
 
 -- The supervisor publishes ready before it forks. Once launchd has stopped a job, absence of ready
@@ -1852,18 +1862,17 @@ cantor.internal.containment.publishRegistration : Text -> Text -> Text -> Text -
 cantor.internal.containment.publishRegistration helper root token cleanupPath owner inheritEnvironment =
   cantor.internal.containment.publishRegistrationWithHook (_ -> ()) helper root token cleanupPath owner inheritEnvironment
 
-cantor.internal.containment.submit : Text -> Text -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text]
+cantor.internal.containment.submit : Text -> Text -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Text -> Text -> Boolean -> [Text]
   -> Int -> IO.concurrent.Promise () ->{IO, Exception} (Either cantor.internal.containment.SubmissionError (Optional (Text, Text, Text)))
-cantor.internal.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
+cantor.internal.containment.submit storeRoot worker owner helper uid cwd cleanupPath inheritEnvironment argv deadline cancel =
   token = Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
-  cantor.internal.containment.submitWithRegistrationHook token (_ -> ()) storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
+  cantor.internal.containment.submitWithRegistrationHook token (_ -> ()) storeRoot worker owner helper uid cwd cleanupPath inheritEnvironment argv deadline cancel
 
 cantor.internal.containment.submitWithRegistrationHook : Text -> (Text ->{IO, Exception} ()) -> Text -> Text
-  -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Boolean -> [Text] -> Int -> IO.concurrent.Promise ()
+  -> cantor.internal.containment.WorkerIdentity -> Text -> Text -> Text -> Text -> Boolean -> [Text] -> Int -> IO.concurrent.Promise ()
   ->{IO, Exception} (Either cantor.internal.containment.SubmissionError (Optional (Text, Text, Text)))
-cantor.internal.containment.submitWithRegistrationHook token beforePhase storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel =
+cantor.internal.containment.submitWithRegistrationHook token beforePhase storeRoot worker owner helper uid cwd cleanupPath inheritEnvironment argv deadline cancel =
   root = cantor.internal.containment.root storeRoot
-  helper = (cantor.internal.containment.executable worker)()
   supervisor = (cantor.internal.containment.supervisor worker)()
   attemptedPublication = catch do
     cantor.internal.containment.publishRegistrationWithHook beforePhase helper root token cleanupPath owner inheritEnvironment
@@ -1877,7 +1886,7 @@ cantor.internal.containment.submitWithRegistrationHook token beforePhase storeRo
         -- Publish the complete nonterminal registration before checking the service. An idle service
         -- withdraws readiness before its final empty scans, so healthy admission cannot race its exit.
         abandoned = do Optional.isSome (cantor.internal.containment.prelaunchCode deadline cancel)
-        cantor.internal.containment.ensureServiceUnless abandoned storeRoot worker
+        cantor.internal.containment.ensureServiceAt abandoned storeRoot worker helper uid
         -- The argv goes through a file: XML cannot carry every byte an argument may contain.
         if List.any (Text.contains "\0") argv then cantor.fail "cantor containment: an Action argument contains NUL" else ()
         cantor.internal.fs.writeAtomic (directory ++ "/argv") (Text.toUtf8 (Text.join "" (List.map (argument -> argument ++ "\0") argv)))
@@ -1888,7 +1897,7 @@ cantor.internal.containment.submitWithRegistrationHook token beforePhase storeRo
             plist = directory ++ "/job.plist"
             arguments = [supervisor, directory, outputDirectory, workerPid, uniqueId, cwd] ++ environmentArgs
             cantor.internal.fs.writeAtomic plist (Text.toUtf8 (cantor.internal.containment.actionPlist label arguments (outputDirectory ++ "/stdout") (outputDirectory ++ "/stderr")))
-            ["bootstrap", "gui/" ++ cantor.internal.containment.uid(), plist]
+            ["bootstrap", "gui/" ++ uid, plist]
       match prepared with
         Left failure ->
           -- No launchd submission has begun, so this unpublished registration cannot own an Action.
@@ -1926,10 +1935,10 @@ cantor.internal.containment.readExit directory =
         Some code -> (Some code, None)
         None -> (None, Some "cantor containment: supervisor wrote an invalid exit status")
 
-cantor.internal.containment.finishJob : Text -> Text -> Text -> Text -> Optional Text -> Nat ->{IO, Exception} ()
-cantor.internal.containment.finishJob helper label directory cleanupPath ready grace =
+cantor.internal.containment.finishJob : Text -> Text -> Text -> Text -> Text -> Optional Text -> Nat ->{IO, Exception} ()
+cantor.internal.containment.finishJob helper uid label directory cleanupPath ready grace =
   result = catch do match ready with
-    Some text -> cantor.internal.containment.reapJob helper label text grace
+    Some text -> cantor.internal.containment.reapJob helper uid label text grace
     None -> cantor.internal.containment.stopWithoutReady helper directory label
   match result with
     Right () -> ()
@@ -1945,13 +1954,13 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
     None ->
       submission = catch do
         helperPath = (cantor.internal.containment.executable worker)()
-        owner = cantor.internal.containment.selfIdentity helperPath
-        cantor.internal.containment.submit storeRoot worker owner cwd cleanupPath inheritEnvironment argv deadline cancel
+        (owner, uid) = cantor.internal.containment.self helperPath
+        (uid, cantor.internal.containment.submit storeRoot worker owner helperPath uid cwd cleanupPath inheritEnvironment argv deadline cancel)
       match submission with
         Left failure -> match cantor.internal.containment.prelaunchCode deadline cancel with
           Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
           None -> Exception.raise failure
-        Right (Left submissionError) -> match submissionError with
+        Right (_, Left submissionError) -> match submissionError with
           cantor.internal.containment.SubmissionError.BeforeLaunch failure -> match cantor.internal.containment.prelaunchCode deadline cancel with
             Some code -> cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
             None -> Exception.raise failure
@@ -1959,10 +1968,10 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
             -- Do not turn an accepted-but-unobserved launch into a successful terminal outcome: its
             -- callers must retain the sandbox even if quarantine-marker creation itself failed.
             Exception.raise failure
-        Right (Right None) ->
+        Right (_, Right None) ->
           code = Optional.getOrElse 143 (cantor.internal.containment.prelaunchCode deadline cancel)
           cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
-        Right (Right (Some (label, directory, helper))) ->
+        Right (uid, Right (Some (label, directory, helper))) ->
           selected code = Optional.getOrElse code (cantor.internal.containment.prelaunchCode deadline cancel)
           readyBy = cantor.internal.proc.deadlineAfter 20
           wait ready supervisor loops =
@@ -1986,7 +1995,7 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
             readyExpired = Optional.isNone readyNow && Duration.countMicrosecondsInt (Clock.monotonic()) >= readyBy
             terminal code grace =
               onTerminal()
-              cantor.internal.containment.finishJob helper label directory cleanupPath readyNow grace
+              cantor.internal.containment.finishJob helper uid label directory cleanupPath readyNow grace
               selected code
             match cantor.internal.containment.prelaunchCode deadline cancel with
               Some code -> terminal code 0
@@ -2028,7 +2037,7 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
               cantor.internal.containment.retainForRecovery directory cleanupPath label
               _ = catch do
                 onTerminal()
-                cantor.internal.containment.finishJob helper label directory cleanupPath (cantor.internal.containment.readChecked (directory ++ "/ready")) 0
+                cantor.internal.containment.finishJob helper uid label directory cleanupPath (cantor.internal.containment.readChecked (directory ++ "/ready")) 0
               Exception.raise failure
 
 cantor.internal.containment.allowedCleanup : Text -> Text -> Boolean

@@ -155,7 +155,7 @@ cantor.tests.macosContainmentPublication = do
       _ = List.map (name ->
         FilePath.writeFileUtf8 (FilePath (submissionDirectory ++ "/" ++ name)) ("submission-stale-" ++ name ++ "\n")) staleSubmissionRecords
       FilePath.writeFileUtf8 (FilePath (submissionOutput ++ "/sentinel")) "foreign-submission-output\n"
-      submissionAttempt = (cantor.internal.containment.submitWithRegistrationHook submissionToken (_ -> ()) submissionStoreRoot worker owner
+      submissionAttempt = (cantor.internal.containment.submitWithRegistrationHook submissionToken (_ -> ()) submissionStoreRoot worker owner helper (cantor.internal.containment.uid())
         "/" (submissionStoreRoot ++ "/sandbox/rejected") true [] deadline (Promise.new()))
       submissionRejected = match submissionAttempt with
         Left (cantor.internal.containment.SubmissionError.BeforeLaunch _) -> true

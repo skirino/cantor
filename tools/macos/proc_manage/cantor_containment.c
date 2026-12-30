@@ -94,10 +94,11 @@ static void usage(FILE *stream) {
             "usage: %s check\n"
             "       %s coalition\n"
             "       %s identity PID\n"
+            "       %s self\n"
             "       %s publish-registration SOURCE DEST\n"
             "       %s count CID\n"
             "       %s reap CID [--grace-nanoseconds N [--idle-member PID UNIQUE_ID]]\n",
-            PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME);
+            PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME, PROGRAM_NAME);
 }
 
 static void report_errno(const char *operation) {
@@ -1122,6 +1123,11 @@ int main(int argc, char **argv) {
     }
     if (argc == 2 && strcmp(argv[1], "coalition") == 0) {
         return command_coalition();
+    }
+    if (argc == 2 && strcmp(argv[1], "self") == 0) {
+        pid_t parent = getppid();
+        printf("pid=%ld\nuid=%lu\n", (long)parent, (unsigned long)getuid());
+        return command_identity(parent);
     }
     if (argc == 3 && strcmp(argv[1], "identity") == 0) {
         uint64_t parsed_pid;

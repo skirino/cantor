@@ -374,7 +374,7 @@ cantor.tests.macosContainment = do
       FilePath.writeFileUtf8 (FilePath (recoveryDirectory ++ "/ready")) readyText
       FilePath.writeFileUtf8 (FilePath failingReaper) "#!/bin/sh\nexit 75\n"
       _ = IO.Process.call "/bin/chmod" ["755", failingReaper]
-      failedTeardown = catch do cantor.internal.containment.finishJob failingReaper recoveryLabel recoveryDirectory recoverySandbox (Some readyText) 0
+      failedTeardown = catch do cantor.internal.containment.finishJob failingReaper (cantor.internal.containment.uid()) recoveryLabel recoveryDirectory recoverySandbox (Some readyText) 0
       markedForRecovery = (Either.isLeft failedTeardown
         && FilePath.exists (FilePath (recoveryDirectory ++ "/recovery-required"))
         && FilePath.exists (FilePath (cantor.internal.containment.quarantine recoverySandbox)))
