@@ -43,6 +43,7 @@ not alternative Artifact namespaces.
 (deny file-read-data (subpath "/Users") "/private/tmp" "/private/var/folders" "/opt" "/usr/local" "/Volumes")
 (allow file-read-data (subpath <attempt>))
 (deny file-write* (subpath <input path>))         ; per input
+(deny file-write-unlink (literal <parent>))       ; per directory between <attempt> and an input: a renamed parent would take the input from under its rule
 (deny network*)                                    ; when the network access policy is false
 (allow network* (remote ip "localhost:*") (local ip "localhost:*"))
 ```
@@ -96,6 +97,11 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
   - `clonefile(2)` discourages directories because the clone is not atomic against writes to the source. Nothing writes to a prepared tree: Actions get copies, and the sandbox denies them the store.
   - The files of a copy have the times of the prepared tree (clone) or of the copy (`cp`). Neither is part of the input's identity.
   - An Action with a tree of 5000 small files as input took 2.7-3.4 s when written entry by entry ([measurements](../../development/spikes/sub-actions.md#cost-cantor-cjqc)) and 0.62 s with a clone (0.37 s without the tree), most of the difference being the removal of the sandbox (`tools/bench/action_overhead.sh`).
+
+- **macOS lends clones of trees and executables** (cantor-ixky). macOS checks a newly created executable file on its first run (about 90 ms) and does so one file at a time across the system, so tools cloned anew for every Action cost that every time, and at most about 12 Actions start a second. A clone therefore outlives its Action: it is moved (`rename`) from `<store>/staged-idle/<key>/<slot>/item` to the input path and moved back when the Action is over. It is in one place at a time; a slot without `item` is lent out, and a new clone is made when none is idle.
+  - `cantor-containment tree-state` digests the inodes, modes, sizes and times of everything in the clone when it is lent and again before it is taken back. A clone that changed, or whose Action left processes that could not be reaped, is not lent again. The sandbox rules above are what protect inputs; this limits what a gap in them can do to later Actions.
+  - Only for sandboxed command Actions, and not for an input that has another input inside it.
+  - Hard links to one prepared copy are not used: running several links of one file at once gets a process killed (`SIGKILL`) now and then. Symbolic links would let resolved store paths into outputs.
 
 ### Linux worker on macOS (container)
 

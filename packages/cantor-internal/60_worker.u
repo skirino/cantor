@@ -191,8 +191,17 @@ cantor.internal.worker.outputDigest store path =
   if cantor.internal.fs.isSymlink path then cantor.fail ("a declared output may not be a symlink: " ++ path)
   else if FilePath.isDirectory (FilePath path) then cantor.internal.tree.put store path else cantor.internal.fs.fileDigest store path
 
-cantor.internal.worker.materialize : cantor.internal.Store -> Text -> [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} ()
-cantor.internal.worker.materialize store repository inputs =
+-- What `materialize` lent from the store, to be given back when the Action is over.
+-- (helper, whether it is a tree, where it is, where it goes back to and its state)
+cantor.internal.worker.giveBack : [(Text, Boolean, Text, (Text, Text))] ->{IO, Exception} ()
+cantor.internal.worker.giveBack lent =
+  cantor.internal.par.foreach (cases (helper, directory, dest, slot) -> cantor.internal.tree.giveBack helper directory dest slot) lent
+
+-- `reuse`: the Action cannot write to its inputs (it is sandboxed), so trees and executables may be lent
+-- clones that other Actions have had.
+cantor.internal.worker.materialize : cantor.internal.Store -> Boolean -> Text -> [(Text, cantor.internal.ResolvedArtifact)]
+  ->{IO, Exception} [(Text, Boolean, Text, (Text, Text))]
+cantor.internal.worker.materialize store reuse repository inputs =
   paths = List.map (cases (p, _) -> p) inputs
   cantor.internal.path.requireDistinct "the canonical inputs of an Action" paths
   List.foreach cantor.internal.worker.requirePath paths
@@ -205,19 +214,30 @@ cantor.internal.worker.materialize store repository inputs =
         Right helper -> Some helper
         Left _ -> None
     else None
-  cantor.internal.par.foreach (cases (path, artifact) ->
+  lent = cantor.internal.par.map (cases (path, artifact) ->
     d = cantor.internal.ResolvedArtifact.digest artifact
     rel = cantor.internal.worker.checkPath path
     full = repository ++ "/" ++ rel
     cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
-    if cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact) then
-      if cantor.internal.Digest.isTree d then cantor.internal.tree.stage store cloner d full
-      else cantor.fail ("tree input has a regular-file digest: " ++ path)
-    else
-      if cantor.internal.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
-      else if cantor.internal.cas.copyTo store d full then ()
-      else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.internal.Digest.toHex d)
-      if cantor.internal.Digest.isExecutable d then cantor.internal.fs.setExecutable full else ()) inputs
+    tree = cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact)
+    if tree && not (cantor.internal.Digest.isTree d) then cantor.fail ("tree input has a regular-file digest: " ++ path)
+    else if not tree && cantor.internal.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
+    else ()
+    -- another input inside this one would move with it
+    alone = not (List.any (Text.startsWith (path ++ "/")) paths)
+    match cloner with
+      Some helper | reuse && alone && (tree || cantor.internal.Digest.isExecutable d) ->
+        match cantor.internal.tree.borrow store helper tree d full with
+          Some slot -> Some (helper, tree, full, slot)
+          None -> None
+      _ ->
+        if tree then cantor.internal.tree.stage store cloner d full
+        else
+          if cantor.internal.cas.copyTo store d full then ()
+          else cantor.fail ("input not in the store: " ++ path ++ " " ++ cantor.internal.Digest.toHex d)
+          if cantor.internal.Digest.isExecutable d then cantor.internal.fs.setExecutable full else ()
+        None) inputs
+  List.filterMap id lent
 
 -- ---------------------------------------------------------------------------------------------
 -- Sandbox (macOS: sandbox-exec). Without sandbox-exec the command runs without isolation.
@@ -346,6 +366,14 @@ cantor.internal.sandbox.quote p =
   if Text.contains "\"" p || Text.contains "\\" p then cantor.fail ("unsupported character in a sandbox path: " ++ p)
   else "\"" ++ p ++ "\""
 
+-- The directories from `dir` down to the parent of `path`; none when `path` is not below `dir`.
+cantor.internal.sandbox.parentsWithin : Text -> Text -> [Text]
+cantor.internal.sandbox.parentsWithin dir path =
+  if not (Text.startsWith (dir ++ "/") path) then []
+  else
+    parent = Text.join "/" (dropLast (Text.split ?/ path))
+    if parent == dir then [dir] else parent +: cantor.internal.sandbox.parentsWithin dir parent
+
 cantor.internal.sandbox.profile : Text -> [Text] -> Boolean ->{Exception} Text
 cantor.internal.sandbox.profile dir inputPaths network = cantor.internal.sandbox.profileWithAccess dir inputPaths [] [] network
 
@@ -366,11 +394,13 @@ cantor.internal.sandbox.profileWithAccess dir inputPaths readPaths executables n
   readPathsAllowed = List.map (p -> "(allow file-read-data (subpath " ++ q p ++ "))") readPaths
   executablesAllowed = List.map (p -> "(allow file-read-data (literal " ++ q p ++ "))") executables
   readOnly = List.map (p -> "(deny file-write* (subpath " ++ q p ++ "))") inputPaths
+  -- a rename of a directory above an input would take it from under its rule
+  parentsKept = List.map (p -> "(deny file-write-unlink (literal " ++ q p ++ "))") (Set.toList (Set.fromList (List.flatMap (cantor.internal.sandbox.parentsWithin dir) inputPaths)))
   net =
     -- with the network, certificates are verified by the system (without it, trustd could reach out for them)
     if network then [ "(allow mach-lookup (global-name \"com.apple.trustd.agent\"))" ]
     else [ "(deny network*)", "(allow network* (remote ip \"localhost:*\") (local ip \"localhost:*\"))" ]
-  Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ net) ++ "\n"
+  Text.join "\n" (base ++ readPathsAllowed ++ executablesAllowed ++ readOnly ++ parentsKept ++ net) ++ "\n"
 
 cantor.internal.worker.functionReservedEnv : [Text]
 cantor.internal.worker.functionReservedEnv = ["GHCRTS", "CANTOR_REMOTE_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_S3_REGION", "CANTOR_REMOTE_REFRESH_DAYS", "CANTOR_REMOTE_CONTROL_STORE"]
@@ -800,7 +830,11 @@ cantor.internal.worker.executeRegistered received store cancel action publish =
     cantor.internal.fs.mkdirp (private ++ "/home")
     cantor.internal.fs.mkdirp (private ++ "/early")
     cantor.internal.fs.mkdirp (private ++ "/function")
-    materialized = cantor.internal.proc.within deadline cancel do cantor.internal.worker.materialize store repository inputs
+    builtin = match List.head argv with
+      Some first -> List.contains first [cantor.api.internal.fetch.builtinMarker, cantor.internal.fn.marker, cantor.api.internal.shellBundle.builtinMarker]
+      None -> false
+    reuse = not builtin && cantor.internal.sandbox.available()
+    materialized = cantor.internal.proc.within deadline cancel do cantor.internal.worker.materialize store reuse repository inputs
     makeOutputParent path =
       full = repository ++ "/" ++ path
       cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
@@ -901,12 +935,16 @@ cantor.internal.worker.executeRegistered received store cancel action publish =
                 errD2 = cantor.internal.cas.put store (err Bytes.++ Text.toUtf8 msg)
                 cantor.internal.ActionResult.ActionResult 1 [] outD errD2
     storedBy = if code == 0 then deadline else reportingDeadline()
-    match cantor.internal.proc.within storedBy cancel collect with
+    stored = match cantor.internal.proc.within storedBy cancel collect with
       Some stored -> stored
       None ->
         note = Text.toUtf8 "cantor: the results were not stored within the timeout\n"
         cantor.internal.ActionResult.ActionResult (if code == 0 then stoppedCode() else code) []
           (cantor.internal.cas.putLocal store out) (cantor.internal.cas.putLocal store (err Bytes.++ note))
+    -- the Action's processes are gone unless the attempt is quarantined
+    if FilePath.exists (FilePath (cantor.internal.containment.quarantine attempt)) then ()
+    else cantor.internal.worker.giveBack (Optional.getOrElse [] materialized)
+    stored
   match TVar.readIO serverRef with
     Some server -> stopEarly server
     None -> ()

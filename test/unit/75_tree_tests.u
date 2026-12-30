@@ -217,6 +217,76 @@ cantor.internal.bench.treePack = do
       cantor.internal.tree.get store d dest
     _ -> cantor.fail "usage: treePack put STORE DIR | get STORE TREE-DIGEST DEST"
 
+cantor.tests.treeLend : '{IO, Exception} [Result]
+cantor.tests.treeLend = do
+  if cantor.internal.fs.cloneFlag() != "-c" then []
+  else withStore cases store ->
+    root = cantor.internal.Store.root store
+    helper = cantor.internal.containment.executable (cantor.internal.fn.workerExecutable()) ()
+    writeText (root ++ "/src/a.txt") "alpha\n"
+    d = cantor.internal.tree.put store (root ++ "/src")
+    tool = cantor.internal.Digest.executable (cantor.internal.cas.put store (Text.toUtf8 "#!/bin/sh\n"))
+    exists path = FilePath.exists (FilePath path)
+    borrow directory digest name =
+      dest = root ++ "/" ++ name
+      match cantor.internal.tree.borrow store helper directory digest dest with
+        Some slot -> (dest, slot)
+        None -> cantor.fail "nothing was lent"
+    idle = cases (_, (slot, _)) -> exists (slot ++ "/item")
+    back directory = cases (dest, slot) -> cantor.internal.tree.giveBack helper directory dest slot
+    slotOf = cases (_, (slot, _)) -> slot
+    first = borrow true d "one"
+    second = borrow true d "two"
+    back true first
+    returned = idle first
+    again = borrow true d "three"
+    reused = slotOf again == slotOf first && slotOf second != slotOf first
+    placed = Text.startsWith (root ++ "/staged-idle/" ++ Digest.toHex d ++ "/") (slotOf first)
+    writeText (root ++ "/three/a.txt") "scribbled\n"
+    back true again
+    discarded = not (exists (slotOf again))
+    fresh = borrow true d "four"
+    clean = cantor.internal.fs.fileDigest store (root ++ "/four/a.txt")
+    wanted = cantor.internal.fs.fileDigest store (root ++ "/src/a.txt")
+    program = borrow false tool "tool1"
+    back false program
+    programReturned = idle program
+    programAgain = borrow false tool "tool2"
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/chmod" ["700", root ++ "/tool2"]
+    back false programAgain
+    programDiscarded = not (exists (slotOf programAgain))
+    back true second
+    _ = cantor.internal.gc.run root 86400 86400 false
+    idleKept = idle second
+    (_, _, _) = cantor.internal.proc.runInherit "/usr/bin/touch" ["-t", "200001010000", root ++ "/staged/" ++ Digest.toHex d ++ ".used"]
+    _ = cantor.internal.gc.run root 86400 86400 false
+    [ check "a clone given back is lent again, one in use is not" (returned && reused && placed)
+    , check "a tree that was written to is not lent again" (discarded && Digest.toHex clean == Digest.toHex wanted)
+    , check "an executable file is lent and given back" programReturned
+    , check "a file whose mode was changed is not lent again" programDiscarded
+    , check "gc keeps the clones of a tree in use lately, and removes them with it" (idleKept && not (exists (root ++ "/staged-idle/" ++ Digest.toHex d)))
+    ]
+
+-- A rule on a path does not follow the file when a directory above it is renamed.
+cantor.tests.sandboxKeepsInputParents : '{IO, Exception} [Result]
+cantor.tests.sandboxKeepsInputParents = do
+  if not (cantor.internal.sandbox.available()) then []
+  else withStore cases store ->
+    root = cantor.internal.Store.root store
+    writeText (root ++ "/act/pkg/in/tool") "kept\n"
+    writeText (root ++ "/act/other/file") "x\n"
+    real = cantor.internal.fs.realpath (root ++ "/act")
+    profile = cantor.internal.sandbox.profile real [real ++ "/pkg/in/tool"] false
+    sh script =
+      (code, _, _) = cantor.internal.proc.runInherit cantor.internal.sandbox.exe ["-p", profile, "/bin/sh", "-c", "cd " ++ real ++ " && " ++ script]
+      code == 0
+    parent = sh "/bin/mv pkg moved"
+    nearer = sh "/bin/mv pkg/in pkg/moved"
+    sibling = sh "/bin/mv other other2 && echo y > pkg/in/new"
+    [ check "a directory above an input cannot be renamed" (not parent && not nearer)
+    , check "the rest of the Action's directory is as writable as before" sibling
+    ]
+
 cantor.tests.treeStage : '{IO, Exception} [Result]
 cantor.tests.treeStage = do
   withStore cases store ->

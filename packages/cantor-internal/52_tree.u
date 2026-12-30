@@ -495,7 +495,7 @@ cantor.internal.tree.prepared store d =
   if FilePath.isDirectory (FilePath dir) then dir
   else
     cantor.internal.fs.mkdirp (root ++ "/staged-tmp")
-    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp")))
+    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp/part")))
     result = catch do
       cantor.internal.tree.get store d (tmp ++ "/tree")
       -- another Action may have prepared the same tree meanwhile: either one serves
@@ -521,6 +521,76 @@ cantor.internal.tree.stage store cloner d dest =
   else
     (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" ["-R", cantor.internal.fs.cloneFlag(), source, dest]
     if code == 0 then () else cantor.fail ("cannot copy " ++ source ++ ": " ++ Text.trim err)
+
+-- Like `prepared`, for a single executable file.
+cantor.internal.tree.preparedFile : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Text
+cantor.internal.tree.preparedFile store d =
+  root = cantor.internal.Store.root store
+  file = root ++ "/staged/" ++ Digest.toHex d ++ ".x"
+  cantor.internal.fs.mkdirp (root ++ "/staged")
+  FilePath.writeFileUtf8 (FilePath (file ++ ".used")) ""
+  if FilePath.exists (FilePath file) then file
+  else
+    cantor.internal.fs.mkdirp (root ++ "/staged-tmp")
+    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp/part")))
+    result = catch do
+      if cantor.internal.cas.copyTo store d (tmp ++ "/file") then ()
+      else cantor.fail ("input not in the store: " ++ Digest.toHex d)
+      cantor.internal.fs.setExecutable (tmp ++ "/file")
+      FilePath.renameFile (FilePath (tmp ++ "/file")) (FilePath file)
+    cantor.internal.fs.rmrf tmp
+    match result with
+      Right _ -> file
+      Left failure -> Exception.raise failure
+
+cantor.internal.tree.state : Text -> Text ->{IO, Exception} Text
+cantor.internal.tree.state helper path =
+  (code, out, err) = cantor.internal.proc.runInherit helper ["tree-state", path]
+  if code == 0 then Text.trim out else cantor.fail ("cannot inspect " ++ path ++ ": " ++ Text.trim err)
+
+cantor.internal.tree.move : Boolean -> Text -> Text ->{IO, Exception} ()
+cantor.internal.tree.move directory from to =
+  if directory then FilePath.renameDirectory (FilePath from) (FilePath to)
+  else FilePath.renameFile (FilePath from) (FilePath to)
+
+-- Lends the Action at `dest`, which must not exist, a clone that earlier Actions have used, or a new one.
+-- macOS checks an executable file the first time it is run (about 90 ms, one file at a time across the
+-- system): a file that only moves is checked once. A clone is in one place at a time; hard links to one
+-- copy would not do (running several at once gets a process killed now and then).
+-- The result is where it goes back to and its state now, or None when it was copied and is not kept.
+cantor.internal.tree.borrow : cantor.internal.Store -> Text -> Boolean -> cantor.Digest -> Text ->{IO, Exception} Optional (Text, Text)
+cantor.internal.tree.borrow store helper directory d dest =
+  root = cantor.internal.Store.root store
+  source = if directory then cantor.internal.tree.prepared store d else cantor.internal.tree.preparedFile store d
+  idle = root ++ "/staged-idle/" ++ Optional.getOrElse "" (List.last (Text.split ?/ source))
+  cantor.internal.fs.mkdirp idle
+  -- a slot without an item is lent out
+  take = cases
+    [] -> None
+    name +: rest ->
+      slot = idle ++ "/" ++ name
+      match catch do cantor.internal.tree.move directory (slot ++ "/item") dest with
+        Right _ -> Some slot
+        Left _ -> take rest
+  match take (cantor.internal.fs.names idle) with
+    Some slot -> Some (slot, cantor.internal.tree.state helper dest)
+    None ->
+      (code, _, _) = cantor.internal.proc.runInherit helper ["clone-tree", source, dest]
+      if code == 0 then
+        slot = FilePath.toText (FilePath.createTempDirectory (FilePath (idle ++ "/slot")))
+        Some (slot, cantor.internal.tree.state helper dest)
+      else
+        (copied, _, err) = cantor.internal.proc.runInherit "/bin/cp" ["-R", cantor.internal.fs.cloneFlag(), source, dest]
+        if copied == 0 then None else cantor.fail ("cannot copy " ++ source ++ ": " ++ Text.trim err)
+
+-- Puts a lent clone back for the next Action, unless anything in it changed; then it is discarded.
+cantor.internal.tree.giveBack : Text -> Boolean -> Text -> (Text, Text) ->{IO} ()
+cantor.internal.tree.giveBack helper directory dest = cases
+  (slot, state) ->
+    _ = catch do
+      if cantor.internal.tree.state helper dest == state then cantor.internal.tree.move directory dest (slot ++ "/item")
+      else cantor.internal.fs.rmrf slot
+    ()
 
 -- The references needed for availability checks and local retention. An available remote pack carries
 -- the files, so an incomplete local cache only needs the manifest; a complete local or unpacked tree

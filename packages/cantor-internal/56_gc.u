@@ -16,24 +16,17 @@ use lib.base
 -- Order matters for safety: entries go first, blobs last, and a blob is removed only if no remaining entry
 -- refers to it, so an interruption at any point leaves a store in which every entry still has its blobs.
 
-cantor.internal.gc.names : Text ->{IO, Exception} [Text]
-cantor.internal.gc.names dir =
-  if not (FilePath.exists (FilePath dir)) then []
-  else
-    last p = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText p)))
-    List.filter (n -> not (Text.startsWith "." n)) (List.map last (FilePath.directoryContents (FilePath dir)))
-
 -- The files two directories down: <dir>/<xx>/<name>
 cantor.internal.gc.twoLevel : Text ->{IO, Exception} [Text]
 cantor.internal.gc.twoLevel dir =
   inside sub =
     full = dir ++ "/" ++ sub
-    if FilePath.isDirectory (FilePath full) then List.map (n -> full ++ "/" ++ n) (cantor.internal.gc.names full) else []
-  List.flatMap inside (cantor.internal.gc.names dir)
+    if FilePath.isDirectory (FilePath full) then List.map (n -> full ++ "/" ++ n) (cantor.internal.fs.names full) else []
+  List.flatMap inside (cantor.internal.fs.names dir)
 
 -- The plain files directly in a directory
 cantor.internal.gc.oneLevel : Text ->{IO, Exception} [Text]
-cantor.internal.gc.oneLevel dir = List.map (n -> dir ++ "/" ++ n) (cantor.internal.gc.names dir)
+cantor.internal.gc.oneLevel dir = List.map (n -> dir ++ "/" ++ n) (cantor.internal.fs.names dir)
 
 -- Builds and the sweep of gc announce themselves with a marker file each: <root>/running/<id> and
 -- <root>/sweeping/<id>. A marker is rewritten while its owner runs, so that one left by a killed process
@@ -174,6 +167,9 @@ cantor.internal.gc.removeStaged dryRun seconds path =
     else
       cantor.internal.fs.rmrf path
       cantor.internal.fs.rmrf used
+      -- the clones lent to Actions (<root>/staged-idle/<same name>)
+      name = Optional.getOrElse "" (List.last (Text.split ?/ path))
+      cantor.internal.fs.rmrf (Text.join "/" (dropLast (dropLast (Text.split ?/ path))) ++ "/staged-idle/" ++ name)
     Some 0
 
 -- The in-flight set is only a fast path. Once a blob looks collectable, recheck its marker under the
@@ -242,10 +238,13 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   blobs = cantor.internal.gc.twoLevel (root ++ "/cas")
   _ = cantor.internal.gc.removeOlder dryRun 86400 (cantor.internal.gc.oneLevel (root ++ "/running") ++ cantor.internal.gc.oneLevel (root ++ "/sweeping"))
   packs = cantor.internal.gc.twoLevel (root ++ "/unison-objects")
-  staged = List.filter (p -> FilePath.isDirectory (FilePath p)) (cantor.internal.gc.oneLevel (root ++ "/staged"))
+  staged = List.filter (p -> not (Text.endsWith ".used" p)) (cantor.internal.gc.oneLevel (root ++ "/staged"))
   -- what an interrupted preparation left
   interrupted = List.filter (p -> cantor.internal.fs.ageSeconds p > 86400) (cantor.internal.gc.oneLevel (root ++ "/staged-tmp"))
   if dryRun then () else List.foreach cantor.internal.fs.rmrf interrupted
+  -- a slot an Action did not give its clone back to (it failed to run, or changed it)
+  emptySlots = List.filter (p -> not (FilePath.exists (FilePath (p ++ "/item")))) (List.flatMap cantor.internal.gc.oneLevel (cantor.internal.gc.oneLevel (root ++ "/staged-idle")))
+  if dryRun || cantor.internal.gc.buildRunning root then () else List.foreach cantor.internal.fs.rmrf emptySlots
   -- (removed, bytes, kept, stopped by a build)
   sweep : (Text ->{g} Optional Nat) -> (Nat, Nat, Nat, Boolean) -> Text ->{g, IO, Exception} (Nat, Nat, Nat, Boolean)
   sweep remove acc path = match acc with
@@ -279,7 +278,7 @@ cantor.internal.gc.closureRunning dir =
   alive pid =
     (code, _, _) = cantor.internal.proc.runInherit "/bin/kill" ["-0", pid]
     code == 0
-  List.any alive (cantor.internal.gc.names (dir ++ "/running"))
+  List.any alive (cantor.internal.fs.names (dir ++ "/running"))
 
 cantor.internal.gc.lastUsedSeconds : Text ->{IO, Exception} Nat
 cantor.internal.gc.lastUsedSeconds dir =
@@ -306,7 +305,7 @@ cantor.internal.gc.tools dir keepSeconds dryRun =
     bytes = cantor.internal.gc.kilobytes path * 1024
     if dryRun then () else cantor.internal.fs.rmrf path
     (n + 1, total + bytes)
-  List.foldLeft step (0, 0) (List.filter stale (cantor.internal.gc.names dir))
+  List.foldLeft step (0, 0) (List.filter stale (cantor.internal.fs.names dir))
 
 -- (removed, bytes). Leftovers of the launcher (interrupted installations, releases that failed
 -- verification) and codebases the frontend moved aside go by age as well.
@@ -330,7 +329,7 @@ cantor.internal.gc.closures dir keepSeconds dryRun =
   rejectedCodebases release =
     work = release ++ "/work"
     if FilePath.isDirectory (FilePath work) then
-      List.map (n -> work ++ "/" ++ n) (List.filter (Text.startsWith "codebase.rejected-") (cantor.internal.gc.names work))
+      List.map (n -> work ++ "/" ++ n) (List.filter (Text.startsWith "codebase.rejected-") (cantor.internal.fs.names work))
     else []
   candidates name =
     path = dir ++ "/" ++ name
@@ -345,4 +344,4 @@ cantor.internal.gc.closures dir keepSeconds dryRun =
   step acc path = match (acc, remove path) with
     ((n, total), Some bytes) -> (n + 1, total + bytes)
     (_, None) -> acc
-  List.foldLeft step (0, 0) (List.flatMap candidates (cantor.internal.gc.names dir))
+  List.foldLeft step (0, 0) (List.flatMap candidates (cantor.internal.fs.names dir))

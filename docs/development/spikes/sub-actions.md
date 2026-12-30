@@ -98,7 +98,7 @@ The shell tool bundle (38 files and 118 links) adds about 0.07 s to these when i
 
   | Part | Time | Now |
   | --- | --- | --- |
-  | first execution of the freshly staged shell (macOS checks each new executable file) | about 90 ms | cantor-ixky |
+  | first execution of the freshly staged shell (macOS checks each new executable file) | about 90 ms | fixed (cantor-ixky): 100 ms per Action, 32 ms with `-j 8` |
   | seeing that the command had ended (supervisor looked every 100 ms, the worker every 50 ms) | about 140 ms | fixed: 235 ms per Action |
   | submitting the launchd job and reaping it | about 55 ms | cantor-rxel |
   | the rest (staging, sandbox profile, collecting outputs, removing the sandbox) | about 90 ms | |

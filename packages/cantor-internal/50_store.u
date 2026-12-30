@@ -47,6 +47,13 @@ cantor.internal.fs.newTempDirectory : '{IO, Exception} Text
 cantor.internal.fs.newTempDirectory = do
   FilePath.toText (FilePath.createTempDirectory (FilePath "cantor-"))
 
+cantor.internal.fs.names : Text ->{IO, Exception} [Text]
+cantor.internal.fs.names dir =
+  if not (FilePath.exists (FilePath dir)) then []
+  else
+    last p = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText p)))
+    List.filter (n -> not (Text.startsWith "." n)) (List.map last (FilePath.directoryContents (FilePath dir)))
+
 -- The key of an object in the bucket, and its path under the local root, are the same relative name.
 cantor.internal.Store.objectKey : Text -> cantor.Digest -> Text
 cantor.internal.Store.objectKey kind d =

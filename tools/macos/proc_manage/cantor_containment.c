@@ -1,6 +1,7 @@
 #include <bsm/libbsm.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fts.h>
 #include <inttypes.h>
 #include <libproc.h>
 #include <limits.h>
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <sys/clonefile.h>
 #include <sys/proc.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sysexits.h>
 #include <time.h>
@@ -1041,6 +1043,68 @@ static int command_clone_tree(const char *source, const char *destination) {
     return 0;
 }
 
+static uint64_t fnv1a(uint64_t hash, const void *data, size_t size) {
+    const unsigned char *bytes = data;
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ bytes[i]) * UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+static int by_name(const FTSENT **left, const FTSENT **right) {
+    return strcmp((*left)->fts_name, (*right)->fts_name);
+}
+
+/*
+ * A digest of what changes when anything in a file or tree is written, renamed, added, removed or given
+ * other metadata: two equal results mean it was left alone. Contents are not read (cantor-ixky).
+ */
+static int command_tree_state(char *root) {
+    char *const roots[] = {root, NULL};
+    FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, by_name);
+    if (tree == NULL) {
+        report_errno("open tree");
+        return EX_OSERR;
+    }
+    uint64_t hash = UINT64_C(14695981039346656037);
+    int status = 0;
+    FTSENT *entry;
+    while ((errno = 0, entry = fts_read(tree)) != NULL) {
+        if (entry->fts_info == FTS_DP) {
+            continue;
+        }
+        if (entry->fts_info == FTS_ERR || entry->fts_info == FTS_DNR || entry->fts_info == FTS_NS) {
+            errno = entry->fts_errno;
+            report_errno("read tree");
+            status = EX_OSERR;
+            break;
+        }
+        const struct stat *info = entry->fts_statp;
+        const uint64_t fields[] = {
+            (uint64_t)info->st_ino,
+            (uint64_t)info->st_mode,
+            (uint64_t)info->st_nlink,
+            (uint64_t)info->st_size,
+            (uint64_t)info->st_mtimespec.tv_sec,
+            (uint64_t)info->st_mtimespec.tv_nsec,
+            (uint64_t)info->st_ctimespec.tv_sec,
+            (uint64_t)info->st_ctimespec.tv_nsec,
+        };
+        const char *relative = entry->fts_path + strlen(root);
+        hash = fnv1a(hash, relative, strlen(relative) + 1);
+        hash = fnv1a(hash, fields, sizeof(fields));
+    }
+    if (entry == NULL && errno != 0) {
+        report_errno("read tree");
+        status = EX_OSERR;
+    }
+    fts_close(tree);
+    if (status == 0) {
+        printf("%016" PRIx64 "\n", hash);
+    }
+    return status;
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 ||
                       strcmp(argv[1], "help") == 0)) {
@@ -1049,6 +1113,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 4 && strcmp(argv[1], "clone-tree") == 0) {
         return command_clone_tree(argv[2], argv[3]);
+    }
+    if (argc == 3 && strcmp(argv[1], "tree-state") == 0) {
+        return command_tree_state(argv[2]);
     }
     if (argc == 2 && strcmp(argv[1], "check") == 0) {
         return command_check();
