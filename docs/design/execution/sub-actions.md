@@ -12,22 +12,23 @@ The Action gets these variables:
 
 | variable | content |
 | --- | --- |
-| `CANTOR_SUB_ACTION` | path of `cantor-worker` |
+| `CANTOR_SUB_ACTION` | path of the helper, a shell script |
 | `CANTOR_SUB_ACTION_CONTROL` | directory in which requests and replies are exchanged |
 | `CANTOR_SUB_ACTION_REPOSITORY`, `_REPOSITORY_REAL` | the repository root of the sandbox, as given and with links resolved |
 | `CANTOR_SUB_ACTION_TMP`, `_TMP_REAL` | the temporary area |
-| `CANTOR_SUB_ACTION_PLACEHOLDERS` | `1` where those paths differ between attempts (macOS), `0` where they are fixed (Linux) |
 
-A wrapper writes a request file and runs `"$CANTOR_SUB_ACTION" --sub-action <request file> <status file>`:
+A wrapper writes a request file and runs `sh "$CANTOR_SUB_ACTION" <request file>`:
 
 ```json
 { "argv": ["cc", "-c", "a.c"], "env": {"LANG": "C"},
   "inputs": ["a.c", "a.h"], "outputs": ["a.o"], "outputTrees": [], "timeout": 600 }
 ```
 
-Only `argv` is required; the default timeout is 600 seconds. Relative paths are relative to the directory the helper is run in, which is also the directory the sub-Action starts in. The sub-Action's stdout and stderr go to those of the helper. Its exit status is written into the status file, because a Unison program cannot choose its own: the wrapper ends with `exit "$(cat <status file>)"`. The helper itself fails (non-zero, nothing in the status file) when the request cannot be answered.
+Only `argv` is required; the default timeout is 600 seconds. Relative paths are relative to the directory the helper is run in, which is also the directory the sub-Action starts in. The sub-Action's stdout and stderr go to those of the helper, and the helper exits with its status. It exits 125 when the request cannot be answered.
 
-The helper rewrites paths: inputs and outputs become relative to the repository root, or `@tmp/<path>` in the temporary area; in `argv` and `env` values the two directories become `@CANTOR_ROOT@` and `@CANTOR_TMP@`, so that they do not change the key. The worker that runs the sub-Action puts its own directories back. The directory to start in travels as the environment entry `cantor.cwd`.
+The helper is a script and not `cantor-worker` itself, whose start alone takes about 0.1 s, paid by every call, hits included. It only copies the request and the current directory into the control directory and waits for the reply. It has no `#!` line that could serve every Action (without `host-commands` the sandbox hides `/bin/sh`): the caller runs it with its own `sh`, and needs `mktemp`, `realpath`, `cat`, `sleep` and `rm` on `PATH`, as the shell tool bundle has.
+
+The worker rewrites paths: inputs and outputs become relative to the repository root, or `@tmp/<path>` in the temporary area; in `argv` and `env` values the two directories become `@CANTOR_ROOT@` and `@CANTOR_TMP@`, so that they do not change the key. The worker that runs the sub-Action puts its own directories back. The directory to start in travels as the environment entry `cantor.cwd`.
 
 Files that a sub-Action writes (depfiles, debug information) can name its own sandbox paths, which on macOS differ between attempts. A wrapper should pass the compiler's path-prefix mapping options with the placeholders.
 

@@ -1867,8 +1867,6 @@ cantor.internal.worker.main = do
       cantor.internal.containment.serveLoop storeRoot executable
     ["--publish-early", control, path] ->
       cantor.internal.worker.publishEarlyChild control path
-    ["--sub-action", requestFile, statusFile] ->
-      cantor.internal.worker.subActionChild requestFile statusFile
     ["--stage-fn", sourceRoot, destinationRoot, hex] ->
       cantor.internal.fn.stage (cantor.internal.Store.open sourceRoot) (cantor.internal.Store.local destinationRoot) (cantor.internal.fn.digestOfHex hex)
     ["--run-fn", root, hex, inputPath, resultPath] ->

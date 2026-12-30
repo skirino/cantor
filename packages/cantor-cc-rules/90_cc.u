@@ -177,9 +177,8 @@ done
   printf '}'
 } >"$work/request.json"
 
-"$CANTOR_SUB_ACTION" --sub-action "$work/request.json" "$work/status"
+sh "$CANTOR_SUB_ACTION" "$work/request.json"
 code=$?
-[ "$code" -eq 0 ] && code=$(<"$work/status")
 rm -rf "$work"
 exit "$code"
 """

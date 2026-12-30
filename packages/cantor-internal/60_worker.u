@@ -745,44 +745,14 @@ cantor.internal.worker.publishEarlyChild control path =
   cantor.internal.worker.publishEarlyChildAt repository control path
 
 -- ---------------------------------------------------------------------------------------------
--- Sub-Actions (docs/design/execution/sub-actions.md). The running command calls
--- `cantor-worker --sub-action`, which writes a request into a control directory of the sandbox; the
--- worker builds the Action, has the client look it up or run it, and puts the outputs where asked.
+-- Sub-Actions (docs/design/execution/sub-actions.md). The running command calls a shell script that
+-- puts a request into a control directory of the sandbox; the worker builds the Action, has the client
+-- look it up or run it, and puts the outputs where asked.
 -- Paths of a request are repository-relative, or "@tmp/..." for the temporary area.
 -- ---------------------------------------------------------------------------------------------
 
 -- command, environment, directory of the caller, inputs, outputs, timeout in seconds
 unique type cantor.internal.worker.SubRequest = SubRequest [Text] [(Text, Text)] Text [Text] [cantor.internal.ResolvedOutput] Nat
-
-cantor.internal.worker.subRequestMagic : Text
-cantor.internal.worker.subRequestMagic = "cantor-sub-request-v1"
-
-cantor.internal.worker.textPair : (Text, Text) -> Bytes
-cantor.internal.worker.textPair = cases (k, v) -> cantor.api.internal.canon.text k Bytes.++ cantor.api.internal.canon.text v
-
-cantor.internal.worker.encodeSubRequest : cantor.internal.worker.SubRequest -> Bytes
-cantor.internal.worker.encodeSubRequest = cases
-  cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout ->
-    cantor.api.internal.canon.text cantor.internal.worker.subRequestMagic
-      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text argv
-      Bytes.++ cantor.internal.canon.list cantor.internal.worker.textPair env
-      Bytes.++ cantor.api.internal.canon.text cwd
-      Bytes.++ cantor.internal.canon.list cantor.api.internal.canon.text inputs
-      Bytes.++ cantor.internal.canon.list cantor.internal.codec.encodeResolvedOutput outputs
-      Bytes.++ cantor.api.internal.canon.nat timeout
-
-cantor.internal.worker.decodeSubRequest : Bytes ->{Exception} cantor.internal.worker.SubRequest
-cantor.internal.worker.decodeSubRequest bytes =
-  (magic, r0) = cantor.internal.codec.readText bytes
-  if magic != cantor.internal.worker.subRequestMagic then cantor.fail "sub-Action: the request is of another cantor version"
-  else
-    (argv, r1) = cantor.internal.codec.readList cantor.internal.codec.readText r0
-    (env, r2) = cantor.internal.codec.readList (cantor.internal.codec.readPair cantor.internal.codec.readText cantor.internal.codec.readText) r1
-    (cwd, r3) = cantor.internal.codec.readText r2
-    (inputs, r4) = cantor.internal.codec.readList cantor.internal.codec.readText r3
-    (outputs, r5) = cantor.internal.codec.readList cantor.internal.codec.readResolvedOutput r4
-    (timeout, _) = cantor.internal.codec.readNat r5
-    cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout
 
 cantor.internal.worker.subRootPlaceholder : Text
 cantor.internal.worker.subRootPlaceholder = "@CANTOR_ROOT@"
@@ -867,49 +837,31 @@ cantor.internal.worker.subRequestFromJson roots placeholders cwd text =
     (files ++ trees)
     timeout
 
--- The side of the running command: `cantor-worker --sub-action <request file> <status file>`. The output of
--- the sub-Action goes to standard output and error, its exit status into the status file (the runtime cannot
--- choose its own).
-cantor.internal.worker.subActionChild : Text -> Text ->{IO, Exception} ()
-cantor.internal.worker.subActionChild requestFile statusFile =
-  variable name = match catch do IO.getEnv name with
-    Right value -> value
-    Left _ -> cantor.fail ("sub-Action: " ++ name ++ " is not set: the Action does not allow sub-Actions")
-  control = variable "CANTOR_SUB_ACTION_CONTROL"
-  directories =
-    [ (variable "CANTOR_SUB_ACTION_REPOSITORY", "")
-    , (variable "CANTOR_SUB_ACTION_REPOSITORY_REAL", "")
-    , (variable "CANTOR_SUB_ACTION_TMP", "@tmp/")
-    , (variable "CANTOR_SUB_ACTION_TMP_REAL", "@tmp/") ]
-  placeholders =
-    if variable "CANTOR_SUB_ACTION_PLACEHOLDERS" == "1" then
-      List.distinct (List.map (cases (dir, prefix) ->
-        (dir, if prefix == "" then cantor.internal.worker.subRootPlaceholder else cantor.internal.worker.subTmpPlaceholder)) directories)
-    else []
-  cwd = FilePath.toText (FilePath.getCurrentDirectory())
-  request = cantor.internal.worker.subRequestFromJson directories placeholders cwd (FilePath.readFileUtf8 (FilePath requestFile))
-  dir = FilePath.toText (FilePath.createTempDirectory (FilePath (control ++ "/request")))
-  FilePath.writeFile (FilePath (dir ++ "/.request")) (cantor.internal.worker.encodeSubRequest request)
-  FilePath.renameFile (FilePath (dir ++ "/.request")) (FilePath (dir ++ "/ready"))
-  wait recurse =
-    reply = dir ++ "/reply"
-    if FilePath.exists (FilePath reply) then FilePath.readFile (FilePath reply)
-    else
-      IO.concurrent.sleepMicroseconds 5000
-      wait()
-  reply = wait()
-  cantor.internal.worker.removeRequest dir
-  (tag, r0) = cantor.internal.codec.readText reply
-  if tag == "ran" then
-    (code, r1) = cantor.internal.codec.readNat r0
-    (out, r2) = cantor.internal.codec.readBytes r1
-    (err, _) = cantor.internal.codec.readBytes r2
-    Handle.putBytes Handle.stdOut out
-    Handle.putBytes Handle.stdErr err
-    FilePath.writeFileUtf8 (FilePath statusFile) (Nat.toText code)
-  else
-    (message, _) = cantor.internal.codec.readText r0
-    cantor.fail message
+-- The side of the running command: `sh "$CANTOR_SUB_ACTION" <request file>`. A script of the command's own
+-- shell, because a call of cantor-worker takes 0.1 s to start and every call pays it, hits included.
+cantor.internal.worker.subHelper : Text
+cantor.internal.worker.subHelper =
+  """
+[ $# -eq 1 ] || { echo 'sub-Action: usage: sh "$CANTOR_SUB_ACTION" <request file>' >&2; exit 125; }
+dir=$(mktemp -d "$CANTOR_SUB_ACTION_CONTROL/request.XXXXXX") || exit 125
+cat -- "$1" >"$dir/request" && realpath . >"$dir/cwd" && : >"$dir/ready" || exit 125
+delay=0.002 polls=0
+while [ ! -e "$dir/status" ] && [ ! -e "$dir/error" ]; do
+  sleep $delay || exit 125
+  polls=$((polls + 1))
+  case $polls in 5) delay=0.01 ;; 30) delay=0.05 ;; esac
+done
+if [ -e "$dir/error" ]; then
+  cat "$dir/error" >&2
+  code=125
+else
+  cat "$dir/stdout"
+  cat "$dir/stderr" >&2
+  read -r code <"$dir/status"
+fi
+rm -rf "$dir"
+exit "$code"
+"""
 
 -- What the server of one attempt needs to build the Action of a request.
 unique type cantor.internal.worker.SubHost = SubHost cantor.internal.Store [(Text, cantor.internal.ResolvedArtifact)] Text Text [Text] Text
@@ -988,14 +940,14 @@ cantor.internal.worker.placeSubOutput host = cases (path, artifact) -> match hos
 cantor.internal.worker.answerSubRequest : cantor.internal.worker.SubHost
   -> Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> ('{IO, Exception} () ->{IO, Exception} ())
-  -> Bytes
-  ->{IO, Exception} Bytes
-cantor.internal.worker.answerSubRequest host ask install bytes = match host with
+  -> cantor.internal.worker.SubRequest
+  ->{IO, Exception} (Nat, Bytes, Bytes)
+cantor.internal.worker.answerSubRequest host ask install request = match host with
   cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ ->
     asker = match ask with
       Some asker -> asker
       None -> cantor.fail "sub-Action: this Action does not run through a broker"
-    action = cantor.internal.worker.subAction host (cantor.internal.worker.decodeSubRequest bytes)
+    action = cantor.internal.worker.subAction host request
     ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved action)
     result = match asker ref with
       Right result -> result
@@ -1009,16 +961,18 @@ cantor.internal.worker.answerSubRequest host ask install bytes = match host with
         log digest = match cantor.internal.cas.get store digest with
           Some content -> content
           None -> cantor.fail "sub-Action: a log is not in the store"
-        cantor.api.internal.canon.text "ran" Bytes.++ cantor.api.internal.canon.nat code
-          Bytes.++ cantor.api.internal.canon.bytes (log outDigest) Bytes.++ cantor.api.internal.canon.bytes (log errDigest)
+        (code, log outDigest, log errDigest)
 
--- terminal, finished, the first failure that makes the asking Action unsuccessful, the gate of writes into the sandbox
-unique type cantor.internal.worker.SubServer = SubServer (TVar Boolean) (Promise ()) (TVar (Optional Text)) (MVar ())
+-- terminal, finished, the first failure that makes the asking Action unsuccessful, the gate of writes into the
+-- sandbox, the staging directory of replies
+unique type cantor.internal.worker.SubServer = SubServer (TVar Boolean) (Promise ()) (TVar (Optional Text)) (MVar ()) Text
 
-cantor.internal.worker.serveSubActions : Text -> cantor.internal.worker.SubHost
+cantor.internal.worker.serveSubActions : Text -> cantor.internal.worker.SubHost -> [(Text, Text)] -> [(Text, Text)]
   -> Optional (cantor.Digest ->{IO, Exception} Either Text cantor.internal.ActionResult)
   ->{IO, Exception} cantor.internal.worker.SubServer
-cantor.internal.worker.serveSubActions control host ask =
+cantor.internal.worker.serveSubActions control host directories placeholders ask =
+  staging = match host with
+    cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ -> cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store ++ "/staged-tmp")
   terminal = TVar.newIO false
   finished = Promise.new()
   failure = TVar.newIO None
@@ -1029,19 +983,28 @@ cantor.internal.worker.serveSubActions control host ask =
     if TVar.readIO terminal then (u, cantor.fail "sub-Action: the asking Action has ended") else (u, write())
   install : '{IO, Exception} () ->{IO, Exception} ()
   install write = MVar.modify gate (gated write)
-  answer dir =
-    bytes = FilePath.readFile (FilePath (dir ++ "/ready"))
-    reply = match catch do cantor.internal.worker.answerSubRequest host ask install bytes with
-      Right reply -> reply
+  answer name dir =
+    -- renamed into place from outside the sandbox: a name the command made a link is replaced, not followed
+    reply file content =
+      staged = staging ++ "/" ++ name ++ "." ++ file
+      FilePath.writeFile (FilePath staged) content
+      FilePath.renameFile (FilePath staged) (FilePath (dir ++ "/" ++ file))
+    outcome = catch do
+      cantor.internal.worker.requireNoLinks [(control, name ++ "/request"), (control, name ++ "/cwd")]
+      read file = FilePath.readFileUtf8 (FilePath (dir ++ "/" ++ file))
+      request = cantor.internal.worker.subRequestFromJson directories placeholders (Text.replaceAll "\n" "" (read "cwd")) (read "request")
+      cantor.internal.worker.answerSubRequest host ask install request
+    match outcome with
+      Right (code, out, err) -> install do
+        reply "stdout" out
+        reply "stderr" err
+        reply "status" (Text.toUtf8 (Nat.toText code))
       Left f ->
         message = cantor.internal.failureText f
         STM.atomically do TVar.modify failure (previous -> match previous with
           Some first -> Some first
           None -> Some message)
-        cantor.api.internal.canon.text "failed" Bytes.++ cantor.api.internal.canon.text message
-    install do
-      FilePath.writeFile (FilePath (dir ++ "/.reply")) reply
-      FilePath.renameFile (FilePath (dir ++ "/.reply")) (FilePath (dir ++ "/reply"))
+        install do reply "error" (Text.toUtf8 (message ++ "\n"))
   claim dir = STM.atomically do
     seen = TVar.read claimed
     if Set.contains dir seen then false
@@ -1052,7 +1015,7 @@ cantor.internal.worker.serveSubActions control host ask =
     dir = control ++ "/" ++ name
     if FilePath.exists (FilePath (dir ++ "/ready")) && claim dir then
       _ = IO.concurrent.fork do
-        _ = catch do answer dir
+        _ = catch do answer name dir
         ()
       ()
     else ()
@@ -1066,17 +1029,18 @@ cantor.internal.worker.serveSubActions control host ask =
   _ = IO.concurrent.fork do
     _ = catch do loop()
     Promise.write_ finished ()
-  cantor.internal.worker.SubServer.SubServer terminal finished failure gate
+  cantor.internal.worker.SubServer.SubServer terminal finished failure gate staging
 
 -- Nothing is written into the sandbox after this; the failure to report, if any.
 cantor.internal.worker.stopSubActions : cantor.internal.worker.SubServer ->{IO, Exception} Optional Text
 cantor.internal.worker.stopSubActions = cases
-  cantor.internal.worker.SubServer.SubServer terminal finished failure gate ->
+  cantor.internal.worker.SubServer.SubServer terminal finished failure gate staging ->
     close u =
       STM.atomically do TVar.write terminal true
       (u, ())
     MVar.modify gate close
     Promise.read finished
+    cantor.internal.worker.rmrf staging
     TVar.readIO failure
 
 -- Seconds a failed attempt may take beyond its timeout to report (the broker's lease grace is longer).
@@ -1231,19 +1195,24 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
       if not asking then []
       else
         host = cantor.internal.worker.SubHost.SubHost store inputs repository private (cantor.internal.ResolvedAction.requirements action) (cantor.internal.ResolvedAction.platform action)
-        server = cantor.internal.worker.serveSubActions (private ++ "/sub") host ask
-        STM.atomically do TVar.write subRef (Some server)
         real path = if linux then path else cantor.internal.fs.realpath path
-        [ ("CANTOR_SUB_ACTION", publisher)
+        roots = [visibleRepository, real visibleRepository]
+        temporaries = [visiblePrivate ++ "/tmp", real (visiblePrivate ++ "/tmp")]
+        directories = List.map (d -> (d, "")) roots ++ List.map (d -> (d, "@tmp/")) temporaries
+        replaced = List.map (d -> (d, cantor.internal.worker.subRootPlaceholder)) roots ++ List.map (d -> (d, cantor.internal.worker.subTmpPlaceholder)) temporaries
+        -- on Linux an Action sees the same paths in every attempt
+        placeholders = if linux then [] else List.distinct replaced
+        FilePath.writeFileUtf8 (FilePath (private ++ "/sub-action.sh")) cantor.internal.worker.subHelper
+        server = cantor.internal.worker.serveSubActions (private ++ "/sub") host directories placeholders ask
+        STM.atomically do TVar.write subRef (Some server)
+        [ ("CANTOR_SUB_ACTION", visiblePrivate ++ "/sub-action.sh")
         , ("CANTOR_SUB_ACTION_CONTROL", visiblePrivate ++ "/sub")
         , ("CANTOR_SUB_ACTION_REPOSITORY", visibleRepository)
         , ("CANTOR_SUB_ACTION_REPOSITORY_REAL", real visibleRepository)
         , ("CANTOR_SUB_ACTION_TMP", visiblePrivate ++ "/tmp")
-        , ("CANTOR_SUB_ACTION_TMP_REAL", real (visiblePrivate ++ "/tmp"))
-        -- on Linux an Action sees the same paths in every attempt
-        , ("CANTOR_SUB_ACTION_PLACEHOLDERS", if linux then "0" else "1") ]
+        , ("CANTOR_SUB_ACTION_TMP_REAL", real (visiblePrivate ++ "/tmp")) ]
     fullEnv = fixedEnv ++ earlyEnv ++ subEnv ++ env
-    readExecutables = if publishes || asking then [publisher] else []
+    readExecutables = if publishes then [publisher] else []
     wrapper = if cantor.internal.sandbox.available() then
       real = cantor.internal.fs.realpath attempt
       realRepository = cantor.internal.fs.realpath repository

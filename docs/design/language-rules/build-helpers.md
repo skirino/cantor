@@ -156,7 +156,7 @@ app = target here "app"
 - `-ffile-prefix-map=<repository root>=.` keeps the path of one attempt out of debug information and `__FILE__`.
 - make runs recipes with the shell of the bundle (`MAKEFLAGS`), not the host's `/bin/sh`; `ZERO_AR_DATE=1` keeps macOS links the same from attempt to attempt.
 - Sub-Actions that are compiling count against `-j` of the build; give make a high `-j` of its own, since it mostly waits.
-- Cost: every call starts the shim, a pre-pass and `cantor-worker` (about 0.15 s), hits included, and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (41 small files on an M-series Mac: 9 s against 0.4 s with `make -j8`; after an edit of one of them 4 s).
+- Cost: every call starts the shim and a pre-pass and asks for a result (about 0.13 s in all for a hit on an M-series Mac), and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (40 small files: 9 s against 0.4 s with `make -j8`; 2.4 s when every compilation is a hit).
 - The Linux worker image has no toolchain: a repository supplies an image that has one (`tools/linux-worker/cc/Dockerfile` is the one of the test).
 
 Tests: e2e `cc-make`, `cc-make-linux`.

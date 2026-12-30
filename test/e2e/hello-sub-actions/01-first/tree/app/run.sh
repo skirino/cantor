@@ -6,8 +6,7 @@ printf 'generated\n' > app/gen.txt
 printf 'temporary\n' > "$TMPDIR/part.txt"
 
 ask() {
-  "$helper" --sub-action "$TMPDIR/request.json" "$TMPDIR/status"
-  return "$(cat "$TMPDIR/status")"
+  sh "$helper" "$TMPDIR/request.json"
 }
 
 cat > "$TMPDIR/request.json" <<JSON
