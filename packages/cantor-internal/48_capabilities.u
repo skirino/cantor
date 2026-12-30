@@ -34,6 +34,19 @@ cantor.internal.capability.hostShell = "host-shell"
 cantor.internal.capability.hostAccess : [Text]
 cantor.internal.capability.hostAccess = [cantor.internal.capability.hostCommands, cantor.internal.capability.hostShell]
 
+-- Requirements that the engine and the workers set themselves, which no rule can name: the Action may ask
+-- for sub-Actions, and the Action is one. They are in the Action key, and every worker offers them.
+cantor.internal.capability.askingSubActions : Text
+cantor.internal.capability.askingSubActions = "sub-actions"
+
+cantor.internal.capability.isSubAction : Text
+cantor.internal.capability.isSubAction = "sub-action"
+
+-- what brokers are not asked to match
+cantor.internal.capability.builtin : [Text]
+cantor.internal.capability.builtin =
+  cantor.internal.capability.hostAccess ++ [cantor.internal.capability.askingSubActions, cantor.internal.capability.isSubAction]
+
 -- The tokens that requiring `name` stands for; None for a name that is not known.
 cantor.internal.capability.expand : Text -> Optional [Text]
 cantor.internal.capability.expand name =

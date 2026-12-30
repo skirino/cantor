@@ -285,7 +285,8 @@ cantor.internal.engine.resolveWith config contents outputs declaringLabel action
       cantor.internal.ResolvedOutput.ResolvedOutput (cantor.internal.package.path package path) form) outs
     inputRoot = cantor.internal.ActionKey.inputRoot resolved
     platformName = Optional.getOrElse platform (List.head (Text.split ?+ platform))
-    requirements = cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action)
+    asking = if cantor.ActionSpec.allowsSubActions action then [cantor.internal.capability.askingSubActions] else []
+    requirements = List.sortBy id (cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action) ++ asking)
     version early =
       if not (List.isEmpty requirements) then cantor.internal.requiringActionProtocolVersion
       else if early then cantor.internal.actionProtocolVersion
@@ -950,8 +951,8 @@ cantor.internal.query.treeSeparationProblems prefix inputs ownOutputs targets =
       _ -> []
   List.flatMap one (List.indexed occurrences)
 
--- The items of an ActionSpec: "requires", a list of capability names. Every other key is one of a newer
--- cantor-build.
+-- The items of an ActionSpec: "requires", a list of capability names, and "subActions", a boolean. Every
+-- other key is one of a newer cantor-build.
 cantor.internal.query.actionExtraProblems : Text -> [(Text, cantor.Value)] -> [Text]
 cantor.internal.query.actionExtraProblems prefix extra =
   isText = cases
@@ -965,8 +966,14 @@ cantor.internal.query.actionExtraProblems prefix extra =
     _ -> [prefix ++ "item \"requires\" must be a list of texts"]
   requires = List.filter (cases (k, _) -> k == "requires") extra
   twice = if List.size requires > 1 then [prefix ++ "item \"requires\" is given twice"] else []
-  twice ++ List.flatMap (cases (_, v) -> valueProblems v) requires
-    ++ cantor.internal.query.extraProblems prefix (List.filter (cases (k, _) -> k != "requires") extra)
+  asking = List.filter (cases (k, _) -> k == "subActions") extra
+  askingProblems = match asking with
+    [] -> []
+    [(_, cantor.Value.Boolean _)] -> []
+    [_] -> [prefix ++ "item \"subActions\" must be a boolean"]
+    _ -> [prefix ++ "item \"subActions\" is given twice"]
+  twice ++ List.flatMap (cases (_, v) -> valueProblems v) requires ++ askingProblems
+    ++ cantor.internal.query.extraProblems prefix (List.filter (cases (k, _) -> k != "requires" && k != "subActions") extra)
 
 -- No extension item of the others is known yet, so every key is one of a newer cantor-build.
 cantor.internal.query.extraProblems : Text -> [(Text, cantor.Value)] -> [Text]
@@ -1000,8 +1007,8 @@ cantor.internal.query.actionProblems targets owner what action =
   itemProblems = match action with
     cantor.ActionSpec.ActionSpec execution _ _ early env _ network _ extra ->
       functionProblems = match execution with
-        cantor.Execution.Function _ _ | network || not (List.isEmpty early) || not (List.isEmpty env) ->
-          [prefix ++ "a function Action has no env, network or early outputs"]
+        cantor.Execution.Function _ _ | network || not (List.isEmpty early) || not (List.isEmpty env) || cantor.ActionSpec.allowsSubActions action ->
+          [prefix ++ "a function Action has no env, network, early outputs or sub-Actions"]
         _ -> []
       functionProblems ++ cantor.internal.query.actionExtraProblems prefix extra
   refProblems ++ outProblems ++ earlyProblems ++ defaultProblems ++ inputCollision ++ treeProblems ++ itemProblems

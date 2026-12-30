@@ -11,6 +11,20 @@ cantor.ActionSpec.earlyCommand :
 cantor.ActionSpec.earlyCommand argv inputs outputs early env platform network timeout =
   cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) inputs outputs early env platform network timeout []
 
+-- A command that may ask cantor to run Actions for it while it runs (sub-Actions): the "subActions" item.
+cantor.ActionSpec.allowingSubActions : cantor.ActionSpec -> cantor.ActionSpec
+cantor.ActionSpec.allowingSubActions = cases
+  cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout extra ->
+    items = List.filter (cases (k, _) -> k != "subActions") extra :+ ("subActions", cantor.Value.Boolean true)
+    cantor.ActionSpec.ActionSpec execution inputs outputs early env platform network timeout items
+
+cantor.ActionSpec.allowsSubActions : cantor.ActionSpec -> Boolean
+cantor.ActionSpec.allowsSubActions = cases
+  cantor.ActionSpec.ActionSpec _ _ _ _ _ _ _ _ extra ->
+    List.any (cases
+      ("subActions", cantor.Value.Boolean true) -> true
+      _ -> false) extra
+
 -- The capability names of the "requires" item.
 cantor.api.internal.requirements.names : [(Text, cantor.Value)] -> [Text]
 cantor.api.internal.requirements.names extra =

@@ -61,7 +61,8 @@ An Action can run an existing build tool that starts many compilations of its ow
 - Outputs are written to the same paths of the outer Action's sandbox, which must be places the outer Action can write to.
 - The platform, base environment and execution policy are those of the outer Action. It cannot require a worker capability that the outer Action does not require. Network access is always disabled, whatever the outer Action is allowed.
 - A sub-Action has a timeout of its own, like any Action.
-- The paths of the outer Action's sandbox may differ between attempts. A request can write the repository root and the temporary area of the outer Action as placeholders, so that such a difference does not change the [Action key](../caching/action-cache-identity.md#sub-actions).
+- A request names the directory the command starts in, which is the repository root of the outer Action or a directory below it.
+- The paths of the outer Action's sandbox may differ between attempts. Where the command or an environment value of a request holds the path of the repository root or of the temporary area of the outer Action, such a difference does not change the [Action key](../caching/action-cache-identity.md#sub-actions), and the sub-Action sees its own path in that place.
 
 Everything else said here about Actions (input protection, containment, output verification) applies to a sub-Action too, except that none of its outputs can be [published early](#early-output-publication).
 

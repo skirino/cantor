@@ -822,7 +822,7 @@ cantor.tests.brokerNoWorkerWatchdog : '{IO, Exception} [Result]
 cantor.tests.brokerNoWorkerWatchdog = do
   state = cantor.internal.broker.State.newWith 100 3
   platform = "watchdog+p"
-  job key = cantor.internal.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0 (_ -> ()) []
+  job key = cantor.internal.broker.Job.Job 0 Bytes.empty (_ -> ()) (_ -> ()) 0 30 key 0 (_ -> ()) [] None (_ -> ())
   key1 = cantor.internal.broker.State.newKey state
   cantor.internal.broker.enqueue state platform (job key1)
   cantor.internal.broker.addWorker state platform []

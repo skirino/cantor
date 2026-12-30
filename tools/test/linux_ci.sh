@@ -12,5 +12,5 @@ command -v docker >/dev/null 2>&1 || { echo "linux_ci: docker is not installed" 
 docker info >/dev/null 2>&1 || { echo "linux_ci: the docker daemon is not running (colima start)" >&2; exit 1; }
 "$ROOT/tools/linux-worker/build.sh"
 "$ROOT/tools/test/linux_worker_test.sh"
-CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" hello-linux hello-linux-sparse-canonical shell-tools-linux
+CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" hello-linux hello-linux-sparse-canonical hello-sub-actions-linux shell-tools-linux
 echo "LINUX CI OK"

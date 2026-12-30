@@ -1,0 +1,22 @@
+use lib.base
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
+
+proof : cantor.Configuration -> cantor.TargetSpec
+proof cfg =
+  ofAction
+    (Label "//app:proof")
+    []
+    (cantor.ActionSpec.allowingSubActions
+      (command
+        ["./shell-tools/bin/sh", "app/run.sh"]
+        [cantor.ArtifactRef.SourceRef "app/run.sh", cantor.ArtifactRef.SourceRef "app/in.txt", cantor.ArtifactRef.SourceRef "app/unrelated.txt"]
+        [cantor.OutputDecl.OutputDecl "result.txt" cantor.ArtifactForm.RegularFile]
+        []
+        (cantor.Configuration.platform cfg)
+        false
+        300))
+    ["result.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets cfg = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [proof cfg]

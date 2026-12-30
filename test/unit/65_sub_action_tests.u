@@ -1,0 +1,57 @@
+use lib.base
+use cantor.test
+
+-- The request of a running command: what it may name.
+cantor.tests.subActionRequest : '{IO, Exception} [Result]
+cantor.tests.subActionRequest = do
+  roots = [("/s/repository", ""), ("/s/private/tmp", "@tmp/")]
+  placeholders = [("/s/repository", "@CANTOR_ROOT@"), ("/s/private/tmp", "@CANTOR_TMP@")]
+  parse cwd text = catch do cantor.internal.worker.subRequestFromJson roots placeholders cwd text
+  rejected part cwd text = match parse cwd text with
+    Left failure -> Text.contains part (cantor.internal.failureText failure)
+    Right _ -> false
+  understood = match parse "/s/repository/app" "{\"argv\": [\"cc\", \"-o/s/private/tmp/o\", \"-I/s/repository/inc\"], \"env\": {\"D\": \"/s/repository\"}, \"inputs\": [\"a.c\", \"/s/repository/inc/h.h\", \"../b.c\"], \"outputs\": [\"/s/private/tmp/o\"]}" with
+    Right (cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs _) ->
+      argv === ["cc", "-o@CANTOR_TMP@/o", "-I@CANTOR_ROOT@/inc"] && env === [("D", "@CANTOR_ROOT@")] && cwd == "app"
+        && inputs === ["app/a.c", "inc/h.h", "b.c"] && List.map cantor.internal.ResolvedOutput.path outputs === ["@tmp/o"]
+    Left _ -> false
+  [ check "paths become relative to the repository root and directories become placeholders" understood
+  , check "a path outside the sandbox is refused" (rejected "neither in the repository root" "/s/repository" "{\"argv\": [\"cc\"], \"inputs\": [\"../../etc/passwd\"]}")
+  , check "an unknown key is refused" (rejected "unknown key" "/s/repository" "{\"argv\": [\"cc\"], \"network\": true}")
+  , check "a command is required" (rejected "argv is required" "/s/repository" "{}")
+  ]
+
+-- The Action built from a request: declared inputs keep their digests, others are read from the sandbox.
+cantor.tests.subActionAction : '{IO, Exception} [Result]
+cantor.tests.subActionAction = do
+  withStore cases store ->
+    base = cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store)
+    repository = base ++ "/repository"
+    private = base ++ "/private"
+    cantor.internal.fs.mkdirp repository
+    cantor.internal.fs.mkdirp (private ++ "/tmp")
+    FilePath.writeFileUtf8 (FilePath (repository ++ "/declared")) "changed since"
+    FilePath.writeFileUtf8 (FilePath (private ++ "/tmp/made")) "made"
+    _ = cantor.internal.proc.runInherit "/bin/ln" ["-s", "/etc", repository ++ "/link"]
+    original = cantor.internal.cas.put store (Text.toUtf8 "original")
+    declared = [("declared", cantor.internal.ResolvedArtifact.ResolvedArtifact original cantor.ArtifactForm.RegularFile)]
+    host = cantor.internal.worker.SubHost.SubHost store declared repository private ["sub-actions", "tool"] "p"
+    build inputs outputs env = catch do
+      cantor.internal.worker.subAction host
+        (cantor.internal.worker.SubRequest.SubRequest ["x"] env "" inputs (List.map (p -> cantor.internal.ResolvedOutput.ResolvedOutput p cantor.ArtifactForm.RegularFile) outputs) 60)
+    rejected part = cases
+      Left failure -> Text.contains part (cantor.internal.failureText failure)
+      Right _ -> false
+    built = match build ["declared", "@tmp/made"] ["out"] [] with
+      Right action ->
+        digests = List.map (cases (p, a) -> (p, cantor.internal.ResolvedArtifact.digest a)) (cantor.internal.ResolvedAction.inputs action)
+        List.contains ("declared", original) digests && List.size digests == 2
+          && cantor.internal.ResolvedAction.requirements action === ["sub-action", "tool"]
+      Left _ -> false
+    [ check "declared inputs keep their digests; produced ones are hashed; it may not ask further" built
+    , check "an input through a symbolic link is refused" (rejected "symbolic link" (build ["link/hosts"] [] []))
+    , check "an output through a symbolic link is refused" (rejected "symbolic link" (build [] ["link/out"] []))
+    , check "an output over a declared input is refused" (rejected "may not be an input" (build [] ["declared"] []))
+    , check "a missing input is refused" (rejected "no such input" (build ["absent"] [] []))
+    , check "the environment may not set the directory entry" (rejected "may not set" (build [] [] [("cantor.cwd", "..")]))
+    ]

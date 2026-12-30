@@ -1,0 +1,7 @@
+declared
+generated
+temporary
+from-the-sub-action
+no-such-thing
+declared
+status 3

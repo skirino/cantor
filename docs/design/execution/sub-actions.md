@@ -1,0 +1,68 @@
+# Sub-Actions
+
+Corresponding spec: [sub-Actions](../../spec/execution/action-semantics.md#sub-actions), [scheduling](../../spec/execution/scheduling.md#sub-actions), [broker protocol](../../spec/distribution/broker-protocol.md#sub-action-requests).
+
+## Declaration
+
+`cantor.ActionSpec.allowingSubActions` adds the extra item `("subActions", true)` to the ActionSpec, so the type does not change. The engine turns it into the requirement token `sub-actions` of the resolved Action; a sub-Action carries `sub-action`. Both are tokens that every worker offers (`cantor.internal.capability.builtin`): they enter the key through the requirements, rules cannot name them, and they do not restrict which worker gets the job.
+
+## The command's side
+
+The Action gets these variables:
+
+| variable | content |
+| --- | --- |
+| `CANTOR_SUB_ACTION` | path of `cantor-worker` |
+| `CANTOR_SUB_ACTION_CONTROL` | directory in which requests and replies are exchanged |
+| `CANTOR_SUB_ACTION_REPOSITORY`, `_REPOSITORY_REAL` | the repository root of the sandbox, as given and with links resolved |
+| `CANTOR_SUB_ACTION_TMP`, `_TMP_REAL` | the temporary area |
+| `CANTOR_SUB_ACTION_PLACEHOLDERS` | `1` where those paths differ between attempts (macOS), `0` where they are fixed (Linux) |
+
+A wrapper writes a request file and runs `"$CANTOR_SUB_ACTION" --sub-action <request file> <status file>`:
+
+```json
+{ "argv": ["cc", "-c", "a.c"], "env": {"LANG": "C"},
+  "inputs": ["a.c", "a.h"], "outputs": ["a.o"], "outputTrees": [], "timeout": 600 }
+```
+
+Only `argv` is required; the default timeout is 600 seconds. Relative paths are relative to the directory the helper is run in, which is also the directory the sub-Action starts in. The sub-Action's stdout and stderr go to those of the helper. Its exit status is written into the status file, because a Unison program cannot choose its own: the wrapper ends with `exit "$(cat <status file>)"`. The helper itself fails (non-zero, nothing in the status file) when the request cannot be answered.
+
+The helper rewrites paths: inputs and outputs become relative to the repository root, or `@tmp/<path>` in the temporary area; in `argv` and `env` values the two directories become `@CANTOR_ROOT@` and `@CANTOR_TMP@`, so that they do not change the key. The worker that runs the sub-Action puts its own directories back. The directory to start in travels as the environment entry `cantor.cwd`.
+
+Files that a sub-Action writes (depfiles, debug information) can name its own sandbox paths, which on macOS differ between attempts. A wrapper should pass the compiler's path-prefix mapping options with the placeholders.
+
+## The worker
+
+One thread per attempt polls the control directory and runs each request in a thread of its own:
+
+1. Check the paths: inside the sandbox, no symbolic link on the way to a produced input or an output, no output overlapping a declared input.
+2. A declared input keeps its digest; any other file is stored in the CAS as it is now.
+3. Put the Action object in the CAS and ask the build tool with its reference.
+4. On status 0, place the outputs in the sandbox. Nothing is written after the outer command has ended.
+
+The first request that cannot be answered marks the attempt: its command's status becomes non-zero (if it was 0) and the reason is added to stderr, so nothing is cached. A sub-Action whose own run ends in a timeout, a containment failure or a missing output is an error response, not a compilation result.
+
+A sub-Action does not take the store's sweep gate (`cantor gc` waits for the outer Action, which already holds it).
+
+## The build tool
+
+`cantor.internal.broker.Client.runAsking` gets each request with a function that has a worker run it. The CLI looks the key up in the Action Cache, else runs it and stores a successful result; the worker asking never reads or writes the cache for it. It prints `[sub-actions] <first output of the outer Action>: N ran, M cached`, and the logs of failed ones.
+
+Two builds, or two outer Actions of one build, that ask for the same sub-Action at the same time each run it. Sharing them is left to a later change.
+
+## Broker: the lent slot
+
+Messages (protocol version 10):
+
+```text
+worker -> broker -> client   sub id subId request
+client -> broker -> worker   sub-reply id subId response
+client -> broker             submit ... used parent exempt
+```
+
+- While a worker has a job that is not itself a sub-job, the broker may give it one queued job asked for by that job, in addition: the **lent slot**. An idle worker is preferred, because it is offered the queued job first.
+- One sub-job per asking job is not counted against the client's in-flight limit (`exempt`).
+
+With these two, a sub-Action never waits for a slot that only the Action waiting for it could free, even with one worker and `-j 1`. There is therefore no time in which an outer Action has sub-Actions waiting for a worker and none running, and neither the outer timeout nor the lease needs to be suspended.
+
+When the outer job ends or loses its worker, the broker answers its queued sub-jobs with an error and cancels those running. A lent job is not leased; the liveness of the worker's connection covers it.

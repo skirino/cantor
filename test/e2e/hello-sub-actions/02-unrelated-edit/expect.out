@@ -1,0 +1,10 @@
+[frontend] cached   app/BUILD.u
+[sub-actions] app/result.txt: failed (exit 3): ./shell-tools/bin/sh -c echo no-such-thing >&2; exit 3
+--- stdout ---
+--- stderr ---
+no-such-thing
+
+[sub-actions] app/result.txt: 1 ran, 2 cached
+[ran]     //app:proof
+built //app:proof
+  file result.txt -> $WORK/cantor-out/app/proof/result.txt

@@ -4,8 +4,10 @@
 //
 // Messages (payload encoding as in the Unison code: text = u64be length + UTF-8, nat = u64be,
 // bytes = u64be length + bytes):
-//   client -> broker   hello-client token version | submit id platform lease request requires [used attempts] | ping
+//   client -> broker   hello-client token version | submit id platform lease request requires [used [parent exempt]] | ping
 //   worker -> broker   hello-worker platform version token capabilities | early id event | done id response | drain
+//                      sub id subId request (the running job asks for a sub-Action; passed on to the client)
+//   client -> broker   sub-reply id subId response (passed on to the worker)
 //   client -> broker   also held platform count requires
 //   observer -> broker hello-observer token | observe
 //   broker -> observer observation json
@@ -36,7 +38,7 @@ interface Env {
   REQUIRE_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 9;
+const PROTOCOL_VERSION = 10;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (packages/cantor-internal/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -103,6 +105,9 @@ interface Conn {
   platform: string;
   capabilities: string[]; // worker: what its environment provides
   current?: Job;
+  // worker: a sub-job of `current` in the slot that one occupies while it waits
+  lent?: Job;
+  exempted: Set<number>; // client: jobs with a sub-job that is not counted against the limit
   leaseTimer?: ReturnType<typeof setTimeout>;
   closed: boolean;
   draining?: boolean; // worker: to be removed, hand it no new job
@@ -127,6 +132,8 @@ interface Job {
   earlyVisible: boolean;
   client: Conn;
   queuedAt: number;
+  parent?: number; // the job of the same client that asked for this one
+  exempt: boolean; // not counted against the client's limit
 }
 
 export class Broker {
@@ -191,7 +198,7 @@ export class Broker {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     server.accept();
-    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", capabilities: [], closed: false, inflight: 0, lastServed: 0, heard: Date.now(), held: new Map(), dispatchedAt: 0 };
+    const conn: Conn = { id: this.nextKey++, ws: server, kind: "new", platform: "", capabilities: [], closed: false, inflight: 0, lastServed: 0, heard: Date.now(), held: new Map(), dispatchedAt: 0, exempted: new Set() };
     server.addEventListener("message", async (ev: MessageEvent) => {
       try {
         await this.tokensReady;
@@ -296,7 +303,7 @@ export class Broker {
     if (conn.kind === "worker" && tag === "drain") {
       conn.draining = true;
       this.watchOrphaned(conn);
-      if (!conn.current) this.retire(conn);
+      if (!conn.current && !conn.lent) this.retire(conn);
       return;
     }
     if (conn.kind === "observer") {
@@ -324,27 +331,61 @@ export class Broker {
       const request = r.bytes();
       const requires = r.textList();
       const used = r.at < data.length ? r.nat() : 0;
-      // the broker's own key: clients number their jobs independently
-      if (conn.inflight >= this.limit) {
-        this.send(conn, concat([text("result"), nat(id), bytes(failedResponse(`the broker allows ${this.limit} jobs in flight per connection and this connection has that many: the job is refused`))]));
+      let parent: number | undefined;
+      let wantsExempt = false;
+      if (r.at < data.length) {
+        parent = r.nat();
+        wantsExempt = r.nat() === 1;
+      }
+      const refuse = (message: string) => this.send(conn, concat([text("result"), nat(id), bytes(failedResponse(message))]));
+      if (parent !== undefined && !this.runningJob(conn, parent)) {
+        refuse("the Action that asked for this sub-Action has ended");
         return;
       }
-      conn.inflight += 1;
-      const job: Job = { key: this.nextKey++, id, platform, requires, lease, request, attempt: used, earlyVisible: false, client: conn, queuedAt: 0 };
+      const exempt = parent !== undefined && wantsExempt && !conn.exempted.has(parent);
+      if (exempt) conn.exempted.add(parent!);
+      else if (conn.inflight >= this.limit) {
+        refuse(`the broker allows ${this.limit} jobs in flight per connection and this connection has that many: the job is refused`);
+        return;
+      } else conn.inflight += 1;
+      // the broker's own key: clients number their jobs independently
+      const job: Job = { key: this.nextKey++, id, platform, requires, lease, request, attempt: used, earlyVisible: false, client: conn, queuedAt: 0, parent, exempt };
       if (used >= MAX_ATTEMPTS) {
         this.reply(job, failedResponse(`the worker was lost while running the job (${used} attempts)`));
         return;
       }
       this.enqueue(job);
+    } else if (conn.kind === "client" && tag === "sub-reply") {
+      const id = r.nat();
+      const subId = r.nat();
+      const response = r.bytes();
+      const worker = this.runningJob(conn, id);
+      if (worker) this.send(worker, concat([text("sub-reply"), nat(id), nat(subId), bytes(response)]));
     } else if (conn.kind === "worker") {
       // one frame leases no slots, renews no leases, and frees no workers: only done is terminal.
       const answerId = r.nat();
+      const subId = tag === "sub" ? r.nat() : 0;
       const payload = r.bytes();
+      const lent = conn.lent;
+      if (lent && answerId === lent.id && tag === "done") {
+        conn.lent = undefined;
+        this.totals.completed += 1;
+        this.reply(lent, payload);
+        if (conn.draining && !conn.current) this.retire(conn);
+        this.dispatch(conn.platform);
+        return;
+      }
       const job = conn.current;
+      // after its job has ended, a worker may still be stopping what that job asked for
+      if (!job && lent) return;
       if (!job || answerId !== job.id) throw new Error("worker answered for the wrong job");
       if (tag === "early") {
         this.send(job.client, concat([text("early"), nat(job.id), bytes(payload)]));
         job.earlyVisible = true;
+        return;
+      }
+      if (tag === "sub") {
+        this.send(job.client, concat([text("sub"), nat(job.id), nat(subId), bytes(payload)]));
         return;
       }
       if (tag !== "done") throw new Error("malformed worker response");
@@ -353,8 +394,35 @@ export class Broker {
       this.totals.completed += 1;
       this.totals.execution_milliseconds += Date.now() - conn.dispatchedAt;
       this.reply(job, payload);
-      if (conn.draining) this.retire(conn);
+      this.endSubJobs(job);
+      if (conn.lent) this.send(conn, text("cancel"));
+      else if (conn.draining) this.retire(conn);
       this.dispatch(conn.platform);
+    }
+  }
+
+  // the worker that runs the job `id` of the client as its own
+  runningJob(client: Conn, id: number): Conn | undefined {
+    for (const workers of this.workers.values()) {
+      for (const w of workers) {
+        if (w.current?.client === client && w.current.id === id) return w;
+      }
+    }
+    return undefined;
+  }
+
+  // The job has ended (or lost its worker): what it asked for and is waiting is answered with an error, and
+  // what runs on other workers is stopped.
+  endSubJobs(job: Job) {
+    const mine = (j: Job) => j.client === job.client && j.parent === job.id;
+    for (const [platform, q] of this.queues) {
+      this.queues.set(platform, q.filter((j) => !mine(j)));
+      for (const j of q.filter(mine)) this.reply(j, failedResponse("the Action that asked for this sub-Action has ended"));
+    }
+    for (const workers of this.workers.values()) {
+      for (const w of workers) {
+        if (w.current && mine(w.current)) this.send(w, text("cancel"));
+      }
     }
   }
 
@@ -389,7 +457,8 @@ export class Broker {
   }
 
   reply(job: Job, response: Uint8Array) {
-    job.client.inflight = Math.max(0, job.client.inflight - 1);
+    if (job.exempt) job.client.exempted.delete(job.parent!);
+    else job.client.inflight = Math.max(0, job.client.inflight - 1);
     this.send(job.client, concat([text("result"), nat(job.id), bytes(response)]));
   }
 
@@ -450,15 +519,12 @@ export class Broker {
     const q = this.queues.get(platform) ?? [];
     for (const w of this.workers.get(platform) ?? []) {
       if (q.length === 0) break;
-      if (w.current || w.closed || w.draining) continue;
+      if (w.current || w.lent || w.closed || w.draining) continue;
       const job = this.takeFair(q, w);
       if (!job) continue;
       w.current = job;
       w.dispatchedAt = Date.now();
-      this.totals.dispatched += 1;
-      this.totals.waiting_milliseconds += w.dispatchedAt - job.queuedAt;
-      this.send(w, concat([text("run"), nat(job.id), bytes(job.request)]));
-      this.send(job.client, concat([text("started"), nat(job.id), nat(job.attempt + 1)]));
+      this.run(w, job);
       // a worker that has not answered when the lease runs out is lost
       w.leaseTimer = setTimeout(() => {
         try {
@@ -466,6 +532,28 @@ export class Broker {
         } catch (_) {}
         this.drop(w);
       }, job.lease * 1000);
+    }
+    this.lend(platform);
+  }
+
+  run(worker: Conn, job: Job) {
+    this.totals.dispatched += 1;
+    this.totals.waiting_milliseconds += Date.now() - job.queuedAt;
+    this.send(worker, concat([text("run"), nat(job.id), bytes(job.request)]));
+    this.send(job.client, concat([text("started"), nat(job.id), nat(job.attempt + 1)]));
+  }
+
+  // A worker whose job waits for a sub-job runs it in that job's slot, when no idle worker has taken it.
+  lend(platform: string) {
+    const q = this.queues.get(platform) ?? [];
+    for (const w of this.workers.get(platform) ?? []) {
+      const own = w.current;
+      if (!own || own.parent !== undefined || w.lent || w.closed) continue;
+      const at = q.findIndex((j) => j.client === own.client && j.parent === own.id && satisfies(w.capabilities, j.requires));
+      if (at < 0) continue;
+      const [job] = q.splice(at, 1);
+      w.lent = job;
+      this.run(w, job);
     }
   }
 
@@ -555,13 +643,18 @@ export class Broker {
     if (conn.closed && conn.kind !== "worker") return;
     const wasClosed = conn.closed;
     conn.closed = true;
-    if (conn.kind !== "worker" || (wasClosed && !conn.current)) return;
+    if (conn.kind !== "worker" || (wasClosed && !conn.current && !conn.lent)) return;
     clearTimeout(conn.leaseTimer);
     this.workers.get(conn.platform)?.delete(conn);
     this.watchOrphaned(conn);
     const job = conn.current;
+    const lent = conn.lent;
     conn.current = undefined;
+    conn.lent = undefined;
+    // the next attempt of the job asks again for what it needs
+    if (lent) this.reply(lent, failedResponse("the worker was lost while running the job"));
     if (!job) return;
+    this.endSubJobs(job);
     this.totals.execution_milliseconds += Date.now() - conn.dispatchedAt;
     // the client is gone (its running jobs were told to stop): the job is finished, not retried
     if (job.client.closed) {

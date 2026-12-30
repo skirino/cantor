@@ -50,7 +50,7 @@ cantor.tests.target = do
         && said "//p:other (action): unknown item \"newer.item\" (a newer cantor-build is needed)"
         && said "//p:other (test): unknown item \"newer.item\" (a newer cantor-build is needed)")
   , check "an extension item given twice is reported" (said "//p:other (action): item \"newer.item\" is given twice")
-  , check "a function Action with env is an error" (List.contains "//p:other (action): a function Action has no env, network or early outputs" fnProblems)
+  , check "a function Action with env is an error" (List.contains "//p:other (action): a function Action has no env, network, early outputs or sub-Actions" fnProblems)
   , check "a function that returns a path twice fails" (Either.isLeft repeated)
   , check "an explicit dependency remains a final barrier even when its output is also an input"
       (Text.join "," (List.map cantor.api.internal.label.text (cantor.internal.target.finalDeps (cantor.Target.spec overlapping))) == "//p:greeter")
