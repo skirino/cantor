@@ -1,0 +1,431 @@
+use lib.base
+
+-- cargo with each compilation of a crate cached on its own, as a sub-Action
+-- (docs/design/language-rules/build-helpers.md#cargo).
+
+-- The program that cargo calls instead of the compiler (RUSTC_WRAPPER), built by `rust`:
+--   shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+cantor.rust.cargoShim :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo
+  -> cantor.Target cantor.DirectExecutionInfo
+cantor.rust.cargoShim tools pkg name rust =
+  match cantor.Target.info rust with
+    cantor.rust.ToolchainInfo.ToolchainInfo tree rustc platform ->
+      script = "set -eu; printf %s \"$2\" > \"$TMPDIR/shim.rs\"; PATH=/usr/bin:/bin \"$1\" --edition 2021 -C opt-level=3 --crate-name cantor_rustc_shim --remap-path-prefix=\"$TMPDIR\"=. -o \"$3\" \"$TMPDIR/shim.rs\""
+      argv =
+        [ cantor.dsl.tool tools "sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc
+        , cantor.rust.internal.shim, cantor.rust.internal.path pkg name ]
+      compile =
+        cantor.ActionSpec.requiring ["host-commands"]
+          (cantor.ActionSpec.command argv [tree, tools] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600)
+      cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.rust.internal.labelOf tools) compile [name] None (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
+
+-- A command like `cantor.dsl.sh` whose script has cargo of the toolchain `rust` (`toolchainWithCargo`) on its
+-- PATH, with `shim` (`cargoShim`) as RUSTC_WRAPPER. Crates come from the repository: there is no network.
+-- The linker is the host's, so the command requires "host-commands".
+--   cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads ... |> out "app"
+cantor.rust.cargo :
+  cantor.ArtifactRef -> cantor.Target cantor.rust.ToolchainInfo -> cantor.Target cantor.DirectExecutionInfo -> Text
+  -> cantor.dsl.Cmd
+cantor.rust.cargo tools rust shim script =
+  match cantor.Target.info rust with
+    cantor.rust.ToolchainInfo.ToolchainInfo tree _ _ ->
+      program = match cantor.Target.info shim with
+        cantor.DirectExecutionInfo.DirectExecutionInfo name _ -> cantor.Target.output shim name
+      setup =
+        Text.join "\n"
+          [ "tools=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools
+          , "export CANTOR_RUST_TOOLCHAIN=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tree ++ "\""
+          , "export PATH=\"$CANTOR_RUST_TOOLCHAIN/bin:$tools/bin:/usr/bin:/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$tools/lib:/usr/lib\""
+          , "export RUSTC=\"$CANTOR_RUST_TOOLCHAIN/bin/rustc\" RUSTC_WRAPPER=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath program ++ "\""
+          , "export CARGO_HOME=\"$TMPDIR/cargo-home\" CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true"
+          -- it mostly waits for sub-Actions, which -j of the build limits
+          , "export CARGO_BUILD_JOBS=\"${CARGO_BUILD_JOBS:-16}\""
+          , "CANTOR_CC_VERSION=\"$(cc --version 2>&1)\" || exit 1"
+          , "export CANTOR_CC_VERSION ZERO_AR_DATE=1"
+          , "" ]
+      argv = [cantor.dsl.tool tools "sh", "-c", setup ++ script]
+      cantor.dsl.cmd argv
+        |> cantor.dsl.reads tools
+        |> cantor.dsl.reads tree
+        |> cantor.dsl.reads program
+        |> cantor.dsl.requires "host-commands"
+        |> cantor.dsl.subActions
+
+cantor.rust.internal.shim : Text
+cantor.rust.internal.shim =
+  """
+// The RUSTC_WRAPPER of cantor.rust.cargo: a compilation of a crate becomes a sub-Action on the files it can
+// read; every other call runs the compiler as it is (docs/design/language-rules/build-helpers.md).
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::process::{exit, Command};
+
+fn main() {
+    let mut args = env::args().skip(1);
+    let Some(rustc) = args.next() else { exit(2) };
+    let args: Vec<String> = args.collect();
+    match Unit::parse(&args).and_then(|unit| unit.run(&rustc, &args)) {
+        Some(code) => exit(code),
+        None => match Command::new(&rustc).args(&args).status() {
+            Ok(status) => exit(status.code().unwrap_or(1)),
+            Err(error) => {
+                eprintln!("cantor rustc shim: {rustc}: {error}");
+                exit(1)
+            }
+        },
+    }
+}
+
+struct Unit {
+    name: String,
+    out_dir: PathBuf,
+    links: bool,
+    dep_info: bool,
+    externs: Vec<PathBuf>,
+    search: Vec<PathBuf>,
+}
+
+// lexical, like the check of the worker
+fn absolute(path: &Path) -> PathBuf {
+    let mut full = if path.is_absolute() { PathBuf::new() } else { env::current_dir().unwrap_or_default() };
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                full.pop();
+            }
+            part => full.push(part),
+        }
+    }
+    full
+}
+
+// "--name value" and "--name=value"
+fn value<'a>(args: &'a [String], at: usize, name: &str) -> Option<&'a str> {
+    if args[at] == name {
+        args.get(at + 1).map(String::as_str)
+    } else {
+        args[at].strip_prefix(name).and_then(|rest| rest.strip_prefix('='))
+    }
+}
+
+impl Unit {
+    fn parse(args: &[String]) -> Option<Unit> {
+        let (mut name, mut out_dir, mut extra, mut source) = (None, None, String::new(), false);
+        let (mut links, mut dep_info) = (false, false);
+        let (mut externs, mut search) = (Vec::new(), Vec::new());
+        for (i, arg) in args.iter().enumerate() {
+            if arg.starts_with('@') || arg.contains("incremental=") || arg.starts_with("--print") {
+                return None;
+            }
+            if let Some(v) = value(args, i, "--crate-name") {
+                name = Some(v.to_string());
+            }
+            if let Some(v) = value(args, i, "--out-dir") {
+                out_dir = Some(absolute(Path::new(v)));
+            }
+            if let Some(v) = value(args, i, "--crate-type") {
+                links |= v.split(',').any(|t| ["bin", "proc-macro", "dylib", "cdylib", "staticlib"].contains(&t));
+            }
+            if let Some(v) = value(args, i, "--emit") {
+                dep_info |= v.split(',').any(|e| e == "dep-info");
+            }
+            if let Some(v) = value(args, i, "--extern") {
+                if let Some((_, path)) = v.split_once('=') {
+                    externs.push(absolute(Path::new(path)));
+                }
+            }
+            let library_path = if arg == "-L" { args.get(i + 1).map(String::as_str) } else { arg.strip_prefix("-L") };
+            if let Some(v) = library_path {
+                match v.split_once('=') {
+                    Some(("dependency" | "crate", _)) => {}
+                    Some((_, path)) => search.push(absolute(Path::new(path))),
+                    None => search.push(absolute(Path::new(v))),
+                }
+            }
+            if let Some(v) = arg.strip_prefix("extra-filename=").or_else(|| arg.strip_prefix("-Cextra-filename=")) {
+                extra = v.to_string();
+            }
+            links |= arg == "--test";
+            source |= !arg.starts_with('-') && arg.ends_with(".rs");
+        }
+        let name = name.filter(|n| n != "___")?;
+        if !source {
+            return None;
+        }
+        Some(Unit { name: name + &extra, out_dir: out_dir?, links, dep_info, externs, search })
+    }
+
+    fn run(&self, rustc: &str, args: &[String]) -> Option<i32> {
+        let helper = env::var("CANTOR_SUB_ACTION").ok()?;
+        let toolchain = env::var("CANTOR_RUST_TOOLCHAIN").ok()?;
+        let repository = env::var("CANTOR_SUB_ACTION_REPOSITORY").ok()?;
+        let bases: Vec<String> = ["REPOSITORY", "REPOSITORY_REAL", "TMP", "TMP_REAL"]
+            .iter()
+            .filter_map(|n| env::var(format!("CANTOR_SUB_ACTION_{n}")).ok())
+            .collect();
+        let inside = |path: &Path| bases.iter().any(|base| path.starts_with(base) && path != Path::new(base));
+
+        // the same path in every attempt, or the key of the sub-Action would change
+        let state = PathBuf::from(env::var("TMPDIR").ok()?).join("cantor-rustc");
+        // build scripts of all packages have one name; their directories tell them apart
+        let relative = bases.iter().find_map(|base| self.out_dir.strip_prefix(base).ok()).unwrap_or(&self.out_dir);
+        let mut hasher = DefaultHasher::new();
+        relative.hash(&mut hasher);
+        let work = state.join("units").join(format!("{}-{:016x}", self.name, hasher.finish()));
+        fs::create_dir_all(&work).ok()?;
+        let closure = self.closure(&state)?;
+
+        let scan = work.join("scan.d");
+        let mut prepass = Command::new(rustc);
+        let mut skip = false;
+        for arg in args {
+            if skip {
+                skip = false;
+            } else if ["--emit", "--json", "--error-format", "--out-dir", "--diagnostic-width", "-o"].contains(&arg.as_str()) {
+                skip = true;
+            } else if !["--emit=", "--json=", "--error-format=", "--out-dir=", "--diagnostic-width="].iter().any(|p| arg.starts_with(p)) {
+                prepass.arg(arg);
+            }
+        }
+        // its errors are reported by the compiler run as it is
+        if !prepass.arg(format!("--emit=dep-info={}", scan.display())).output().ok()?.status.success() {
+            return None;
+        }
+        let listed = fs::read_to_string(&scan).ok()?;
+        let (deps, env_deps) = parse_dep_info(&listed);
+
+        let mut inputs = BTreeSet::new();
+        inputs.insert(absolute(Path::new(&toolchain)));
+        for dep in &deps {
+            let path = absolute(Path::new(dep));
+            if inside(&path) {
+                // a sub-Action may not name a file through a symbolic link
+                if through_link(&path, &bases) {
+                    return None;
+                }
+                inputs.insert(path);
+            }
+        }
+        // a proc macro may read any file of the package without telling the compiler
+        for (variable, nested_target) in [("CARGO_MANIFEST_DIR", false), ("OUT_DIR", true)] {
+            if let Ok(dir) = env::var(variable) {
+                let dir = absolute(Path::new(&dir));
+                if inside(&dir) && !through_link(&dir, &bases) {
+                    files_under(&dir, nested_target, &mut inputs);
+                }
+            }
+        }
+        for dir in &self.search {
+            if inside(dir) && !through_link(dir, &bases) {
+                files_under(dir, true, &mut inputs);
+            }
+        }
+        for path in closure {
+            if inside(&path) {
+                // linking needs the code of dependencies, which no argument names
+                let code = path.with_extension("rlib");
+                if self.links && path.extension().is_some_and(|e| e == "rmeta") && code.exists() {
+                    inputs.insert(code);
+                }
+                inputs.insert(path);
+            }
+        }
+
+        let mut environment = BTreeMap::new();
+        for (name, v) in env::vars() {
+            let cargo = name.starts_with("CARGO") && !["CARGO", "CARGO_HOME", "CARGO_MAKEFLAGS"].contains(&name.as_str());
+            let named = env_deps.contains(&name);
+            if cargo || named || ["OUT_DIR", "SDKROOT", "DEVELOPER_DIR", "MACOSX_DEPLOYMENT_TARGET", "SOURCE_DATE_EPOCH"].contains(&name.as_str()) {
+                environment.insert(name, v);
+            }
+        }
+        environment.insert("PATH".into(), format!("{toolchain}/bin:/usr/bin:/bin"));
+        environment.insert("ZERO_AR_DATE".into(), "1".into());
+        if self.links {
+            // the linker is the host's and nothing else tells two of them apart
+            environment.insert("CANTOR_CC_VERSION".into(), env::var("CANTOR_CC_VERSION").unwrap_or_default());
+        }
+
+        let output = work.join("out");
+        // rustc writes the dependency file before it makes the directory, and the pre-pass has it already
+        let mut argv = vec![rustc.to_string()];
+        let (mut skip, mut emit_next) = (false, false);
+        for arg in args {
+            if skip {
+                skip = false;
+            } else if arg == "--out-dir" {
+                skip = true;
+            } else if let Some(emit) = arg.strip_prefix("--emit=") {
+                argv.push(format!("--emit={}", without_dep_info(emit)));
+            } else if arg == "--emit" {
+                emit_next = true;
+                argv.push(arg.clone());
+            } else if emit_next {
+                emit_next = false;
+                argv.push(without_dep_info(arg));
+            } else if !arg.starts_with("--out-dir=") {
+                argv.push(arg.clone());
+            }
+        }
+        argv.push("--out-dir".into());
+        argv.push(output.display().to_string());
+        argv.push(format!("--remap-path-prefix={repository}=."));
+        if self.links && cfg!(target_os = "macos") {
+            argv.push(format!("-Clink-arg=-Wl,-oso_prefix,{repository}/"));
+        }
+
+        let request = work.join("request.json");
+        let texts = |items: &[String]| format!("[{}]", items.iter().map(|s| json(s)).collect::<Vec<_>>().join(","));
+        let entries = environment.iter().map(|(k, v)| format!("{}:{}", json(k), json(v))).collect::<Vec<_>>().join(",");
+        let names: Vec<String> = inputs.iter().map(|p| p.display().to_string()).collect();
+        fs::write(
+            &request,
+            format!(
+                "{{\"argv\":{},\"env\":{{{entries}}},\"inputs\":{},\"outputTrees\":{}}}",
+                texts(&argv),
+                texts(&names),
+                texts(&[output.display().to_string()])
+            ),
+        )
+        .ok()?;
+        let reply = match Command::new("sh").arg(&helper).arg(&request).output() {
+            Ok(reply) => reply,
+            Err(error) => {
+                eprintln!("cantor rustc shim: sh {helper}: {error}");
+                return Some(1);
+            }
+        };
+        let code = reply.status.code().unwrap_or(1);
+        if code == 0 {
+            if let Err(error) = self.install(&output, &scan) {
+                eprintln!("cantor rustc shim: {}: {error}", self.name);
+                return Some(1);
+            }
+        }
+        // after the outputs are in place: cargo starts dependents when it reads that the metadata is ready
+        let _ = std::io::stdout().write_all(&reply.stdout);
+        let _ = std::io::stderr().write_all(&reply.stderr);
+        Some(code)
+    }
+
+    // The outputs of this compilation and of everything it depends on, as earlier calls recorded them.
+    fn closure(&self, state: &Path) -> Option<BTreeSet<PathBuf>> {
+        let records = state.join("externs");
+        fs::create_dir_all(&records).ok()?;
+        let direct: Vec<String> = self.externs.iter().map(|p| p.display().to_string()).collect();
+        fs::write(records.join(&self.name), direct.join("\n")).ok()?;
+        let mut seen = BTreeSet::new();
+        let mut todo = self.externs.clone();
+        while let Some(path) = todo.pop() {
+            if seen.insert(path.clone()) {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                let record = records.join(stem.strip_prefix("lib").unwrap_or(stem));
+                if let Ok(listed) = fs::read_to_string(record) {
+                    todo.extend(listed.lines().map(PathBuf::from));
+                }
+            }
+        }
+        Some(seen)
+    }
+
+    fn install(&self, output: &Path, scan: &Path) -> std::io::Result<()> {
+        move_into(output, &self.out_dir)?;
+        // the one of the sub-Action names what that saw
+        if self.dep_info {
+            fs::copy(scan, self.out_dir.join(format!("{}.d", self.name)))?;
+        }
+        Ok(())
+    }
+}
+
+// TMPDIR and the repository are different file systems on Linux
+fn move_into(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if fs::rename(entry.path(), &target).is_ok() {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            move_into(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn without_dep_info(emit: &str) -> String {
+    emit.split(',').filter(|e| *e != "dep-info").collect::<Vec<_>>().join(",")
+}
+
+fn through_link(path: &Path, bases: &[String]) -> bool {
+    path.ancestors()
+        .take_while(|p| !bases.iter().any(|base| *p == Path::new(base)))
+        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+fn files_under(dir: &Path, nested_target: bool, found: &mut BTreeSet<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+        if kind.is_file() {
+            found.insert(path);
+        } else if kind.is_dir() && entry.file_name() != ".git" && (nested_target || !path.join("CACHEDIR.TAG").exists()) {
+            files_under(&path, nested_target, found);
+        }
+    }
+}
+
+// The files and the environment variables that a dependency file of rustc names.
+fn parse_dep_info(text: &str) -> (Vec<String>, BTreeSet<String>) {
+    let (mut files, mut variables) = (Vec::new(), BTreeSet::new());
+    for line in text.lines() {
+        if let Some(entry) = line.strip_prefix("# env-dep:") {
+            variables.insert(entry.split('=').next().unwrap_or("").to_string());
+        } else if let Some((_, deps)) = line.split_once(": ") {
+            let mut word = String::new();
+            let mut chars = deps.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\\' && chars.peek() == Some(&' ') {
+                    word.push(chars.next().unwrap_or(' '));
+                } else if c == ' ' {
+                    files.push(std::mem::take(&mut word));
+                } else {
+                    word.push(c);
+                }
+            }
+            files.push(word);
+        }
+    }
+    files.retain(|f| !f.is_empty());
+    (files, variables)
+}
+
+fn json(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+"""

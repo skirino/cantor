@@ -11,6 +11,25 @@ cantor.rust.dist_1_100_1_aarch64AppleDarwin =
     "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz"
     "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84"
 
+cantor.rust.dist_1_100_1_aarch64UnknownLinuxGnu : cantor.rust.Dist
+cantor.rust.dist_1_100_1_aarch64UnknownLinuxGnu =
+  cantor.rust.Dist.Dist
+    "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+    "1c195c642704e29d908f784e4df6b3fd90bc792f8ac8a1b222b1dfa36c8f9e40"
+    "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+    "0d3133492cb063e54073458f05dc59d7ec05a944f6942f47854b6aef74b6ec26"
+
+-- The archives of cargo that go with those, as URL and SHA-256.
+cantor.rust.cargo_1_100_1_aarch64AppleDarwin : (Text, Text)
+cantor.rust.cargo_1_100_1_aarch64AppleDarwin =
+  ( "https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-aarch64-apple-darwin.tar.xz"
+  , "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f" )
+
+cantor.rust.cargo_1_100_1_aarch64UnknownLinuxGnu : (Text, Text)
+cantor.rust.cargo_1_100_1_aarch64UnknownLinuxGnu =
+  ( "https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+  , "c1996df187de68a3b637a211424ad17988c78eed483199067333081f38989ee9" )
+
 -- The directory that an official archive unpacks to: its file name without the suffix.
 cantor.rust.internal.archiveDir : Text -> Optional Text
 cantor.rust.internal.archiveDir url =
@@ -38,43 +57,63 @@ cantor.rust.toolchain :
   cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.rust.Dist -> Text
   ->{cantor.Build} ([cantor.TargetSpec], cantor.Target cantor.rust.ToolchainInfo)
 cantor.rust.toolchain tools pkg name dist platform =
-  match dist with
-    cantor.rust.Dist.Dist rustcUrl rustcSha256 stdUrl stdSha256 ->
-      dirOf url = match cantor.rust.internal.archiveDir url with
-        Some dir -> dir
-        None -> cantor.Build.fail ("rust toolchain " ++ name ++ ": not a .tar.xz archive: " ++ url)
-      rustcDir = dirOf rustcUrl
-      stdDir = dirOf stdUrl
-      archive suffix url sha256 =
-        target = name ++ "-" ++ suffix ++ "-archive"
-        file = name ++ "-" ++ suffix ++ ".tar.xz"
-        label = cantor.dsl.Pkg.label pkg target
-        spec = cantor.TargetSpec.ofAction label [] (cantor.fetch.spec url sha256 file platform) [file] None
-        (spec, label, cantor.ArtifactRef.OutputRef label file)
-      (rustcSpec, rustcLabel, rustcFile) = archive "rustc" rustcUrl rustcSha256
-      (stdSpec, stdLabel, stdFile) = archive "std" stdUrl stdSha256
-      toolsPath = cantor.ArtifactRef.canonicalPath tools
-      script =
-        Text.join "\n"
-          [ "set -eu"
-          , "root=$PWD"
-          -- absolute: the script changes directory
-          , "export PATH=\"$root/" ++ toolsPath ++ "/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$root/" ++ toolsPath ++ "/lib:/usr/lib\""
-          , "mkdir ex; cd ex"
-          , "tar xf \"$root/$2\""
-          , "tar xf \"$root/$3\""
-          -- not by its #!/bin/sh line, which would be the host's shell
-          , "for dir in \"$4\" \"$5\"; do sh \"./$dir/install.sh\" --prefix=\"$root/$1\" --disable-ldconfig; done"
-          ]
-      argv =
-        [ cantor.dsl.tool tools "sh", "-c", script, "sh", cantor.rust.internal.path pkg name
-        , cantor.ArtifactRef.canonicalPath rustcFile, cantor.ArtifactRef.canonicalPath stdFile, rustcDir, stdDir ]
-      install =
-        cantor.ActionSpec.command argv [rustcFile, stdFile, tools] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.Tree] [] platform false 900
-      label = cantor.dsl.Pkg.label pkg name
-      info = cantor.rust.ToolchainInfo.ToolchainInfo (cantor.ArtifactRef.OutputRef label name) "bin/rustc" platform
-      toolchain = cantor.Target.new label ([rustcLabel, stdLabel] ++ cantor.rust.internal.labelOf tools) install [name] None info
-      ([rustcSpec, stdSpec, cantor.Target.erase toolchain], toolchain)
+  cantor.rust.internal.toolchain tools pkg name (cantor.rust.internal.archives dist) platform
+
+-- `toolchain` with cargo, from the archive of the same version and host:
+--   (specs, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cantor.rust.cargo_1_100_1_aarch64AppleDarwin platform
+cantor.rust.toolchainWithCargo :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.rust.Dist -> (Text, Text) -> Text
+  ->{cantor.Build} ([cantor.TargetSpec], cantor.Target cantor.rust.ToolchainInfo)
+cantor.rust.toolchainWithCargo tools pkg name dist cargo platform =
+  match cargo with
+    (url, sha256) ->
+      cantor.rust.internal.toolchain tools pkg name (cantor.rust.internal.archives dist :+ ("cargo", url, sha256)) platform
+
+cantor.rust.internal.archives : cantor.rust.Dist -> [(Text, Text, Text)]
+cantor.rust.internal.archives = cases
+  cantor.rust.Dist.Dist rustcUrl rustcSha256 stdUrl stdSha256 -> [("rustc", rustcUrl, rustcSha256), ("std", stdUrl, stdSha256)]
+
+-- The tree `name` with what the archives install, each given as the name of its part, its URL and SHA-256.
+cantor.rust.internal.toolchain :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> [(Text, Text, Text)] -> Text
+  ->{cantor.Build} ([cantor.TargetSpec], cantor.Target cantor.rust.ToolchainInfo)
+cantor.rust.internal.toolchain tools pkg name parts platform =
+  dirOf url = match cantor.rust.internal.archiveDir url with
+    Some dir -> dir
+    None -> cantor.Build.fail ("rust toolchain " ++ name ++ ": not a .tar.xz archive: " ++ url)
+  archive = cases
+    (suffix, url, sha256) ->
+      dir = dirOf url
+      target = name ++ "-" ++ suffix ++ "-archive"
+      file = name ++ "-" ++ suffix ++ ".tar.xz"
+      label = cantor.dsl.Pkg.label pkg target
+      spec = cantor.TargetSpec.ofAction label [] (cantor.fetch.spec url sha256 file platform) [file] None
+      (spec, label, cantor.ArtifactRef.OutputRef label file, dir)
+  archives = List.map archive parts
+  specs = List.map (cases (spec, _, _, _) -> spec) archives
+  labels = List.map (cases (_, label, _, _) -> label) archives
+  files = List.map (cases (_, _, file, _) -> file) archives
+  toolsPath = cantor.ArtifactRef.canonicalPath tools
+  script =
+    Text.join "\n"
+      [ "set -eu"
+      , "root=$PWD"
+      -- absolute: the script changes directory
+      , "export PATH=\"$root/" ++ toolsPath ++ "/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$root/" ++ toolsPath ++ "/lib:/usr/lib\""
+      , "prefix=$root/$1; shift"
+      , "mkdir ex; cd ex"
+      -- not by its #!/bin/sh line, which would be the host's shell
+      , "while [ $# -gt 0 ]; do tar xf \"$root/$1\"; sh \"./$2/install.sh\" --prefix=\"$prefix\" --disable-ldconfig; shift 2; done"
+      ]
+  argv =
+    [ cantor.dsl.tool tools "sh", "-c", script, "sh", cantor.rust.internal.path pkg name ]
+      ++ List.flatMap (cases (_, _, file, dir) -> [cantor.ArtifactRef.canonicalPath file, dir]) archives
+  install =
+    cantor.ActionSpec.command argv (files :+ tools) [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.Tree] [] platform false 900
+  label = cantor.dsl.Pkg.label pkg name
+  info = cantor.rust.ToolchainInfo.ToolchainInfo (cantor.ArtifactRef.OutputRef label name) "bin/rustc" platform
+  toolchain = cantor.Target.new label (labels ++ cantor.rust.internal.labelOf tools) install [name] None info
+  (specs :+ cantor.Target.erase toolchain, toolchain)
 
 -- The program `name` of the package, compiled by `rust` from the crate whose root is `root`; `sources` are the
 -- other files the compiler reads. `check` is the test of the target: a command that reads the program.

@@ -132,9 +132,37 @@ The function code does not choose the runtime identity: BUILD declarations are p
 - Toolchains of different names coexist in one package.
 - The archives are unpacked and installed by the [shell tool bundle](../hermeticity/shell-tools.md) given to `toolchain`; `binary` runs its command with the shell of the bundle given to it (cantor-ccvd.4).
 - **What `binary` still takes from the host** (cantor-6kgp): the linker `cc` of `/usr/bin` and the system libraries and SDK it finds (macOS: the Command Line Tools; Linux: the distribution's gcc and libc development files). The compilation therefore requires `host-commands` ([sandbox](../hermeticity/sandbox.md#host-commands)). They are not in the Action key beyond the base environment, which [input isolation](../../spec/hermeticity/input-isolation.md) does not allow for a hermetic build. `binaryLinkedBy` lets the caller declare the linker; no rule supplies one yet, and a linker that reads a system SDK still depends on the host. Test: e2e `rust-hello` (slow).
-- Crate graphs are not a matter of these rules: they come from discovery (`test/e2e/rust-workspace`).
+- `binary` compiles one crate. A workspace is built either by cargo ([below](#cargo)) or as one target per crate from discovery (`test/e2e/rust-workspace`).
 
 Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
+
+### cargo
+
+`packages/cantor-rust-rules/91_cargo.u`. It keeps the project's own build by cargo and caches each compilation of a crate through [sub-Actions](../execution/sub-actions.md).
+
+| Rule | What it declares |
+|---|---|
+| `cantor.rust.toolchainWithCargo rootTools here "name" dist cargo platform` | `toolchain` with cargo in the same tree |
+| `cantor.rust.cargoShim rootTools here "n" rust` | the program `n`: the `RUSTC_WRAPPER`, compiled from the source that the library holds |
+| `cantor.rust.cargo rootTools rust shim "script"` | a command like `cantor.dsl.sh` with cargo on the `PATH`, the shim set and sub-Actions allowed |
+
+```text
+(toolchain, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cargo platform
+shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+app = target here "app"
+  (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads (src here "Cargo.toml") |> ... |> out "app")
+```
+
+- **Crates come from the repository.** There is no network and no registry: dependencies from crates.io have to be vendored (`cargo vendor` and `.cargo/config.toml`), and `Cargo.lock` has to be up to date, since inputs cannot be rewritten.
+- **The linker is the host's** (`cc`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands). The output of `cc --version` is in the environment of every compilation that links.
+- **What becomes a sub-Action**: a compilation of a crate with `--out-dir`. Queries, incremental compilation, response files, a failing pre-pass and inputs through symbolic links run as they are. Build scripts are compiled by sub-Actions and run by cargo, inside the outer Action.
+- **Inputs** of a compilation: the toolchain, what a `--emit=dep-info` pre-pass lists, every file of the package directory and of `OUT_DIR` (a proc macro may read any of them without saying so), the directories of `-L native`, the `--extern` files with those of their own dependencies, and the `.rlib` next to each `.rmeta` when the unit links. A proc macro that reads elsewhere fails in the sub-Action.
+- **Environment**: the `CARGO*` variables, `OUT_DIR` and the variables that the dep-info names with `env!`.
+- **Outputs** are written to a directory of the sub-Action, taken as a tree and moved to cargo's `--out-dir`. The dependency file is the one of the pre-pass.
+- **Not supported on macOS: a path of the sandbox that is compiled into a program**, as `env!("CARGO_MANIFEST_DIR")` does, and used when the program runs. A sub-Action has a sandbox of its own, which is gone afterwards, so a test that opens a fixture by such a path does not find it (one that skips when the file is absent passes without testing anything). Use paths relative to the working directory or read the variable at run time. Linux has fixed paths.
+- **Cost**: a hit is about 0.1 s. A miss compiles without the jobserver of cargo, so the code generation of one crate is serial: 8 crates that depend on each other in a chain took 22 s from nothing against 5 s with plain cargo (16 s with `-j 1`), on an M-series Mac in release mode. Pipelining is not done either, but made little difference there. The first run of a freshly staged compiler adds about 3 s on macOS.
+
+Tests: e2e `rust-cargo`, `rust-cargo-linux` (slow).
 
 ## C and C++
 

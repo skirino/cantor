@@ -1,0 +1,10 @@
+[frontend] compiled ws/BUILD.u
+[ran]     //ws:toolchain-rustc-archive
+[ran]     //ws:toolchain-std-archive
+[ran]     //ws:toolchain-cargo-archive
+[ran]     //ws:toolchain
+[ran]     //ws:cargo-shim
+[sub-actions] ws/result.txt: 7 ran, 0 cached
+[ran]     //ws:app
+built //ws:app
+  file result.txt -> $WORK/cantor-out/ws/app/result.txt

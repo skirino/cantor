@@ -1,0 +1,2 @@
+HELLO! / from build.rs / 42 / cfg set
+tag1 / from table / banner / vendored / core/src/lib.rs

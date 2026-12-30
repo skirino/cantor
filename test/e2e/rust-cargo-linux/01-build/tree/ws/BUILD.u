@@ -1,0 +1,35 @@
+use lib.base
+use cantor.dsl
+
+-- cargo builds the workspace; each compilation of a crate is cached on its own
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  platform = cantor.Configuration.platform config
+  (dist, cargo) =
+    if Text.startsWith "linux" platform then
+      (cantor.rust.dist_1_100_1_aarch64UnknownLinuxGnu, cantor.rust.cargo_1_100_1_aarch64UnknownLinuxGnu)
+    else (cantor.rust.dist_1_100_1_aarch64AppleDarwin, cantor.rust.cargo_1_100_1_aarch64AppleDarwin)
+  (toolchain, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cargo platform
+  shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+  app =
+    target here "app"
+      (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && ./target/debug/app > result.txt && cargo test -p util"
+        |> reads (src here ".cargo/config.toml")
+        |> reads (src here "Cargo.lock")
+        |> reads (src here "Cargo.toml")
+        |> reads (src here "app/Cargo.toml")
+        |> reads (src here "app/src/main.rs")
+        |> reads (src here "core/Cargo.toml")
+        |> reads (src here "core/build.rs")
+        |> reads (src here "core/src/lib.rs")
+        |> reads (src here "core/table.txt")
+        |> reads (src here "macros/Cargo.toml")
+        |> reads (src here "macros/src/lib.rs")
+        |> reads (src here "util/Cargo.toml")
+        |> reads (src here "util/data/banner.txt")
+        |> reads (src here "util/src/lib.rs")
+        |> reads (src here "vendor/cantor_vendored_demo/.cargo-checksum.json")
+        |> reads (src here "vendor/cantor_vendored_demo/Cargo.toml")
+        |> reads (src here "vendor/cantor_vendored_demo/src/lib.rs")
+        |> out "result.txt")
+  toolchain ++ [cantor.Target.erase shim, app]
