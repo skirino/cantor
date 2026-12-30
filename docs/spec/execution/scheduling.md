@@ -54,6 +54,15 @@ An early output changes only when its consumers can start:
 
 An attempt and its early Artifacts are shared under the rules for [duplicate Actions](#duplicate-actions-within-the-same-build). Scheduling, capacity, fairness, and failure handling are otherwise unchanged. For the execution forms, see [design: early outputs](../../design/execution/early-outputs.md).
 
+## Sub-Actions
+
+[Sub-Actions](action-semantics.md#sub-actions) are looked up, submitted and run like other Actions. An outer Action keeps its worker while it waits for them, so the following keeps a build from waiting for itself, also with one worker.
+
+- **Lent slot**: while an Action waits for sub-Actions, the capacity it occupies may run one of them at a time. Other compatible workers can run the rest. This use is not counted against the in-flight limits below or against other clients' share.
+- An attempt that an outer Action waits for, also one it [shares](#duplicate-actions-within-the-same-build) with other requests, can run in that Action's lent slot.
+- Under fail-fast, sub-Actions of Actions that are already running are still started. A sub-Action that exits with a non-zero status is not a failure of the build by itself.
+- The loss of a worker that runs a sub-Action is handled as for any Action. When the outer Action is run again, it asks again.
+
 ## Duplicate Actions within the same build
 
 Within one build, requests for the same Action key share a successful result under the ordinary Action-key rules.
@@ -134,7 +143,7 @@ Actions are hermetic, outputs remain only inside the worker's sandbox, and publi
   - An early event is visible only once consumers can retrieve its complete immutable content and the build tool has accepted it.
 - **Loss of a worker after visible early publication**: Once an early event is visible, loss of that producer is a terminal failure of the logical Action and is not retried. A replacement attempt could produce another digest for a path whose first immutable digest has already selected dependent executions. Dependent Actions whose input snapshot is immutable keep the ordinary worker-loss retry rule. Published objects are not regarded as proof of producer success.
 - **What is not retried**: A failure of the Action itself (non-zero exit status, timeout, missing declared outputs, or changed early bytes) is the **result** of the Action and is not retried. An error in the worker's processing, such as a missing input object or an unreadable Action object, is also returned as an error of that job and is not retried (because the cause is not necessarily fixed by another worker).
-- **lease**: A worker must return the result within the Action's timeout plus 30 seconds of being handed the job. Otherwise it is treated as lost and its connection is closed.
+- **lease**: A worker must return the result within the Action's timeout plus 30 seconds of being handed the job, not counting the time that the [timeout does not count](action-semantics.md#timeout). Otherwise it is treated as lost and its connection is closed.
   - An early event does not renew the lease or release the job's in-flight capacity.
   - The lease is control information in the request to the broker, which does not interpret the Action.
 - **Interruption by the user / termination of the build tool**: When the connection between the build tool and the broker closes, the worker stops the running Action and all its descendants ([process containment](action-semantics.md#action-process-containment), [interruption by the user](build-results.md#interruption-by-the-user)) and discards the result.

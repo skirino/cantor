@@ -46,11 +46,38 @@ A plan may declare a Unison function as its Action. The build tool publishes the
 - Function Action identity includes its entry-point contract and every runtime and value/code serialization ingredient that can change the execution of the same declared function. This identity is specific to Function Actions and does not invalidate unrelated process Actions or change platform routing. A worker that cannot execute the requested identity must fail explicitly rather than interpret the function with a different runtime or serialization contract.
 - The entry-point type restricts the public declaration API. Neither it, serialized values nor code closures are a type or effect security boundary. The isolation requirements above apply regardless of whether the function's inputs and results are text or bytes.
 
+## Sub-Actions
+
+An Action can run an existing build tool that starts many compilations of its own. So that each of them can be cached, a running Action (the **outer Action**) may ask cantor to run an Action for it (a **sub-Action**). A sub-Action is run by cantor in a sandbox of its own, on the inputs named in the request. It is not a target or a node of the graph.
+
+**Who may ask.**
+
+- Only a command Action whose rule declares that it asks for sub-Actions. The declaration is part of the outer Action's key. A request from any other Action is refused.
+- A sub-Action is a command Action and cannot ask for sub-Actions.
+
+**What a request can ask for.** It names a command, environment variables, input files and declared outputs.
+
+- Inputs are only what the outer Action has: its declared inputs and files that it produced, including outputs of its earlier sub-Actions. Each appears in the sub-Action at the path it has in the outer Action's sandbox, and the sub-Action sees nothing else of that sandbox.
+- Outputs are written to the same paths of the outer Action's sandbox, which must be places the outer Action can write to.
+- The platform, base environment and execution policy are those of the outer Action. It cannot require a worker capability that the outer Action does not require. Network access is always disabled, whatever the outer Action is allowed.
+- A sub-Action has a timeout of its own, like any Action.
+- The paths of the outer Action's sandbox may differ between attempts. A request can write the repository root and the temporary area of the outer Action as placeholders, so that such a difference does not change the [Action key](../caching/action-cache-identity.md#sub-actions).
+
+Everything else said here about Actions (input protection, containment, output verification) applies to a sub-Action too, except that none of its outputs can be [published early](#early-output-publication).
+
+**Result.** The request is answered when the sub-Action has finished; the outputs are in place when the answer arrives. It may be answered from the Action Cache. A request that is made by the outer Action can only ask: it cannot supply or store a result.
+
+- A command that ran and exited, with status 0 and all declared outputs or with another status, is answered with its exit status, stdout and stderr. A non-zero status does not by itself fail the outer Action: the tool that asked decides what it means (a configure step expects some compilations to fail).
+- Anything else makes the outer Action unsuccessful, whatever its command then does: an invalid request, a timeout or a missing declared output of the sub-Action, lost workers, or an error of the workers or the stores. The tool must not take such a condition for a failed compilation and cache what follows from that.
+- When the outer command ends, or the outer Action is stopped, sub-Actions still being run for it are cancelled unless something else waits for them.
+
+**The outer Action** is otherwise an ordinary Action. What its sub-Actions did does not enter its key, and a hit on the outer Action asks for nothing.
+
 ## timeout
 
 Every Action has a timeout. A default timeout is also applied to Actions for which the rule does not specify one. The default value is decided in the [design](../../design/execution/action-spec.md). A rule can override the default per Action.
 
-- The timeout covers everything a worker does for an attempt, from receiving the job to returning the result, so a hung transfer also ends in a timeout. This includes obtaining the Action object, inputs, toolchain, and code, preparing the environment, execution, and collecting and storing outputs. Waiting for a worker is not included. Choose a value that allows for input and output sizes, what the worker already has, and the network.
+- The timeout covers everything a worker does for an attempt, from receiving the job to returning the result, so a hung transfer also ends in a timeout. This includes obtaining the Action object, inputs, toolchain, and code, preparing the environment, execution, and collecting and storing outputs. Waiting for a worker is not included, and neither is the time during which an [outer Action](#sub-actions) has sub-Actions waiting for a worker and none running. Choose a value that allows for input and output sizes, what the worker already has, and the network.
 - An Action that reaches its timeout is a failure. As with ordinary failures, it is [not cached](../caching/action-cache-identity.md).
 - The timeout is [not included in the Action key](../caching/action-cache-identity.md#items-in-the-key).
 

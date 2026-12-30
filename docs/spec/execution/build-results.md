@@ -68,6 +68,14 @@ The stdout / stderr of an Action are held by the ActionResult as references.
 - stdout / stderr are included neither in the [Action key](../caching/action-cache-identity.md) nor in the output digest. Even if the content changes from run to run (for example, a displayed timestamp), it does not prevent cache reuse.
 - Whether to show the stdout / stderr of a successful Action (such as compiler warnings) can be specified by the user. The concrete specification is decided in the [design](../../design/README.md).
 
+## Sub-Actions
+
+[Sub-Actions](action-semantics.md#sub-actions) are reported under the target of the outer Action, not as targets or Actions of their own.
+
+- The report says how many were run and how many were taken from the cache.
+- A sub-Action that exits with a non-zero status is shown with its stdout / stderr, also when the outer Action succeeds.
+- When a sub-Action makes the outer Action unsuccessful, the report says which command and why.
+
 ## Test declaration
 
 `test <target>` produces the outputs of the target representing the test, and then runs that test.

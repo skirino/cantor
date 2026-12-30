@@ -60,6 +60,10 @@ A worker can report an [early output](../execution/action-semantics.md#early-out
 
 The protocol version is negotiated: a peer without early events must not silently treat the stream as final-only. See [design: early outputs](../../design/execution/early-outputs.md).
 
+### Sub-Action requests
+
+A worker can pass on a request of a running job for a [sub-Action](../execution/action-semantics.md#sub-actions) to the client of that job, and the client's answer goes back to that worker. The broker relays both without interpreting them. The sub-Action itself is a job that the client submits, naming the job it is for, so that the broker can use the [lent slot](../execution/scheduling.md#sub-actions) and leave the waiting time out of the lease. A peer that does not support this must be recognised as such when the protocol is negotiated, not answer a request with silence.
+
 ## Schema and version
 
 The field list in this spec shows the necessary concepts and is not a JSON schema. The wire format is decided by the design.

@@ -14,7 +14,7 @@ Every Action has **execution requirements** resolved before it is submitted to t
 - The broker matches only the common execution representation. It does not inspect source code, executable bytes, language rules, or Providers to infer requirements or capabilities.
 - A rule is responsible for declaring every requirement of the processes its Action launches, including build scripts and generated programs, when that requirement is not already guaranteed by the platform and base environment.
 
-A worker advertising several execution environments offers a choice among those environments, not a union of their properties. Each Action is assigned to one environment that independently satisfies all of its requirements. The number of advertised environments does not by itself multiply the worker's execution capacity, and the broker must not assign concurrent Actions beyond the capacity the worker declares.
+A worker advertising several execution environments offers a choice among those environments, not a union of their properties. Each Action is assigned to one environment that independently satisfies all of its requirements. The number of advertised environments does not by itself multiply the worker's execution capacity, and the broker must not assign concurrent Actions beyond the capacity the worker declares, except for the [lent slot](scheduling.md#sub-actions) of an Action that waits for sub-Actions.
 
 Capabilities describe properties of the execution environment, not its transient load or performance. Registration describes the environment but does not itself establish isolation, prove physical hardware properties, or relax authentication and trust boundaries.
 

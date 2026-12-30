@@ -46,6 +46,7 @@ Each term has a one-sentence description and only a link to the authoritative sp
 | ActionSpec | The declaration of an Action at plan time. It does not hold input digests. | [action-semantics](execution/action-semantics.md) |
 | Action key | The digest of an ActionSpec whose inputs are resolved to digests. The key of the Action Cache. | [action-cache-identity](caching/action-cache-identity.md) |
 | Action object | Data representing the resolved ActionSpec, passed to a worker. It contains no code. | [action-semantics](execution/action-semantics.md) |
+| Sub-Action | An Action that a running Action asks cantor to run for it. | [action-semantics](execution/action-semantics.md#sub-actions) |
 | ActionResult | The result of an Action (exit status, output digests, and so on). | [action-semantics](execution/action-semantics.md) |
 | Base environment | The minimal environment a worker provides (libc and so on). Its identifier goes into the key. | [platform](execution/platform.md#base-environment) |
 | ExecutionPolicy | The execution modes Normal / Deterministic / Chaos. | [execution-policy](determinism/execution-policy.md) |

@@ -42,6 +42,14 @@ Which regular-file outputs may become ready early is part of the Action's meanin
 
 See [design: early outputs](../../design/execution/early-outputs.md).
 
+### Sub-Actions
+
+A [sub-Action](../execution/action-semantics.md#sub-actions) has an ordinary Action key and an ordinary entry: the same Action asked for by another outer Action, or in another build, is a hit.
+
+- Its inputs and outputs are identified by their paths in the sandbox, not by a declaring package.
+- Where the request uses a placeholder for the repository root or the temporary area, the key holds the placeholder, not the path of one attempt.
+- As for every Action, only cantor stores the result. The outer Action and its command cannot write the entry.
+
 ## Results that are cached
 
 The Action Cache stores only the results of successful Actions. The results of failed Actions (non-zero exit status, timeout, worker-side failure, etc.) are not stored. A failed Action is executed again in the next build.
