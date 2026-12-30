@@ -101,6 +101,47 @@ cantor.tests.gc = do
     , check "after a failure in the middle the store is consistent" consistent
     ]
 
+cantor.tests.gcWhileBuilding : '{IO, Exception} [Result]
+cantor.tests.gcWhileBuilding = do
+  withStore cases store ->
+    root = cantor.internal.Store.root store
+    exists p = FilePath.exists (FilePath p)
+    -- what a source file unchanged since long ago is: an old blob that no entry refers to
+    source = cantor.internal.cas.put store (Text.toUtf8 "unchanged source")
+    blobPath = cantor.internal.Store.objectPath "cas" store source
+    pack = cantor.internal.uo.putClosure store (Text.toUtf8 "pack") Bytes.empty []
+    packPath = cantor.internal.Store.objectPath "unison-objects" store pack
+    List.foreach cantor.test.makeOld [blobPath, packPath]
+    gc _ = at1 (cantor.internal.gc.run root (30 * 86400) 0 false)
+    during = cantor.internal.gc.whileRunning root do
+      _ = cantor.internal.cas.put store (Text.toUtf8 "unchanged source")
+      gc()
+    keptDuring = exists blobPath && exists packPath
+    reported = List.size (List.filter (Text.contains "stopped because a build is running") during) == 2
+    -- a marker of a killed build does not count
+    cantor.internal.fs.mkdirp (root ++ "/running")
+    FilePath.writeFileUtf8 (FilePath (root ++ "/running/killed")) ""
+    cantor.test.makeOld (root ++ "/running/killed")
+    _ = gc()
+    removedAfter = not (exists blobPath) && not (exists packPath) && not (exists (root ++ "/running/killed"))
+    -- a build that starts while gc sweeps waits for it
+    cantor.internal.fs.mkdirp (root ++ "/sweeping")
+    FilePath.writeFileUtf8 (FilePath (root ++ "/sweeping/gc")) ""
+    ran = TVar.newIO false
+    finished = Promise.new()
+    _ = IO.concurrent.fork do
+      Promise.write_ finished (catch do cantor.internal.gc.whileRunning root do cantor.internal.tvar.write ran true)
+    IO.concurrent.sleepMicroseconds 300000
+    waited = not (TVar.readIO ran)
+    FilePath.removeFile (FilePath (root ++ "/sweeping/gc"))
+    _ = Promise.read finished
+    [ check "nothing that a running build may reuse is removed" keptDuring
+    , check "gc says that it left the blobs because of a build" reported
+    , check "after the build, and past a marker that expired, they are removed" removedAfter
+    , check "a build waits while gc sweeps" (waited && TVar.readIO ran)
+    , check "markers are removed when their owners end" (List.isEmpty (cantor.internal.gc.oneLevel (root ++ "/running")) && List.isEmpty (cantor.internal.gc.oneLevel (root ++ "/sweeping")))
+    ]
+
 cantor.tests.gcClosures : '{IO, Exception} [Result]
 cantor.tests.gcClosures = do
   dir = FilePath.toText (FilePath.createTempDirectory (FilePath.getTempDirectory())) ++ "/closures"

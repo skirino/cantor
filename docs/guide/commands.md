@@ -55,7 +55,7 @@ Reads the build files without running any command. `targets` lists labels (of a 
 
 ## gc
 
-Frees space in the local store: results not used for `--keep-days` days (default 30) and the files nothing else needs. `--dry-run` only reports. It never runs by itself: on a machine that builds unattended, such as a self-hosted CI runner, run it regularly (for example from cron).
+Frees space in the local store: results not used for `--keep-days` days (default 30) and the files nothing else needs. `--dry-run` only reports. It never runs by itself: on a machine that builds unattended, such as a self-hosted CI runner, run it regularly (for example from cron). While a build uses the store, `gc` leaves the stored files alone and says so, so run it when the machine is idle.
 
 ## Platforms
 

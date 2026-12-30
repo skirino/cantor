@@ -10,6 +10,8 @@ use lib.base
 --   cas/          a blob is kept if a remaining Action Cache entry refers to it (through its outputs, trees,
 --                 stdout and stderr) or if it is younger than `graceSeconds`; the others are removed
 -- The remote store is not touched.
+-- cas/ and unison-objects/ are not collected while a build uses the store: a build reuses a blob that is
+-- there without writing it, and source files are blobs that no entry refers to.
 -- Order matters for safety: entries go first, blobs last, and a blob is removed only if no remaining entry
 -- refers to it, so an interruption at any point leaves a store in which every entry still has its blobs.
 
@@ -31,6 +33,55 @@ cantor.internal.gc.twoLevel dir =
 -- The plain files directly in a directory
 cantor.internal.gc.oneLevel : Text ->{IO, Exception} [Text]
 cantor.internal.gc.oneLevel dir = List.map (n -> dir ++ "/" ++ n) (cantor.internal.gc.names dir)
+
+-- Builds and the sweep of gc announce themselves with a marker file each: <root>/running/<id> and
+-- <root>/sweeping/<id>. A marker is rewritten while its owner runs, so that one left by a killed process
+-- expires. Each side writes its own marker before it looks for the other's: a build waits while gc sweeps,
+-- and gc, which looks again before every removal, stops at once when a build is there.
+cantor.internal.gc.liveMarkers : Text ->{IO, Exception} Boolean
+cantor.internal.gc.liveMarkers dir =
+  live path = match catch do cantor.internal.fs.ageSeconds path <= cantor.internal.gc.inFlightSeconds with
+    Right fresh -> fresh
+    Left _ -> false
+  List.any live (cantor.internal.gc.oneLevel dir)
+
+cantor.internal.gc.withMarker : Text -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.gc.withMarker dir operation =
+  cantor.internal.fs.mkdirp dir
+  path = dir ++ "/" ++ cantor.internal.s3.hex (IO.randomBytes 16)
+  write _ = FilePath.writeFileUtf8 (FilePath path) ""
+  write()
+  active = TVar.newIO true
+  beat _ =
+    IO.concurrent.sleepMicroseconds 5000000
+    if TVar.readIO active then
+      write()
+      beat()
+    else ()
+  _ = IO.concurrent.fork do
+    _ = catch do beat()
+    ()
+  result = catch do operation()
+  STM.atomically do TVar.write active false
+  _ = catch do FilePath.removeFile (FilePath path)
+  match result with
+    Right a -> a
+    Left failure -> Exception.raise failure
+
+cantor.internal.gc.buildRunning : Text ->{IO, Exception} Boolean
+cantor.internal.gc.buildRunning root = cantor.internal.gc.liveMarkers (root ++ "/running")
+
+-- Around everything that relies on blobs of the store `root` staying there.
+cantor.internal.gc.whileRunning : Text -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.gc.whileRunning root operation =
+  waitForSweep _ =
+    if cantor.internal.gc.liveMarkers (root ++ "/sweeping") then
+      IO.concurrent.sleepMicroseconds 20000
+      waitForSweep()
+    else ()
+  cantor.internal.gc.withMarker (root ++ "/running") do
+    waitForSweep()
+    operation()
 
 -- A running build refreshes a heartbeat beside its digest markers. A crashed build eventually stops being
 -- a retention root; its old directory is left for ordinary scratch cleanup rather than being removed while
@@ -161,7 +212,6 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   entries = cantor.internal.gc.twoLevel (root ++ "/action-cache")
   (acN, acBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds entries
   uoSeconds = if keepSeconds > graceSeconds then keepSeconds else graceSeconds
-  (uoN, uoBytes) = cantor.internal.gc.removeOlder dryRun uoSeconds (cantor.internal.gc.twoLevel (root ++ "/unison-objects"))
   -- cas: the roots are the remaining entries (with dryRun, those that are not about to go)
   remaining = List.filter (p -> dryRun == false || cantor.internal.fs.ageSeconds p <= keepSeconds) (cantor.internal.gc.twoLevel (root ++ "/action-cache"))
   referencedBy path =
@@ -175,15 +225,30 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   inFlight = cantor.internal.gc.inFlightDigests root
   live = Set.fromList (referenced ++ inFlight)
   blobs = cantor.internal.gc.twoLevel (root ++ "/cas")
-  sweep acc path = match (acc, cantor.internal.gc.reclaimBlob root live graceSeconds dryRun path) with
-    ((n, bytes, kept), Some size) -> (n + 1, bytes + size, kept)
-    ((n, bytes, kept), None) -> (n, bytes, kept + 1)
-  (casN, casBytes, casKept) = List.foldLeft sweep (0, 0, 0) blobs
+  _ = cantor.internal.gc.removeOlder dryRun 86400 (cantor.internal.gc.oneLevel (root ++ "/running") ++ cantor.internal.gc.oneLevel (root ++ "/sweeping"))
+  packs = cantor.internal.gc.twoLevel (root ++ "/unison-objects")
+  -- (removed, bytes, kept, stopped by a build)
+  sweep : (Text ->{g} Optional Nat) -> (Nat, Nat, Nat, Boolean) -> Text ->{g, IO, Exception} (Nat, Nat, Nat, Boolean)
+  sweep remove acc path = match acc with
+    (n, bytes, kept, stopped) ->
+      if stopped || cantor.internal.gc.buildRunning root then (n, bytes, kept + 1, true)
+      else match remove path with
+        Some size -> (n + 1, bytes + size, kept, false)
+        None -> (n, bytes, kept + 1, false)
+  removePack path = match cantor.internal.gc.removeOlder dryRun uoSeconds [path] with
+    (0, _) -> None
+    (_, size) -> Some size
+  collect _ =
+    ( List.foldLeft (sweep removePack) (0, 0, 0, false) packs
+    , List.foldLeft (sweep (cantor.internal.gc.reclaimBlob root live graceSeconds dryRun)) (0, 0, 0, false) blobs )
+  ((uoN, uoBytes, _, uoStopped), (casN, casBytes, casKept, casStopped)) =
+    if dryRun then collect() else cantor.internal.gc.withMarker (root ++ "/sweeping") do collect()
+  stoppedNote stopped = if stopped then ", stopped because a build is running" else ""
   ([ cantor.internal.gc.line "plan-cache" dryRun planN
    , cantor.internal.gc.line "leftovers" dryRun totalLeftN
    , cantor.internal.gc.line "action-cache" dryRun acN
-   , cantor.internal.gc.line "unison-objects" dryRun uoN
-   , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ], planBytes + leftBytes + acBytes + uoBytes + casBytes)
+   , cantor.internal.gc.line "unison-objects" dryRun uoN ++ stoppedNote uoStopped
+   , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ++ stoppedNote casStopped ], planBytes + leftBytes + acBytes + uoBytes + casBytes)
 
 -- Installed releases (<cache>/cantor/closures, docs/design/build-sources/packaging.md#closure-pin-closure-cantor-m5ds):
 -- a release not started for `keepSeconds` is removed unless a launcher that started it is still running.

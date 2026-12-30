@@ -388,7 +388,8 @@ cantor.internal.cli.localSession = do
 cantor.internal.cli.withSession : cantor.internal.session.SessionHandle -> Text -> [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
 cantor.internal.cli.withSession sess cwd args f =
   session = cantor.internal.cli.prepare sess cwd args
-  result = catch do f session
+  store = cantor.internal.Store.root (cantor.internal.cli.Session.store session)
+  result = catch do cantor.internal.gc.whileRunning store do f session
   config = cantor.internal.cli.Session.config session
   repo = engine.Config.repo config
   -- after the outputs were written: everything the result was made from has to hold still

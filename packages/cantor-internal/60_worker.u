@@ -706,6 +706,12 @@ cantor.internal.worker.executeWithEarly store cancel action publish =
 cantor.internal.worker.executeSince : Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.worker.executeSince received store cancel action publish =
+  cantor.internal.gc.whileRunning (cantor.internal.Store.root store) do
+    cantor.internal.worker.executeRegistered received store cancel action publish
+
+cantor.internal.worker.executeRegistered : Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
+cantor.internal.worker.executeRegistered received store cancel action publish =
   cantor.internal.validation.requireResolved action
   earlyOutputs = cantor.internal.ResolvedAction.earlyOutputs action
   deadline = received Int.+ Nat.toInt (cantor.internal.ResolvedAction.timeout action * 1000000)
