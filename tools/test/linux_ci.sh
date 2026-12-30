@@ -7,12 +7,14 @@
 # what runs today. In addition to hello-linux, the sparse canonical/early acceptance and shell tool bundle
 # cases run here.
 set -euo pipefail
+# every case runs worker containers of its own: in a small docker VM (2 GiB) cases run at once get killed
+export E2E_JOBS="${E2E_JOBS:-1}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 command -v docker >/dev/null 2>&1 || { echo "linux_ci: docker is not installed" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "linux_ci: the docker daemon is not running (colima start)" >&2; exit 1; }
 "$ROOT/tools/linux-worker/build.sh"
 "$ROOT/tools/test/linux_worker_test.sh"
-CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" hello-linux hello-linux-sparse-canonical hello-sub-actions-linux shell-tools-linux
+CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" hello-linux hello-linux-sparse-canonical hello-sub-actions-linux bound-inputs-linux shell-tools-linux
 docker build -q -t cantor-linux-worker-cc:current "$ROOT/tools/linux-worker/cc" >/dev/null
 CANTOR_E2E_LINUX=1 CANTOR_LINUX_WORKER_IMAGE=cantor-linux-worker-cc:current "$ROOT/tools/test/e2e.sh" cc-make-linux rust-cargo-linux
 echo "LINUX CI OK"

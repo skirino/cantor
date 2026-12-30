@@ -198,17 +198,53 @@ cantor.internal.worker.giveBack : [(Text, Boolean, Text, (Text, Text))] ->{IO, E
 cantor.internal.worker.giveBack lent =
   cantor.internal.par.foreach (cases (helper, directory, dest, slot) -> cantor.internal.tree.giveBack helper directory dest slot) lent
 
--- `reuse`: the Action cannot write to its inputs (it is sandboxed), so trees and executables may be lent
--- clones that other Actions have had.
-cantor.internal.worker.materialize : cantor.internal.Store -> Boolean -> (Text -> Text) -> [(Text, cantor.internal.ResolvedArtifact)]
-  ->{IO, Exception} [(Text, Boolean, Text, (Text, Text))]
-cantor.internal.worker.materialize store reuse place inputs =
+cantor.internal.worker.requireInputs : [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} ()
+cantor.internal.worker.requireInputs inputs =
   paths = List.map (cases (p, _) -> p) inputs
   cantor.internal.path.requireDistinct "the canonical inputs of an Action" paths
   List.foreach cantor.internal.worker.requirePath paths
   match cantor.internal.path.collision paths with
     Some (a, b) -> cantor.fail ("folded canonical input paths collide: " ++ a ++ " and " ++ b)
     None -> ()
+  List.foreach (cases (path, artifact) ->
+    tree = cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact)
+    isTree = cantor.internal.Digest.isTree (cantor.internal.ResolvedArtifact.digest artifact)
+    if tree && not isTree then cantor.fail ("tree input has a regular-file digest: " ++ path)
+    else if not tree && isTree then cantor.fail ("regular-file input has a tree digest: " ++ path)
+    else ()) inputs
+
+-- A file below this size is copied: that costs about as much as starting a process, while each mount
+-- makes starting the sandbox dearer (7 s for a thousand).
+cantor.internal.worker.bindThreshold : Nat
+cantor.internal.worker.bindThreshold = 4 * 1024 * 1024
+
+-- Where on the host each input is that the sandbox mounts read-only from the store instead of being
+-- given a copy (Linux): every tree and every large file, unless inputs are nested in one another.
+cantor.internal.worker.boundInputs : cantor.internal.Store -> [(Text, cantor.internal.ResolvedArtifact)]
+  ->{IO, Exception} Map Text Text
+cantor.internal.worker.boundInputs store inputs =
+  cantor.internal.worker.requireInputs inputs
+  paths = List.map (cases (p, _) -> p) inputs
+  apart path = not (List.any (other -> Text.startsWith (path ++ "/") other || Text.startsWith (other ++ "/") path) paths)
+  source = cases (path, artifact) ->
+    d = cantor.internal.ResolvedArtifact.digest artifact
+    if not (apart path) then None
+    else if cantor.internal.Digest.isTree d then Some (path, cantor.internal.tree.prepared store d)
+    else
+      object = cantor.internal.Store.objectPath "cas" store d
+      if not (cantor.internal.cas.fetch store d) then None
+      else if FilePath.getSize (FilePath object) < cantor.internal.worker.bindThreshold then None
+      else if cantor.internal.Digest.isExecutable d then Some (path, cantor.internal.tree.preparedFile store d)
+      else Some (path, object)
+  Map.fromList (List.filterMap id (cantor.internal.par.map source inputs))
+
+-- `reuse`: the Action cannot write to its inputs (it is sandboxed), so trees and executables may be lent
+-- clones that other Actions have had.
+cantor.internal.worker.materialize : cantor.internal.Store -> Boolean -> (Text -> Text) -> [(Text, cantor.internal.ResolvedArtifact)]
+  ->{IO, Exception} [(Text, Boolean, Text, (Text, Text))]
+cantor.internal.worker.materialize store reuse place inputs =
+  cantor.internal.worker.requireInputs inputs
+  paths = List.map (cases (p, _) -> p) inputs
   cloner =
     if cantor.internal.fs.cloneFlag() == "-c" then
       match catch do cantor.internal.containment.executable (cantor.internal.fn.workerExecutable()) () with
@@ -221,9 +257,6 @@ cantor.internal.worker.materialize store reuse place inputs =
     full = place rel
     cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     tree = cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact)
-    if tree && not (cantor.internal.Digest.isTree d) then cantor.fail ("tree input has a regular-file digest: " ++ path)
-    else if not tree && cantor.internal.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)
-    else ()
     -- another input inside this one would move with it
     alone = not (List.any (Text.startsWith (path ++ "/")) paths)
     match cloner with
@@ -295,6 +328,14 @@ cantor.internal.bwrap.actionArgsAtWithAccess repository private inputs privateRe
     ["--ro-bind", private ++ "/" ++ p, cantor.internal.bwrap.privateGuestDir ++ "/" ++ p]) privateReadOnly
   bind p = ["--ro-bind", p, p]
   base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.internal.bwrap.guestDir, "--"]
+
+-- Mounts `source` where the arguments would have mounted the copy at a host path.
+cantor.internal.bwrap.bindFrom : Map Text Text -> [Text] -> [Text]
+cantor.internal.bwrap.bindFrom sources = cases
+  "--ro-bind" +: (host +: rest) ->
+    "--ro-bind" +: (Optional.getOrElse host (Map.get host sources) +: cantor.internal.bwrap.bindFrom sources rest)
+  first +: rest -> first +: cantor.internal.bwrap.bindFrom sources rest
+  [] -> []
 
 -- The sandbox directory `host` is bound at `guest`; `inputs` are paths relative to it that are bound read-only.
 cantor.internal.bwrap.argsAt : Text -> Text -> [Text] -> Boolean -> [Text]
@@ -868,7 +909,7 @@ exit "$code"
 """
 
 -- What the server of one attempt needs to build the Action of a request.
-unique type cantor.internal.worker.SubHost = SubHost cantor.internal.Store [(Text, cantor.internal.ResolvedArtifact)] Text Text [Text] Text
+unique type cantor.internal.worker.SubHost = SubHost cantor.internal.Store [(Text, cantor.internal.ResolvedArtifact)] Text Text [Text] Text (Map Text Text)
 
 -- A symbolic link on the way to a path that the Action named would let it name a file of the host.
 cantor.internal.worker.requireNoLinks : [(Text, Text)] ->{IO, Exception} ()
@@ -892,7 +933,7 @@ cantor.internal.worker.splitPlace repository private path =
 cantor.internal.worker.subAction : cantor.internal.worker.SubHost -> cantor.internal.worker.SubRequest
   ->{IO, Exception} cantor.internal.ResolvedAction
 cantor.internal.worker.subAction host request = match (host, request) with
-  (cantor.internal.worker.SubHost.SubHost store declared repository private requirements platform, cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout early) ->
+  (cantor.internal.worker.SubHost.SubHost store declared repository private requirements platform bound, cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout early) ->
     outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
     List.foreach cantor.internal.worker.requirePath (inputs ++ outputPaths)
     if cwd == "" then () else cantor.internal.worker.requirePath cwd
@@ -904,15 +945,19 @@ cantor.internal.worker.subAction host request = match (host, request) with
       None -> ()) outputPaths
     known = Map.fromList declared
     produced = List.filter (path -> not (Map.contains path known)) inputs
-    split = cantor.internal.worker.splitPlace repository private
+    -- a bound input is not in the sandbox directory: what is below it is read from where it is mounted from
+    split path = match List.find (cases (b, _) -> Text.startsWith (b ++ "/") path) (Map.toList bound) with
+      Some (b, source) -> (source, Text.drop (Text.size b + 1) path)
+      None -> cantor.internal.worker.splitPlace repository private path
     cantor.internal.worker.requireNoLinks (List.map split (produced ++ outputPaths))
     resolve path = match Map.get path known with
       Some artifact -> (path, artifact)
       None ->
-        full = cantor.internal.worker.place true repository private path
+        (root, rest) = split path
+        full = root ++ "/" ++ rest
         if not (FilePath.exists (FilePath full)) then cantor.fail ("sub-Action: no such input: " ++ path)
         else if FilePath.isDirectory (FilePath full) then
-          (path, cantor.internal.ResolvedArtifact.ResolvedArtifact (cantor.internal.tree.put store full) cantor.ArtifactForm.Tree)
+          (path, cantor.internal.ResolvedArtifact.ResolvedArtifact (cantor.internal.worker.putAround store bound path full) cantor.ArtifactForm.Tree)
         else
           (path, cantor.internal.ResolvedArtifact.ResolvedArtifact (cantor.internal.fs.fileDigest store full) cantor.ArtifactForm.RegularFile)
     resolved = List.sortBy at1 (cantor.internal.par.map resolve inputs)
@@ -929,9 +974,33 @@ cantor.internal.worker.subAction host request = match (host, request) with
     cantor.internal.validation.requireResolved action
     action
 
+-- Stores the directory at `full` as the sandbox shows it: with the bound inputs below `path`.
+cantor.internal.worker.putAround : cantor.internal.Store -> Map Text Text -> Text -> Text ->{IO, Exception} cantor.Digest
+cantor.internal.worker.putAround store bound path full =
+  below = List.filter (cases (b, _) -> Text.startsWith (path ++ "/") b) (Map.toList bound)
+  if List.isEmpty below then cantor.internal.tree.put store full
+  else
+    staging = cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store ++ "/staged-tmp")
+    copy from to =
+      (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" ["-R", cantor.internal.fs.cloneFlag(), from, to]
+      if code == 0 then () else cantor.fail ("cannot copy " ++ from ++ ": " ++ Text.trim err)
+    result = catch do
+      copy full (staging ++ "/tree")
+      List.foreach (cases (b, source) ->
+        dest = staging ++ "/tree" ++ Text.drop (Text.size path) b
+        -- the empty mount point that came with the directory
+        cantor.internal.worker.rmrf dest
+        cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
+        copy source dest) below
+      cantor.internal.tree.put store (staging ++ "/tree")
+    cantor.internal.fs.rmrf staging
+    match result with
+      Right digest -> digest
+      Left failure -> Exception.raise failure
+
 cantor.internal.worker.placeSubOutput : cantor.internal.worker.SubHost -> (Text, cantor.internal.ResolvedArtifact) ->{IO, Exception} ()
 cantor.internal.worker.placeSubOutput host = cases (path, artifact) -> match host with
-  cantor.internal.worker.SubHost.SubHost store _ repository private _ _ ->
+  cantor.internal.worker.SubHost.SubHost store _ repository private _ _ _ ->
     full = cantor.internal.worker.place true repository private path
     cantor.internal.worker.requireNoLinks [cantor.internal.worker.splitPlace repository private path]
     cantor.internal.worker.rmrf full
@@ -954,7 +1023,7 @@ cantor.internal.worker.answerSubRequest : cantor.internal.worker.SubHost
   -> cantor.internal.worker.SubRequest
   ->{IO, Exception} (Nat, Bytes, Bytes)
 cantor.internal.worker.answerSubRequest host ask install earlyReady request = match host with
-  cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ ->
+  cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ _ ->
     asker = match ask with
       Some asker -> asker
       None -> cantor.fail "sub-Action: this Action does not run through a broker"
@@ -994,7 +1063,7 @@ cantor.internal.worker.serveSubActions : Text -> cantor.internal.worker.SubHost 
   ->{IO, Exception} cantor.internal.worker.SubServer
 cantor.internal.worker.serveSubActions control host directories placeholders ask =
   staging = match host with
-    cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ -> cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store ++ "/staged-tmp")
+    cantor.internal.worker.SubHost.SubHost store _ _ _ _ _ _ -> cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store ++ "/staged-tmp")
   terminal = TVar.newIO false
   finished = Promise.new()
   failure = TVar.newIO None
@@ -1180,13 +1249,22 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
     cantor.internal.fs.mkdirp (private ++ "/sub")
     reuse = not builtin && cantor.internal.sandbox.available()
     place = cantor.internal.worker.place sub repository private
-    materialized = cantor.internal.proc.within deadline cancel do cantor.internal.worker.materialize store reuse place inputs
+    -- Linux exposes fixed repository and private paths; macOS uses their attempt-local real paths.
+    linux = not (cantor.internal.sandbox.available()) && cantor.internal.bwrap.available()
+    obtain _ =
+      -- the built-in Actions read their inputs outside the sandbox
+      bound = if linux && not builtin then cantor.internal.worker.boundInputs store inputs else Map.empty
+      copied = List.filter (cases (path, _) -> not (Map.contains path bound)) inputs
+      List.foreach (cases (path, _) ->
+        cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ (place path))))) (Map.toList bound)
+      (cantor.internal.worker.materialize store reuse place copied, bound)
+    obtained = cantor.internal.proc.within deadline cancel obtain
+    materialized = Optional.map at1 obtained
+    bound = Optional.getOrElse Map.empty (Optional.map at2 obtained)
     makeOutputParent path =
       full = place path
       cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     List.foreach makeOutputParent outputPaths
-    -- Linux exposes fixed repository and private paths; macOS uses their attempt-local real paths.
-    linux = not (cantor.internal.sandbox.available()) && cantor.internal.bwrap.available()
     visibleRepository = if linux then cantor.internal.bwrap.guestDir else repository
     visiblePrivate = if linux then cantor.internal.bwrap.privateGuestDir else private
     publisher = cantor.internal.fn.workerExecutable()
@@ -1217,7 +1295,7 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
     subEnv =
       if not asking then []
       else
-        host = cantor.internal.worker.SubHost.SubHost store inputs repository private (cantor.internal.ResolvedAction.requirements action) (cantor.internal.ResolvedAction.platform action)
+        host = cantor.internal.worker.SubHost.SubHost store inputs repository private (cantor.internal.ResolvedAction.requirements action) (cantor.internal.ResolvedAction.platform action) bound
         real path = if linux then path else cantor.internal.fs.realpath path
         roots = [visibleRepository, real visibleRepository]
         temporaries = [visiblePrivate ++ "/tmp", real (visiblePrivate ++ "/tmp")]
@@ -1254,7 +1332,9 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
       temporary path = sub && Text.startsWith "@tmp/" path
       inputPaths = List.filter (p -> not (temporary p)) paths
       temporaryPaths = List.map (p -> "tmp/" ++ Text.drop 5 p) (List.filter temporary paths)
-      mounted = cantor.internal.bwrap.actionArgsAtWithAccess repository private inputPaths temporaryPaths [] readExecutables network
+      sources = Map.fromList (List.map (cases (path, source) -> (place path, source)) (Map.toList bound))
+      copies = cantor.internal.bwrap.actionArgsAtWithAccess repository private inputPaths temporaryPaths [] readExecutables network
+      mounted = cantor.internal.bwrap.bindFrom sources copies
       -- the last three name the directory to start in
       args = if directory == "" then mounted else List.reverse (List.drop 3 (List.reverse mounted)) ++ ["--chdir", visibleDirectory, "--"]
       -- by their names under /usr: /bin is a link into it in the sandbox

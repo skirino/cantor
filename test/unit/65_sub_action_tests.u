@@ -21,6 +21,37 @@ cantor.tests.subActionRequest = do
   , check "a command is required" (rejected "argv is required" "/s/repository" "{}")
   ]
 
+-- A bound input is not in the sandbox directory: a request still sees what the sandbox shows there.
+cantor.tests.subActionBoundInputs : '{IO, Exception} [Result]
+cantor.tests.subActionBoundInputs = do
+  withStore cases store ->
+    base = cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store)
+    repository = base ++ "/repository"
+    private = base ++ "/private"
+    tree = base ++ "/prepared"
+    large = base ++ "/large"
+    cantor.internal.fs.mkdirp (repository ++ "/pkg")
+    cantor.internal.fs.mkdirp private
+    cantor.internal.fs.mkdirp (tree ++ "/bin")
+    FilePath.writeFileUtf8 (FilePath (repository ++ "/pkg/own")) "own"
+    FilePath.writeFileUtf8 (FilePath (tree ++ "/bin/cc")) "compiler"
+    FilePath.writeFileUtf8 (FilePath large) "large"
+    bound = Map.fromList [("pkg/tool", tree), ("pkg/large", large)]
+    host = cantor.internal.worker.SubHost.SubHost store [] repository private [] "p" bound
+    digestOf input =
+      action = cantor.internal.worker.subAction host (cantor.internal.worker.SubRequest.SubRequest ["x"] [] "" [input] [] 60 [])
+      List.map (cases (_, a) -> cantor.internal.ResolvedArtifact.digest a) (cantor.internal.ResolvedAction.inputs action)
+    inside = digestOf "pkg/tool/bin/cc" === [cantor.internal.cas.put store (Text.toUtf8 "compiler")]
+    expected = base ++ "/expected"
+    cantor.internal.fs.mkdirp (expected ++ "/tool/bin")
+    FilePath.writeFileUtf8 (FilePath (expected ++ "/own")) "own"
+    FilePath.writeFileUtf8 (FilePath (expected ++ "/tool/bin/cc")) "compiler"
+    FilePath.writeFileUtf8 (FilePath (expected ++ "/large")) "large"
+    around = digestOf "pkg" === [cantor.internal.tree.put store expected]
+    [ check "a file below a bound tree is read from where it is mounted from" inside
+    , check "a directory around bound inputs holds them" around
+    ]
+
 -- The Action built from a request: declared inputs keep their digests, others are read from the sandbox.
 cantor.tests.subActionAction : '{IO, Exception} [Result]
 cantor.tests.subActionAction = do
@@ -35,7 +66,7 @@ cantor.tests.subActionAction = do
     _ = cantor.internal.proc.runInherit "/bin/ln" ["-s", "/etc", repository ++ "/link"]
     original = cantor.internal.cas.put store (Text.toUtf8 "original")
     declared = [("declared", cantor.internal.ResolvedArtifact.ResolvedArtifact original cantor.ArtifactForm.RegularFile)]
-    host = cantor.internal.worker.SubHost.SubHost store declared repository private ["sub-actions", "tool"] "p"
+    host = cantor.internal.worker.SubHost.SubHost store declared repository private ["sub-actions", "tool"] "p" Map.empty
     build inputs outputs env = catch do
       cantor.internal.worker.subAction host
         (cantor.internal.worker.SubRequest.SubRequest ["x"] env "" inputs (List.map (p -> cantor.internal.ResolvedOutput.ResolvedOutput p cantor.ArtifactForm.RegularFile) outputs) 60 [])

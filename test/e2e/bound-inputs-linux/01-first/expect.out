@@ -1,0 +1,6 @@
+[frontend] compiled app/BUILD.u
+[ran]     //app:made
+[sub-actions] app/result.txt: 2 ran, 0 cached
+[ran]     //app:proof
+built //app:proof
+  file result.txt -> $WORK/cantor-out/app/proof/result.txt

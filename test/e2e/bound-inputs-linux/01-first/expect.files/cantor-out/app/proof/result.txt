@@ -1,0 +1,8 @@
+shell-tools is mounted from the store
+app/large is mounted from the store
+app/small is a copy
+app/tool is mounted from the store
+read-only
+inside
+inside
+5000000

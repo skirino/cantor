@@ -83,6 +83,24 @@ cantor.tests.bwrap = do
   , check "the command starts in the sandbox" (Text.endsWith "--chdir|/s/x|--" (Text.join "|" noNet))
   ]
 
+-- What Linux mounts from the store instead of copying.
+cantor.tests.boundInputs : '{IO, Exception} [Result]
+cantor.tests.boundInputs = do
+  cantor.test.withStore cases store ->
+    small = cantor.internal.cas.put store (Text.toUtf8 "small")
+    large = cantor.internal.cas.put store (Bytes.fromList (List.replicate cantor.internal.worker.bindThreshold do 0))
+    dir = cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store)
+    FilePath.writeFileUtf8 (FilePath (dir ++ "/f")) "f"
+    tree = cantor.internal.tree.put store dir
+    treeInput = cantor.internal.ResolvedArtifact.ResolvedArtifact tree cantor.ArtifactForm.Tree
+    bound = cantor.internal.worker.boundInputs store [("small", cantor.test.artifact small), ("large", cantor.test.artifact large), ("tree", treeInput)]
+    nested = cantor.internal.worker.boundInputs store [("tree", treeInput), ("tree/large", cantor.test.artifact large)]
+    rewritten = cantor.internal.bwrap.bindFrom (Map.fromList [("/s/in", "/store/x")]) ["--bind", "/s", "/s", "--ro-bind", "/s/in", "/sandbox/in", "--", "--ro-bind"]
+    [ cantor.test.check "trees and large files are mounted, small files are not" (List.sortBy id (Map.keys bound) === ["large", "tree"])
+    , cantor.test.check "nested inputs are copied" (Map.isEmpty nested)
+    , cantor.test.check "the mount takes its content from the store" (rewritten === ["--bind", "/s", "/s", "--ro-bind", "/store/x", "/sandbox/in", "--", "--ro-bind"])
+    ]
+
 cantor.tests.sandboxHidesHostCommands : '{IO, Exception} [Result]
 cantor.tests.sandboxHidesHostCommands = do
   cantor.test.withStore cases store ->

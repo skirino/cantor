@@ -1,0 +1,45 @@
+use lib.base
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction ArtifactRef.OutputRef
+
+made : cantor.Configuration -> cantor.TargetSpec
+made cfg =
+  ofAction
+    (Label "//app:made")
+    []
+    (command
+      ["./shell-tools/bin/sh", "-c", "head -c 5000000 /dev/zero > app/large && echo small > app/small && mkdir -p app/tool && echo inside > app/tool/inside"]
+      []
+      [ cantor.OutputDecl.OutputDecl "large" cantor.ArtifactForm.RegularFile
+      , cantor.OutputDecl.OutputDecl "small" cantor.ArtifactForm.RegularFile
+      , cantor.OutputDecl.OutputDecl "tool" cantor.ArtifactForm.Tree
+      ]
+      []
+      (cantor.Configuration.platform cfg)
+      false
+      300)
+    ["large", "small", "tool"]
+    None
+
+proof : cantor.Configuration -> cantor.TargetSpec
+proof cfg =
+  ofAction
+    (Label "//app:proof")
+    [Label "//app:made"]
+    (cantor.ActionSpec.allowingSubActions
+      (command
+        ["./shell-tools/bin/sh", "app/run.sh"]
+        [ cantor.ArtifactRef.SourceRef "app/run.sh"
+        , OutputRef (Label "//app:made") "large"
+        , OutputRef (Label "//app:made") "small"
+        , OutputRef (Label "//app:made") "tool"
+        ]
+        [cantor.OutputDecl.OutputDecl "result.txt" cantor.ArtifactForm.RegularFile]
+        []
+        (cantor.Configuration.platform cfg)
+        false
+        300))
+    ["result.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets cfg = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [made cfg, proof cfg]
