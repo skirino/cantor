@@ -51,7 +51,13 @@ Implementation: `packages/cantor-internal/56_gc.u`, command `cantor gc [--keep-d
 
 `cantor gc` also removes what the launcher installed under `<cache>/cantor/closures` ([closure pin](../build-sources/packaging.md#closure-pin-closure-cantor-m5ds)), which belongs to the user, not to one repository: a release that no launcher has started for `--keep-days` (by the mtime of its `used` file) and that no running launcher holds (a process id in its `running/`), releases moved aside after a failed verification and codebases the frontend moved aside (same age), and interrupted installations (older than a day). A process id that was reused keeps a release longer, never shorter. A removal renames the directory first and looks for marks again, so a launcher that starts meanwhile either gets it back or installs it anew; one that marks between the two and verifies before the directory is back fails and has to be run again. Archives fetched for a `version` pin without `[closure]` (`<cache>/cantor/dist/`) are not collected. Tests: `cantor.tests.gcClosures`, `tools/test/package_test.sh`.
 
-Not done: a setting that runs it by itself, a size-based limit (only age), GC of the remote store.
+Not planned for now (decided 2026-12-30, cantor-pvyq):
+
+- **Running it by itself.** Not collecting costs only disk space, and `gc` run by hand, or by cron or a CI runner, frees it. A process structure for it would also depend on how the [resident engine](../planning/resident-engine.md) turns out.
+- **A size limit.** Entries are collected by age only.
+- **Collecting the remote store.** It is left to the expiry rules of the storage service (for R2, [bucket lifecycle rules](cloudflare.md#expiry-of-the-remote-store)).
+
+Reconsider when users report full disks, or when the resident engine is the default and could collect in idle time.
 
 ## Known limitations
 

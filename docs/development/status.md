@@ -82,7 +82,6 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - Pipelining of graph loading and execution: not planned ([measurement and decision](spikes/graph-load-pipelining.md)).
 
 **Storage**
-- Scheduled or size-limited `gc`, `gc` of a remote store other than by the R2 expiry (cantor-pvyq).
 - Large code closures of Function Actions are unmeasured (cantor-gzjs).
 
 **Isolation and later**
