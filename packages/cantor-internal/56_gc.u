@@ -7,6 +7,7 @@ use lib.base
 --   remote-seen/  records older than a day are removed
 --   unison-objects/ objects older than the longer of the two periods are removed (a build publishes a
 --                 missing closure again, and writes a used one anew: 51_uo.u)
+--   staged/       prepared tree inputs not used for `keepSeconds` are removed (regenerable: 52_tree.u)
 --   cas/          a blob is kept if a remaining Action Cache entry refers to it (through its outputs, trees,
 --                 stdout and stderr) or if it is younger than `graceSeconds`; the others are removed
 -- The remote store is not touched.
@@ -161,6 +162,20 @@ cantor.internal.gc.line : Text -> Boolean -> Nat -> Text
 cantor.internal.gc.line what dryRun n =
   what ++ ": " ++ (if dryRun then "would remove " else "removed ") ++ Nat.toText n
 
+-- A prepared tree goes with its `.used` record. (removed, bytes); bytes are not counted: the files are
+-- clones of blobs where the file system has them.
+cantor.internal.gc.removeStaged : Boolean -> Nat -> Text ->{IO, Exception} Optional Nat
+cantor.internal.gc.removeStaged dryRun seconds path =
+  used = path ++ ".used"
+  stamp = if FilePath.exists (FilePath used) then used else path
+  if cantor.internal.fs.ageSeconds stamp <= seconds then None
+  else
+    if dryRun then ()
+    else
+      cantor.internal.fs.rmrf path
+      cantor.internal.fs.rmrf used
+    Some 0
+
 -- The in-flight set is only a fast path. Once a blob looks collectable, recheck its marker under the
 -- same per-content lock used by an early-output publisher. If GC won first, publication subsequently
 -- fails its CAS visibility check; if publication won first, this deletion sees the new marker.
@@ -227,6 +242,10 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   blobs = cantor.internal.gc.twoLevel (root ++ "/cas")
   _ = cantor.internal.gc.removeOlder dryRun 86400 (cantor.internal.gc.oneLevel (root ++ "/running") ++ cantor.internal.gc.oneLevel (root ++ "/sweeping"))
   packs = cantor.internal.gc.twoLevel (root ++ "/unison-objects")
+  staged = List.filter (p -> FilePath.isDirectory (FilePath p)) (cantor.internal.gc.oneLevel (root ++ "/staged"))
+  -- what an interrupted preparation left
+  interrupted = List.filter (p -> cantor.internal.fs.ageSeconds p > 86400) (cantor.internal.gc.oneLevel (root ++ "/staged-tmp"))
+  if dryRun then () else List.foreach cantor.internal.fs.rmrf interrupted
   -- (removed, bytes, kept, stopped by a build)
   sweep : (Text ->{g} Optional Nat) -> (Nat, Nat, Nat, Boolean) -> Text ->{g, IO, Exception} (Nat, Nat, Nat, Boolean)
   sweep remove acc path = match acc with
@@ -239,14 +258,16 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
     (0, _) -> None
     (_, size) -> Some size
   collect _ =
-    ( List.foldLeft (sweep removePack) (0, 0, 0, false) packs
+    ( List.foldLeft (sweep (cantor.internal.gc.removeStaged dryRun keepSeconds)) (0, 0, 0, false) staged
+    , List.foldLeft (sweep removePack) (0, 0, 0, false) packs
     , List.foldLeft (sweep (cantor.internal.gc.reclaimBlob root live graceSeconds dryRun)) (0, 0, 0, false) blobs )
-  ((uoN, uoBytes, _, uoStopped), (casN, casBytes, casKept, casStopped)) =
+  ((stagedN, _, _, stagedStopped), (uoN, uoBytes, _, uoStopped), (casN, casBytes, casKept, casStopped)) =
     if dryRun then collect() else cantor.internal.gc.withMarker (root ++ "/sweeping") do collect()
   stoppedNote stopped = if stopped then ", stopped because a build is running" else ""
   ([ cantor.internal.gc.line "plan-cache" dryRun planN
    , cantor.internal.gc.line "leftovers" dryRun totalLeftN
    , cantor.internal.gc.line "action-cache" dryRun acN
+   , cantor.internal.gc.line "staged" dryRun stagedN ++ stoppedNote stagedStopped
    , cantor.internal.gc.line "unison-objects" dryRun uoN ++ stoppedNote uoStopped
    , cantor.internal.gc.line "cas" dryRun casN ++ ", kept " ++ Nat.toText casKept ++ stoppedNote casStopped ], planBytes + leftBytes + acBytes + uoBytes + casBytes)
 

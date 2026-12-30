@@ -483,6 +483,45 @@ cantor.internal.tree.get store d dest =
       if Digest.isExecutable fd then cantor.internal.fs.setExecutable path else ()
   cantor.internal.par.foreach write entries
 
+-- The files of a tree, written once per store and then duplicated for every Action that takes it: writing
+-- it entry by entry costs a process each. Complete or absent (it is renamed into place); nothing writes
+-- to it. The `.used` file beside it is what gc dates it by.
+cantor.internal.tree.prepared : cantor.internal.Store -> cantor.Digest ->{IO, Exception} Text
+cantor.internal.tree.prepared store d =
+  root = cantor.internal.Store.root store
+  dir = root ++ "/staged/" ++ Digest.toHex d
+  cantor.internal.fs.mkdirp (root ++ "/staged")
+  FilePath.writeFileUtf8 (FilePath (dir ++ ".used")) ""
+  if FilePath.isDirectory (FilePath dir) then dir
+  else
+    cantor.internal.fs.mkdirp (root ++ "/staged-tmp")
+    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp")))
+    result = catch do
+      cantor.internal.tree.get store d (tmp ++ "/tree")
+      -- another Action may have prepared the same tree meanwhile: either one serves
+      match catch do FilePath.renameDirectory (FilePath (tmp ++ "/tree")) (FilePath dir) with
+        Right _ -> ()
+        Left failure -> if FilePath.isDirectory (FilePath dir) then () else Exception.raise failure
+    cantor.internal.fs.rmrf tmp
+    match result with
+      Right _ -> dir
+      Left failure -> Exception.raise failure
+
+-- Makes `dest`, which must not exist, an independent copy of the tree. `cloner` is the helper that clones
+-- a directory at once on macOS; without it the files are copied by one process.
+cantor.internal.tree.stage : cantor.internal.Store -> Optional Text -> cantor.Digest -> Text ->{IO, Exception} ()
+cantor.internal.tree.stage store cloner d dest =
+  source = cantor.internal.tree.prepared store d
+  cloned = match cloner with
+    None -> false
+    Some helper ->
+      (code, _, _) = cantor.internal.proc.runInherit helper ["clone-tree", source, dest]
+      code == 0
+  if cloned then ()
+  else
+    (code, _, err) = cantor.internal.proc.runInherit "/bin/cp" ["-R", cantor.internal.fs.cloneFlag(), source, dest]
+    if code == 0 then () else cantor.fail ("cannot copy " ++ source ++ ": " ++ Text.trim err)
+
 -- The references needed for availability checks and local retention. An available remote pack carries
 -- the files, so an incomplete local cache only needs the manifest; a complete local or unpacked tree
 -- retains the ordinary file closure.

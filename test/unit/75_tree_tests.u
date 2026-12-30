@@ -216,3 +216,36 @@ cantor.internal.bench.treePack = do
       d = cantor.Digest.Digest (Bytes.fromBase16 (Text.toUtf8 hex))
       cantor.internal.tree.get store d dest
     _ -> cantor.fail "usage: treePack put STORE DIR | get STORE TREE-DIGEST DEST"
+
+cantor.tests.treeStage : '{IO, Exception} [Result]
+cantor.tests.treeStage = do
+  withStore cases store ->
+    root = cantor.internal.Store.root store
+    writeText (root ++ "/src/a.txt") "alpha\n"
+    writeText (root ++ "/src/sub/run.sh") "#!/bin/sh\n"
+    cantor.internal.fs.setExecutable (root ++ "/src/sub/run.sh")
+    (_, _, _) = cantor.internal.proc.runInherit "/bin/ln" ["-s", "a.txt", root ++ "/src/link"]
+    d = cantor.internal.tree.put store (root ++ "/src")
+    helper = match catch do cantor.internal.containment.executable (cantor.internal.fn.workerExecutable()) () with
+      Right h | cantor.internal.fs.cloneFlag() == "-c" -> Some h
+      _ -> None
+    same out = Digest.toHex (cantor.internal.tree.digestOnly (root ++ "/" ++ out)) == Digest.toHex d
+    cantor.internal.tree.stage store helper d (root ++ "/cloned")
+    cantor.internal.tree.stage store None d (root ++ "/copied")
+    clonedSame = same "cloned"
+    copiedSame = same "copied"
+    -- what an Action does to its input reaches neither the prepared tree nor another copy
+    writeText (root ++ "/cloned/a.txt") "scribbled\n"
+    cantor.internal.tree.stage store helper d (root ++ "/again")
+    staged = root ++ "/staged/" ++ Digest.toHex d
+    exists path = FilePath.exists (FilePath path)
+    _ = cantor.internal.gc.run root 86400 86400 false
+    keptRecent = exists staged
+    (_, _, _) = cantor.internal.proc.runInherit "/usr/bin/touch" ["-t", "200001010000", staged ++ ".used"]
+    _ = cantor.internal.gc.run root 86400 86400 false
+    [ check "a cloned tree has the content, modes and links of the tree" clonedSame
+    , check "a tree copied without the helper has them too" copiedSame
+    , check "a write to one copy does not reach the next" (same "again" && same "copied")
+    , check "gc keeps a prepared tree that was used recently" keptRecent
+    , check "gc removes an unused prepared tree and its record" (not (exists staged) && not (exists (staged ++ ".used")))
+    ]

@@ -199,13 +199,19 @@ cantor.internal.worker.materialize store repository inputs =
   match cantor.internal.path.collision paths with
     Some (a, b) -> cantor.fail ("folded canonical input paths collide: " ++ a ++ " and " ++ b)
     None -> ()
+  cloner =
+    if cantor.internal.fs.cloneFlag() == "-c" then
+      match catch do cantor.internal.containment.executable (cantor.internal.fn.workerExecutable()) () with
+        Right helper -> Some helper
+        Left _ -> None
+    else None
   cantor.internal.par.foreach (cases (path, artifact) ->
     d = cantor.internal.ResolvedArtifact.digest artifact
     rel = cantor.internal.worker.checkPath path
     full = repository ++ "/" ++ rel
     cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ full)))
     if cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form artifact) then
-      if cantor.internal.Digest.isTree d then cantor.internal.tree.get store d full
+      if cantor.internal.Digest.isTree d then cantor.internal.tree.stage store cloner d full
       else cantor.fail ("tree input has a regular-file digest: " ++ path)
     else
       if cantor.internal.Digest.isTree d then cantor.fail ("regular-file input has a tree digest: " ++ path)

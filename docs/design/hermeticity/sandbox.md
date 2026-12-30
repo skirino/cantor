@@ -92,6 +92,10 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
   - A large tree such as a 500 MB toolchain is thus not read and hashed for every Action (it cost +1.3 s before; now nothing measurable).
   - The copy is independent, so writing to it leaves the CAS alone. The local object was verified when stored or fetched; `cantor.internal.cas.get` still verifies on every read, and is used for objects that are not local.
   - Without clone support, `cp` copies, still without hashing.
+- **A tree input is duplicated as a whole** (cantor-679o). Writing it entry by entry costs a process each (about 0.5 ms per file on macOS: seconds for a toolchain with a sysroot). The tree is written that way once per store, into `<store>/staged/<digest>` (renamed into place when complete), and each Action gets a copy of that directory: on macOS with one `clonefile(2)` call (`cantor-containment clone-tree`), otherwise with one `cp -R --reflink=auto`.
+  - `clonefile(2)` discourages directories because the clone is not atomic against writes to the source. Nothing writes to a prepared tree: Actions get copies, and the sandbox denies them the store.
+  - The files of a copy have the times of the prepared tree (clone) or of the copy (`cp`). Neither is part of the input's identity.
+  - An Action with a tree of 5000 small files as input took 2.7-3.4 s when written entry by entry ([measurements](../../development/spikes/sub-actions.md#cost-cantor-cjqc)) and 0.62 s with a clone (0.37 s without the tree), most of the difference being the removal of the sandbox (`tools/bench/action_overhead.sh`).
 
 ### Linux worker on macOS (container)
 

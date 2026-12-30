@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/clonefile.h>
 #include <sys/proc.h>
 #include <sys/types.h>
 #include <sysexits.h>
@@ -1028,11 +1029,26 @@ cleanup:
     return exit_code;
 }
 
+/*
+ * A whole tree input in one system call (cantor-679o). clonefile(2) discourages directories because the
+ * source may change under it; the sources cloned here are prepared trees that nothing writes to.
+ */
+static int command_clone_tree(const char *source, const char *destination) {
+    if (clonefile(source, destination, 0) != 0) {
+        report_errno("clone tree");
+        return EX_OSERR;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0 ||
                       strcmp(argv[1], "help") == 0)) {
         usage(stdout);
         return 0;
+    }
+    if (argc == 4 && strcmp(argv[1], "clone-tree") == 0) {
+        return command_clone_tree(argv[2], argv[3]);
     }
     if (argc == 2 && strcmp(argv[1], "check") == 0) {
         return command_check();

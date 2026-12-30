@@ -1,4 +1,4 @@
 # the store holds the shell tool bundle, whose size differs by platform: only zero and not zero matter
-s/^(plan-cache|action-cache): removed [1-9][0-9]*$/\1: removed N/
+s/^(plan-cache|action-cache|staged): removed [1-9][0-9]*$/\1: removed N/
 s/^cas: removed [1-9][0-9]*, /cas: removed N, /
 s/, kept [1-9][0-9]*$/, kept N/
