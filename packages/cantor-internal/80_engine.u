@@ -201,20 +201,42 @@ cantor.internal.engine.resolveRecordingFor :
 cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel action =
   store = cantor.internal.engine.Config.store config
   repo = cantor.internal.engine.Config.repo config
+  source rel =
+    full = cantor.internal.engine.sourceFile repo rel
+    file = FilePath full
+    d = if FilePath.isDirectory file then cantor.internal.tree.put store full else cantor.internal.fs.fileDigest store full
+    record rel d
+    form = if FilePath.isDirectory file then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+    cantor.internal.ResolvedArtifact.ResolvedArtifact d form
+  contents = cantor.internal.engine.Contents.Contents source (digest path _ -> cantor.internal.tree.subpath store digest path)
+  cantor.internal.engine.resolveWith config contents outputs declaringLabel action
+
+-- The full path of a source input, which has to exist inside the repository.
+cantor.internal.engine.sourceFile : Text -> Text ->{IO, Exception} Text
+cantor.internal.engine.sourceFile repo rel =
+  full = cantor.internal.engine.sourcePath repo rel
+  if not (FilePath.exists (FilePath full)) then cantor.fail ("source file not found: " ++ rel)
+  else
+    cantor.internal.repo.requireInside repo full
+    full
+
+-- How the content of inputs is obtained: the Artifact of a source path, and the digest at a subpath of a
+-- tree (None if the tree has no such entry).
+unique type cantor.internal.engine.Contents
+  = Contents
+      (Text ->{IO, Exception} cantor.internal.ResolvedArtifact)
+      (cantor.Digest -> Text -> cantor.SubpathKind ->{IO, Exception} Optional cantor.Digest)
+
+cantor.internal.engine.resolveWith :
+  cantor.internal.engine.Config -> cantor.internal.engine.Contents -> Map Text (Map Text cantor.internal.ResolvedArtifact)
+  -> cantor.Label -> cantor.ActionSpec ->{IO, Exception} cantor.internal.ResolvedAction
+cantor.internal.engine.resolveWith config contents outputs declaringLabel action =
+  (readSource, readSubpath) = match contents with cantor.internal.engine.Contents.Contents s p -> (s, p)
   package = cantor.internal.label.package declaringLabel
   resolveRef ref =
     canonical = cantor.ArtifactRef.canonicalPath ref
     item = match ref with
-      cantor.ArtifactRef.SourceRef rel ->
-        full = cantor.internal.engine.sourcePath repo rel
-        file = FilePath full
-        if not (FilePath.exists file) then cantor.fail ("source file not found: " ++ rel)
-        else
-          cantor.internal.repo.requireInside repo full
-          d = if FilePath.isDirectory file then cantor.internal.tree.put store full else cantor.internal.fs.fileDigest store full
-          record rel d
-          form = if FilePath.isDirectory file then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
-          cantor.internal.ResolvedArtifact.ResolvedArtifact d form
+      cantor.ArtifactRef.SourceRef rel -> readSource rel
       cantor.ArtifactRef.OutputRef label name ->
         match Map.get (cantor.api.internal.label.text label) outputs with
           None -> cantor.fail ("upstream target has not been built: " ++ cantor.api.internal.label.text label)
@@ -228,7 +250,7 @@ cantor.internal.engine.resolveRecordingFor config record outputs declaringLabel 
           baseDigest = cantor.internal.ResolvedArtifact.digest baseArtifact
           if not (cantor.ArtifactForm.isTree (cantor.internal.ResolvedArtifact.form baseArtifact)) then
             cantor.fail ("subpath base is not a tree: " ++ cantor.ArtifactRef.canonicalPath base)
-          else match cantor.internal.tree.subpath store baseDigest sub with
+          else match readSubpath baseDigest sub kind with
             None -> cantor.fail ("Artifact has no subpath " ++ sub ++ ": " ++ cantor.ArtifactRef.canonicalPath base)
             Some d ->
               isTree = Digest.isTree d

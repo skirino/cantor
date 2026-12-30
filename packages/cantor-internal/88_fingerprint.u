@@ -1,0 +1,110 @@
+use lib.base
+
+-- Target fingerprints (docs/spec/planning/target-fingerprint.md, docs/design/planning/target-fingerprint.md):
+-- the default outputs of a target as a build would key them, computed without running anything. A generated
+-- input, whose content is not known before its producer runs, stands as a digest made from the producer's
+-- Action key and the path of the output.
+
+cantor.internal.fingerprint.version : Text
+cantor.internal.fingerprint.version = "cantor-fingerprint-v1"
+
+cantor.internal.fingerprint.standIn : Text -> Bytes -> Boolean -> cantor.Digest
+cantor.internal.fingerprint.standIn kind material tree =
+  d = cantor.api.internal.Digest.ofBytes (cantor.api.internal.canon.text kind Bytes.++ material)
+  if tree then cantor.internal.Digest.tree d else d
+
+-- `trees` remembers where each source tree was read from: a subpath of one is read from the files, and a
+-- subpath of a generated tree is another stand-in. Every source read is given to `record`.
+cantor.internal.fingerprint.contents :
+  Text -> (Text -> cantor.Digest ->{IO, Exception} ()) -> TVar (Map Text Text) -> cantor.internal.engine.Contents
+cantor.internal.fingerprint.contents repo record trees =
+  hex = cantor.internal.Digest.toHex
+  read rel =
+    full = cantor.internal.engine.sourceFile repo rel
+    directory = FilePath.isDirectory (FilePath full)
+    d = if directory then cantor.internal.tree.digestOnly full else cantor.internal.fs.fileDigestOnly full
+    record rel d
+    if directory then STM.atomically do TVar.modify trees (Map.insert (hex d) rel) else ()
+    form = if directory then cantor.ArtifactForm.Tree else cantor.ArtifactForm.RegularFile
+    cantor.internal.ResolvedArtifact.ResolvedArtifact d form
+  subpath base sub kind = match Map.get (hex base) (TVar.readIO trees) with
+    Some rel ->
+      path = rel ++ "/" ++ sub
+      if not (FilePath.exists (FilePath (cantor.internal.engine.sourcePath repo path))) then None
+      else Some (cantor.internal.ResolvedArtifact.digest (read path))
+    None ->
+      -- what a generated tree has there only a build can tell: the reference says what it expects
+      material = cantor.internal.canon.digest base Bytes.++ cantor.api.internal.canon.text sub
+      tree = match kind with
+        cantor.SubpathKind.DirectorySubpath -> true
+        cantor.SubpathKind.FileSubpath -> false
+      Some (cantor.internal.fingerprint.standIn "cantor-generated-subpath-v1" material tree)
+  cantor.internal.engine.Contents.Contents read subpath
+
+-- What the outputs of an Action stand as, by their package-relative declared paths.
+cantor.internal.fingerprint.generated : cantor.internal.ResolvedAction -> [cantor.OutputDecl] -> Text -> Map Text cantor.internal.ResolvedArtifact
+cantor.internal.fingerprint.generated resolved outputs package =
+  key = cantor.internal.canon.digest (cantor.internal.ActionKey.of resolved)
+  one = cases cantor.OutputDecl.OutputDecl path form ->
+    material = key Bytes.++ cantor.api.internal.canon.text (cantor.internal.package.path package path)
+    digest = cantor.internal.fingerprint.standIn "cantor-generated-v1" material (cantor.ArtifactForm.isTree form)
+    (path, cantor.internal.ResolvedArtifact.ResolvedArtifact digest form)
+  Map.fromList (List.map one outputs)
+
+cantor.internal.fingerprint.ofOutputs : [(Text, cantor.internal.ResolvedArtifact)] -> cantor.Digest
+cantor.internal.fingerprint.ofOutputs outputs =
+  cantor.api.internal.Digest.ofBytes
+    (cantor.api.internal.canon.text cantor.internal.fingerprint.version Bytes.++ cantor.internal.ActionKey.inputRootMaterial outputs)
+
+-- The fingerprint of each of `labels`, in that order. Only the targets that the default outputs of one of
+-- them depend on through inputs are looked at, each of them once.
+cantor.internal.fingerprint.compute :
+  cantor.internal.engine.Config
+  -> (Text -> cantor.Digest ->{IO, Exception} ())
+  -> Map Text cantor.TargetSpec
+  -> [cantor.Label]
+  ->{IO, Exception} [(cantor.Label, cantor.Digest)]
+cantor.internal.fingerprint.compute config record targets labels =
+  repo = cantor.internal.engine.Config.repo config
+  -- the graph is checked like that of a build, cycles included
+  order = cantor.internal.engine.closure targets labels
+  cantor.internal.query.validateRepoScope repo (cantor.internal.query.validationScope targets order)
+  contents = cantor.internal.fingerprint.contents repo record (TVar.newIO Map.empty)
+  publisher = cantor.internal.fn.Publisher.digestOnly()
+  textOf = cantor.api.internal.label.text
+  visit : Map Text (Map Text cantor.internal.ResolvedArtifact) -> cantor.Label
+    ->{IO, Exception} Map Text (Map Text cantor.internal.ResolvedArtifact)
+  visit done label =
+    if Map.contains (textOf label) done then done
+    else
+      target = match Map.get (textOf label) targets with
+        Some t -> t
+        None -> cantor.internal.failUser ("undefined target: " ++ textOf label)
+      package = cantor.internal.label.package label
+      match cantor.internal.target.production target with
+        cantor.Production.Alias path original ->
+          probe = cantor.ActionSpec.command [] [original] [] [] cantor.platform false 60
+          before = List.foldLeft visit done (cantor.internal.target.deps target)
+          resolved = cantor.internal.engine.resolveWith config contents before label probe
+          match List.head (cantor.internal.ResolvedAction.inputs resolved) with
+            Some (_, artifact) -> Map.insert (textOf label) (Map.singleton path artifact) before
+            None -> cantor.fail "internal error: alias Artifact resolution returned no entry"
+        cantor.Production.Action _ _ _ ->
+          action = match cantor.internal.target.optionalAction (cantor.internal.fn.publishTarget publisher target) with
+            Some a -> a
+            None -> cantor.fail "internal error: an Action target without an Action"
+          before = List.foldLeft visit done (cantor.api.internal.ActionSpec.upstream action)
+          resolved = cantor.internal.engine.resolveWith config contents before label action
+          Map.insert (textOf label) (cantor.internal.fingerprint.generated resolved (cantor.ActionSpec.outputs action) package) before
+  one label =
+    done = visit Map.empty label
+    package = cantor.internal.label.package label
+    paths = match Map.get (textOf label) targets with
+      Some t -> cantor.internal.target.defaultOutputs t
+      None -> []
+    artifacts = Optional.getOrElse Map.empty (Map.get (textOf label) done)
+    output path = match Map.get path artifacts with
+      Some artifact -> (cantor.internal.package.path package path, artifact)
+      None -> cantor.fail ("target has no output " ++ path ++ ": " ++ textOf label)
+    (label, cantor.internal.fingerprint.ofOutputs (List.map output paths))
+  List.map one labels

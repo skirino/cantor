@@ -1,0 +1,86 @@
+use lib.base
+use cantor engine
+
+cantor.test.fingerprint.label : Text -> cantor.Label
+cantor.test.fingerprint.label name = cantor.Label.Label ("//x:" ++ name)
+
+-- outputs of one package have to differ, so each target's output is named after it
+cantor.test.fingerprint.action : Text -> [Text] -> [cantor.ArtifactRef] -> cantor.ArtifactForm -> cantor.ActionSpec
+cantor.test.fingerprint.action out argv inputs form =
+  cantor.ActionSpec.command argv inputs [cantor.OutputDecl.OutputDecl out form] [] cantor.platform false 30
+
+cantor.test.fingerprint.target : Text -> [Text] -> [cantor.ArtifactRef] -> cantor.ArtifactForm -> [Text] -> cantor.TargetSpec
+cantor.test.fingerprint.target name deps inputs form argv =
+  cantor.TargetSpec.ofAction (cantor.test.fingerprint.label name) (List.map cantor.test.fingerprint.label deps)
+    (cantor.test.fingerprint.action name argv inputs form) [name] None
+
+cantor.test.fingerprint.graph : [cantor.TargetSpec] -> Map Text cantor.TargetSpec
+cantor.test.fingerprint.graph targets =
+  Map.fromList (List.map (t -> (cantor.api.internal.label.text (cantor.internal.target.label t), t)) targets)
+
+cantor.tests.fingerprint : '{IO, Exception} [Result]
+cantor.tests.fingerprint = do
+  cantor.test.withStore cases store ->
+    root = cantor.internal.Store.root store
+    fill repo =
+      cantor.test.writeText (repo ++ "/x/a.txt") "a\n"
+      cantor.test.writeText (repo ++ "/x/dir/f.txt") "f\n"
+      cantor.test.writeText (repo ++ "/x/test.txt") "t\n"
+    fill (root ++ "/one")
+    fill (root ++ "/elsewhere/two")
+    target = cantor.test.fingerprint.target
+    action = cantor.test.fingerprint.action
+    label = cantor.test.fingerprint.label
+    file = cantor.ArtifactForm.RegularFile
+    tree = cantor.ArtifactForm.Tree
+    output name = cantor.ArtifactRef.OutputRef (label name) name
+    gen argv = target "gen" [] [cantor.ArtifactRef.SourceRef "x/a.txt"] file argv
+    split = target "split" [] [] tree ["split"]
+    other = target "other" [] [] file ["other"]
+    app deps inputs = target "app" deps inputs file ["app"]
+    refs =
+      [ output "gen"
+      , cantor.ArtifactRef.SubpathRef (output "split") "part" cantor.SubpathKind.FileSubpath
+      , cantor.ArtifactRef.SubpathRef (cantor.ArtifactRef.SourceRef "x/dir") "f.txt" cantor.SubpathKind.FileSubpath
+      ]
+    aliased = cantor.TargetSpec.ofAlias (label "alias") [] "copy" (cantor.ArtifactRef.SourceRef "x/a.txt")
+    used = ["gen", "split"]
+    base = [gen ["gen"], split, other, app used refs, aliased]
+    of repo targets name =
+      config = engine.Config.default store (root ++ "/" ++ repo)
+      computed = cantor.internal.fingerprint.compute config (_ _ -> ()) (cantor.test.fingerprint.graph targets) [label name]
+      Text.join " " (List.map (cases (_, d) -> cantor.internal.Digest.toHex d) computed)
+    replacing replaced =
+      name t = cantor.api.internal.label.text (cantor.internal.target.label t)
+      replaced +: List.filter (t -> name t != name replaced) base
+    app0 = of "one" base "app"
+    before = of "one" base "alias"
+    elsewhere = of "elsewhere/two" base "app"
+    again = of "one" base "app"
+    producer = of "one" (replacing (gen ["gen", "-v"])) "app"
+    unrelated = of "one" (replacing (target "other" [] [] file ["other2"])) "app"
+    ordered = of "one" (replacing (app ("other" +: used) refs)) "app"
+    test = action "report" ["test"] [cantor.ArtifactRef.SourceRef "x/test.txt"] file
+    tested = of "one" (replacing (cantor.TargetSpec.ofAction (label "app") (List.map label used) (action "app" ["app"] refs file) ["app"]
+      (Some (cantor.TestInfo.testing test)))) "app"
+    removed = of "one" (replacing (app ["split"] (List.drop 1 refs))) "app"
+    cantor.test.writeText (root ++ "/one/x/test.txt") "t2\n"
+    unusedSource = of "one" base "app"
+    cantor.test.writeText (root ++ "/one/x/dir/f.txt") "f2\n"
+    subSource = of "one" base "app"
+    cantor.test.writeText (root ++ "/one/x/a.txt") "a2\n"
+    deepSource = of "one" base "app"
+    aliasEdited = of "one" base "alias"
+    missing = catch do of "one" (replacing (app [] [cantor.ArtifactRef.SourceRef "x/nothing"])) "app"
+    [ cantor.test.check "the same tree gives the same value anywhere" (app0 == elsewhere && app0 == again)
+    , cantor.test.check "another command of a producer changes it" (producer != app0)
+    , cantor.test.check "an unrelated target does not change it" (unrelated == app0)
+    , cantor.test.check "a dependency that contributes no input does not change it" (ordered == app0)
+    , cantor.test.check "a test declaration does not change it" (tested == app0)
+    , cantor.test.check "removing an input changes it" (removed != app0)
+    , cantor.test.check "a source that is not an input does not change it" (unusedSource == app0)
+    , cantor.test.check "a source below a source tree changes it" (subSource != app0)
+    , cantor.test.check "the source of a producer changes it" (deepSource != subSource)
+    , cantor.test.check "an alias of a source follows its content" (aliasEdited != before)
+    , cantor.test.check "a missing source gives no value" (Either.isLeft missing)
+    ]

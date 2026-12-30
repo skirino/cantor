@@ -89,7 +89,7 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
 type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text], workerWait : Optional Nat }
@@ -384,6 +384,18 @@ cantor.internal.cli.localSession = do
   render envelope = cantor.internal.cli.render (cantor.internal.session.Envelope.event envelope)
   cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) render
 
+-- Like localSession, with everything on standard error: standard output is left to the command.
+cantor.internal.cli.diagnosticSession : '{IO, Exception} cantor.internal.session.SessionHandle
+cantor.internal.cli.diagnosticSession = do
+  render envelope =
+    event = cantor.internal.session.Envelope.event envelope
+    say line = Handle.putText Handle.stdErr (line ++ "\n")
+    match event with
+      cantor.internal.session.Event.Frontend package status -> say (cantor.internal.cli.frontendLine (package, status))
+      cantor.internal.session.Event.Target label status -> say (cantor.internal.cli.statusLine label status)
+      _ -> cantor.internal.cli.render event
+  cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) render
+
 -- Runs `f` on a prepared session and always removes the scratch store.
 cantor.internal.cli.withSession : cantor.internal.session.SessionHandle -> Text -> [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
 cantor.internal.cli.withSession sess cwd args f =
@@ -537,6 +549,30 @@ cantor.internal.cli.withLocalPool session f =
     Left e -> Exception.raise e
     Right r -> r
 
+-- The graph with what the expansions that the patterns need add to it (their anchors are built), the labels
+-- that this build reported, the selected labels, and those of them that a pattern matched.
+cantor.internal.cli.select :
+  cantor.internal.cli.Session
+  -> (Map Text cantor.TargetSpec -> cantor.Label ->{Exception} Boolean)
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  -> (cantor.Label -> cantor.internal.engine.Status ->{IO, Exception} ())
+  ->{IO, Exception} (Map Text cantor.TargetSpec, [Text], [cantor.Label], [cantor.Label])
+cantor.internal.cli.select session keep run progress =
+  config = cantor.internal.cli.Session.config session
+  sourceReads = cantor.internal.cli.Session.sourceReads session
+  static = cantor.internal.cli.Session.targets session
+  patterns = cantor.internal.cli.Session.patterns session
+  expansions = cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) patterns
+  (targets, reported) =
+    if List.isEmpty expansions then (static, [])
+    else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
+  cantor.internal.cli.requireMatches targets patterns
+  matched = List.filter (keep targets) (cantor.internal.cli.matching targets patterns)
+  fromPatterns = Set.fromList (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session))
+  given = List.filter (l -> not (Set.contains (cantor.api.internal.label.text l) fromPatterns)) (cantor.internal.cli.Session.labels session)
+  labels = List.distinct (given ++ matched)
+  (targets, reported, labels, matched)
+
 -- Builds the closure of the selected targets, after evaluating the expansions that the patterns need.
 -- `keep` says which of the targets that a pattern matched are wanted (tests only, for `test`).
 -- Returns the report, the graph, the selected labels and those of them that a pattern matched. Raises the
@@ -551,17 +587,7 @@ cantor.internal.cli.buildSelected session keep run =
   sourceReads = cantor.internal.cli.Session.sourceReads session
   keepGoing = cantor.internal.cli.Options.keepGoing (cantor.internal.cli.Session.options session)
   progress l s = cantor.internal.session.emit (cantor.internal.cli.Session.lifecycle session) (cantor.internal.session.Event.Target l s)
-  static = cantor.internal.cli.Session.targets session
-  patterns = cantor.internal.cli.Session.patterns session
-  expansions = cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) patterns
-  (targets, reported) =
-    if List.isEmpty expansions then (static, [])
-    else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
-  cantor.internal.cli.requireMatches targets patterns
-  matched = List.filter (keep targets) (cantor.internal.cli.matching targets patterns)
-  fromPatterns = Set.fromList (List.map cantor.api.internal.label.text (cantor.internal.cli.Session.matched session))
-  given = List.filter (l -> not (Set.contains (cantor.api.internal.label.text l) fromPatterns)) (cantor.internal.cli.Session.labels session)
-  labels = List.distinct (given ++ matched)
+  (targets, reported, labels, matched) = cantor.internal.cli.select session keep run progress
   quiet l s = if List.contains (cantor.api.internal.label.text l) reported then () else progress l s
   report = engine.buildRecording sourceReads config run targets keepGoing quiet labels
   (report, targets, labels, matched)
@@ -663,6 +689,38 @@ cantor.internal.cli.testLine l = cases
   engine.TestStatus.TestPassed false -> "[passed]  " ++ cantor.api.internal.label.text l
   engine.TestStatus.TestFailed -> "[FAILED]  " ++ cantor.api.internal.label.text l
   engine.TestStatus.TestNotRun -> "[not run] " ++ cantor.api.internal.label.text l ++ " (build failed)"
+
+-- Prints nothing unless every fingerprint was determined and the sources held still meanwhile: a part of
+-- the answer would read as targets that are gone.
+cantor.internal.cli.fingerprint : cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.fingerprint sess cwd args =
+  lines = TVar.newIO []
+  status = cantor.internal.cli.withSession sess cwd args (cantor.internal.cli.runFingerprint lines)
+  if status == 0 then List.foreach printLine (TVar.readIO lines) else ()
+  status
+
+cantor.internal.cli.runFingerprint : TVar [Text] -> cantor.internal.cli.Session ->{IO, Exception} Nat
+cantor.internal.cli.runFingerprint lines session =
+  options = cantor.internal.cli.Session.options session
+  if cantor.internal.cli.Options.digestOnly options || cantor.internal.cli.Options.keepGoing options
+    || not (List.isEmpty (cantor.internal.cli.Options.testArgs options)) || Optional.isSome (cantor.internal.cli.Options.testFilter options) then
+    cantor.internal.failUser "--digest-only, --keep-going, --test-arg and --test-filter do not apply to fingerprint"
+  else ()
+  config = cantor.internal.cli.Session.config session
+  sourceReads = cantor.internal.cli.Session.sourceReads session
+  progress l s = cantor.internal.session.emit (cantor.internal.cli.Session.lifecycle session) (cantor.internal.session.Event.Target l s)
+  select run = cantor.internal.cli.select session (_ _ -> true) run progress
+  -- only an expansion runs anything: its anchors are built
+  (targets, _, labels, _) =
+    if List.isEmpty (cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) (cantor.internal.cli.Session.patterns session)) then
+      select (_ _ -> cantor.fail "internal error: fingerprint ran an Action")
+    else cantor.internal.cli.withPool session select
+  record rel digest = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, digest))
+  sorted = List.sortBy cantor.api.internal.label.text labels
+  line = cases (label, digest) -> cantor.internal.Digest.toHex digest ++ "  " ++ cantor.api.internal.label.text label
+  computed = List.map line (cantor.internal.fingerprint.compute config record targets sorted)
+  STM.atomically do TVar.write lines computed
+  0
 
 cantor.internal.cli.test : cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
 cantor.internal.cli.test sess cwd args = cantor.internal.cli.withSession sess cwd args cantor.internal.cli.runTest
@@ -955,6 +1013,9 @@ cantor.internal.cli.run args = match args with
     else
       cwd = FilePath.toText (FilePath.getCurrentDirectory())
       cantor.internal.cli.runCommand (cantor.internal.cli.localSession()) cwd (command +: rest)
+  "fingerprint" +: rest ->
+    cwd = FilePath.toText (FilePath.getCurrentDirectory())
+    cantor.internal.cli.fingerprint (cantor.internal.cli.diagnosticSession()) cwd rest
   "gc" +: rest -> cantor.internal.cli.gc rest
   "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage

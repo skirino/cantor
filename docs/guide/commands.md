@@ -6,6 +6,7 @@ Run `cantor` anywhere inside a repository: the root is the closest directory, up
 cantor build [options] <label or pattern>...
 cantor test  [options] <label or pattern>...
 cantor query targets [pattern] | deps <label> | rdeps <label> | show <label> | validate
+cantor fingerprint [--platform P] [--env NAME=VALUE] <label|pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
 cantor pin <version>        # installed releases only, see installation.md
 cantor version
@@ -52,6 +53,23 @@ Builds, then runs the test of each selected target: `[passed]`, `[FAILED]`, `[no
 ## query
 
 Reads the build files without running any command. `targets` lists labels (of a `//package`, `//dir/...` or the whole repository), `deps` and `rdeps` follow dependencies, `show` describes one target, and `validate` checks the whole repository.
+
+## fingerprint
+
+`cantor fingerprint` tells whether what a target builds may differ between two source trees, without building it. It prints one line per target, `<fingerprint>  <label>`, sorted by label:
+
+```sh
+cantor fingerprint //app:image > fingerprint.new
+cmp -s fingerprint.deployed fingerprint.new || deploy
+```
+
+- The value changes when a source the target reads, a command, an environment variable or anything else in its [Action keys](../spec/caching/action-cache-identity.md#items-in-the-key) changes, directly or in a dependency. Comments, tests and unrelated targets do not change it.
+- Different values mean that the outputs may differ, not that they do.
+- Nothing is built, except what a [graph expansion](../spec/planning/dynamic-graph.md) needs to know which targets exist.
+- Compare values taken on the same kind of machine: the OS version of a macOS host is part of them, and a target with host-pinned Actions also depends on the host platform.
+- If any value cannot be determined, the command fails and prints none.
+
+To compare two commits, run it on each checkout; `cantor` does not take revisions.
 
 ## gc
 

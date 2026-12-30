@@ -111,11 +111,22 @@ cantor.internal.uo.putClosure store tag valueBytes entries =
 
 cantor.internal.uo.publishClosure : cantor.internal.Store -> Bytes -> a ->{IO, Exception} cantor.Digest
 cantor.internal.uo.publishClosure store tag x =
+  (valueBytes, entries) = cantor.internal.uo.closureOf x
+  cantor.internal.uo.putClosure store tag valueBytes entries
+
+-- The digest that publishing `x` would give.
+cantor.internal.uo.closureDigest : Bytes -> a ->{IO} cantor.Digest
+cantor.internal.uo.closureDigest tag x =
+  (valueBytes, entries) = cantor.internal.uo.closureOf x
+  cantor.api.internal.Digest.ofBytes (cantor.internal.uo.closureBytes tag valueBytes entries)
+
+cantor.internal.uo.closureOf : a ->{IO} (Bytes, [(Text, Bytes)])
+cantor.internal.uo.closureOf x =
   v = Value.value x
   valueBytes = reflection.Value.serialize_v4 v
   pairs = cantor.internal.uo.closure (reflection.Value.dependencies v) []
   entries = List.map (cases (link, code) -> (Link.Term.toText link, reflection.Code.serialize 4 code)) pairs
-  cantor.internal.uo.putClosure store tag valueBytes entries
+  (valueBytes, entries)
 
 -- Publishes a value and the code it depends on. The tag names the type of the value: whoever loads it
 -- states the tag it expects, because `Value.load` does not check types (a value of another type with

@@ -29,10 +29,14 @@ cantor.internal.fn.runtimeId = do
 
 -- Successful publication is shared by all Actions prepared with one Publisher. The lock also keeps
 -- accidental concurrent preparation from walking and writing the same closure twice.
-unique type cantor.internal.fn.Publisher = Publisher cantor.internal.Store (MVar (Map Text cantor.Digest))
+-- The store to publish into; None only computes the digests that publication would give.
+unique type cantor.internal.fn.Publisher = Publisher (Optional cantor.internal.Store) (MVar (Map Text cantor.Digest))
 
 cantor.internal.fn.Publisher.new : cantor.internal.Store ->{IO} cantor.internal.fn.Publisher
-cantor.internal.fn.Publisher.new store = cantor.internal.fn.Publisher.Publisher store (MVar.new Map.empty)
+cantor.internal.fn.Publisher.new store = cantor.internal.fn.Publisher.Publisher (Some store) (MVar.new Map.empty)
+
+cantor.internal.fn.Publisher.digestOnly : '{IO} cantor.internal.fn.Publisher
+cantor.internal.fn.Publisher.digestOnly = do cantor.internal.fn.Publisher.Publisher None (MVar.new Map.empty)
 
 cantor.internal.fn.publishAction : cantor.internal.fn.Publisher -> cantor.ActionSpec ->{IO, Exception} cantor.ActionSpec
 cantor.internal.fn.publishAction publisher action = match (publisher, action) with
@@ -46,7 +50,9 @@ cantor.internal.fn.publishAction publisher action = match (publisher, action) wi
       actual = MVar.modify lock (published -> match Map.lookup hex published with
         Some digest -> (published, digest)
         None ->
-          digest = cantor.internal.fn.publish store f
+          digest = match store with
+            Some s -> cantor.internal.fn.publish s f
+            None -> cantor.internal.uo.closureDigest cantor.api.internal.fn.tag f
           (Map.insert hex digest published, digest))
       runtime = cantor.internal.fn.runtimeId()
       match cantor.internal.fn.spec runtime actual inputs outputs platform with
