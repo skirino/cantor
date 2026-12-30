@@ -13,7 +13,7 @@ Implementation: `packages/cantor-internal/58_http.u` (the client and the Action'
 - The download is streamed in bounded pieces to a staging file (memory use does not grow with the artifact), hashed with the worker's digest command, and renamed into place only after verification; failures remove the staging file. This HTTP code is separate from the in-memory S3 client.
 - The result goes into the same Action Cache as other Actions. On a cache hit, it can be used even if the source has disappeared.
 - If the url, checksum, or file name contains characters other than alphanumerics and `:/._-+%=?&` (or the file name contains `/`), the spec becomes an Action that fails with a clear message (because the evaluation of `BUILD.u` is pure and cannot emit errors).
-- No proxies, no credentials, no mirrors (open questions of the spec).
+- No proxies, no credentials, no mirrors (see below).
 
 ## Toolchains pinned by `mise.lock`
 
@@ -57,5 +57,7 @@ A cached second build reuses the fetch, environment, and validation results with
 
 ## Not implemented
 
-- Proxies, credentials, mirrors.
+- Credentials: not planned, since [Actions do not use secrets](../../spec/hermeticity/network-fetch.md#secrets).
+- Proxies: not for now (decided 2026-12-30, cantor-bpwe). Reconsider when `cantor` has to fetch from behind one; the object store client uses the same code.
+- Mirrors: not for now (cantor-bpwe). A fetched file stays usable while its result is cached, and a source that moved is handled by editing the URL: the fetch runs again, and because the content is the same, what uses it still hits the cache.
 - The Linux platform for the Rust toolchain.

@@ -185,3 +185,4 @@ For libraries published on Unison Share, see [settings](settings.md).
   ```
 - `where`, `use`, `do`, `let`, `type`, `ability` are keywords: they cannot be the name of a target value.
 - The helpers run no code at build time: the command is data, and it runs in the sandbox, not in your BUILD.u.
+- Do not give secrets (tokens, passwords) to an Action, in `env`, the command or a URL: they become part of the key and of what is stored in the shared cache. `fetch` takes no credentials.

@@ -52,6 +52,10 @@ The standard toolchain centered on a shell and coreutils is a declared input, no
 - **Stable command paths**: commands are exposed at fixed paths beneath the tree's canonical input path, or the path of its declared alias. The relative path for a logical command is the same on all three platforms and across bundle revisions, and does not vary with the worker, cache state, or acquisition history. These paths follow the usual [sandbox input-path rules](../execution/action-semantics.md#canonical-repository-relative-paths), and rules address the shell and coreutils through them.
 - **No host-command fallback**: a tool available on the worker or host is never used to complete a missing pin, a missing bundle command, or a failed acquisition. The applicable failure is reported instead, in accordance with [input isolation](input-isolation.md).
 
+## Secrets
+
+Actions, fetch Actions among them, do not use secrets. A fetch takes no credentials, so what it obtains has to be available without them. Secrets must not be given as environment variable settings or in other items of an Action, because those enter the Action key and shared storage; user documentation warns about this.
+
 ## Cache
 
 The result of a fetch Action is stored in the [Action Cache](../caching/action-cache-identity.md) by Action key, like other Actions. **Even if the source disappears, the result can be used if it hits the cache.**
@@ -59,5 +63,5 @@ The result of a fetch Action is stored in the [Action Cache](../caching/action-c
 ## Open questions
 
 - The granularity of allowing the network (full permission, or restriction of destinations).
-- How to pass credentials needed for fetching (a private registry, or a token against API rate limits; expected only for fetch Actions), and how that relates to the environment variable allowlist. Until there is a mechanism, secrets must not be given as environment variable settings, because those enter the Action key and shared storage; user documentation warns about this.
-- Handling of proxies, mirrors, and the parallelism and rate limiting of fetching.
+- Fetching through a proxy, and replacing where a file is fetched from (a mirror) without changing the declaration.
+- The parallelism and rate limiting of fetching.
