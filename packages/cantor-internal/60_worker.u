@@ -818,9 +818,7 @@ cantor.internal.worker.executeRegistered received store cancel action publish =
   List.foreach (path -> match List.find (o -> cantor.internal.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.internal.ResolvedOutput.form o)) outputs with
     Some _ -> ()
     None -> cantor.fail ("early output is not a declared regular-file output: " ++ path)) earlyOutputs
-  cantor.internal.fs.mkdirp (cantor.internal.Store.root store ++ "/sandbox")
-  attemptPath = FilePath.createTempDirectory (FilePath (cantor.internal.Store.root store ++ "/sandbox"))
-  attempt = FilePath.toText attemptPath
+  attempt = cantor.internal.fs.newDirectoryIn (cantor.internal.Store.root store ++ "/sandbox")
   repository = attempt ++ "/repository"
   private = attempt ++ "/private"
   serverRef = TVar.newIO (None : Optional cantor.internal.worker.PublicationServer)
@@ -1339,9 +1337,6 @@ cantor.internal.containment.stopWithoutReady helper directory label =
   match cantor.internal.containment.readChecked (directory ++ "/ready") with
     Some ready -> cantor.internal.containment.reap helper ready label 0
     None -> ()
-
-cantor.internal.containment.quarantine : Text -> Text
-cantor.internal.containment.quarantine cleanupPath = cleanupPath ++ ".cantor-containment-quarantine"
 
 cantor.internal.containment.prelaunchCode : Int -> IO.concurrent.Promise () ->{IO, Exception} Optional Nat
 cantor.internal.containment.prelaunchCode deadline cancel =

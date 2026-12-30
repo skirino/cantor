@@ -325,8 +325,7 @@ cantor.internal.cli.prepare sess cwd args =
     (storeRoot, cleanup) =
       if engine.CacheMode.reads (engine.CacheUse.local usage) || engine.CacheMode.reads (engine.CacheUse.remote usage) then (mainRoot, "")
       else
-        cantor.internal.fs.mkdirp (mainRoot ++ "/scratch")
-        scratch = FilePath.toText (FilePath.createTempDirectory (FilePath (mainRoot ++ "/scratch")))
+        scratch = cantor.internal.fs.newDirectoryIn (mainRoot ++ "/scratch")
         (scratch, scratch)
     (remoteSetting, controlSetting) = cantor.internal.cli.Context.remoteStores ctx
     store = cantor.internal.Store.openWith remoteSetting controlSetting storeRoot

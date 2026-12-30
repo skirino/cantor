@@ -19,7 +19,7 @@ cantor.tests.sandbox = do
     readInput = exec ["/bin/cat", "in.txt"] [("in.txt", cantor.test.artifact inD)] []
     tmpRes = exec ["/bin/sh", "-c", "echo t > \"$TMPDIR/x\" && echo \"$TMPDIR\" > out.txt"] [] ["out.txt"]
     tmpInside = match tmpRes with
-      cantor.internal.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> Text.contains "/sandbox-" (textOf store (cantor.internal.ResolvedArtifact.digest d))
+      cantor.internal.ActionResult.ActionResult 0 [("out.txt", d)] _ _ -> Text.contains "/sandbox/" (textOf store (cantor.internal.ResolvedArtifact.digest d))
       _ -> false
     loopbackProgram = Text.join "\n" [
       "import http.server",

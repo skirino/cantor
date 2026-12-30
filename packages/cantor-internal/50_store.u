@@ -47,12 +47,22 @@ cantor.internal.fs.newTempDirectory : '{IO, Exception} Text
 cantor.internal.fs.newTempDirectory = do
   FilePath.toText (FilePath.createTempDirectory (FilePath "cantor-"))
 
+-- A new directory inside `parent`, which is created if missing. createTempDirectory takes a name prefix:
+-- given `parent` itself it would make a sibling, where neither gc nor containment recovery looks.
+cantor.internal.fs.newDirectoryIn : Text ->{IO, Exception} Text
+cantor.internal.fs.newDirectoryIn parent =
+  cantor.internal.fs.mkdirp parent
+  FilePath.toText (FilePath.createTempDirectory (FilePath (parent ++ "/t")))
+
 cantor.internal.fs.names : Text ->{IO, Exception} [Text]
 cantor.internal.fs.names dir =
   if not (FilePath.exists (FilePath dir)) then []
   else
     last p = Optional.getOrElse "" (List.last (Text.split ?/ (FilePath.toText p)))
     List.filter (n -> not (Text.startsWith "." n)) (List.map last (FilePath.directoryContents (FilePath dir)))
+
+cantor.internal.containment.quarantine : Text -> Text
+cantor.internal.containment.quarantine cleanupPath = cleanupPath ++ ".cantor-containment-quarantine"
 
 -- The key of an object in the bucket, and its path under the local root, are the same relative name.
 cantor.internal.Store.objectKey : Text -> cantor.Digest -> Text
@@ -236,8 +246,7 @@ cantor.internal.cas.fetch store d =
     None -> false
     Some r ->
       stagingRoot = cantor.internal.Store.root store ++ "/file-staging"
-      cantor.internal.fs.mkdirp stagingRoot
-      stagingDir = FilePath.toText (FilePath.createTempDirectory (FilePath stagingRoot))
+      stagingDir = cantor.internal.fs.newDirectoryIn stagingRoot
       staged = stagingDir ++ "/blob"
       result = catch do
         match cantor.internal.s3.getUpTo r (cantor.internal.Store.objectKey "cas" d) cantor.internal.cas.largeFile staged with

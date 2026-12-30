@@ -17,8 +17,7 @@ cantor.internal.fs.setExecutable path = FilePath.setPermissions (FilePath path) 
 cantor.internal.cas.putLargeFileLocal : cantor.internal.Store -> Text ->{IO, Exception} cantor.Digest
 cantor.internal.cas.putLargeFileLocal store path =
   stagingRoot = cantor.internal.Store.root store ++ "/file-staging"
-  cantor.internal.fs.mkdirp stagingRoot
-  stagingDir = FilePath.toText (FilePath.createTempDirectory (FilePath stagingRoot))
+  stagingDir = cantor.internal.fs.newDirectoryIn stagingRoot
   staged = stagingDir ++ "/blob"
   result = catch do
     run exe args =
@@ -300,9 +299,8 @@ cantor.internal.tree.pack.installChunked : cantor.internal.Store -> [(Text, cant
 cantor.internal.tree.pack.installChunked store entries index =
   (total, chunks) = cantor.internal.tree.pack.decodeIndex index
   stagingRoot = cantor.internal.Store.root store ++ "/pack-staging"
-  cantor.internal.fs.mkdirp stagingRoot
-  stagingDir = FilePath.createTempDirectory (FilePath stagingRoot)
-  staging = FilePath.toText stagingDir
+  staging = cantor.internal.fs.newDirectoryIn stagingRoot
+  stagingDir = FilePath staging
   -- Do not let a partially decoded pack become a complete trusted local tree after a later failure.
   result = catch do
     initial = (Bytes.empty, total, chunks)
@@ -494,8 +492,7 @@ cantor.internal.tree.prepared store d =
   FilePath.writeFileUtf8 (FilePath (dir ++ ".used")) ""
   if FilePath.isDirectory (FilePath dir) then dir
   else
-    cantor.internal.fs.mkdirp (root ++ "/staged-tmp")
-    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp/part")))
+    tmp = cantor.internal.fs.newDirectoryIn (root ++ "/staged-tmp")
     result = catch do
       cantor.internal.tree.get store d (tmp ++ "/tree")
       -- another Action may have prepared the same tree meanwhile: either one serves
@@ -531,8 +528,7 @@ cantor.internal.tree.preparedFile store d =
   FilePath.writeFileUtf8 (FilePath (file ++ ".used")) ""
   if FilePath.exists (FilePath file) then file
   else
-    cantor.internal.fs.mkdirp (root ++ "/staged-tmp")
-    tmp = FilePath.toText (FilePath.createTempDirectory (FilePath (root ++ "/staged-tmp/part")))
+    tmp = cantor.internal.fs.newDirectoryIn (root ++ "/staged-tmp")
     result = catch do
       if cantor.internal.cas.copyTo store d (tmp ++ "/file") then ()
       else cantor.fail ("input not in the store: " ++ Digest.toHex d)
@@ -577,7 +573,7 @@ cantor.internal.tree.borrow store helper directory d dest =
     None ->
       (code, _, _) = cantor.internal.proc.runInherit helper ["clone-tree", source, dest]
       if code == 0 then
-        slot = FilePath.toText (FilePath.createTempDirectory (FilePath (idle ++ "/slot")))
+        slot = cantor.internal.fs.newDirectoryIn idle
         Some (slot, cantor.internal.tree.state helper dest)
       else
         (copied, _, err) = cantor.internal.proc.runInherit "/bin/cp" ["-R", cantor.internal.fs.cloneFlag(), source, dest]

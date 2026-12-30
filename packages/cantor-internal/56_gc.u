@@ -151,6 +151,30 @@ cantor.internal.gc.removeOlder dryRun seconds paths =
         (n + 1, bytes + size)
   List.foldLeft step (0, 0) paths
 
+-- Where runs make directories for their work. Before cantor-3o73 they were made beside these, as
+-- <root>/<kind>-<hex>.
+cantor.internal.gc.workingDirectories : Text ->{IO, Exception} [Text]
+cantor.internal.gc.workingDirectories root =
+  kinds = ["sandbox", "scratch", "file-staging", "pack-staging", "staged-tmp", "plan-cache/tmp"]
+  inside = List.flatMap (kind -> cantor.internal.gc.oneLevel (root ++ "/" ++ kind)) kinds
+  beside prefixes dir = List.filter (p -> List.any (prefix -> Text.startsWith (root ++ "/" ++ prefix) p) prefixes) (cantor.internal.gc.oneLevel dir)
+  inside ++ beside (List.map (kind -> kind ++ "-") (List.filter (kind -> kind != "plan-cache/tmp") kinds)) root ++ beside ["plan-cache/tmp-"] (root ++ "/plan-cache")
+
+-- One left behind by a run that did not remove it. A scratch store says itself whether a build uses it; a
+-- quarantined sandbox may still have processes and is left to containment recovery.
+cantor.internal.gc.removeAbandoned : Boolean -> Nat -> Text ->{IO, Exception} Optional Nat
+cantor.internal.gc.removeAbandoned dryRun seconds path =
+  abandoned =
+    FilePath.isDirectory (FilePath path)
+      && not (Text.endsWith (cantor.internal.containment.quarantine "") path)
+      && cantor.internal.fs.ageSeconds path > seconds
+      && not (FilePath.exists (FilePath (cantor.internal.containment.quarantine path)))
+      && not (cantor.internal.gc.buildRunning path)
+  if not abandoned then None
+  else
+    if dryRun then () else cantor.internal.fs.rmrf path
+    Some 0
+
 cantor.internal.gc.line : Text -> Boolean -> Nat -> Text
 cantor.internal.gc.line what dryRun n =
   what ++ ": " ++ (if dryRun then "would remove " else "removed ") ++ Nat.toText n
@@ -206,9 +230,10 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   planDir name = cantor.internal.gc.oneLevel (root ++ "/plan-cache/" ++ name)
   planFiles = List.flatMap planDir ["compile", "instantiation", "discovery"]
   (planN, planBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds planFiles
-  -- leftovers of interrupted runs: working directories and scratch stores
+  -- leftovers of interrupted runs: files here, directories in the sweep below (a build may be using one)
   leftovers = cantor.internal.gc.oneLevel (root ++ "/plan-cache/tmp") ++ cantor.internal.gc.oneLevel (root ++ "/sandbox") ++ cantor.internal.gc.oneLevel (root ++ "/scratch")
-  (leftN, leftBytes) = cantor.internal.gc.removeOlder dryRun 86400 (List.filter (p -> not (FilePath.isDirectory (FilePath p))) leftovers)
+  unquarantined = List.filter (p -> not (Text.endsWith (cantor.internal.containment.quarantine "") p)) leftovers
+  (leftN, leftBytes) = cantor.internal.gc.removeOlder dryRun 86400 (List.filter (p -> not (FilePath.isDirectory (FilePath p))) unquarantined)
   inFlightRuns = List.filter (path -> FilePath.isDirectory (FilePath path)) (cantor.internal.gc.oneLevel (root ++ "/inflight"))
   staleRun path =
     heartbeat = path ++ "/.heartbeat"
@@ -239,9 +264,7 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   _ = cantor.internal.gc.removeOlder dryRun 86400 (cantor.internal.gc.oneLevel (root ++ "/running") ++ cantor.internal.gc.oneLevel (root ++ "/sweeping"))
   packs = cantor.internal.gc.twoLevel (root ++ "/unison-objects")
   staged = List.filter (p -> not (Text.endsWith ".used" p)) (cantor.internal.gc.oneLevel (root ++ "/staged"))
-  -- what an interrupted preparation left
-  interrupted = List.filter (p -> cantor.internal.fs.ageSeconds p > 86400) (cantor.internal.gc.oneLevel (root ++ "/staged-tmp"))
-  if dryRun then () else List.foreach cantor.internal.fs.rmrf interrupted
+  abandoned = cantor.internal.gc.workingDirectories root
   -- a slot an Action did not give its clone back to (it failed to run, or changed it)
   emptySlots = List.filter (p -> not (FilePath.exists (FilePath (p ++ "/item")))) (List.flatMap cantor.internal.gc.oneLevel (cantor.internal.gc.oneLevel (root ++ "/staged-idle")))
   if dryRun || cantor.internal.gc.buildRunning root then () else List.foreach cantor.internal.fs.rmrf emptySlots
@@ -257,14 +280,15 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
     (0, _) -> None
     (_, size) -> Some size
   collect _ =
-    ( List.foldLeft (sweep (cantor.internal.gc.removeStaged dryRun keepSeconds)) (0, 0, 0, false) staged
+    ( List.foldLeft (sweep (cantor.internal.gc.removeAbandoned dryRun 86400)) (0, 0, 0, false) abandoned
+    , List.foldLeft (sweep (cantor.internal.gc.removeStaged dryRun keepSeconds)) (0, 0, 0, false) staged
     , List.foldLeft (sweep removePack) (0, 0, 0, false) packs
     , List.foldLeft (sweep (cantor.internal.gc.reclaimBlob root live graceSeconds dryRun)) (0, 0, 0, false) blobs )
-  ((stagedN, _, _, stagedStopped), (uoN, uoBytes, _, uoStopped), (casN, casBytes, casKept, casStopped)) =
+  ((abandonedN, _, _, _), (stagedN, _, _, stagedStopped), (uoN, uoBytes, _, uoStopped), (casN, casBytes, casKept, casStopped)) =
     if dryRun then collect() else cantor.internal.gc.withMarker (root ++ "/sweeping") do collect()
   stoppedNote stopped = if stopped then ", stopped because a build is running" else ""
   ([ cantor.internal.gc.line "plan-cache" dryRun planN
-   , cantor.internal.gc.line "leftovers" dryRun totalLeftN
+   , cantor.internal.gc.line "leftovers" dryRun (totalLeftN + abandonedN)
    , cantor.internal.gc.line "action-cache" dryRun acN
    , cantor.internal.gc.line "staged" dryRun stagedN ++ stoppedNote stagedStopped
    , cantor.internal.gc.line "unison-objects" dryRun uoN ++ stoppedNote uoStopped

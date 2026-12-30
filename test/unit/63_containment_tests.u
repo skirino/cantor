@@ -42,7 +42,7 @@ cantor.test.containmentRunIn storeRoot fixture mode wait timeout cancel sandbox 
 cantor.test.containmentRun : Text -> Text -> Text -> Boolean -> Nat -> IO.concurrent.Promise ()
   ->{IO, Exception} (cantor.internal.ProcOutcome, Text, Text)
 cantor.test.containmentRun storeRoot fixture mode wait timeout cancel =
-  sandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
+  sandbox = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
   cantor.test.containmentRunIn storeRoot fixture mode wait timeout cancel sandbox
 
 cantor.test.containmentStarted : Text -> Nat ->{IO, Exception} Boolean
@@ -123,7 +123,7 @@ cantor.test.containmentCancelCase : Text -> Text -> Text -> Text ->{IO, Exceptio
 cantor.test.containmentCancelCase helper storeRoot fixture mode =
   cancel = Promise.new()
   completed = Promise.new()
-  sandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
+  sandbox = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
   _ = IO.concurrent.fork do
     result = catch do cantor.test.containmentRunIn storeRoot fixture (mode ++ "-wait") true 300 cancel sandbox
     Promise.write_ completed result
@@ -167,7 +167,7 @@ cantor.tests.macosFunctionContainment = do
       digest = cantor.internal.fn.publish store emptyFunction
       newSandbox _ =
         cantor.internal.fs.mkdirp (storeRoot ++ "/sandbox")
-        FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
+        cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
       cleanup sandbox =
         cantor.internal.worker.rmrf sandbox
         cantor.internal.worker.rmrf (sandbox ++ ".sb")
@@ -237,7 +237,7 @@ cantor.test.containmentLargeScale : Text -> Text -> Text ->{IO, Exception} Boole
 cantor.test.containmentLargeScale storeRoot fixture helper =
   largeCancel = Promise.new()
   largeCompleted = Promise.new()
-  largeSandbox = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
+  largeSandbox = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
   _ = IO.concurrent.fork do
     result = catch do cantor.test.containmentRunIn storeRoot fixture "many" false 300 largeCancel largeSandbox
     Promise.write_ largeCompleted result
@@ -292,8 +292,8 @@ cantor.tests.macosContainment = do
       cancelB = Promise.new()
       resultA = Promise.new()
       resultB = Promise.new()
-      sandboxA = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
-      sandboxB = FilePath.toText (FilePath.createTempDirectory (FilePath (storeRoot ++ "/sandbox")))
+      sandboxA = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
+      sandboxB = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/sandbox")
       _ = IO.concurrent.fork do
         result = catch do cantor.test.containmentRunIn storeRoot fixture "direct-wait" true 300 cancelA sandboxA
         Promise.write_ resultA result

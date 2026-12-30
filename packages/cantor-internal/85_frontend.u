@@ -283,8 +283,7 @@ cantor.internal.frontend.transcript copy config workRoot branch commands =
 
 cantor.internal.frontend.markdownTranscript : Boolean -> cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} (Nat, Text, Text)
 cantor.internal.frontend.markdownTranscript copy config workRoot markdown =
-  cantor.internal.fs.mkdirp workRoot
-  dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
+  dir = cantor.internal.fs.newDirectoryIn workRoot
   md = dir ++ "/commands.md"
   FilePath.writeFileUtf8 (FilePath md) markdown
   -- The watchdog's descriptors must not keep runInherit's captured pipes open after UCM exits. It
@@ -639,8 +638,7 @@ cantor.internal.frontend.compileChecked config workRoot branch source =
     unknown ->
       cantor.internal.failUser ("BUILD.u or an EXPORTS.u it imports uses " ++ Text.join ", " (List.map (n -> "lib." ++ n) unknown)
         ++ ", which this build does not have: pin that release under [libs] in cantor.toml" ++ (if note == "" then "" else "\n" ++ note))
-  cantor.internal.fs.mkdirp workRoot
-  dir = FilePath.toText (FilePath.createTempDirectory (FilePath workRoot))
+  dir = cantor.internal.fs.newDirectoryIn workRoot
   driverFile = dir ++ "/driver.u"
   outFile = dir ++ "/bundle"
   FilePath.writeFileUtf8 (FilePath driverFile) (Text.fromUtf8 buildSource ++ cantor.internal.frontend.driverSource ownSource)

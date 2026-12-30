@@ -6,6 +6,37 @@ cantor.test.makeOld path =
   (code, _, err) = cantor.internal.proc.runInherit "/usr/bin/touch" ["-t", "202001010000", path]
   if code == 0 then () else cantor.fail ("touch failed: " ++ err)
 
+cantor.tests.gcAbandoned : '{IO, Exception} [Result]
+cantor.tests.gcAbandoned = do
+  withStore cases store ->
+    root = cantor.internal.Store.root store
+    exists p = FilePath.exists (FilePath p)
+    made = cantor.internal.fs.newDirectoryIn (root ++ "/sandbox")
+    inside = Text.startsWith (root ++ "/sandbox/") made
+    make path =
+      cantor.internal.fs.mkdirp (path ++ "/repository")
+      path
+    old = make made
+    recent = make (root ++ "/sandbox/recent")
+    scratch = make (root ++ "/scratch/old")
+    beside = make (root ++ "/sandbox-0123")
+    compile = make (root ++ "/plan-cache/tmp-0123")
+    held = make (root ++ "/sandbox/held")
+    marker = cantor.internal.containment.quarantine held
+    FilePath.writeFileUtf8 (FilePath marker) ""
+    inUse = make (root ++ "/scratch/in-use")
+    cantor.internal.fs.mkdirp (inUse ++ "/running")
+    FilePath.writeFileUtf8 (FilePath (inUse ++ "/running/build")) ""
+    List.foreach cantor.test.makeOld [old, scratch, beside, compile, held, marker, inUse]
+    _ = cantor.internal.gc.run root 86400 86400 true
+    dryKept = exists old
+    _ = cantor.internal.gc.run root 86400 86400 false
+    [ check "a working directory is made inside its parent" inside
+    , check "a dry run keeps it" dryKept
+    , check "gc removes old abandoned working directories, also those made beside their parent" (not (exists old) && not (exists scratch) && not (exists beside) && not (exists compile))
+    , check "gc keeps a recent one, a quarantined one and a scratch store in use" (exists recent && exists held && exists marker && exists inUse)
+    ]
+
 cantor.tests.gc : '{IO, Exception} [Result]
 cantor.tests.gc = do
   withStore cases store ->
