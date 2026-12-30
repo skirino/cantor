@@ -130,6 +130,50 @@ targets config =
 
 The complete `test/e2e/python-uv-env` rule uses this pattern to run `uv sync --locked` into an exact managed CPython prefix. It publishes that prefix, including Python and locked packages, without retaining uv's cache or depending on a host interpreter.
 
+## Sharing functions between BUILD.u files
+
+A function that several packages use goes into a rule library of the repository: a directory of `*.u` files that `cantor.toml` names under `[libs]`.
+
+`rules/text/text.u`:
+
+```unison
+use lib.base
+use cantor.dsl
+
+myrules.upper : cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> Text -> cantor.TargetSpec
+myrules.upper tools pkg name file =
+  input = src pkg file
+  output = name ++ ".txt"
+  script =
+    "tr a-z A-Z < " ++ cantor.ArtifactRef.canonicalPath input
+      ++ " > " ++ cantor.ArtifactRef.canonicalPath (outputOf pkg name output)
+  target pkg name (sh tools script |> reads input |> outFile output)
+```
+
+`cantor.toml`:
+
+```toml
+[libs]
+"text" = "path:rules/text"
+```
+
+and in `hello/BUILD.u`, with no `use` for the library:
+
+```unison
+use lib.base
+use cantor.dsl
+
+targets = targetsOf [myrules.upper rootTools here "loud" "input.txt"]
+```
+
+- `here` is the package of a `BUILD.u`, so a library cannot use it for its caller: take the package as an argument, and the tools as well so that the caller chooses them.
+- The names are the ones the library defines (`myrules.upper`), not the name of the `[libs]` entry or of the directory. Give them a prefix of your own.
+- The files directly in the directory are loaded, in name order; `_tests.u` files and subdirectories are not.
+- The directory must be inside the repository. No hash is pinned: an edit takes effect in the next build.
+- A library that uses another library of the repository names that library's `[libs]` entry in a `package.toml` next to its files (`deps = ["words"]`), and `[libs]` lists both. A missing `deps` line may go unnoticed, because a library is compiled against the whole environment.
+
+For libraries published on Unison Share, see [settings](settings.md).
+
 ## Pitfalls
 
 - Start the arguments of a long `target` on a new line after the `=`; an argument on a line of its own after `shout = target here "shout"` does not parse:
