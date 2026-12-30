@@ -1510,6 +1510,7 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
           cantor.internal.ProcOutcome.ProcOutcome code Bytes.empty Bytes.empty
         Right (Right (Some (label, directory, helper))) ->
           selected code = Optional.getOrElse code (cantor.internal.containment.prelaunchCode deadline cancel)
+          readyBy = cantor.internal.proc.deadlineAfter 20
           wait ready supervisor loops =
             readyNow = match ready with
               some@(Some _) -> some
@@ -1522,12 +1523,13 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
               _ -> None
             -- Liveness first, then the exit record: the recovery service reaps a supervisor as soon as it
             -- sees the record, so reading them the other way round can report a finished Action as lost.
+            -- asking takes a process, so it is not done on every look
             disappeared = match supervisorNow with
-              Some identity -> not (cantor.internal.containment.matches helper identity)
-              None -> false
+              Some identity | Nat.mod loops 10 == 0 -> not (cantor.internal.containment.matches helper identity)
+              _ -> false
             (exitCode, failure) = cantor.internal.containment.readExit directory
             malformedReady = Optional.isSome readyNow && Optional.isNone supervisorNow
-            readyExpired = Optional.isNone readyNow && loops >= 400
+            readyExpired = Optional.isNone readyNow && Duration.countMicrosecondsInt (Clock.monotonic()) >= readyBy
             terminal code grace =
               onTerminal()
               cantor.internal.containment.finishJob helper label directory cleanupPath readyNow grace
@@ -1547,7 +1549,8 @@ cantor.internal.containment.runMac capture storeRoot worker inheritEnvironment c
                   None ->
                     if disappeared then lost "cantor containment: the supervisor disappeared without an exit record"
                     else
-                      IO.concurrent.sleepMicroseconds 50000
+                      -- short at first: a small Action would otherwise end long before it is seen to
+                      IO.concurrent.sleepMicroseconds (if loops < 100 then 5000 else 50000)
                       wait readyNow supervisorNow (loops + 1)
           running = catch do
             code = wait None None 0

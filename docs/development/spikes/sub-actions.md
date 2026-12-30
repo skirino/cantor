@@ -94,6 +94,16 @@ Consequences for cantor:
 The shell tool bundle (38 files and 118 links) adds about 0.07 s to these when it is an input too.
 
 - **Fixed cost: about 0.35 s per Action.** 80 such Actions took 28 s with `-j 1` (about 0.12 s of CPU each), 16 s with `-j 4` and 12 s with `-j 8`, so about 7 Actions a second. What the time is spent in was not broken down.
+- **What the fixed cost was (cantor-dbww)**, one Action with `-j 1`, 373 ms:
+
+  | Part | Time | Now |
+  | --- | --- | --- |
+  | first execution of the freshly staged shell (macOS checks each new executable file) | about 90 ms | cantor-ixky |
+  | seeing that the command had ended (supervisor looked every 100 ms, the worker every 50 ms) | about 140 ms | fixed: 235 ms per Action |
+  | submitting the launchd job and reaping it | about 55 ms | cantor-rxel |
+  | the rest (staging, sandbox profile, collecting outputs, removing the sandbox) | about 90 ms | |
+
+  The first execution is also the throughput limit: it costs about 90 ms for a copy or a clone, a few ms for a link to a file already run, and macOS does it one file at a time (64 new executables took 5 s with 1, 8 or 32 at once). Hence about 8 Actions a second with `-j 8`, before and after the fix.
 - **Staging: about 0.5 ms per file of a tree**, because each entry is written by a process of its own. A C toolchain with a sysroot has thousands of files. The Rust toolchain (about 100 files) hardly notices.
 - Staging primitives alone, for 5000 files of 4 KB:
 

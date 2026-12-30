@@ -15,6 +15,7 @@
 #include <libproc.h>
 #include <limits.h>
 #include <poll.h>
+#include <sys/event.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -762,13 +763,23 @@ int main(int argc, char **argv)
     }
     free_strings(&environment);
 
+    /* The exit of the child is waited for, not polled: a short Action would otherwise
+     * last a whole interval. The interval only paces the check for a lost worker. */
+    int exit_queue = kqueue();
+    struct kevent child_exit;
+    EV_SET(&child_exit, child_pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0,
+           NULL);
+    int watching = exit_queue >= 0 &&
+                   kevent(exit_queue, &child_exit, 1, NULL, 0, NULL) == 0;
+    int exiting = 0;
+
     for (;;) {
         if (!worker_matches(&options)) {
             worker_was_lost(directory_fd, child_pid, -1);
         }
 
         int status;
-        pid_t result = waitpid(child_pid, &status, WNOHANG);
+        pid_t result = waitpid(child_pid, &status, exiting ? 0 : WNOHANG);
         if (result == child_pid) {
             int exit_code;
             if (WIFEXITED(status)) {
@@ -783,6 +794,18 @@ int main(int argc, char **argv)
         if (result == -1 && errno != EINTR) {
             fail(directory_fd, "could not wait for direct child (errno=%d)", errno);
         }
-        sleep_milliseconds(POLL_INTERVAL_MS);
+        if (watching) {
+            const struct timespec interval = {
+                .tv_sec = 0,
+                .tv_nsec = POLL_INTERVAL_MS * 1000000L,
+            };
+            struct kevent event;
+            if (kevent(exit_queue, NULL, 0, &event, 1, &interval) == 1) {
+                exiting = 1;
+                watching = 0;
+            }
+        } else {
+            sleep_milliseconds(POLL_INTERVAL_MS);
+        }
     }
 }
