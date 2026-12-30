@@ -83,10 +83,45 @@ Consequences for cantor:
 - [Scheduling](../../spec/execution/scheduling.md): a waiting Action does not prevent its sub-Actions from running.
 - [Results of a build](../../spec/execution/build-results.md): how sub-Actions are reported.
 
+## Cost (cantor-cjqc)
+
+`tools/bench/action_overhead.sh`: Actions that only write one small file, `-j 1`, with a tree of N files as input, on macOS arm64 (10 CPUs, load 8 to 10, two rounds that agreed within 25%).
+
+| Files of the tree input | 0 | 100 | 1000 | 5000 |
+| --- | --- | --- | --- | --- |
+| per Action | 0.35 s | 0.37-0.50 s | 0.76-0.97 s | 2.7-3.4 s |
+
+The shell tool bundle (38 files and 118 links) adds about 0.07 s to these when it is an input too.
+
+- **Fixed cost: about 0.35 s per Action.** 80 such Actions took 28 s with `-j 1` (about 0.12 s of CPU each), 16 s with `-j 4` and 12 s with `-j 8`, so about 7 Actions a second. What the time is spent in was not broken down.
+- **Staging: about 0.5 ms per file of a tree**, because each entry is written by a process of its own. A C toolchain with a sysroot has thousands of files. The Rust toolchain (about 100 files) hardly notices.
+- Staging primitives alone, for 5000 files of 4 KB:
+
+| | macOS (APFS) | Linux (overlayfs in a VM) |
+| --- | --- | --- |
+| one `cp` process per file, 8 at once | 4.4 s | 0.86 s |
+| one `cp` process for the directory | 0.82 s | 0.09 s |
+| `clonefile` of the directory (macOS), hard links (Linux) | 0.05 s | 0.05 s |
+
+- **Broker round trip.** A sub-request adds the legs worker -> client and client -> worker to what an ordinary Action already does. Locally that is expected to be small beside the fixed cost. Over the network (the Cloudflare broker, R2 lookups and transfers) it was not measured.
+- **A hit** needs no Action: a fully cached build of 81 targets took 0.56 s in all. A shim adds its pre-pass (section 1).
+- Not measured: the whole cost of an Action on Linux.
+
+Against compile times:
+
+| Compile | Added by a sub-Action that misses, today |
+| --- | --- |
+| a small C file (~0.05-0.3 s) | 0.35 s, plus 0.5 ms per file of the toolchain: several times the compile |
+| a large Rust crate (3-15 s) | 0.4 s: 3-13% |
+
+For a cold build the throughput matters more than the single cost: 500 small C files would take over a minute at 7 a second, where 10 CPUs compile them in seconds (an estimate from the rates above, not measured).
+
 ## Recommendation
 
 Follow-ups: spec (cantor-ymfm), cost spike (cantor-cjqc), core (cantor-1q65), C/C++ adapter (cantor-gpm0), rustc adapter (cantor-shv9).
 
-**Build it, narrowly.** Approach A (a generator that makes one target per unit) stays the better way where the tool can describe its units before building, as cargo can. This facility is for what A cannot do: make, cmake and other builds that only reveal their invocations by running, and keeping a cargo project's own build logic without a rule that has to follow it.
+**Go.** Misses that are somewhat slower than a plain build are accepted for the sake of fine-grained hits. With today's costs, small C compiles would miss by much more than that, so the cost of an Action has to come down with it: stage trees as directories (cantor-679o) and reduce the fixed cost (cantor-dbww). Both help every Action, and the C/C++ adapter depends on them; the spec and the core can proceed meanwhile.
 
-First version: command Actions, one level, no pipelining, C/C++ adapter first (the smallest: `-M` and prefix maps), rustc second. Before the implementation is committed to, two costs that this spike could not measure should be: the round trip of a sub-request through the broker, and staging a toolchain tree for every small compile (cantor-f46r). If either is of the order of a compile, hits still pay but misses get slower than a plain build.
+Build it narrowly. Approach A (a generator that makes one target per unit) stays the better way where the tool can describe its units before building, as cargo can. This facility is for what A cannot do: make, cmake and other builds that only reveal their invocations by running, and keeping a cargo project's own build logic without a rule that has to follow it.
+
+First version: command Actions, one level, no pipelining, C/C++ adapter first (the smallest: `-M` and prefix maps), rustc second.
