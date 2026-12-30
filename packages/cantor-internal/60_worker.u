@@ -402,17 +402,43 @@ cantor.internal.worker.functionWrapper attempt repository private executable rea
 -- this process, so a failing function cannot take it down. Tree inputs need their own ABI and are
 -- rejected rather than flattened.
 cantor.internal.worker.functionInputMap : Text -> [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
-cantor.internal.worker.functionInputMap sandbox inputs =
-  go remaining acc = match remaining with
-    [] -> acc
-    (path, artifact) +: rest ->
-      digest = cantor.internal.ResolvedArtifact.digest artifact
-      if cantor.internal.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
-      else
-        rel = cantor.internal.worker.checkPath path
-        bytes = FilePath.readFile (FilePath (sandbox ++ "/" ++ rel))
-        go rest (Map.insert path bytes acc)
-  go inputs Map.empty
+cantor.internal.worker.functionInputMap = cantor.internal.worker.functionInputMapWithin cantor.internal.worker.functionBytesLimit
+
+-- The Function ABI passes whole byte strings, which the worker and the child hold in memory: the inputs
+-- together, and the outputs together, are limited.
+cantor.internal.worker.functionBytesLimit : Nat
+cantor.internal.worker.functionBytesLimit = 67108864
+
+cantor.internal.worker.functionTooLarge : Text -> Nat -> Nat ->{Exception} a
+cantor.internal.worker.functionTooLarge what size limit =
+  cantor.fail ("Function Action " ++ what ++ " are " ++ Nat.toText size ++ " bytes, over the limit of " ++ Nat.toText limit ++ " bytes (use a command Action for large files)")
+
+cantor.internal.worker.functionInputMapWithin : Nat -> Text -> [(Text, cantor.internal.ResolvedArtifact)] ->{IO, Exception} Map Text Bytes
+cantor.internal.worker.functionInputMapWithin limit sandbox inputs =
+  file = cases (path, artifact) ->
+    digest = cantor.internal.ResolvedArtifact.digest artifact
+    if cantor.internal.Digest.isTree digest then cantor.fail ("Function Actions do not accept tree inputs: " ++ path)
+    else (path, sandbox ++ "/" ++ cantor.internal.worker.checkPath path)
+  files = List.map file inputs
+  -- the sizes first, so that nothing is read of inputs that are too large
+  sizeOf = cases (_, full) -> FilePath.getSize (FilePath full)
+  total = List.foldLeft (acc n -> acc + n) 0 (List.map sizeOf files)
+  read = cases (path, full) -> (path, FilePath.readFile (FilePath full))
+  if total > limit then cantor.internal.worker.functionTooLarge "inputs" total limit
+  else Map.fromList (List.map read files)
+
+-- The result file of the run child, refused before it is read when it cannot be within the limit (the
+-- allowance is for the paths and the framing around the output bytes).
+cantor.internal.worker.functionResult : Nat -> Text ->{IO, Exception} Either Text (Map Text Bytes)
+cantor.internal.worker.functionResult limit path =
+  size = FilePath.getSize (FilePath path)
+  if size > limit + 1048576 then cantor.internal.worker.functionTooLarge "outputs" size limit
+  else match cantor.internal.fn.decodeResult (FilePath.readFile (FilePath path)) with
+    Left message -> Left message
+    Right outputs ->
+      total = List.foldLeft (acc bytes -> acc + Bytes.size bytes) 0 (Map.values outputs)
+      if total > limit then cantor.internal.worker.functionTooLarge "outputs" total limit
+      else Right outputs
 
 -- Only an exact declared-path match can reach the filesystem. In particular an undeclared absolute
 -- path or one containing .. is discarded without ever being passed to checkPath or a file operation.
@@ -507,7 +533,7 @@ cantor.internal.worker.executeFunctionUsing store requestedRuntime hex inputs ou
           cantor.internal.ProcOutcome.ProcOutcome code out err ->
             if code != 0 then (code, out, err)
             else
-              decoded = catch do cantor.internal.fn.decodeResult (FilePath.readFile (FilePath hostResultPath))
+              decoded = catch do cantor.internal.worker.functionResult cantor.internal.worker.functionBytesLimit hostResultPath
               match decoded with
                 Left f -> (1, out, err Bytes.++ Text.toUtf8 ("Function child result: " ++ cantor.internal.failureText f ++ "\n"))
                 Right (Left message) -> (1, out, err Bytes.++ Text.toUtf8 (message ++ "\n"))

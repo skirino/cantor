@@ -81,7 +81,7 @@ A regular file over 8 MiB is stored, and written to `cantor-out/`, without being
 
 With a remote store a large object is sent from its file as it goes (the digest is the payload hash of the request; the local object is checked against it first), and a response body over 8 MiB is written to a file in `file-staging/` as it arrives, checked, and renamed to its object.
 
-An early output is stored from the snapshot file the same way. Still read whole, with no size limit: the inputs and outputs of Function Actions (the ABI passes bytes).
+An early output is stored from the snapshot file the same way. Still read whole: the inputs and outputs of Function Actions (the ABI passes bytes), which are [limited in size](../language-rules/build-helpers.md#function-declarations).
 
 **Logs.** Of each of stdout and stderr the worker keeps the first 1 MiB and the last 9 MiB, with a line between them that says how many bytes were left out (`cantor.internal.log.drain`); the rest is not held in memory or stored. On macOS the same is applied to the files that the containment service writes, which themselves grow without a bound while the Action runs. A log is shown with U+FFFD for bytes that are not UTF-8. The output of a target discovery process is data and is read whole.
 

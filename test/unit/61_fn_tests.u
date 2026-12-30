@@ -250,3 +250,26 @@ cantor.tests.fnAction = do
         cantor.ActionSpec.ActionSpec (cantor.Execution.Command [m, r, h]) [_] [cantor.OutputDecl.OutputDecl "out" cantor.ArtifactForm.RegularFile] _ _ _ false _ _ -> m == cantor.internal.fn.marker && r == runtime && h == cantor.internal.Digest.toHex fnD
         _ -> false)
     ]
+
+cantor.tests.fnSizeLimit : '{IO, Exception} [Result]
+cantor.tests.fnSizeLimit = do
+  dir = cantor.internal.fs.newTempDirectory()
+  FilePath.writeFile (FilePath (dir ++ "/a")) (Text.toUtf8 "12345")
+  FilePath.writeFile (FilePath (dir ++ "/b")) (Text.toUtf8 "678")
+  artifact = cantor.internal.ResolvedArtifact.ResolvedArtifact (cantor.api.internal.Digest.ofBytes Bytes.empty) cantor.ArtifactForm.RegularFile
+  inputs = [("a", artifact), ("b", artifact)]
+  read limit = catch do cantor.internal.worker.functionInputMapWithin limit dir inputs
+  refusal result = match result with
+    Left failure -> cantor.internal.failureText failure
+    Right _ -> ""
+  result = dir ++ "/result"
+  returned = Map.fromList [("x", Text.toUtf8 "1234"), ("y", Text.toUtf8 "5678")]
+  FilePath.writeFile (FilePath result) (cantor.internal.fn.encodeResult (Right returned))
+  large = dir ++ "/large"
+  FilePath.writeFile (FilePath large) (Bytes.fromList (List.replicate 1048600 (do 0)))
+  [ cantor.test.check "inputs within the limit are read" (Either.isRight (read 8))
+  , cantor.test.check "inputs over the limit together are refused with their size" (Text.contains "inputs are 8 bytes, over the limit of 7 bytes" (refusal (read 7)))
+  , cantor.test.check "outputs within the limit are returned" (Either.isRight (catch do cantor.internal.worker.functionResult 8 result))
+  , cantor.test.check "outputs over the limit together are refused" (Text.contains "outputs are 8 bytes, over the limit of 7 bytes" (refusal (catch do cantor.internal.worker.functionResult 7 result)))
+  , cantor.test.check "a result file that cannot be within the limit is refused unread" (Text.contains "over the limit" (refusal (catch do cantor.internal.worker.functionResult 0 large)))
+  ]
