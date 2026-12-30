@@ -1,0 +1,4 @@
+# repo
+
+[libs]
+"cantor-cc-rules" = "path:rules/cantor-cc-rules"

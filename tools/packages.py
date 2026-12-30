@@ -21,6 +21,7 @@ PACKAGES = ROOT / "packages"
 PRIVATE = {
     "cantor.internal.": {"cantor-internal"},
     "cantor.api.internal.": {"cantor-api"},
+    "cantor.cc.internal.": {"cantor-cc-rules"},
     "cantor.python.internal.": {"cantor-python-types", "cantor-python-rules"},
     "cantor.rust.internal.": {"cantor-rust-types", "cantor-rust-rules"},
 }
@@ -33,6 +34,7 @@ ALLOWED = {
     "cantor-types": set(),
     "cantor-api": {"cantor-types"},
     "cantor-internal": {"cantor-types", "cantor-api"},
+    "cantor-cc-rules": {"cantor-types", "cantor-api"},
     "cantor-python-types": {"cantor-types"},
     "cantor-python-rules": {"cantor-types", "cantor-api", "cantor-python-types"},
     "cantor-rust-types": {"cantor-types"},

@@ -1,0 +1,17 @@
+use lib.base
+use cantor.dsl
+
+-- make compiles with the compilers it is given; each compilation is cached on its own
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets =
+  app =
+    target here "app"
+      (cantor.cc.sh rootTools "make -C app -j4 && ./app/build/app > app/result.txt && make -C app -s direct >> app/result.txt && cat app/build/main.d >> app/result.txt"
+        |> reads (src here "Makefile")
+        |> reads (src here "src/main.c")
+        |> reads (src here "src/greet.c")
+        |> reads (src here "src/twice.cpp")
+        |> reads (src here "include/greet.h")
+        |> reads (cantor.ArtifactRef.SourceRef "data/table.inc")
+        |> out "result.txt")
+  targetsOf [app]

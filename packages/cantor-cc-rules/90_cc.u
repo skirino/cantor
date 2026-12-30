@@ -1,0 +1,185 @@
+use lib.base
+
+-- Rules for C and C++ (docs/design/language-rules/build-helpers.md#c-and-c). The engine core knows none of these.
+
+-- A command like `cantor.dsl.sh` whose script finds compilers in $CC and $CXX that have cantor cache each
+-- compilation of one source file (a sub-Action). The compilers are the host's, so the command requires
+-- "host-commands"; the commands of the host (make among them) are on the PATH after those of the bundle, and
+-- make runs its recipes with the shell of the bundle.
+--   cantor.cc.sh rootTools "make -C pkg -j16" |> reads (src here "Makefile") |> out "app"
+cantor.cc.sh : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.cc.sh = cantor.cc.shWith "/usr/bin/cc" "/usr/bin/c++"
+
+-- `cantor.cc.sh` with these compilers (paths on the worker).
+cantor.cc.shWith : Text -> Text -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.cc.shWith cc cxx tools script =
+  setup =
+    Text.join "\n"
+      [ "export CANTOR_CC_TOOLS=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "\""
+      , "export PATH=\"$CANTOR_CC_TOOLS/bin:/usr/bin:/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$CANTOR_CC_TOOLS/lib:/usr/lib\""
+      , "export CANTOR_CC=\"$1\" CANTOR_CXX=\"$2\""
+      , "CANTOR_CC_VERSION=\"$(\"$CANTOR_CC\" --version 2>&1)\" || exit 1"
+      , "CANTOR_CXX_VERSION=\"$(\"$CANTOR_CXX\" --version 2>&1)\" || exit 1"
+      , "export CANTOR_CC_VERSION CANTOR_CXX_VERSION"
+      , "mkdir -p \"$TMPDIR/cantor-cc-bin\""
+      , "for name in cc c++; do printf '#!%s\\n%s\\n' \"$CANTOR_CC_TOOLS/bin/bash\" \"$3\" > \"$TMPDIR/cantor-cc-bin/$name\"; done"
+      , "chmod +x \"$TMPDIR/cantor-cc-bin/cc\" \"$TMPDIR/cantor-cc-bin/c++\""
+      , "export CC=\"$TMPDIR/cantor-cc-bin/cc\" CXX=\"$TMPDIR/cantor-cc-bin/c++\""
+      , "export MAKEFLAGS=\"SHELL=$CANTOR_CC_TOOLS/bin/sh\""
+      -- the macOS linker otherwise records the times of the objects
+      , "export ZERO_AR_DATE=1"
+      , "" ]
+  argv = [cantor.dsl.tool tools "sh", "-c", setup ++ script, "sh", cc, cxx, cantor.cc.internal.shim]
+  cantor.dsl.cmd argv |> cantor.dsl.reads tools |> cantor.dsl.requires "host-commands" |> cantor.dsl.subActions
+
+cantor.cc.internal.shim : Text
+cantor.cc.internal.shim =
+  """
+# The compiler that a build tool is given as CC or CXX: a compilation of one source file with -c becomes a
+# sub-Action on the files the preprocessor reads; every other call runs the compiler as it is.
+set -u
+export PATH="$CANTOR_CC_TOOLS/bin:$PATH" DYLD_FALLBACK_LIBRARY_PATH="$CANTOR_CC_TOOLS/lib:/usr/lib"
+
+case ${0##*/} in
+  *++) real=$CANTOR_CXX version=$CANTOR_CXX_VERSION ;;
+  *) real=$CANTOR_CC version=$CANTOR_CC_VERSION ;;
+esac
+original=("$@")
+work=
+direct() {
+  [ -z "$work" ] || rm -rf "$work"
+  exec "$real" ${original[@]+"${original[@]}"}
+}
+[ -n "${CANTOR_SUB_ACTION:-}" ] || direct
+
+compile= out= source= sources=0 depmode= depfile= phony=
+args=()
+deptargets=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    -c) compile=1 ;;
+    -o) [ $# -ge 2 ] || direct; out=$2; shift ;;
+    -o?*) out=${1#-o} ;;
+    -MD) depmode=-M ;;
+    -MMD) depmode=-MM ;;
+    -MP) phony=-MP ;;
+    -MF) [ $# -ge 2 ] || direct; depfile=$2; shift ;;
+    -MT | -MQ) [ $# -ge 2 ] || direct; deptargets+=("$1" "$2"); shift ;;
+    -I | -D | -U | -isystem | -iquote | -idirafter | -include | -imacros | -isysroot | -arch)
+      [ $# -ge 2 ] || direct; args+=("$1" "$2"); shift ;;
+    # these read or write files that the preprocessor does not list
+    -Wa,* | -Wp,* | -Wl,* | -gsplit-dwarf | -fplugin* | -fprofile* | -fauto-profile* | -fcoverage* | -ftest-coverage | \
+      -fmodule* | -fdump* | -fsave* | -fcallgraph* | -fstack-usage | -fsyntax-only | \
+      -ftime-trace* | -fopt-info*=* | -foptimization-record* | -fproc-stat-report*) direct ;;
+    -I?* | -D?* | -U?* | -isystem?* | -iquote?* | -idirafter?* | -include?* | -imacros?* | -isysroot?* | --sysroot=* | \
+      -O* | -g* | -W* | -f* | -m* | -std=* | -pipe | -pthread | -pedantic* | -ansi | -w) args+=("$1") ;;
+    -*) direct ;;
+    *.c | *.cc | *.cpp | *.cxx | *.c++ | *.C) source=$1; sources=$((sources + 1)); args+=("$1") ;;
+    *) direct ;;
+  esac
+  shift
+done
+[ -n "$compile" ] && [ "$sources" -eq 1 ] || direct
+if [ -z "$out" ]; then
+  out=${source##*/}
+  out=${out%.*}.o
+fi
+
+bases=("$CANTOR_SUB_ACTION_REPOSITORY" "$CANTOR_SUB_ACTION_REPOSITORY_REAL" "$CANTOR_SUB_ACTION_TMP" "$CANTOR_SUB_ACTION_TMP_REAL")
+# the sandbox directory that holds the absolute path, if any
+base_of() {
+  local base
+  for base in "${bases[@]}"; do
+    case $1 in "$base"/*) found=$base; return 0 ;; esac
+  done
+  return 1
+}
+
+output=$(realpath -ms -- "$out") || direct
+base_of "$output" || direct
+
+work=$(mktemp -d "$TMPDIR/cantor-cc.XXXXXX") || direct
+# its errors are reported by the compiler run as it is
+"$real" ${args[@]+"${args[@]}"} -M -MT x -MF "$work/deps" >/dev/null 2>&1 || direct
+listed=$(<"$work/deps")
+listed=${listed//$'\\\n'/ }
+listed=${listed#x:}
+listed=${listed//'\ '/$'\x01'}
+listed=${listed//'\#'/'#'}
+listed=${listed//'$$'/'$'}
+read -r -d '' -a deps <<<"$listed"
+[ "${#deps[@]}" -gt 0 ] || direct
+deps=("${deps[@]//$'\x01'/ }")
+mapfile -t deps < <(realpath -ms -- "${deps[@]}")
+
+# what is outside the sandbox belongs to the host, like the compiler
+inputs=()
+for path in "${deps[@]}"; do
+  base_of "$path" || continue
+  part=$path
+  # a sub-Action may not name a file through a symbolic link
+  while [ "$part" != "$found" ]; do
+    [ ! -L "$part" ] || direct
+    part=${part%/*}
+  done
+  inputs+=("$path")
+done
+base_of "$(realpath -ms -- "$source")" || direct
+
+# the dependency file names what this Action sees, not what the sub-Action does
+if [ -n "$depmode" ]; then
+  [ "${#deptargets[@]}" -gt 0 ] || deptargets=(-MQ "$out")
+  "$real" ${args[@]+"${args[@]}"} "$depmode" $phony "${deptargets[@]}" -MF "${depfile:-${out%.*}.d}" || direct
+fi
+
+json() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+array() {
+  local sep= item
+  printf '['
+  for item in "$@"; do
+    printf '%s' "$sep"
+    json "$item"
+    sep=,
+  done
+  printf ']'
+}
+
+# the version is part of the key: the compiler is the host's and nothing else tells two of them apart
+environment=(PATH /usr/bin:/bin CANTOR_CC_VERSION "$version")
+for name in SDKROOT DEVELOPER_DIR MACOSX_DEPLOYMENT_TARGET CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH SOURCE_DATE_EPOCH; do
+  [ -z "${!name+set}" ] || environment+=("$name" "${!name}")
+done
+{
+  printf '{"argv":'
+  # debug information and __FILE__ would otherwise hold the path of one attempt
+  array "$real" ${args[@]+"${args[@]}"} "-ffile-prefix-map=$CANTOR_SUB_ACTION_REPOSITORY=." -c -o "$out"
+  printf ',"env":{'
+  sep=
+  for ((i = 0; i < ${#environment[@]}; i += 2)); do
+    printf '%s' "$sep"
+    json "${environment[i]}"
+    printf ':'
+    json "${environment[i + 1]}"
+    sep=,
+  done
+  printf '},"inputs":'
+  array "${inputs[@]}"
+  printf ',"outputs":'
+  array "$output"
+  printf '}'
+} >"$work/request.json"
+
+"$CANTOR_SUB_ACTION" --sub-action "$work/request.json" "$work/status"
+code=$?
+[ "$code" -eq 0 ] && code=$(<"$work/status")
+rm -rf "$work"
+exit "$code"
+"""

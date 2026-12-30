@@ -136,6 +136,31 @@ The function code does not choose the runtime identity: BUILD declarations are p
 
 Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
 
+## C and C++
+
+`packages/cantor-cc-rules/90_cc.u`, a [library the repository lists](../build-sources/rule-libraries.md#libraries-of-the-repository). It keeps the project's own build (make and the like) and caches each compilation through [sub-Actions](../execution/sub-actions.md).
+
+| Rule | What it declares |
+|---|---|
+| `cantor.cc.sh rootTools "script"` | a command like `cantor.dsl.sh` with `$CC` and `$CXX` set to the shim, sub-Actions allowed |
+| `cantor.cc.shWith cc cxx rootTools "script"` | the same with other compilers (paths on the worker) |
+
+```text
+app = target here "app"
+  (cantor.cc.sh rootTools "make -C app -j16" |> reads (src here "Makefile") |> ... |> out "app")
+```
+
+- **The compilers are the host's** (`/usr/bin/cc`, `/usr/bin/c++`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands); this is not hermetic. The output of `cc --version` is in the environment, and so in the key, of every sub-Action: another compiler gives new sub-Actions. It is not in the key of the outer Action, which can still be a hit after a compiler update that leaves the base environment as it is.
+- **What becomes a sub-Action**: a call with `-c`, one C or C++ source and only options that are known to write nothing but the object and to read nothing but what the preprocessor lists. Everything else (linking, `ar` - which is not replaced -, preprocessing, assembly, unknown options, response files, a failing preprocessor, an input through a symbolic link) runs as it is, inside the outer Action.
+- **Inputs** are the files that a `-M` pre-pass lists and that are in the sandbox. System headers are the host's. A dependency file asked for with `-MD` or `-MMD` is written by another pre-pass in the outer Action, so that it names the outer paths.
+- `-ffile-prefix-map=<repository root>=.` keeps the path of one attempt out of debug information and `__FILE__`.
+- make runs recipes with the shell of the bundle (`MAKEFLAGS`), not the host's `/bin/sh`; `ZERO_AR_DATE=1` keeps macOS links the same from attempt to attempt.
+- Sub-Actions that are compiling count against `-j` of the build; give make a high `-j` of its own, since it mostly waits.
+- Cost: every call starts the shim, a pre-pass and `cantor-worker` (about 0.15 s), hits included, and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (41 small files on an M-series Mac: 9 s against 0.4 s with `make -j8`; after an edit of one of them 4 s).
+- The Linux worker image has no toolchain: a repository supplies an image that has one (`tools/linux-worker/cc/Dockerfile` is the one of the test).
+
+Tests: e2e `cc-make`, `cc-make-linux`.
+
 ## What is still boilerplate, and ideas
 
 - The two `use` lines (`use lib.base` is needed for the base library; a prelude that imports both is possible).

@@ -1,0 +1,6 @@
+hello
+version 1 42 src/main.c
+direct
+build/main.o: src/main.c include/greet.h build/version.h
+include/greet.h:
+build/version.h:

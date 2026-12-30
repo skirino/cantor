@@ -70,4 +70,6 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `hello-external-provider` | An externally discovered target declares a Provider; a BUILD.u of another package reads it typed (`cantor.provider.require`); a changed value re-runs only what depends on it; another type or version, a value that does not decode and a missing declaration are errors |
 | `hello-sub-actions` | A command Action asks for sub-Actions while it runs, with one job slot: inputs that are declared, generated and temporary, a failing one returned to the requester, a request from a subdirectory; after an edit that they do not read, they are cached |
 | `hello-sub-actions-linux` | The same on a Linux container worker, where the sandbox paths are fixed (needs `CANTOR_E2E_LINUX`) |
+| `cc-make` | make compiles C and C++ with the compilers of `cantor-cc-rules`, one sub-Action per compilation; after an edit of one included file the others are cached; a call that is not such a compilation runs as it is |
+| `cc-make-linux` | The same on a Linux container worker whose image has a C toolchain (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
 | `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |

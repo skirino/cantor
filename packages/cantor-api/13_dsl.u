@@ -99,6 +99,11 @@ cantor.dsl.toAction = cases cantor.dsl.Cmd.Cmd argv inputs outputs earlyOutputs 
   platformId = Optional.getOrElse cantor.platform platform
   cantor.ActionSpec.ActionSpec (cantor.Execution.Command argv) inputs outputs earlyOutputs env platformId network timeout extra
 
+-- The command may ask cantor to run Actions for it while it runs, so that each of them is cached
+-- (docs/spec/execution/action-semantics.md#sub-actions).
+cantor.dsl.subActions : cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.dsl.subActions = cantor.dsl.Cmd.extra.modify (xs -> xs :+ ("subActions", cantor.Value.Boolean true))
+
 -- A capability the worker must provide to the command, such as "x86-64-v3" or "avx512vnni"
 -- (docs/spec/execution/worker-capabilities.md). Only linux-x86_64 has capabilities: a BUILD.u for several
 -- platforms adds it according to the configuration's platform.
