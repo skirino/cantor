@@ -31,7 +31,7 @@ stop_build() {
     build_pid=""
   fi
 }
-cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; stop_build; rm -rf "$work"; }
+cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; stop_build; remove_tree "$work"; }
 trap cleanup EXIT
 mkdir -p "$work/pw"
 echo "# pool args test" > "$work/cantor.toml"

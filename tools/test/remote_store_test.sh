@@ -17,7 +17,7 @@ export CANTOR_UCM_RELEASE
 
 work="$(mktemp -d)"
 pids=()
-cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; remove_tree "$work"; }
 trap cleanup EXIT
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree/." "$work/"
 add_shell_tools hello-basic "$work"

@@ -546,8 +546,23 @@ static int signal_member(const struct member *member, uint64_t coalition_id, uid
     if (matches <= 0) {
         return matches;
     }
-    if (proc_signal_with_audittoken(&token, signal_number) != 0) {
-        return errno == ESRCH ? 0 : -1;
+    /*
+     * A process that is exiting or in exec can answer EPERM for a moment before the token stops
+     * matching it (ESRCH). The token still names one execution, so asking again is safe.
+     */
+    for (int attempt = 0; proc_signal_with_audittoken(&token, signal_number) != 0; attempt++) {
+        if (errno == ESRCH) {
+            return 0;
+        }
+        if (errno != EPERM || attempt >= 100) {
+            int error = errno;
+            fprintf(stderr, "%s: cannot signal PID %d\n", PROGRAM_NAME, (int)member->pid);
+            errno = error;
+            return -1;
+        }
+        if (pause_nanoseconds(1000000) != 0) {
+            return -1;
+        }
     }
     return 1;
 }

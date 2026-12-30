@@ -20,7 +20,7 @@ work="$(cd "$(mktemp -d)" && pwd -P)"
 export XDG_CACHE_HOME="$work/cache"
 unset XDG_RUNTIME_DIR
 server=""
-cleanup() { [ -z "$server" ] || kill_tree "$server" KILL; rm -rf "$work"; }
+cleanup() { [ -z "$server" ] || kill_tree "$server" KILL; remove_tree "$work"; }
 trap cleanup EXIT
 fail() { echo "FAIL: $1" >&2; [ $# -lt 2 ] || cat "$2" >&2; exit 1; }
 mkdir -p "$work/repo" && echo "# repo" >"$work/repo/cantor.toml"

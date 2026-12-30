@@ -3,6 +3,7 @@
 # share it; clones, other repositories and nested cantor repositories do not.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/proc.sh"
 source "$ROOT/tools/lib/e2e_tree.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
@@ -16,7 +17,7 @@ CANTOR="$DEV/bin/cantor"
 unset CANTOR_STORE
 
 work="$(cd "$(mktemp -d)" && pwd -P)"
-trap 'rm -rf "$work"' EXIT
+trap 'remove_tree "$work"' EXIT
 export XDG_CACHE_HOME="$work/cache"
 fail() { echo "FAIL: $1" >&2; cat "$work/out" >&2 || true; exit 1; }
 build() { (cd "$1" && "$CANTOR" build //hello:shout >"$work/out" 2>&1) || fail "build in $1"; }

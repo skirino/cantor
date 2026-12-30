@@ -38,7 +38,7 @@ cleanup() {
   watcher=$!
   for p in ${pids[@]+"${pids[@]}"}; do wait "$p" 2>/dev/null || true; done
   kill_tree "$watcher"; wait "$watcher" 2>/dev/null || true
-  rm -rf "$work"
+  remove_tree "$work"
 }
 trap cleanup EXIT
 mkdir "$work/basic" "$work/early"

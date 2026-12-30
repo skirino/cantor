@@ -16,7 +16,7 @@ case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") 
 
 work="$(mktemp -d)"
 pids=()
-cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; remove_tree "$work"; }
 trap cleanup EXIT
 mkdir -p "$work/pack"
 echo "# remote tree packs" > "$work/cantor.toml"

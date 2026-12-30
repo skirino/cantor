@@ -63,6 +63,8 @@ For each candidate:
 2. Obtain the task's audit token using `task_name_for_pid` and `TASK_AUDIT_TOKEN`. Confirm that its PID and `pidversion` still match, then repeat coalition and unique-identity checks.
 3. Send the signal with `proc_signal_with_audittoken`, never bare-PID `kill`. Audit-token signalling provides the final identity check in the kernel. A stale token, dead process, or concurrently changed execution is skipped and assigned to the next census; it is never redirected to a replacement PID.
 
+`proc_signal_with_audittoken` can answer `EPERM`, not `ESRCH`, for a process that is exiting or in `exec` (observed on macOS 26 with a few percent of children signalled while they exit; 10 µs later the answer was `ESRCH`). `EPERM` is therefore retried for about 100 ms before it counts as a permission failure.
+
 `exec` may change `pid_version`, causing a conservative skip and rescan. Unexpected `EINVAL`, short records, permission failures, or process-list overflow indicate an unsupported ABI or incomplete census. They fail the registration and quarantine its sandbox; they do not convert results into a successful cleanup. A process disappearing or a zero-length record during teardown is handled as disappearance and still requires a final empty census.
 
 ## Teardown state machine

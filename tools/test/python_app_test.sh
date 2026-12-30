@@ -17,7 +17,7 @@ export CANTOR_UCM_RELEASE
 
 work="$(cd "$(mktemp -d)" && pwd -P)"
 pids=()
-cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; rm -rf "$work"; }
+cleanup() { for p in ${pids[@]+"${pids[@]}"}; do kill_tree "$p"; done; remove_tree "$work"; }
 trap cleanup EXIT
 fail() { echo "FAIL: $1" >&2; [ $# -lt 2 ] || cat "$2" >&2; exit 1; }
 

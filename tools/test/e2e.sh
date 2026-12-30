@@ -222,14 +222,14 @@ run_case() {
     echo "  $step (${step_time}s)"
     echo "step $step_time $c/$step" >> "$timings"
   done
-  rm -rf "$work"
+  remove_tree "$work"
   case_time="$(elapsed "$case_start" "$(now)")"
   echo "  total ${case_time}s"
   echo "case $case_time $c" >> "$timings"
   # a case that puts the store outside the work directory (env: CANTOR_STORE=...) leaves it for us to remove
   if [ -f "$case_dir/env" ]; then
     while IFS= read -r line; do
-      case "$line" in CANTOR_STORE=*) rm -rf "$(RUN_ID="$(basename "$work")" eval "echo \"${line#CANTOR_STORE=}\"")" ;; esac
+      case "$line" in CANTOR_STORE=*) remove_tree "$(RUN_ID="$(basename "$work")" eval "echo \"${line#CANTOR_STORE=}\"")" ;; esac
     done < "$case_dir/env"
   fi
   echo "$failures" > "$res/$c.failures"

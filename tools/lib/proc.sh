@@ -47,3 +47,14 @@ run_limited() {
   rm -f "$flag"
   return "$rc"
 }
+
+# Removes a directory that held a store. The recovery service of macOS containment outlives `cantor` by a
+# few seconds and writes its state into the store, which can make a removal fail with "Directory not empty".
+remove_tree() {
+  local i
+  for i in 1 2 3 4 5 6 7 8 9; do
+    rm -rf "$@" 2>/dev/null && return 0
+    sleep 0.2
+  done
+  rm -rf "$@"
+}

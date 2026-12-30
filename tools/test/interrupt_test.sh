@@ -3,6 +3,7 @@
 # behind (docs/spec/execution/build-results.md, docs/design/distribution/broker.md).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -17,7 +18,7 @@ export XDG_CACHE_HOME="$work/.xdg-cache"
 # unique per run: runs of other worktrees must neither satisfy the waits below nor be killed
 marker="28.$$"
 trap 'echo "FAIL: interrupt_test.sh: command failed at line $LINENO" >&2' ERR
-cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; rm -rf "$work"; }
+cleanup() { pkill -f "sleep $marker" 2>/dev/null || true; remove_tree "$work"; }
 trap cleanup EXIT
 mkdir -p "$work/s"
 echo "# interrupt test" > "$work/cantor.toml"
