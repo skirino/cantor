@@ -6,7 +6,8 @@ use lib.base
 -- compilation of one source file (a sub-Action). The compilers are the host's, so the command requires
 -- "host-commands"; the commands of the host (make among them) are on the PATH after those of the bundle, and
 -- make runs its recipes with the shell of the bundle.
---   cantor.cc.sh rootTools "make -C pkg -j16" |> reads (src here "Makefile") |> out "app"
+--   cantor.cc.sh rootTools "cd pkg && make -j16" |> reads (src here "Makefile") |> out "app"
+-- (`make -C pkg` also works, but leaves PWD behind, and every shell of the bundle then warns.)
 cantor.cc.sh : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
 cantor.cc.sh = cantor.cc.shWith "/usr/bin/cc" "/usr/bin/c++"
 

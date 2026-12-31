@@ -6,7 +6,7 @@ targets : cantor.Configuration -> [cantor.TargetSpec]
 targets =
   app =
     target here "app"
-      (cantor.cc.sh rootTools "make -C app -j4 && ./app/build/app > app/result.txt && make -C app -s direct >> app/result.txt && cat app/build/main.d >> app/result.txt"
+      (cantor.cc.sh rootTools "(cd app && make -j4) && ./app/build/app > app/result.txt && (cd app && make -s direct) >> app/result.txt && cat app/build/main.d >> app/result.txt"
         |> reads (src here "Makefile")
         |> reads (src here "src/main.c")
         |> reads (src here "src/greet.c")

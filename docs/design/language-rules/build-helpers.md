@@ -176,7 +176,7 @@ Tests: e2e `rust-cargo`, `rust-cargo-linux` (slow).
 
 ```text
 app = target here "app"
-  (cantor.cc.sh rootTools "make -C app -j16" |> reads (src here "Makefile") |> ... |> out "app")
+  (cantor.cc.sh rootTools "cd app && make -j16" |> reads (src here "Makefile") |> ... |> out "app")
 ```
 
 - **The compilers are the host's** (`/usr/bin/cc`, `/usr/bin/c++`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands); this is not hermetic. The output of `cc --version` is in the environment, and so in the key, of every sub-Action: another compiler gives new sub-Actions. It is not in the key of the outer Action, which can still be a hit after a compiler update that leaves the base environment as it is.
@@ -184,6 +184,7 @@ app = target here "app"
 - **Inputs** are the files that a `-M` pre-pass lists and that are in the sandbox. System headers are the host's. A dependency file asked for with `-MD` or `-MMD` is written by another pre-pass in the outer Action, so that it names the outer paths.
 - `-ffile-prefix-map=<repository root>=.` keeps the path of one attempt out of debug information and `__FILE__`.
 - make runs recipes with the shell of the bundle (`MAKEFLAGS`), not the host's `/bin/sh`; `ZERO_AR_DATE=1` keeps macOS links the same from attempt to attempt.
+- Change directory in the script (`cd app && make`) rather than with `make -C app`: make leaves `PWD` behind, the bash of the bundle then finds the current directory by walking its parents, which the sandbox does not allow (macOS and Linux), and each shell prints `shell-init: ... getcwd: cannot access parent directories`. The build is unaffected. The same holds for `$(MAKE) -C` inside a Makefile.
 - Sub-Actions that are compiling count against `-j` of the build; give make a high `-j` of its own, since it mostly waits.
 - Cost: every call starts the shim and a pre-pass and asks for a result (about 0.13 s in all for a hit on an M-series Mac), and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (40 small files: 9 s against 0.4 s with `make -j8`; 2.4 s when every compilation is a hit).
 - The Linux worker image has no toolchain: a repository supplies an image that has one (`tools/linux-worker/cc/Dockerfile` is the one of the test).
