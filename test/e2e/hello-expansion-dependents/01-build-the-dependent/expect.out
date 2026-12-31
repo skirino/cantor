@@ -1,0 +1,7 @@
+[frontend] compiled app/BUILD.u
+[frontend] compiled gen/BUILD.u
+[ran]     //gen:list
+[ran]     //gen:item-one
+[ran]     //app:report
+built //app:report
+  file report.txt -> $WORK/cantor-out/app/report/report.txt

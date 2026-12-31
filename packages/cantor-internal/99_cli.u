@@ -660,7 +660,38 @@ cantor.internal.cli.withLocalPool session f =
       Right r -> r
   cantor.internal.cli.onCancel (cantor.internal.cli.Session.lifecycle session) abandon work
 
--- The graph with what the expansions that the patterns need add to it (their anchors are built), the labels
+-- An undefined dependency that no anchor explains, on a package that has expansions which are not evaluated.
+cantor.internal.cli.requireExplained :
+  Map Text cantor.TargetSpec -> Set Text -> Set Text -> [cantor.TargetSpec] ->{Exception} ()
+cantor.internal.cli.requireExplained static expanding evaluated targets =
+  unexplained d =
+    package = cantor.internal.label.package d
+    missing = not (Map.contains (cantor.api.internal.label.text d) static)
+    missing && Set.contains package expanding && not (Set.contains package evaluated)
+  one t = match List.find unexplained (cantor.internal.target.deps t) with
+    None -> ()
+    Some d ->
+      cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text d ++ " (needed by "
+        ++ cantor.api.internal.label.text (cantor.internal.target.label t)
+        ++ "; to depend on a target that an expansion adds, depend on the anchor of the expansion too)")
+  List.foreach one targets
+
+-- The expansions that the selection needs: those that its patterns select, and those that a selected
+-- target waits for.
+cantor.internal.cli.neededExpansions : cantor.internal.cli.Session ->{Exception} [cantor.Expansion]
+cantor.internal.cli.neededExpansions session =
+  all = cantor.internal.cli.Session.expansions session
+  static = cantor.internal.cli.Session.targets session
+  roots = cantor.internal.cli.Session.labels session
+  matched = Set.fromList (List.map cantor.internal.expansion.anchorText
+    (cantor.internal.cli.matchedExpansions all (cantor.internal.cli.Session.patterns session)))
+  needed = cantor.internal.expansion.needed all (e -> Set.contains (cantor.internal.expansion.anchorText e) matched) static roots
+  evaluated = Set.fromList (List.map (e -> cantor.internal.label.package (cantor.Expansion.anchor e)) needed)
+  expanding = Set.fromList (List.map (e -> cantor.internal.label.package (cantor.Expansion.anchor e)) all)
+  cantor.internal.cli.requireExplained static expanding evaluated (cantor.internal.expansion.reachable static roots)
+  needed
+
+-- The graph with what the needed expansions add to it (their anchors are built), the labels
 -- that this build reported, the selected labels, and those of them that a pattern matched.
 cantor.internal.cli.select :
   cantor.internal.cli.Session
@@ -673,7 +704,7 @@ cantor.internal.cli.select session keep run progress =
   sourceReads = cantor.internal.cli.Session.sourceReads session
   static = cantor.internal.cli.Session.targets session
   patterns = cantor.internal.cli.Session.patterns session
-  expansions = cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) patterns
+  expansions = cantor.internal.cli.neededExpansions session
   (targets, reported) =
     if List.isEmpty expansions then (static, [])
     else engine.expandRecording sourceReads (cantor.internal.cli.Session.evaluate session) config run static expansions progress
@@ -684,7 +715,7 @@ cantor.internal.cli.select session keep run progress =
   labels = List.distinct (given ++ matched)
   (targets, reported, labels, matched)
 
--- Builds the closure of the selected targets, after evaluating the expansions that the patterns need.
+-- Builds the closure of the selected targets, after evaluating the expansions that they need.
 -- `keep` says which of the targets that a pattern matched are wanted (tests only, for `test`).
 -- Returns the report, the graph, the selected labels and those of them that a pattern matched. Raises the
 -- first failure unless keepGoing.
@@ -825,7 +856,7 @@ cantor.internal.cli.runFingerprint lines session =
   select run = cantor.internal.cli.select session (_ _ -> true) run progress
   -- only an expansion runs anything: its anchors are built
   (targets, _, labels, _) =
-    if List.isEmpty (cantor.internal.cli.matchedExpansions (cantor.internal.cli.Session.expansions session) (cantor.internal.cli.Session.patterns session)) then
+    if List.isEmpty (cantor.internal.cli.neededExpansions session) then
       select (_ _ -> cantor.fail "internal error: fingerprint ran an Action")
     else cantor.internal.cli.withPool session select
   record rel digest = STM.atomically do TVar.modify sourceReads (l -> l :+ (rel, digest))
@@ -962,7 +993,7 @@ cantor.internal.cli.query sess cwd args =
         (targets, expansions, errors)
       reportErrors errors = List.foreach (e -> cantor.internal.cli.diagnostic sess ("error: " ++ e)) errors
       depsQuery targets expansions label =
-        found = cantor.internal.query.sortedLabels (cantor.internal.query.deps targets label)
+        found = cantor.internal.query.sortedLabels (cantor.internal.query.deps (cantor.internal.expansion.withoutAwaited expansions targets) label)
         printAll found
         concerned = cantor.api.internal.label.text label +: found
         cantor.internal.cli.partialNote sess expansions (l -> List.contains (cantor.api.internal.label.text l) concerned)
@@ -971,7 +1002,12 @@ cantor.internal.cli.query sess cwd args =
         match Map.get (cantor.api.internal.label.text label) targets with
           Some t -> item (cantor.internal.query.show t)
           None -> ()
-        cantor.internal.cli.partialNote sess expansions (l -> cantor.api.internal.label.text l == cantor.api.internal.label.text label)
+        -- the anchors that the target itself waits for count as well
+        awaiting = match Map.get (cantor.api.internal.label.text label) targets with
+          Some t -> List.flatMap (cantor.internal.expansion.anchorsFor expansions t) (cantor.internal.expansion.awaited expansions targets t)
+          None -> []
+        cantor.internal.cli.partialNote sess expansions (l -> cantor.api.internal.label.text l == cantor.api.internal.label.text label
+          || List.contains (cantor.api.internal.label.text l) awaiting)
         0
       answer _ =
         if sub == "deps" then withClosure depsQuery
@@ -999,7 +1035,7 @@ cantor.internal.cli.query sess cwd args =
             [t] ->
               label = labelOf t
               if Map.contains (cantor.api.internal.label.text label) targets then
-                printAll (cantor.internal.query.sortedLabels (cantor.internal.query.rdeps targets label))
+                printAll (cantor.internal.query.sortedLabels (cantor.internal.query.rdeps (cantor.internal.expansion.withoutAwaited expansions targets) label))
                 cantor.internal.cli.partialNote sess expansions (_ -> true)
                 reportErrors errors
                 if List.isEmpty errors then 0 else 1
@@ -1007,7 +1043,7 @@ cantor.internal.cli.query sess cwd args =
             _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
         else if sub == "validate" then
           (targets, expansions, errors) = loadAll()
-          problems = cantor.internal.query.validate targets
+          problems = cantor.internal.expansion.staticProblems expansions targets
           repositoryProblems = cantor.internal.query.repositoryProblems repo targets
           allProblems = List.distinct (problems ++ repositoryProblems)
           reportErrors errors

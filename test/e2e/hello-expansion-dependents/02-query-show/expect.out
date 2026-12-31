@@ -1,0 +1,7 @@
+//app:report
+  command: ./shell-tools/bin/cp gen/item-one.txt app/report.txt
+  inputs:
+    //gen:item-one item-one.txt (canonical gen/item-one.txt)
+  outputs: report.txt
+  default outputs: report.txt
+  test: no

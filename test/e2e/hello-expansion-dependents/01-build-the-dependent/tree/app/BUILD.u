@@ -1,0 +1,22 @@
+use lib.base
+use cantor Label.Label ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction
+
+-- A declared target that uses the output of a target which the expansion of //gen:list adds.
+report : cantor.TargetSpec
+report =
+  ofAction
+    (Label "//app:report")
+    [Label "//gen:list", Label "//gen:item-one"]
+    (command
+      ["./shell-tools/bin/cp", "gen/item-one.txt", "app/report.txt"]
+      [OutputRef (Label "//gen:item-one") "item-one.txt"]
+      [cantor.OutputDecl.OutputDecl "report.txt" cantor.ArtifactForm.RegularFile]
+      []
+      cantor.platform
+      false
+      60)
+    ["report.txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [report]

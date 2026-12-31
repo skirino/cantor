@@ -2,12 +2,14 @@ use lib.base
 
 -- Dynamic graph expansion (docs/spec/planning/dynamic-graph.md).
 --
--- When a requested label is not defined by the BUILD.u files, the expansion points of the loaded
--- packages are evaluated: their anchor targets are built, the content of the declared output is
--- given to the expansion function, and the targets it returns are added to the graph. Nothing that
--- is already in the graph is changed; an added target that clashes with one is an error. The
--- added targets are checked like any other (packages, dependencies, cycles are checked when the
+-- The anchor targets of the expansions that a build needs are built, the content of the declared
+-- output is given to the expansion function, and the targets it returns are added to the graph.
+-- Nothing that is already in the graph is changed; an added target that clashes with one is an error.
+-- The added targets are checked like any other (packages, dependencies, cycles are checked when the
 -- closure of the roots is computed). They cannot carry expansion points.
+--
+-- A target of the BUILD.u files may depend on an added one. It has to depend on the anchor too, so
+-- that the graph says before the evaluation which targets wait for it.
 
 cantor.internal.expansion.maxInputBytes : Nat
 cantor.internal.expansion.maxInputBytes = 100 * 1024 * 1024
@@ -52,6 +54,77 @@ cantor.internal.expansion.evaluateIn :
 cantor.internal.expansion.evaluateIn repo f input =
   cantor.internal.expansion.evaluate repo (_ _ _ -> None) (_ -> ()) f input
 
+cantor.internal.expansion.anchorText : cantor.Expansion -> Text
+cantor.internal.expansion.anchorText e = cantor.api.internal.label.text (cantor.Expansion.anchor e)
+
+-- The dependencies of `t` that are anchors of expansions which may add `dep`.
+cantor.internal.expansion.anchorsFor : [cantor.Expansion] -> cantor.TargetSpec -> cantor.Label -> [Text]
+cantor.internal.expansion.anchorsFor expansions t dep =
+  package = cantor.internal.label.package dep
+  own = Set.fromList (List.map cantor.api.internal.label.text (cantor.internal.target.deps t))
+  matching e =
+    cantor.internal.label.package (cantor.Expansion.anchor e) == package
+      && Set.contains (cantor.internal.expansion.anchorText e) own
+  List.map cantor.internal.expansion.anchorText (List.filter matching expansions)
+
+-- The dependencies of `t` that are still to be added.
+cantor.internal.expansion.awaited : [cantor.Expansion] -> Map Text cantor.TargetSpec -> cantor.TargetSpec -> [cantor.Label]
+cantor.internal.expansion.awaited expansions targets t =
+  waits d =
+    not (Map.contains (cantor.api.internal.label.text d) targets)
+      && not (List.isEmpty (cantor.internal.expansion.anchorsFor expansions t d))
+  List.filter waits (cantor.internal.target.deps t)
+
+-- The targets reachable from `roots`, passing over what is not defined.
+cantor.internal.expansion.reachable : Map Text cantor.TargetSpec -> [cantor.Label] -> [cantor.TargetSpec]
+cantor.internal.expansion.reachable targets roots =
+  go pending seen found = match pending with
+    [] -> found
+    l +: rest ->
+      key = cantor.api.internal.label.text l
+      if Set.contains key seen then go rest seen found
+      else match Map.get key targets with
+        None -> go rest (Set.insert key seen) found
+        Some t -> go (cantor.internal.target.deps t ++ rest) (Set.insert key seen) (found :+ t)
+  go roots Set.empty []
+
+-- The expansions that a build of `roots` has to evaluate: those `selected` otherwise, and those that a
+-- target in the closure of the roots waits for. What their anchors wait for is included, so that
+-- it is reported as a second level and not as an undefined target.
+cantor.internal.expansion.needed :
+  [cantor.Expansion] -> (cantor.Expansion -> Boolean) -> Map Text cantor.TargetSpec -> [cantor.Label] -> [cantor.Expansion]
+cantor.internal.expansion.needed expansions selected targets roots =
+  demanded from =
+    one t = List.flatMap (cantor.internal.expansion.anchorsFor expansions t) (cantor.internal.expansion.awaited expansions targets t)
+    Set.fromList (List.flatMap one (cantor.internal.expansion.reachable targets from))
+  wanted anchors e = selected e || Set.contains (cantor.internal.expansion.anchorText e) anchors
+  first = demanded roots
+  second = demanded (List.map cantor.Expansion.anchor (List.filter (wanted first) expansions))
+  List.filter (e -> wanted first e || Set.contains (cantor.internal.expansion.anchorText e) second) expansions
+
+-- `targets` without the dependencies that are still to be added, for read-only queries.
+cantor.internal.expansion.withoutAwaited : [cantor.Expansion] -> Map Text cantor.TargetSpec -> Map Text cantor.TargetSpec
+cantor.internal.expansion.withoutAwaited expansions targets =
+  settle t =
+    gone = Set.fromList (List.map cantor.api.internal.label.text (cantor.internal.expansion.awaited expansions targets t))
+    keep = List.filter (d -> not (Set.contains (cantor.api.internal.label.text d) gone))
+    match t with
+      cantor.TargetSpec.TargetSpec label deps final production extra ->
+        cantor.TargetSpec.TargetSpec label (keep deps) (keep final) production extra
+  Map.fromList (List.map (cases (k, t) -> (k, settle t)) (Map.toList targets))
+
+-- The problems of a graph whose expansions have not been evaluated: a dependency that is still to be
+-- added is not one.
+cantor.internal.expansion.staticProblems : [cantor.Expansion] -> Map Text cantor.TargetSpec -> [Text]
+cantor.internal.expansion.staticProblems expansions targets =
+  expected t =
+    label = cantor.api.internal.label.text (cantor.internal.target.label t)
+    List.map (d -> label ++ ": undefined dependency " ++ cantor.api.internal.label.text d) (cantor.internal.expansion.awaited expansions targets t)
+  ignored = Set.fromList (List.flatMap expected (Map.values targets))
+  own = List.filter (p -> not (Set.contains p ignored)) (List.flatMap (cantor.internal.query.targetProblems targets) (Map.values targets))
+  cycles = cantor.internal.query.cycleProblems (cantor.internal.expansion.withoutAwaited expansions targets)
+  Set.toList (Set.fromList (own ++ cycles ++ cantor.internal.query.outputIdentityProblems targets))
+
 -- Adds the targets of every expansion to `targets`. The anchors are built first (fail-fast);
 -- `progress` reports them. Returns the extended graph and the labels the build of the anchors
 -- reported, so that the main build does not report them again.
@@ -79,10 +152,16 @@ cantor.internal.engine.expandRecording :
 cantor.internal.engine.expandRecording sourceReads evaluate config run targets expansions progress =
   store = cantor.internal.engine.Config.store config
   anchors = List.map cantor.Expansion.anchor expansions
+  List.foreach (t -> match cantor.internal.expansion.awaited expansions targets t with
+    [] -> ()
+    d +: _ ->
+      cantor.internal.failUser ("the anchor of an expansion needs " ++ cantor.api.internal.label.text (cantor.internal.target.label t)
+        ++ ", which waits for " ++ cantor.api.internal.label.text d ++ " from an expansion: expansion is one level")) (cantor.internal.expansion.reachable targets anchors)
   report = cantor.internal.engine.buildRecording sourceReads config run targets false progress anchors
   (statuses, outputs) = match report with
     cantor.internal.engine.Report.Report s o _ -> (s, o)
-  addAll acc expansion =
+  addAll state expansion =
+    (acc, origins) = state
     anchorLabel = cantor.Expansion.anchor expansion
     where_ = "expansion of " ++ cantor.api.internal.label.text anchorLabel ++ " (" ++ cantor.Expansion.path expansion ++ ")"
     input = cantor.internal.expansion.input store outputs expansion
@@ -96,8 +175,19 @@ cantor.internal.engine.expandRecording sourceReads evaluate config run targets e
         cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " is not in the package of the anchor")
       else if Map.contains key m then cantor.internal.failUser (where_ ++ ": added target " ++ key ++ " already exists")
       else Map.insert key t m
-    List.foldLeft addOne acc added
-  merged = List.foldLeft addAll targets expansions
+    grown = List.foldLeft addOne acc added
+    anchorKey = cantor.api.internal.label.text anchorLabel
+    record os t = Map.insert (cantor.api.internal.label.text (cantor.internal.target.label t)) anchorKey os
+    (grown, List.foldLeft record origins added)
+  (merged, origins) = List.foldLeft addAll (targets, Map.empty) expansions
+  requireAnchor t =
+    own = List.map cantor.api.internal.label.text (cantor.internal.target.deps t)
+    List.foreach (d -> match Map.get d origins with
+      Some anchor | not (List.contains anchor own) ->
+        cantor.internal.failUser (cantor.api.internal.label.text (cantor.internal.target.label t) ++ " depends on " ++ d
+          ++ ", which the expansion of " ++ anchor ++ " adds: it has to depend on " ++ anchor ++ " too")
+      _ -> ()) own
+  List.foreach requireAnchor (Map.values targets)
   -- Additions become visible only as one fully validated package-local batch. Unrelated packages and
   -- their repository trees are not evaluated merely because they are present in the outer target map.
   addedTargets = List.filter (t -> not (Map.contains (cantor.api.internal.label.text (cantor.internal.target.label t)) targets)) (Map.values merged)

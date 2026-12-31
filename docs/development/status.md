@@ -33,7 +33,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | rule libraries of the repository | `[libs]` entries `path:<dir>`. The Python and Rust rules are packages of their own (`packages/cantor-{python,rust}-{types,rules}/`) used this way; the engine has no language rule. Not yet released to Share | `packages/cantor-internal/85_frontend.u` |
 | rule library pinning | `[libs]` in `cantor.toml` (Share release → namespace hash). Checked against the install before compiling | `packages/cantor-internal/45_settings.u`, `packages/cantor-internal/85_frontend.u`, [design](../design/build-sources/rule-libraries.md) |
 | discovery | `BUILD.u` can read repository files and directories with `cantor.Build` (`readFile`, `listDir`). The read set is recorded, and a change invalidates the instantiation. An external process (`DISCOVER.json`) returns versioned JSON (`cantor.command` kind) that is validated and cached with a read set; the interpreter and tools outside the repository are pinned by `mise.lock`; a target can declare a Provider (type, version, value) that a BUILD.u reads typed with `cantor.provider.require` | `packages/cantor-internal/11_build.u`, `packages/cantor-internal/46_buildrun.u`, `packages/cantor-internal/47_json.u`, `packages/cantor-internal/83_discovery.u` |
-| dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package) | `packages/cantor-internal/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
+| dynamic graph expansion | Optional `expansions` in `BUILD.u`. Adds targets from the contents of an anchor's output (additions only, one level, same package); a declared target that depends on the anchor may depend on the added ones | `packages/cantor-internal/81_expand.u`, [design](../design/language-rules/dynamic-expansion.md) |
 | early outputs | A declared regular file of a running Action can be consumed before the Action exits | `packages/cantor-internal/80_engine.u`, `packages/cantor-internal/60_worker.u`, [design](../design/execution/early-outputs.md) |
 | direct execution | Default outputs are listed and retrieved for the user to run; self-contained Python applications | `packages/cantor-api/90_direct_execution.u`, `packages/cantor-python-rules/`, [design](../design/execution/direct-execution.md) |
 | managed dependencies | The launcher runs the release pinned by `version`; with `[closure]` the release and its UCM are verified against a committed digest. Base and JSON are resolved in an isolated environment | `tools/cantor-launcher.sh`, `tools/package.sh`, [design](../design/build-sources/managed-dependencies.md) |
@@ -75,8 +75,8 @@ Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not
 - A changed `[libs]` pin recompiles every `BUILD.u`, used or not (cantor-01zr).
 
 **Planning**
-- External discovery: kinds besides `cantor.command`, typed targets, wider Provider values (cantor-ipxj).
-- A statically declared target cannot depend on a target added by dynamic expansion (cantor-zk88). No separate cache of expansion results: not planned.
+- External discovery: kinds besides `cantor.command` and `cantor.alias`, and negative or fractional numbers in Provider values: not planned (cantor-ipxj).
+- A declared target cannot have its definition filled in from a value that an expansion computes: not planned (cantor-zk88). No separate cache of expansion results: not planned.
 - Loading packages is one at a time (cached ones cost little, [measurements](spikes/cold-start.md)): not planned unless a profile asks for it.
 - A definition-hash cache key and module-level reuse inside a `BUILD.u`: not planned (the resident engine's identity is cantor-4i1p).
 - Pipelining of graph loading and execution: not planned ([measurement and decision](spikes/graph-load-pipelining.md)).

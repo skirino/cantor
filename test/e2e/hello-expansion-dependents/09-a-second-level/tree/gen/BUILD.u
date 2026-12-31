@@ -1,0 +1,41 @@
+use lib.base
+use cantor Label.Label ArtifactRef.SourceRef ArtifactRef.OutputRef ActionSpec.command TargetSpec.ofAction Expansion.Expansion
+
+-- //gen:list copies the names; the expansion adds one target per name.
+list : cantor.TargetSpec
+list =
+  ofAction
+    (Label "//gen:list")
+    [Label "//app:report"]
+    (command
+      ["./shell-tools/bin/cp", "gen/names.txt", "gen/list.txt"]
+      [SourceRef "gen/names.txt"]
+      [cantor.OutputDecl.OutputDecl "list.txt" cantor.ArtifactForm.RegularFile]
+      []
+      cantor.platform
+      false
+      60)
+    ["list.txt"]
+    None
+
+item : Text -> cantor.TargetSpec
+item name =
+  ofAction
+    (Label ("//gen:item-" ++ name))
+    [Label "//gen:list"]
+    (command
+      ["./shell-tools/bin/sh", "-c", "echo item " ++ name ++ " > gen/item-" ++ name ++ ".txt"]
+      []
+      [cantor.OutputDecl.OutputDecl ("item-" ++ name ++ ".txt") cantor.ArtifactForm.RegularFile]
+      []
+      cantor.platform
+      false
+      60)
+    ["item-" ++ name ++ ".txt"]
+    None
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [list]
+
+expansions : cantor.Configuration -> [cantor.Expansion]
+expansions _ = [Expansion (Label "//gen:list") "list.txt" (text -> List.map (n -> cantor.dsl.withTools cantor.dsl.rootTools (item n)) (Text.split ?\n (Text.trim text)))]
