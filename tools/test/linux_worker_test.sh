@@ -11,12 +11,15 @@ TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden c
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 { echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"
-script='tar -C /tmp -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
-# privileged: the sandbox of the Linux worker (bubblewrap) needs namespaces
+script='tar -C /tmp --no-same-owner -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
+# the sandbox of the Linux worker (bubblewrap) needs namespaces: the same options as the build tool gives
+# (cantor.internal.container.sandboxOptions)
+sandbox=(--cap-drop ALL --cap-add SYS_ADMIN --cap-add NET_ADMIN
+  --security-opt "seccomp=$ROOT/packages/cantor-internal/linux-worker-seccomp.json" --security-opt apparmor=unconfined)
 # (from a snapshot: other stages of ci.sh use the codebase at the same time)
 mkdir -p "$tmp/snapshot"
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$tmp/snapshot/codebase"
-out="$(tar -cf - -C "$tmp/snapshot" codebase -C "$tmp" t.md | docker run --rm -i --privileged -e CANTOR_WORKER_BIN=/cantor/cantor-worker "$WORKER" sh -c "$script")"
+out="$(tar -cf - -C "$tmp/snapshot" codebase -C "$tmp" t.md | docker run --rm -i "${sandbox[@]}" -e CANTOR_WORKER_BIN=/cantor/cantor-worker "$WORKER" sh -c "$script")"
 echo "$out" | grep -E "◉|✗|✅|🚫|test\(s\)" || true
 if echo "$out" | grep -qE "✗|🚫"; then echo "LINUX TESTS FAILED" >&2; exit 1; fi
 if ! echo "$out" | grep -q "✅"; then echo "LINUX TESTS DID NOT RUN" >&2; echo "$out" | tail -20 >&2; exit 1; fi

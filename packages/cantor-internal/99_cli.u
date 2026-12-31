@@ -592,8 +592,11 @@ cantor.internal.cli.withLocalPool session f =
     None -> name
   remoteVariable = assignment "CANTOR_REMOTE_STORE" remoteSetting
   controlVariable = assignment "CANTOR_REMOTE_CONTROL_STORE" controlForward
+  sandboxOptions _ =
+    if onContainer then cantor.internal.container.sandboxOptions (cantor.internal.cli.required "CANTOR_LIB_DIR") else []
   containerCmd =
-    [ "/usr/bin/env", "docker", "run", "-i", "--rm", "--init", "--privileged", "-v", storeRoot ++ ":" ++ storeRoot
+    [ "/usr/bin/env", "docker", "run", "-i", "--rm", "--init" ] ++ sandboxOptions() ++
+    [ "-v", storeRoot ++ ":" ++ storeRoot
     , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ engine.Config.baseEnvironment config
     , "-e", remoteVariable, "-e", controlVariable, "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_REMOTE_REFRESH_DAYS", "-e", "CANTOR_REMOTE_TIMEOUT_SECONDS", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
     , cantor.internal.container.workerImage(), "/cantor/cantor-worker" ]
