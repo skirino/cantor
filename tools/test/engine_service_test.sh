@@ -65,6 +65,11 @@ run here build //hello:shout
 [ "$code" = 0 ] && diff "$work/cached.out" "$work/here.out" >&2 || fail "a resident build differs from a build here"
 run tested test --resident //t:pass
 [ "$code" = 0 ] && grep -q "^\[passed\]  //t:pass" "$work/tested.out" || fail "resident test" "$work/tested.err"
+# what a session says on standard error reaches the client
+run shown build --resident --show-output //hello:shout
+run shown-here build --show-output //hello:shout
+[ "$code" = 0 ] && grep -q "^--- output of //hello:shout ---$" "$work/shown.err" && diff "$work/shown.err" "$work/shown-here.err" >&2 \
+  || fail "--show-output differs" "$work/shown.err"
 run queried query deps --resident //hello:shout
 run asked query deps //hello:shout
 diff "$work/queried.out" "$work/asked.out" >&2 || fail "a resident query differs"

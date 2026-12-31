@@ -789,7 +789,7 @@ cantor.internal.cli.runBuild session =
         List.foreach (cases (path, form, dest) -> cantor.internal.cli.out (cantor.internal.cli.Session.lifecycle session) (cantor.internal.cli.outputLine path form dest)) outputs
       None -> ()) (cantor.internal.par.map retrieve built)
   if cantor.internal.cli.Session.showOutput session then
-    showOut l = Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ logOf l)
+    showOut l = cantor.internal.cli.logged (cantor.internal.cli.Session.lifecycle session) ("--- output of " ++ cantor.api.internal.label.text l ++ " ---") (logOf l)
     List.foreach showOut (List.filter isBuilt (List.map cantor.internal.target.label (Map.values targets)))
   else ()
   failures = cantor.internal.cli.failuresOf report
@@ -876,8 +876,8 @@ cantor.internal.cli.runTest session =
         cantor.internal.cli.writeLog (logPath l) log
         match status with
           engine.TestStatus.TestFailed ->
-            Handle.putText Handle.stdErr ("error: test failed: " ++ cantor.api.internal.label.text l ++ " (log: " ++ logPath l ++ ")\n" ++ log)
-          _ -> if showOutput then Handle.putText Handle.stdErr ("--- output of " ++ cantor.api.internal.label.text l ++ " ---\n" ++ log) else ()
+            cantor.internal.cli.logged (cantor.internal.cli.Session.lifecycle session) ("error: test failed: " ++ cantor.api.internal.label.text l ++ " (log: " ++ logPath l ++ ")") log
+          _ -> if showOutput then cantor.internal.cli.logged (cantor.internal.cli.Session.lifecycle session) ("--- output of " ++ cantor.api.internal.label.text l ++ " ---") log else ()
       None -> ()
   List.foreach show results
   List.foreach (m -> cantor.internal.cli.diagnostic (cantor.internal.cli.Session.lifecycle session) ("error: " ++ m)) buildFailures
@@ -906,6 +906,14 @@ cantor.internal.cli.queryUsage = "usage: cantor query targets [//package | //dir
 
 cantor.internal.cli.out : cantor.internal.session.SessionHandle -> Text ->{IO, Exception} ()
 cantor.internal.cli.out sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Output line)
+
+-- A heading and a log, on standard error. Through the session: what a resident engine writes to its own
+-- standard error does not reach the client.
+cantor.internal.cli.logged : cantor.internal.session.SessionHandle -> Text -> Text ->{IO, Exception} ()
+cantor.internal.cli.logged sess heading log =
+  text = heading ++ "\n" ++ log
+  -- the diagnostic ends its last line itself
+  cantor.internal.cli.diagnostic sess (if Text.endsWith "\n" text then Text.dropEnd 1 text else text)
 
 cantor.internal.cli.diagnostic : cantor.internal.session.SessionHandle -> Text ->{IO, Exception} ()
 cantor.internal.cli.diagnostic sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Diagnostic line)
