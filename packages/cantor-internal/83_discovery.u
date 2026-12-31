@@ -424,7 +424,7 @@ cantor.internal.discovery.wrapper repo scratch toolDirs =
     [cantor.internal.sandbox.exe, "-f", profileFile]
   else if cantor.internal.bwrap.available() then
     args = cantor.internal.bwrap.args realScratch readable false
-    cantor.internal.bwrap.exe +: (List.take (Int.truncate0 (Nat.toInt (List.size args) Int.- +3)) args ++ ["--chdir", realRepo, "--"])
+    cantor.internal.bwrap.command (List.take (Int.truncate0 (Nat.toInt (List.size args) Int.- +3)) args ++ ["--chdir", realRepo, "--"])
   else []
 
 -- `command` is what runs; `toolDirs` hold the pinned programs in it; `bundle` is the installed shell tool

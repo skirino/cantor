@@ -11,10 +11,11 @@ TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden c
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 { echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"
-script='tar -C /tmp --no-same-owner -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
+script='tar -C /tmp -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md >/dev/null 2>&1; sed "s/\x1b\[[0-9;]*m//g" /tmp/t.output.md'
 # the sandbox of the Linux worker (bubblewrap) needs namespaces: the same options as the build tool gives
 # (cantor.internal.container.sandboxOptions)
 sandbox=(--cap-drop ALL --cap-add SYS_ADMIN --cap-add NET_ADMIN
+  --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER
   --security-opt "seccomp=$ROOT/packages/cantor-internal/linux-worker-seccomp.json" --security-opt apparmor=unconfined)
 # (from a snapshot: other stages of ci.sh use the codebase at the same time)
 mkdir -p "$tmp/snapshot"

@@ -82,7 +82,7 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts --cap-drop ALL
 ```
 
 - What the Action sees is a new root in which the OS directories (`/usr`, `/etc`) are read-only, the sandbox is writable, the inputs are read-only, and `/tmp`, `/dev`, `/proc` are private. Neither the worker's store nor other Actions' sandboxes are visible (unlike macOS, only what is shown is allowed, rather than an enumerated list of "forbidden directories").
-- The Action gets none of the worker's capabilities (cantor-z7di): the container worker runs as root, and an Action with `SYS_ADMIN` could remount its read-only inputs writable, and with them what is mounted from the store.
+- The Action gets no capability of the worker that would let it mount (cantor-z7di): the container worker runs as root, and an Action with `SYS_ADMIN` could remount its read-only inputs writable, and with them what is mounted from the store. A root worker leaves it `CHOWN`, `DAC_OVERRIDE` and `FOWNER`, so that files behave as for root (GNU tar restores owners and fails otherwise). Only a root worker adds the arguments for that: bubblewrap would grant another worker's Action these capabilities within its user namespace.
 - If the policy is false, the network namespace is empty (loopback only). Because it is isolated per Action, there are no loopback port collisions as on macOS.
 - Thanks to `--die-with-parent` and the pid namespace, when the worker stops an Action due to cancellation or timeout, the child processes the Action created are stopped too.
 - **The Action sees its repository at a fixed path on Linux** (cantor-byxu): `--bind <attempt/repository> /sandbox`, `--chdir /sandbox`, inputs bound read-only below it, `TMPDIR=/cantor-action/tmp`, `HOME=/cantor-action/home`.
@@ -130,6 +130,7 @@ The worker is a trusted process; Actions are isolated by the bubblewrap inside i
 |---|---|
 | `--cap-drop ALL --cap-add SYS_ADMIN` | creating namespaces and mounting |
 | `--cap-add NET_ADMIN` | setting up loopback in the empty network namespace |
+| `--cap-add CHOWN`, `DAC_OVERRIDE`, `FOWNER` | files behave as for root, for the worker and its Actions |
 | `--security-opt seccomp=<lib>/cantor-internal/linux-worker-seccomp.json` | Docker's profile denies `pivot_root` even with `SYS_ADMIN` |
 | `--security-opt apparmor=unconfined` | Docker's default AppArmor profile denies mounting |
 
