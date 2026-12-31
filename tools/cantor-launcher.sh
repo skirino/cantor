@@ -312,9 +312,17 @@ case "${1:-}" in
       if [ "$argument" = --resident ]; then program="$(dirname "$bin")/cantor-client"; fi
     done ;;
 esac
+# Ctrl-C reaches the launcher and the program. The runtime then ends with 1 and writes no status, so the
+# launcher tells an interrupted build from a failed one. (Bash runs the trap when the program has ended.)
+interrupted=""
+case "${1:-}" in
+  build|test|query) trap 'interrupted=1' INT ;;
+esac
 CANTOR_BIN="$bin" CANTOR_EXIT_FILE="$status_file" "$program" "$@"
 rc=$?
-if [ -s "$status_file" ]; then exit "$(cat "$status_file")"; fi
+if [ -s "$status_file" ]; then rc="$(cat "$status_file")"; fi
+if [ -n "$interrupted" ] && [ "$rc" != 0 ]; then exit 4; fi
+if [ -s "$status_file" ]; then exit "$rc"; fi
 # No status was written: the program was killed or crashed.
 if [ "$rc" -gt 128 ]; then exit 4; fi
 exit "$rc"

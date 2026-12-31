@@ -157,6 +157,7 @@ The Unison runtime cannot specify the exit status of a process (an uncaught exce
 
 - The main program writes the exit status to the file pointed to by the environment variable `CANTOR_EXIT_FILE`. The launcher reads that file and exits with the same value.
 - If the file was not written (termination by a signal, or abnormal termination), the launcher returns 4 for termination by a signal (a status greater than 128), and otherwise returns the main program's exit status as it is.
+- On Ctrl-C the Unison runtime ends with 1 and writes no status. The launcher receives the SIGINT too, and for `build`, `test` and `query` returns 4 instead of any status other than 0. A SIGTERM to the whole process group ends the launcher itself (143 to a shell): trapping it would keep a SIGTERM to the launcher alone from ending it until the program ends.
 - In development, `tools/dev.sh build` creates `.cantor-dev/bin/cantor` (the launcher) and `cantor-bin`.
 
 ## Not implemented

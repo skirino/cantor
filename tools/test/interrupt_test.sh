@@ -57,4 +57,15 @@ if pgrep -f "sleep $marker" >/dev/null; then echo "FAIL: the Action is still run
 for _ in $(seq 1 50); do [ -s "$work/status" ] && break; sleep 0.1; done
 status="$(cat "$work/status" 2>/dev/null || echo none)"
 if [ "$status" != "4" ]; then echo "FAIL: exit status $status, expected 4 (interrupted)" >&2; exit 1; fi
+# Ctrl-C at a terminal signals the whole process group, the launcher included
+set -m
+(cd "$work" && exec "$DEV/bin/cantor" build //s:slow) >"$work/group.out" 2>&1 & client=$!
+set +m
+for _ in $(seq 1 600); do pgrep -f "sleep $marker" >/dev/null && break; sleep 0.2; done
+pgrep -f "sleep $marker" >/dev/null || { echo "FAIL: the Action never started again" >&2; exit 1; }
+kill -INT -- "-$client"
+code=0; wait "$client" || code=$?
+[ "$code" = 4 ] || { echo "FAIL: exit status $code after Ctrl-C, expected 4: $(cat "$work/group.out")" >&2; exit 1; }
+for _ in $(seq 1 100); do pgrep -f "sleep $marker" >/dev/null || break; sleep 0.1; done
+! pgrep -f "sleep $marker" >/dev/null || { echo "FAIL: the Action is still running after Ctrl-C" >&2; exit 1; }
 echo "INTERRUPT OK"

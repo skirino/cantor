@@ -203,6 +203,15 @@ echo 61.25 >slow/seconds
 status; engine="$(pid_of)"
 interrupt TERM 61.25
 interrupt KILL 61.375
+# Ctrl-C at a terminal signals the whole process group, the launcher included
+echo 61.5 >slow/seconds
+set -m; "$cantor" build --resident //slow:wait >"$work/cancelled.out" 2>&1 & client=$!; set +m
+started_action 61.5
+kill -INT -- "-$client"
+code=0; wait "$client" || code=$?
+[ "$code" = 4 ] || fail "exit status after Ctrl-C: $code" "$work/cancelled.out"
+ended_action 61.5 "the action outlived Ctrl-C"
+idle
 # the others are not touched
 echo 3.5 >slow/seconds
 "$cantor" build --resident //slow:wait >"$work/other.out" 2>&1 & other=$!
