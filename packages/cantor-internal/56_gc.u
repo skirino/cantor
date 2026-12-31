@@ -155,7 +155,7 @@ cantor.internal.gc.removeOlder dryRun seconds paths =
 -- <root>/<kind>-<hex>.
 cantor.internal.gc.workingDirectories : Text ->{IO, Exception} [Text]
 cantor.internal.gc.workingDirectories root =
-  kinds = ["sandbox", "scratch", "file-staging", "pack-staging", "staged-tmp", "plan-cache/tmp"]
+  kinds = ["sandbox", "scratch", "pool-markers", "file-staging", "pack-staging", "staged-tmp", "plan-cache/tmp"]
   inside = List.flatMap (kind -> cantor.internal.gc.oneLevel (root ++ "/" ++ kind)) kinds
   beside prefixes dir = List.filter (p -> List.any (prefix -> Text.startsWith (root ++ "/" ++ prefix) p) prefixes) (cantor.internal.gc.oneLevel dir)
   inside ++ beside (List.map (kind -> kind ++ "-") (List.filter (kind -> kind != "plan-cache/tmp") kinds)) root ++ beside ["plan-cache/tmp-"] (root ++ "/plan-cache")
@@ -231,7 +231,7 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   planFiles = List.flatMap planDir ["compile", "instantiation", "discovery"]
   (planN, planBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds planFiles
   -- leftovers of interrupted runs: files here, directories in the sweep below (a build may be using one)
-  leftovers = cantor.internal.gc.oneLevel (root ++ "/plan-cache/tmp") ++ cantor.internal.gc.oneLevel (root ++ "/sandbox") ++ cantor.internal.gc.oneLevel (root ++ "/scratch")
+  leftovers = cantor.internal.gc.oneLevel (root ++ "/plan-cache/tmp") ++ cantor.internal.gc.oneLevel (root ++ "/sandbox") ++ cantor.internal.gc.oneLevel (root ++ "/scratch") ++ cantor.internal.gc.oneLevel (root ++ "/pool-markers")
   unquarantined = List.filter (p -> not (Text.endsWith (cantor.internal.containment.quarantine "") p)) leftovers
   (leftN, leftBytes) = cantor.internal.gc.removeOlder dryRun 86400 (List.filter (p -> not (FilePath.isDirectory (FilePath p))) unquarantined)
   inFlightRuns = List.filter (path -> FilePath.isDirectory (FilePath path)) (cantor.internal.gc.oneLevel (root ++ "/inflight"))

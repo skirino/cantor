@@ -40,7 +40,7 @@ client.
 | Initial retained plan state | Loaded compiled bundles, discovery results, and static target-instantiation values, all admitted by direct identity/read-set validation |
 | Initial graph state | A fresh, immutable graph and fresh graph validation per session; **no cross-session frozen-fragment or graph-validation reuse** |
 | Initial change detection | Direct validation only. There is **no filesystem watcher** in the initial implementation |
-| Initial execution | Existing external-broker route or a per-session local pool; a subsequent stage adds retained local pools |
+| Execution | Existing external-broker route, a retained local pool of the engine, or a per-session local pool |
 | Non-resident selection | `--no-resident`, with `CANTOR_NO_RESIDENT=1` as the environment equivalent; persistent caches still follow their ordinary rules |
 | User-visible outputs | The CLI owns console rendering, exit status and signal UX. The session that runs the build, in the engine or in the non-resident process, writes `cantor-out` and the logs: the client stays a small program without the store's code |
 | Cross-engine pool sharing | Not used. Each retained pool belongs to one engine incarnation; compatible engines do not implicitly share workers |
@@ -501,22 +501,21 @@ native owner handle proves death. Acquisition timeout never launches a replaceme
 the same engine key. An explicitly requested non-resident invocation instead uses its existing bounded
 per-build pool and does not mutate the stalled engine or claim its retained pool.
 
-A `PoolKey` includes the engine owner/principal plus separately encoded:
+The engine's own identity (its key) already covers the release, the executables' environment, the owner and
+the checkout, so pools are told apart only by what varies between its sessions
+(`packages/cantor-internal/62_retained.u`):
 
-- cantor/managed release closure, worker executable and native helper identities;
-- runtime/execution form, serialization/definition codecs, broker protocol and platform-native protocols;
-- local execution backend, worker isolation/containment policy, host/container runtime compatible identity,
-  worker OS/architecture and exact base environment (including container image digest); and
-- worker object/definition store access realm, remote/store authorization scope, resource owner and policy.
+- the store root, also as a directory (one that was removed and created again is another);
+- for every worker group, the command that starts a worker, the broker host, the platform, the platform id
+  with its base environment and, for a container worker, the image's id.
 
-Within a pool, a `WorkerGroupKey` additionally identifies its independently advertised execution
-capabilities and platform/base environment. One process advertising several environments does not
-multiply its capacity. Each group has explicit capacity; all groups share pool-wide process/worker and
-memory budgets. Each retained session keeps the current effective broker-client limit: the minimum of
-its `-j`, configured/build-tool `--max-in-flight`, and broker-admitted limits. Worker retention does not
-create another `N` persistent workers per group for every invocation's `-j`. The non-resident `-j` retains
-its current per-build provisioning and build-wide concurrency meaning. Neither route changes an Action key
-or result.
+A pool also records when it started: if the broker or a worker executable has changed since, or the broker no
+longer answers, later sessions get a new pool. A pool that sessions still use is set aside, not stopped, and
+goes when they have left. A worker that ended is replaced when the next session takes the pool.
+
+A group holds as many workers as the largest `-j` that has asked for it; sessions share them, and each keeps
+its own in-flight limit: the minimum of its `-j`, `--max-in-flight`, and the broker's. This does not change an
+Action key or result. The non-resident `-j` keeps its per-build provisioning and build-wide meaning.
 
 ### Per-session brokers, grants, and fair shares
 
@@ -525,53 +524,43 @@ client connection, request-scoped client grant, in-flight counter, cancellation 
 fairness identity. There is no engine-wide client connection hidden behind all builds. Waiting reports are
 routed only to the owning session, and a retry keeps the original job's session and execution requirements.
 
-The pool owner creates cryptographically random, finite per-session client grants and distinct worker-role
-credentials. Broker-side registration is required because the current static token sets alone do not
-express finite per-build grants. Revocation closes the session connection and invalidates the grant;
-expiry is checked by broker activity as well as at connection setup, not suspended merely because a
-connection stays open. Worker credentials never authorize client submission, client credentials never
-register workers, and no token is taken from an earlier build session.
+The engine creates a random client token for every session and registers it as a grant on the broker's
+standard input, which only the engine can write (`cantor-broker --grants`: `grant <token> <limit> <seconds>`,
+`revoke <token>`, `ping`). A grant ends after 60 seconds unless the engine renews it, which it does while the
+session runs. Revoking it, or its expiry, closes the session's connection, which drops the session's waiting
+jobs and cancels its running ones; an expired grant is noticed while the connection is open, not only when it
+is set up. Worker tokens never authorize client submission, client tokens never register workers, and no
+token is taken from an earlier build session.
 
-Service-owned pool/store credentials are established explicitly for the pool's access realm and have the
-pool's lifetime, not the first build's lifetime. **Stage 2 initially retains only pools whose worker store
-is a user-private local filesystem store with no invocation-specific remote-store secret; that local store
-root is part of the pool/access key.** A remote/custom store, explicit remote credentials, or another
-per-invocation store identity without a matching pool uses a per-session local pool with its existing
-lifecycle (or its explicitly configured external broker). There is no automatic promotion of ambient
-secrets into a service-owned realm. Retained evaluation can still be used in either case. Action definitions,
-argument serialization, input realization and execution policy do not change between pool routes.
+The pool's credentials are the engine's, with the pool's lifetime, not the first build's. **Only pools whose
+store is a local one without invocation-specific secrets are retained.** A build with a remote store (from a
+settings file or the environment), with `--cache=off` (a scratch store of its own), or through an external
+broker uses a per-build pool with its existing lifecycle (or the external broker). There is no automatic
+promotion of ambient secrets into a service-owned realm. Retained evaluation can still be used in either case.
+Action definitions, argument serialization, input realization and execution policy do not change between
+pool routes.
 
 ### Capacity, worker caches, and revalidation
 
-Pool policy contains at least a total worker/group slot budget, a queued/grant limit, a worker RSS
-high-water policy, and bounded idle retirement. Capacity is work-conserving: idle sessions reserve no
-workers, while one active session may use available compatible capacity. Independent pools have their own
-explicit budgets; the resident engine does not claim an unconfigured machine-wide entitlement. Resource
-exhaustion produces a bounded wait/capacity diagnostic, not an unbounded process launch or a changed
-execution backend.
+| Bound | Default (environment variable of the engine) | When it is reached |
+| --- | --- | --- |
+| Workers in all pools of the engine | 32 (`CANTOR_POOL_WORKERS`) | Unused pools are retired to make room; a build that still does not fit uses a pool of its own |
+| Sessions on one pool | 64 | The build fails, saying so |
+| Resident set of a worker | 2048 MiB (`CANTOR_POOL_WORKER_RSS_MB`) | The pool is retired when the last session leaves it: loaded code cannot be unloaded |
+| Time without a session | 600 s (`CANTOR_POOL_IDLE_SECONDS`) | The pool is retired; the engine stays |
 
-Every initial acquisition and every reconnect/replacement validates the pool and worker identity, currently
-advertised platform/base environment and capabilities, available capacity, protocol/codec/release/backend,
-store access realm and owner. A replacement process gets a fresh process-instance identity and full worker
-handshake. Old worker results are accepted only for the still-valid broker job/attempt and session; an
-endpoint or PID match cannot restore ownership. Starting a different runtime or base environment creates a
-different group/pool, never a label-only "compatible" worker.
+The budget is the engine's: it claims nothing about the machine. Workers keep no definition or code cache of
+their own between Actions (a Function Action runs in a process of its own), so a reused worker and a new one
+do the same. A replacement worker is a new process with a full handshake, and old results are accepted only
+for a job and attempt that the broker still has.
 
-Warm worker definition/JIT caches are optional, process-local and initially disabled. Their keys bind object
-and definition digests to runtime/codec/worker executable compatibility; they never become Action identity
-or publish an output. A cache miss uses ordinary CAS/`unison-objects` retrieval and definition completion.
-A fresh worker with no codebase and no warm cache must produce exactly the same result. Local eviction never
-deletes shared objects. Because runtime code tables and JIT allocations may not be individually unloadable,
-worker RSS/loaded-code high-water marks trigger **idle** worker recycling rather than pretending an LRU
-reference decrements native memory.
-
-Idle broker/workers may retire after policy deadlines with no effect on persistent caches. Graceful engine
-or pool retirement stops new grants and work, then drains or reports active sessions. Forced discard cancels
-session attempts and owned compiler/discovery/worker descendants before releasing the owner. A worker
-failure while running remains ordinary worker loss: bounded retry before visible early publication, no
-producer retry after visible publication, and no retry for an Action failure or worker processing error.
-A broker loss fails its affected sessions rather than inventing a second queue or replaying from engine
-memory.
+An engine that stops lets its sessions end and then retires its pools; `engine kill` retires them with what
+runs on them. Both are done before the engine gives up its records, and `engine status` shows the pools. An
+engine that is killed by the system leaves nothing: the broker ends when its standard input closes, and the
+workers end with the broker. A worker failure while running remains ordinary worker loss: bounded retry before
+visible early publication, no producer retry after visible publication, and no retry for an Action failure or
+worker processing error. A broker loss fails its affected sessions rather than inventing a second queue or
+replaying from engine memory.
 
 ## Bounds, eviction, failure, and replacement
 
@@ -659,8 +648,7 @@ no engine-only installation shortcut.
 | CLI (`packages/cantor-internal/99_cli.u`) | Parses settings, directly loads/evaluates packages, starts pools, renders progress, materializes outputs/logs and performs the definition/source final check. It has no common resident/non-resident driver, service protocol, session registry, lifecycle commands, per-session transport cancellation, or `--no-resident` route. Queries check only their plan reads at the end (`finishQuery`), not through a common finalizer |
 | Frontend (`packages/cantor-internal/85_frontend.u`, `packages/cantor-internal/46_buildrun.u`) | Has persistent compile/discovery/instantiation caches and direct `cantor.internal.build.holds` checks, but values/read sets are returned to a short-lived CLI. There is no retained entry index/pinning/eviction or loaded `RuntimeImageKey`; current package-level values must not be represented as finer target or graph reuse |
 | Graph and canonical paths | Validation constructs per-build graph/package indices and directly probes repository paths. The data needed to admit cross-session validation is not a complete standalone identity/observation record, which is why graph reuse is excluded rather than approximated |
-| Broker (`packages/cantor-internal/62_broker.u`) | Has opaque Action routing, per-connection fairness/in-flight reports, role tokens, cancellation-on-disconnect, worker loss/retry and early-output transport. It lacks finite dynamically issued per-session grants/expiry and retained owner/instance registration; individual client cancellation and client protocol negotiation also remain gaps to avoid conflating with the new engine protocol |
-| Pool (`cantor.internal.pool.startGroups`, CLI `withLocalPool`) | Creates per-build random credentials and broker/worker groups, waits for readiness and always stops them. It has no retained registry, compatibility partitions, shared capacity policy, per-session demand/limit mapping, idle retirement, replacement revalidation, or worker-cache bound/eviction policy |
+| Broker (`packages/cantor-internal/62_broker.u`) | Has opaque Action routing, per-connection fairness/in-flight reports, role tokens, cancellation-on-disconnect, worker loss/retry and early-output transport. |
 | Worker/definition stores | Ordinary serialized object and closure completion already provides the required cold reconstruction path. The design must not bypass it with engine-memory passing or assume a warm cache/codebase exists; worker RSS/code unloading requires measurement and recycling |
 | Toolchain/frontend packaging | Pins/builds bundles and workers. |
 

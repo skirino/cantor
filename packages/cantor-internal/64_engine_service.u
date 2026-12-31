@@ -188,10 +188,11 @@ cantor.internal.resident.serveConnection :
   -> TVar Nat
   -> Promise ()
   -> TVar cantor.internal.resident.Sessions
+  -> '{IO, Exception} Text
   -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat)
   -> Socket
   ->{IO, Exception} ()
-cantor.internal.resident.serveConnection identity instance credential unproven stopping sessions run socket =
+cantor.internal.resident.serveConnection identity instance credential unproven stopping sessions describe run socket =
   (key, principal) = match identity with
     cantor.internal.resident.Identity.Identity name k -> (k, name)
   proven = TVar.newIO false
@@ -228,7 +229,7 @@ cantor.internal.resident.serveConnection identity instance credential unproven s
           running = if n == 0 then "no active sessions" else "active sessions: " ++ Nat.toText n
           stoppingNote = if cantor.internal.resident.Sessions.draining now then ", stopping" else ""
           pid = cantor.internal.resident.output "echo $PPID" []
-          cantor.internal.resident.send socket ("instance " ++ Text.take 16 instance ++ ", pid " ++ pid ++ ", " ++ running ++ stoppingNote)
+          cantor.internal.resident.send socket ("instance " ++ Text.take 16 instance ++ ", pid " ++ pid ++ ", " ++ running ++ stoppingNote ++ describe())
         "stop" ->
           n = STM.atomically do
             match TVar.read sessions with
@@ -354,8 +355,8 @@ cantor.internal.resident.clearGone dir =
 -- Runs an engine for the checkout until it is told to stop. It refuses to start while another one may
 -- still own the records: only a refused connection on the recorded port shows that it is gone.
 cantor.internal.resident.serve :
-  Text -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
-cantor.internal.resident.serve repo run =
+  Text -> '{IO, Exception} Text -> '{IO, Exception} () -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
+cantor.internal.resident.serve repo describe close run =
   identity = cantor.internal.resident.identity repo
   dir = cantor.internal.resident.directory identity
   cantor.internal.resident.createPrivate dir
@@ -377,7 +378,7 @@ cantor.internal.resident.serve repo run =
     stopping = Promise.new()
     unproven = TVar.newIO 0
     sessions = TVar.newIO (cantor.internal.resident.Sessions.Sessions 0 false (cantor.internal.resident.now()))
-    connection = cantor.internal.resident.serveConnection identity instance (Text.toUtf8 secret) unproven stopping sessions run
+    connection = cantor.internal.resident.serveConnection identity instance (Text.toUtf8 secret) unproven stopping sessions describe run
     limit = cantor.internal.resident.idleSeconds()
     _ = IO.concurrent.fork do
       _ = catch do cantor.internal.resident.retireWhenIdle sessions stopping limit
@@ -387,6 +388,12 @@ cantor.internal.resident.serve repo run =
     Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
     printLine "engine ready"
     Promise.read stopping
+    -- What the engine started and keeps goes before the records: who waits for those finds it gone. With
+    -- sessions still running (kill) it is left to end with the program: its sessions end as with a lost
+    -- engine, not with an error of their own.
+    ended =
+      if cantor.internal.resident.Sessions.active (TVar.readIO sessions) == 0 then catch close
+      else Right ()
     -- the record that others connect by goes first, the lock that keeps another engine out last
     cantor.internal.resident.removeRecords dir
     _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]

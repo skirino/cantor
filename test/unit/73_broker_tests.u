@@ -770,6 +770,66 @@ cantor.tests.brokerAuth = do
     , check "a client token does not register a worker" (workerRejected "client-secret")
     ]
 
+-- Grants of a retained local pool: the owner registers a client token, for so long and with a limit of its
+-- own, and can take it back.
+cantor.tests.brokerGrants : '{IO, Exception} [Result]
+cantor.tests.brokerGrants = do
+  check = cantor.test.check
+  state = cantor.internal.broker.State.withTokens [] ["worker-secret"] (cantor.internal.broker.State.new())
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  port = Nat.toText portNumber
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 2 listening
+  -- the socket and what the broker said: its limit, or why not
+  greet token =
+    socket = Socket.client (HostName "127.0.0.1") (Port port)
+    cantor.internal.net.writeFrame socket (cantor.internal.broker.helloClientWith token)
+    answer = match cantor.internal.net.readFrame socket with
+      Some msg ->
+        (tag, r0) = cantor.internal.codec.readText msg
+        if tag == "welcome" then
+          (limit, _) = cantor.internal.codec.readNat r0
+          "welcome " ++ Nat.toText limit
+        else tag
+      None -> "closed"
+    (socket, answer)
+  answerTo token = at2 (greet token)
+  -- whether the broker closes the connection within about 10 s (it may report on the way)
+  closed socket =
+    ended = TVar.newIO false
+    reading _ = match cantor.internal.net.readFrame socket with
+      Some _ -> reading()
+      None -> ()
+    read = do
+      _ = catch reading
+      STM.atomically do TVar.write ended true
+    _ = IO.concurrent.fork do
+      _ = catch read
+      ()
+    waiting n =
+      if TVar.readIO ended then true
+      else if n == 0 then false
+      else
+        IO.concurrent.sleepMicroseconds 100000
+        waiting (Nat.decrement n)
+    waiting 100
+  unknown = answerTo "granted-token"
+  cantor.internal.broker.State.grant state "granted-token" 3 60
+  (first, welcomed) = greet "granted-token"
+  cantor.internal.broker.State.revoke state "granted-token"
+  revokedClosed = closed first
+  revoked = answerTo "granted-token"
+  cantor.internal.broker.State.grant state "short-token" 3 1
+  (second, short) = greet "short-token"
+  expiredClosed = closed second
+  expired = answerTo "short-token"
+  [ check "a token without a grant is rejected" (unknown == "rejected")
+  , check "a granted client is welcomed with the limit of its grant" (welcomed == "welcome 3")
+  , check "revoking a grant closes its connection" revokedClosed
+  , check "a revoked token is rejected" (revoked == "rejected")
+  , check "a connection does not outlive its grant" (short == "welcome 3" && expiredClosed)
+  , check "an expired token is rejected" (expired == "rejected")
+  ]
+
 -- WebSocket client: the handshake check, ping/pong, and wss (a public echo server: skipped when there is no network)
 cantor.tests.websocket : '{IO, Exception} [Result]
 cantor.tests.websocket = do
