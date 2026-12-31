@@ -19,6 +19,8 @@ CANTOR="$DEV/bin/cantor"
 work="$(mktemp -d)"
 trap 'remove_tree "$work"' EXIT
 export CANTOR_STORE="$work/store"
+# a BUILD.u edited below must be compiled by the command that follows, not ahead of it by the engine
+export CANTOR_PRECOMPILE_SECONDS=0
 
 fail() { echo "FAIL: $1" >&2; cat "$work/err" >&2; exit 1; }
 
