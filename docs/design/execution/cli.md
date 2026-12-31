@@ -3,9 +3,9 @@
 Corresponding specs: [User-facing commands](../../spec/execution/commands.md), [Build artifacts and result reporting](../../spec/execution/build-results.md). Implementation: `packages/cantor-internal/99_cli.u`, `tools/cantor-launcher.sh`. This is provisional (not final).
 
 The resident/non-resident session boundary, lifecycle protocol and output ownership are specified in
-[Resident engine and retained local execution](../planning/resident-engine.md). That design is not yet
-implemented. In particular, both routes share session finalization and source-observation checks rather
-than giving the resident route different query, result or materialization semantics.
+[Resident engine and retained local execution](../planning/resident-engine.md). Both routes share session
+finalization and source checks rather than giving the resident route different query, result or
+materialization semantics. `cantor engine status` shows the local pools that the engine keeps.
 
 ## Commands
 

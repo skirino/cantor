@@ -1,0 +1,395 @@
+-- The local pools that a resident engine keeps between build sessions
+-- (docs/design/planning/resident-engine.md, "Retained local execution pool"). A pool is a broker and its
+-- workers; every session gets a grant of its own to that broker. All of them are children of the engine, so
+-- they end with it (the broker when its standard input closes, the workers when the broker is gone).
+
+-- the pool's broker: the pipes it is asked on, the process, the port, the token of its workers
+unique type cantor.internal.retained.Broker = Broker Handle Handle IO.Process Text Text
+
+-- groups as in startGroups (the count is what the pool holds for the group and only grows), the started
+-- workers by group index, a file as old as the pool (to see that the executables were not replaced), the
+-- number of sessions, when the last one left (monotonic microseconds)
+unique type cantor.internal.retained.Pool =
+  { broker : cantor.internal.retained.Broker
+  , groups : [([Text], Text, Text, Text, Nat)]
+  , workers : [(Nat, IO.Process)]
+  , marker : Text
+  , users : Nat
+  , idleSince : Int }
+
+-- The pools, behind a lock that whoever starts, stops or asks a broker holds; and whether the engine is
+-- closing them.
+unique type cantor.internal.retained.Registry = Registry (MVar (Map Text cantor.internal.retained.Pool)) (TVar Boolean)
+
+-- What a session uses: the broker's port, its token, and how to give it back.
+unique type cantor.internal.retained.Lease = Lease Text Text ('{IO, Exception} ())
+
+cantor.internal.retained.setting : Text -> Nat ->{IO} Nat
+cantor.internal.retained.setting name fallback =
+  match catch do IO.getEnv name with
+    Right text -> Optional.getOrElse fallback (Nat.fromText text)
+    Left _ -> fallback
+
+-- Workers in all pools together. A build with a larger -j uses a pool of its own.
+cantor.internal.retained.budget : '{IO} Nat
+cantor.internal.retained.budget = do cantor.internal.retained.setting "CANTOR_POOL_WORKERS" 32
+
+cantor.internal.retained.idleSeconds : '{IO} Nat
+cantor.internal.retained.idleSeconds = do cantor.internal.retained.setting "CANTOR_POOL_IDLE_SECONDS" 600
+
+-- A worker above this (resident set, MiB) has its pool replaced once no session uses it: loaded code cannot
+-- be unloaded.
+cantor.internal.retained.workerMegabytes : '{IO} Nat
+cantor.internal.retained.workerMegabytes = do cantor.internal.retained.setting "CANTOR_POOL_WORKER_RSS_MB" 2048
+
+cantor.internal.retained.maxSessions : Nat
+cantor.internal.retained.maxSessions = 64
+
+-- A grant is renewed while its session runs; one that the engine no longer renews ends by itself.
+cantor.internal.retained.grantSeconds : Nat
+cantor.internal.retained.grantSeconds = 60
+
+-- Runs `f` with the pools, alone, and keeps what it returns.
+cantor.internal.retained.locked :
+  cantor.internal.retained.Registry
+  -> (Map Text cantor.internal.retained.Pool ->{IO, Exception} (Map Text cantor.internal.retained.Pool, a))
+  ->{IO, Exception} a
+cantor.internal.retained.locked registry f = match registry with
+  cantor.internal.retained.Registry.Registry pools _ ->
+    held current = match catch do f current with
+      Right (next, a) -> (next, Right a)
+      Left failure -> (current, Left failure)
+    match MVar.modify pools held with
+      Right a -> a
+      Left failure -> Exception.raise failure
+
+cantor.internal.retained.new : '{IO, Exception} cantor.internal.retained.Registry
+cantor.internal.retained.new = do
+  registry = cantor.internal.retained.Registry.Registry (MVar.new Map.empty) (TVar.newIO false)
+  _ = IO.concurrent.fork do
+    _ = catch do cantor.internal.retained.retireIdle registry
+    ()
+  registry
+
+cantor.internal.retained.ask : cantor.internal.retained.Broker -> Text ->{IO, Exception} ()
+cantor.internal.retained.ask broker request = match broker with
+  cantor.internal.retained.Broker.Broker input output _ _ _ ->
+    Handle.putText input (request ++ "\n")
+    answer = cantor.internal.pool.readLine output
+    if answer == "ok" then () else cantor.fail ("the pool's broker did not accept a request: " ++ answer)
+
+cantor.internal.retained.running : IO.Process ->{IO} Boolean
+cantor.internal.retained.running process =
+  match catch do IO.Process.exitCode process with
+    Right None -> true
+    _ -> false
+
+cantor.internal.retained.quietly : '{IO, Exception} () ->{IO} ()
+cantor.internal.retained.quietly action =
+  _ = catch action
+  ()
+
+-- What a long-lived process writes is read away, or a full pipe would stop it.
+cantor.internal.retained.discardOutput : Handle ->{IO} ()
+cantor.internal.retained.discardOutput stream =
+  reading = do
+    _ = cantor.internal.proc.drain stream
+    ()
+  _ = IO.concurrent.fork do cantor.internal.retained.quietly reading
+  ()
+
+cantor.internal.retained.startBroker : Text -> Nat ->{IO, Exception} cantor.internal.retained.Broker
+cantor.internal.retained.startBroker exe waitSeconds =
+  workerToken = cantor.internal.pool.newToken()
+  (input, output, errors, process) = IO.Process.start exe ["127.0.0.1", "0", Nat.toText waitSeconds, "--tokens-from-stdin", "--grants"]
+  started = catch do
+    Handle.setBuffering input BufferMode.NoBuffering
+    Handle.putText input ("\n" ++ workerToken ++ "\n")
+    line = cantor.internal.pool.readLine output
+    match Text.split ?\s line with
+      ["listening", p] -> p
+      _ -> cantor.fail ("the broker did not start: " ++ line)
+  match started with
+    Right port ->
+      cantor.internal.retained.discardOutput errors
+      cantor.internal.retained.Broker.Broker input output process port workerToken
+    Left failure ->
+      cantor.internal.pool.killAndWait process
+      Exception.raise failure
+
+cantor.internal.retained.startWorker : cantor.internal.retained.Broker -> Text -> [Text] -> Text -> Text ->{IO, Exception} IO.Process
+cantor.internal.retained.startWorker broker storeRoot command host platform = match broker with
+  cantor.internal.retained.Broker.Broker _ _ _ port token ->
+    (input, output, errors, process) = match command with
+      exe +: leading -> IO.Process.start exe (leading ++ [storeRoot, host ++ ":" ++ port, platform, "--token-from-stdin", "--exit-with-broker"])
+      [] -> cantor.fail "no worker command"
+    Handle.setBuffering input BufferMode.NoBuffering
+    Handle.putText input (token ++ "\n")
+    cantor.internal.retained.discardOutput output
+    cantor.internal.retained.discardOutput errors
+    process
+
+-- Ends a pool: the broker's standard input closes, the workers notice and stop what they run; a process
+-- that does not end is killed after 15 s.
+cantor.internal.retained.retire : cantor.internal.retained.Pool ->{IO} ()
+cantor.internal.retained.retire pool =
+  (input, broker) = match cantor.internal.retained.Pool.broker pool with
+    cantor.internal.retained.Broker.Broker input _ process _ _ -> (input, process)
+  cantor.internal.retained.quietly do Handle.close input
+  processes = broker +: List.map at2 (cantor.internal.retained.Pool.workers pool)
+  kill process = cantor.internal.retained.quietly do
+    _ = IO.Process.kill process
+    ()
+  await process = cantor.internal.retained.quietly do
+    _ = IO.Process.wait process
+    ()
+  late = do
+    IO.concurrent.sleepMicroseconds 15000000
+    List.foreach kill processes
+  limit = IO.concurrent.fork do cantor.internal.retained.quietly late
+  List.foreach await processes
+  cantor.internal.retained.quietly do IO.concurrent.kill limit
+  marker = cantor.internal.retained.Pool.marker pool
+  directory = Text.take (cantor.internal.s3.sub (Text.size marker) (Text.size "/pool-started")) marker
+  cantor.internal.retained.quietly do cantor.internal.worker.rmrf directory
+
+-- What makes two builds able to use one pool, apart from what the engine's own identity already covers
+-- (release, environment, owner, checkout): the store (also as a directory, so that one that was removed and
+-- created again is another), and how and for what platform workers are started.
+cantor.internal.retained.key : Text -> [([Text], Text, Text, Text, Nat)] ->{IO, Exception} Text
+cantor.internal.retained.key storeRoot groups =
+  output program args =
+    (_, out, _) = cantor.internal.proc.runInherit program args
+    Text.trim out
+  group = cases
+    (command, host, platform, platformId, _) ->
+      -- a container worker's command ends with the image and the program in it
+      image =
+        if List.contains "docker" command then
+          name = Optional.getOrElse "" (List.at (cantor.internal.s3.sub (List.size command) 2) command)
+          output "/usr/bin/env" ["docker", "image", "inspect", "--format", "{{.Id}}", name]
+        else ""
+      Text.join " " command ++ "\n" ++ host ++ "\n" ++ platform ++ "\n" ++ platformId ++ "\n" ++ image
+  storeRoot ++ "\n" ++ output "/bin/ls" ["-di", storeRoot] ++ "\n" ++ Text.join "\n" (List.map group groups)
+
+-- The broker runs and answers, and no executable of the pool was replaced since it started.
+cantor.internal.retained.usable : Text -> cantor.internal.retained.Pool ->{IO} Boolean
+cantor.internal.retained.usable brokerExe pool =
+  command = cases (c, _, _, _, _) -> List.head c
+  checking = do
+    broker = cantor.internal.retained.Pool.broker pool
+    match broker with
+      cantor.internal.retained.Broker.Broker _ _ process _ _ ->
+        if not (cantor.internal.retained.running process) then false
+        else
+          cantor.internal.retained.ask broker "ping"
+          executables = brokerExe +: List.filterMap command (cantor.internal.retained.Pool.groups pool)
+          marker = cantor.internal.retained.Pool.marker pool
+          (_, out, err) = cantor.internal.proc.runInherit "/usr/bin/find" (["-H"] ++ executables ++ ["-maxdepth", "0", "-cnewer", marker])
+          Text.isEmpty out && Text.isEmpty err
+  match catch checking with
+    Right answer -> answer
+    Left _ -> false
+
+cantor.internal.retained.size : cantor.internal.retained.Pool -> Nat
+cantor.internal.retained.size pool =
+  count n = cases (_, _, _, _, c) -> n Nat.+ c
+  List.foldLeft count 0 (cantor.internal.retained.Pool.groups pool)
+
+-- Replaces the workers that ended and adds what the groups now need.
+cantor.internal.retained.fill :
+  Text -> cantor.internal.retained.Pool -> [([Text], Text, Text, Text, Nat)] ->{IO, Exception} cantor.internal.retained.Pool
+cantor.internal.retained.fill storeRoot pool wanted =
+  larger pair = match pair with
+    ((command, host, platform, platformId, held), (_, _, _, _, asked)) -> (command, host, platform, platformId, Nat.max held asked)
+  groups = List.map larger (List.zip (cantor.internal.retained.Pool.groups pool) wanted)
+  isRunning = cases (_, process) -> cantor.internal.retained.running process
+  alive = List.filter isRunning (cantor.internal.retained.Pool.workers pool)
+  broker = cantor.internal.retained.Pool.broker pool
+  go index rest acc = match rest with
+    [] -> acc
+    (command, host, platform, _, count) +: more ->
+      mine = cases (i, _) -> i == index
+      have = List.size (List.filter mine alive)
+      start _ = (index, cantor.internal.retained.startWorker broker storeRoot command host platform)
+      added = List.map start (List.range 0 (cantor.internal.s3.sub count have))
+      go (index Nat.+ 1) more (acc ++ added)
+  workers = go 0 groups alive
+  cantor.internal.retained.Pool.workers.set workers (cantor.internal.retained.Pool.groups.set groups pool)
+
+cantor.internal.retained.grantRequest : Text -> Nat -> Text
+cantor.internal.retained.grantRequest token limit =
+  "grant " ++ token ++ " " ++ Nat.toText limit ++ " " ++ Nat.toText cantor.internal.retained.grantSeconds
+
+-- A lease on the pool for these groups (started if there is none), or None when the build has to use a pool
+-- of its own: it asks for more workers than the budget leaves.
+cantor.internal.retained.acquire :
+  cantor.internal.retained.Registry -> Text -> [([Text], Text, Text, Text, Nat)] -> Text -> Nat -> Nat
+  ->{IO, Exception} Optional cantor.internal.retained.Lease
+cantor.internal.retained.acquire registry brokerExe groups storeRoot waitSeconds ownLimit =
+  require exe =
+    if FilePath.exists (FilePath exe) then ()
+    else cantor.fail ("cannot start the local pool: " ++ exe ++ " is missing")
+  requireWorker = cases
+    (command, _, _, _, _) -> match List.head command with
+      Some exe -> require exe
+      None -> ()
+  require brokerExe
+  List.foreach requireWorker groups
+  token = cantor.internal.pool.newToken()
+  key = cantor.internal.retained.key storeRoot groups
+  total = cantor.internal.retained.budget()
+  count n = cases (_, _, _, _, c) -> n Nat.+ c
+  asked = List.foldLeft count 0 groups
+  take pools =
+    -- a pool that is no longer usable for new sessions goes; one that sessions still use is set aside under
+    -- another name, and goes when they have left
+    kept = match Map.get key pools with
+      Some pool | not (cantor.internal.retained.usable brokerExe pool) ->
+        if cantor.internal.retained.Pool.users pool == 0 then
+          cantor.internal.retained.retire pool
+          Map.delete key pools
+        else Map.insert (key ++ "\nset aside " ++ cantor.internal.retained.port (cantor.internal.retained.Pool.broker pool)) pool (Map.delete key pools)
+      _ -> pools
+    needed = match Map.get key kept with
+      Some pool -> Nat.max (cantor.internal.retained.size pool) asked
+      None -> asked
+    other n entry = match entry with
+      (k, pool) -> if k == key then n else n Nat.+ cantor.internal.retained.size pool
+    others m = List.foldLeft other 0 (Map.toList m)
+    -- idle pools make room
+    room m entry = match entry with
+      (k, pool) | others m Nat.+ needed > total && k != key && cantor.internal.retained.Pool.users pool == 0 ->
+        cantor.internal.retained.retire pool
+        Map.delete k m
+      _ -> m
+    after = List.foldLeft room kept (Map.toList kept)
+    if others after Nat.+ needed > total then (after, None)
+    else
+      pool = match Map.get key after with
+        Some found -> found
+        None ->
+          broker = cantor.internal.retained.startBroker brokerExe waitSeconds
+          -- not under scratch, which gc empties
+          marker = cantor.internal.fs.newDirectoryIn (storeRoot ++ "/pool-markers") ++ "/pool-started"
+          FilePath.writeFile (FilePath marker) Bytes.empty
+          none = cases (command, host, platform, platformId, _) -> (command, host, platform, platformId, 0)
+          cantor.internal.retained.Pool.Pool broker (List.map none groups) [] marker 0 +0
+      users = cantor.internal.retained.Pool.users pool
+      if users >= cantor.internal.retained.maxSessions then
+        cantor.fail ("too many builds share the engine's local pool (" ++ Nat.toText cantor.internal.retained.maxSessions ++ "): run some with --no-resident")
+      else
+        filled = cantor.internal.retained.fill storeRoot pool groups
+        broker = cantor.internal.retained.Pool.broker filled
+        cantor.internal.retained.ask broker (cantor.internal.retained.grantRequest token ownLimit)
+        (Map.insert key (cantor.internal.retained.Pool.users.set (users Nat.+ 1) filled) after, Some broker)
+  match cantor.internal.retained.locked registry take with
+    None -> None
+    Some broker -> match broker with
+      cantor.internal.retained.Broker.Broker _ _ _ port _ ->
+        released = TVar.newIO false
+        release = do cantor.internal.retained.release registry key broker token released
+        renewing pools =
+          if TVar.readIO released then (pools, ())
+          else
+            cantor.internal.retained.ask broker (cantor.internal.retained.grantRequest token ownLimit)
+            (pools, ())
+        renew _ =
+          IO.concurrent.sleepMicroseconds (cantor.internal.retained.grantSeconds * 333333)
+          if TVar.readIO released then ()
+          else
+            cantor.internal.retained.locked registry renewing
+            renew()
+        _ = IO.concurrent.fork do
+          _ = catch renew
+          ()
+        registered = cases
+          (_, _, _, platformId, c) ->
+            if cantor.internal.pool.awaitWorkers "127.0.0.1" port token platformId (Nat.min 1 c) then ()
+            else cantor.fail ("the local workers did not register for platform " ++ platformId ++ " (waited 120s)")
+        match catch do List.foreach registered groups with
+          Right () -> Some (cantor.internal.retained.Lease.Lease port token release)
+          Left failure ->
+            cantor.internal.retained.quietly release
+            Exception.raise failure
+
+-- Takes the session's grant back. The pool stays, unless a worker has grown too large and nobody uses it.
+cantor.internal.retained.release :
+  cantor.internal.retained.Registry -> Text -> cantor.internal.retained.Broker -> Text -> TVar Boolean ->{IO, Exception} ()
+cantor.internal.retained.release registry key broker token released =
+  claim = do
+    if TVar.read released then false
+    else
+      TVar.write released true
+      true
+  give pools =
+    cantor.internal.retained.quietly do cantor.internal.retained.ask broker ("revoke " ++ token)
+    mine = cases (_, pool) -> cantor.internal.retained.port (cantor.internal.retained.Pool.broker pool) == cantor.internal.retained.port broker
+    match List.find mine (Map.toList pools) with
+      Some (name, pool) ->
+        users = cantor.internal.s3.sub (cantor.internal.retained.Pool.users pool) 1
+        -- (a pool under another name than its key was set aside)
+        if users == 0 && (name != key || cantor.internal.retained.oversized()) then
+          cantor.internal.retained.retire pool
+          (Map.delete name pools, ())
+        else
+          now = cantor.internal.broker.monotonic()
+          idle = cantor.internal.retained.Pool.idleSince.set now (cantor.internal.retained.Pool.users.set users pool)
+          (Map.insert name idle pools, ())
+      None -> (pools, ())
+  if STM.atomically claim then cantor.internal.retained.locked registry give else ()
+
+cantor.internal.retained.port : cantor.internal.retained.Broker -> Text
+cantor.internal.retained.port = cases cantor.internal.retained.Broker.Broker _ _ _ p _ -> p
+
+-- Whether a worker of this process is above the resident set limit.
+cantor.internal.retained.oversized : '{IO, Exception} Boolean
+cantor.internal.retained.oversized = do
+  script = "ps -axo ppid=,rss=,command= | awk -v p=$PPID '$1 == p && /cantor-worker/ && $2 > m { m = $2 } END { print int(m / 1024) }'"
+  (_, out, _) = cantor.internal.proc.runInherit "/bin/sh" ["-c", script]
+  Optional.getOrElse 0 (Nat.fromText (Text.trim out)) > cantor.internal.retained.workerMegabytes()
+
+-- Retires the pools that no session used for the idle time.
+cantor.internal.retained.retireIdle : cantor.internal.retained.Registry ->{IO, Exception} ()
+cantor.internal.retained.retireIdle registry = match registry with
+  cantor.internal.retained.Registry.Registry _ closed ->
+    IO.concurrent.sleepMicroseconds 500000
+    if TVar.readIO closed then ()
+    else
+      limit = Nat.toInt (cantor.internal.retained.idleSeconds() * 1000000)
+      sweep pools =
+        now = cantor.internal.broker.monotonic()
+        step m entry = match entry with
+          (key, pool) | cantor.internal.retained.Pool.users pool == 0 && now Int.- cantor.internal.retained.Pool.idleSince pool Int.>= limit ->
+            cantor.internal.retained.retire pool
+            Map.delete key m
+          _ -> m
+        (List.foldLeft step pools (Map.toList pools), ())
+      cantor.internal.retained.locked registry sweep
+      cantor.internal.retained.retireIdle registry
+
+-- For an engine that ends: every pool goes, with what still runs on it.
+cantor.internal.retained.close : cantor.internal.retained.Registry ->{IO, Exception} ()
+cantor.internal.retained.close registry = match registry with
+  cantor.internal.retained.Registry.Registry _ closed ->
+    STM.atomically do TVar.write closed true
+    retireEntry = cases (_, pool) -> cantor.internal.retained.retire pool
+    everything pools =
+      List.foreach retireEntry (Map.toList pools)
+      (Map.empty, ())
+    cantor.internal.retained.locked registry everything
+
+-- For `engine status`: "" without a pool.
+cantor.internal.retained.describe : cantor.internal.retained.Registry ->{IO, Exception} Text
+cantor.internal.retained.describe registry =
+  look pools =
+    values = List.map at2 (Map.toList pools)
+    addWorkers n pool = n Nat.+ List.size (cantor.internal.retained.Pool.workers pool)
+    addBuilds n pool = n Nat.+ cantor.internal.retained.Pool.users pool
+    text =
+      if List.isEmpty values then ""
+      else
+        ", local pools: " ++ Nat.toText (List.size values) ++ " (" ++ Nat.toText (List.foldLeft addWorkers 0 values) ++ " workers, "
+          ++ Nat.toText (List.foldLeft addBuilds 0 values) ++ " builds)"
+    (pools, text)
+  cantor.internal.retained.locked registry look

@@ -318,7 +318,52 @@ unique type cantor.internal.broker.State =
   , totals : TVar (Map Text Nat)
   , startedAt : Int
   -- per client connection that set one: its waiting time for a worker (seconds)
-  , workerWaits : TVar (Map Nat Nat) }
+  , workerWaits : TVar (Map Nat Nat)
+  -- client grants that the owner of the broker registered (a retained local pool: one per build session),
+  -- by token hash
+  , grants : TVar (Map Bytes cantor.internal.broker.Grant) }
+
+-- A client's permission: until when (monotonic microseconds; the owner renews it), whether it was taken
+-- back, and how many jobs its connection may have in flight.
+unique type cantor.internal.broker.Grant = Grant (TVar Int) (TVar Boolean) Nat
+
+cantor.internal.broker.Grant.limit : cantor.internal.broker.Grant -> Nat
+cantor.internal.broker.Grant.limit = cases cantor.internal.broker.Grant.Grant _ _ l -> l
+
+cantor.internal.broker.Grant.live : cantor.internal.broker.Grant ->{IO} Boolean
+cantor.internal.broker.Grant.live = cases
+  cantor.internal.broker.Grant.Grant expires revoked _ ->
+    now = cantor.internal.broker.monotonic()
+    not (TVar.readIO revoked) && now Int.< TVar.readIO expires
+
+-- Registers the token, or renews its grant.
+cantor.internal.broker.State.grant : cantor.internal.broker.State -> Text -> Nat -> Nat ->{IO} ()
+cantor.internal.broker.State.grant state token limit seconds =
+  hash = cantor.internal.broker.tokenHash token
+  table = cantor.internal.broker.State.grants state
+  until = cantor.internal.broker.monotonic() Int.+ Nat.toInt (seconds * 1000000)
+  match Map.get hash (TVar.readIO table) with
+    Some (cantor.internal.broker.Grant.Grant expires _ _) -> STM.atomically do TVar.write expires until
+    None ->
+      entry = cantor.internal.broker.Grant.Grant (TVar.newIO until) (TVar.newIO false) limit
+      STM.atomically do TVar.modify table (m -> Map.insert hash entry m)
+
+cantor.internal.broker.State.revoke : cantor.internal.broker.State -> Text ->{IO} ()
+cantor.internal.broker.State.revoke state token =
+  hash = cantor.internal.broker.tokenHash token
+  table = cantor.internal.broker.State.grants state
+  STM.atomically do
+    match Map.get hash (TVar.read table) with
+      Some (cantor.internal.broker.Grant.Grant _ revoked _) -> TVar.write revoked true
+      None -> ()
+    TVar.modify table (m -> Map.delete hash m)
+
+cantor.internal.broker.State.liveGrant : cantor.internal.broker.State -> Text ->{IO} Optional cantor.internal.broker.Grant
+cantor.internal.broker.State.liveGrant state token =
+  found = Map.get (cantor.internal.broker.tokenHash token) (TVar.readIO (cantor.internal.broker.State.grants state))
+  match found with
+    Some entry | cantor.internal.broker.Grant.live entry -> Some entry
+    _ -> None
 
 cantor.internal.broker.defaultLimit : Nat
 cantor.internal.broker.defaultLimit = 128
@@ -326,7 +371,7 @@ cantor.internal.broker.defaultLimit = 128
 cantor.internal.broker.State.newWith : Nat -> Nat ->{IO} cantor.internal.broker.State
 cantor.internal.broker.State.newWith limit reportSeconds =
   started = cantor.internal.broker.monotonic()
-  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds cantor.internal.broker.defaultHeartbeat None None Map.empty cantor.internal.broker.defaultProvisionSeconds None (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Map.empty) started (TVar.newIO Map.empty)
+  cantor.internal.broker.State.State (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO 0) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Set.empty) limit reportSeconds cantor.internal.broker.defaultHeartbeat None None Map.empty cantor.internal.broker.defaultProvisionSeconds None (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Map.empty) (TVar.newIO Map.empty) started (TVar.newIO Map.empty) (TVar.newIO Map.empty)
 
 cantor.internal.broker.monotonic : '{IO} Int
 cantor.internal.broker.monotonic = do match catch do Duration.countMicrosecondsInt (Clock.monotonic()) with
@@ -704,11 +749,13 @@ cantor.internal.broker.noteHeld state conn platform requires n =
 
 -- A client submits jobs; each is queued for its platform. The client is told its limit on jobs in flight
 -- and is told why its jobs wait; a submission beyond the limit is refused.
-cantor.internal.broker.serveClient : cantor.internal.broker.State -> Nat -> Socket ->{IO} ()
-cantor.internal.broker.serveClient state waitSeconds socket =
+cantor.internal.broker.serveClient : cantor.internal.broker.State -> Nat -> Optional cantor.internal.broker.Grant -> Socket ->{IO} ()
+cantor.internal.broker.serveClient state waitSeconds granted socket =
   conn = cantor.internal.broker.State.newKey state
   out = cantor.internal.net.Out.new (cantor.internal.net.Link.Tcp socket)
-  limit = cantor.internal.broker.State.limit state
+  limit = match granted with
+    Some entry -> Nat.min (cantor.internal.broker.State.limit state) (cantor.internal.broker.Grant.limit entry)
+    None -> cantor.internal.broker.State.limit state
   inflight = TVar.newIO 0
   -- jobs with a sub-job that is not counted
   exempted = TVar.newIO Set.empty
@@ -727,6 +774,20 @@ cantor.internal.broker.serveClient state waitSeconds socket =
   live = cantor.internal.broker.Liveness.new()
   cantor.internal.broker.Liveness.watch (cantor.internal.broker.State.heartbeat state) live do
     cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
+  -- a connection does not outlive its grant, however busy it is
+  match granted with
+    None -> ()
+    Some entry ->
+      watch _ =
+        if not (TVar.readIO open) then ()
+        else if cantor.internal.broker.Grant.live entry then
+          IO.concurrent.sleepMicroseconds 500000
+          watch()
+        else cantor.internal.net.Link.close (cantor.internal.net.Link.Tcp socket)
+      _ = IO.concurrent.fork do
+        _ = catch watch
+        ()
+      ()
   _ = IO.concurrent.fork do
     tick = do
       IO.concurrent.sleepMicroseconds (cantor.internal.broker.State.reportSeconds state * 1000000)
@@ -1153,13 +1214,17 @@ cantor.internal.broker.serveConnection state waitSeconds socket =
           if not (version === Some cantor.internal.broker.protocolVersion) then
             ("rejected", cantor.internal.broker.versionProblem version, [])
           else if cantor.internal.broker.authorized (cantor.internal.broker.State.clientTokens state) token then ("client", "", [])
+          else if Optional.isSome (cantor.internal.broker.State.liveGrant state token) then ("client", token, [])
           else ("rejected", "unauthorized: the client token is missing or wrong", [])
       match r with
         Right ("rejected", reason, _) ->
           _ = catch do cantor.internal.net.writeFrame socket (cantor.internal.broker.rejected reason)
           ()
         Right ("worker", platform, capabilities) -> cantor.internal.broker.serveWorker state waitSeconds platform capabilities socket
-        Right ("client", _, _) -> cantor.internal.broker.serveClient state waitSeconds socket
+        Right ("client", "", _) -> cantor.internal.broker.serveClient state waitSeconds None socket
+        Right ("client", token, _) -> match cantor.internal.broker.State.liveGrant state token with
+          Some entry -> cantor.internal.broker.serveClient state waitSeconds (Some entry) socket
+          None -> ()
         Right ("observer", _, _) -> cantor.internal.broker.serveObserver state socket
         _ -> ()
 
@@ -2042,12 +2107,32 @@ cantor.internal.broker.observeOnce host port token =
       (text, _) = cantor.internal.codec.readText r0
       if tag == "observation" then printLine text else cantor.fail ("the broker refused: " ++ text)
 
+-- The owner's requests, one a line, each answered with a line: "grant <token> <limit> <seconds>" (also
+-- renews), "revoke <token>", "ping". Ends when the standard input does.
+cantor.internal.broker.serveOwner : cantor.internal.broker.State ->{IO, Exception} ()
+cantor.internal.broker.serveOwner state =
+  if Handle.isEOF Handle.stdIn then ()
+  else
+    answer = match Text.words (cantor.internal.pool.readLine Handle.stdIn) with
+      ["grant", token, limit, seconds] ->
+        cantor.internal.broker.State.grant state token (Optional.getOrElse 1 (Nat.fromText limit)) (Optional.getOrElse 0 (Nat.fromText seconds))
+        "ok"
+      ["revoke", token] ->
+        cantor.internal.broker.State.revoke state token
+        "ok"
+      ["ping"] -> "ok"
+      _ -> "unknown request"
+    printLine answer
+    cantor.internal.broker.serveOwner state
+
 cantor.internal.broker.serveMain : '{IO, Exception} ()
 cantor.internal.broker.serveMain = do
   Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
   args = IO.getArgs()
   fromStdin = List.contains "--tokens-from-stdin" args
-  match List.filter (a -> a != "--tokens-from-stdin") args with
+  -- the clients are those that the owner grants on the standard input
+  withGrants = List.contains "--grants" args
+  match List.filter (a -> a != "--tokens-from-stdin" && a != "--grants") args with
     [host, port, waitText] ++ more ->
       waitSeconds = Optional.getOrElse 5 (Nat.fromText waitText)
       limit = match more with
@@ -2069,7 +2154,8 @@ cantor.internal.broker.serveMain = do
       provisionSeconds = Optional.getOrElse cantor.internal.broker.defaultProvisionSeconds (Nat.fromText (cantor.internal.broker.envToken "CANTOR_BROKER_PROVISION_SECONDS"))
       base = cantor.internal.broker.State.withPools (split (cantor.internal.broker.envToken "CANTOR_BROKER_POOLS")) provisionSeconds (cantor.internal.broker.State.newWith limit reportSeconds)
       state =
-        if List.isEmpty clientTokens && List.isEmpty workerTokens then base
+        if withGrants then cantor.internal.broker.State.withTokens [] workerTokens base
+        else if List.isEmpty clientTokens && List.isEmpty workerTokens then base
         else if List.isEmpty clientTokens || List.isEmpty workerTokens then
           cantor.internal.failUser "set both CANTOR_BROKER_CLIENT_TOKENS and CANTOR_BROKER_WORKER_TOKENS, or neither (an open broker)"
         else cantor.internal.broker.State.withTokens clientTokens workerTokens base
@@ -2079,7 +2165,11 @@ cantor.internal.broker.serveMain = do
       printLine ("listening " ++ Nat.toText portNumber)
       _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop observed waitSeconds listening
       -- the lifetime of the broker is tied to its standard input
-      _ = catch do cantor.internal.proc.drain Handle.stdIn
+      _ = catch do
+        if withGrants then cantor.internal.broker.serveOwner observed
+        else
+          _ = cantor.internal.proc.drain Handle.stdIn
+          ()
       ()
     _ -> cantor.fail "usage: cantor-broker <host> <port> <wait seconds> [<limit of jobs in flight per connection> [<seconds between reports of waiting>]]"
 
