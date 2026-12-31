@@ -51,6 +51,10 @@ closure_repo="$tmp/closure-repo"
 cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree" "$closure_repo"
 add_shell_tools hello-basic "$closure_repo"
 dist="$(dirname "$archive")"
+# signed with a key of the test, whichever keys the launcher has
+ssh-keygen -q -t ed25519 -N '' -C test -f "$tmp/release-key"
+export CANTOR_RELEASE_KEYS="$tmp/release-key.pub"
+"$ROOT/tools/release_sign.sh" "$tmp/release-key" "$("$bin" version | awk '{print $2}')" "$dist" >/dev/null
 export CANTOR_DIST_URL="file://$dist"
 version="$("$bin" version | awk '{print $2}')"
 fail() { echo "FAIL: $1" >&2; cat "$tmp/c.err" >&2 2>/dev/null; exit 1; }

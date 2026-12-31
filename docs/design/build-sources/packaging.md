@@ -57,8 +57,8 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## Not done
 
-- An official place to publish archives.
-- Archives for other platforms; signing.
+- Creating the GitHub repository of the releases; no release has been published.
+- Archives for other platforms.
 - The frontend codebase is the full development codebase (about 20 MB). A smaller one with only what `BUILD.u` needs is possible.
 
 ## Closure pin (`[closure]`, cantor-m5ds)
@@ -73,7 +73,53 @@ A repository that commits the digest of a release's closure record runs exactly 
   - A missing platform entry, a mismatched record or archive, or no source for a missing release is an error.
 - The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
 - UCM is a member (cantor-21yw): `package.sh` packs the installation of the UCM that compiled the bundles as `ucm-<release>-<platform>-<digest>.tar.gz`, published under `CANTOR_DIST_URL` like the release; the record names it and lists its files. The launcher installs it beside the release, verifies every file on each start (with `openssl`, about a quarter of a second) and uses no other UCM for a pinned repository.
-- Not part of the closure yet: the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); no publisher signature. The first `cantor pin` trusts the publisher and the transport.
+- Not part of the closure yet: the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); The first `cantor pin` verifies the [publisher's signature](#publisher-signatures-cantor-34kc) of each record.
+
+## Obtaining the pinned version (cantor-gja)
+
+When a repository pins another version (`version = "x"` in the `cantor.toml` of its root), the installed launcher runs that version instead of failing, like bazelisk:
+
+1. it finds the pin by walking up from the working directory to the first `cantor.toml`; a pin equal to its own version, or no pin, changes nothing;
+2. it looks for `${XDG_CACHE_HOME:-~/.cache}/cantor/dist/<version>-<os>-<arch>/cantor-<version>/bin/cantor`; when that is missing it downloads `cantor-<version>-<os>-<arch>.tar.gz` and `.sha256` from **`CANTOR_DIST_URL`** (an `https://` or `file://` base; without it the launcher exits with status 2 and says what to set), checks the SHA-256, unpacks into a temporary directory and moves it into place; a download whose checksum does not match is refused and nothing is installed;
+3. it runs that launcher with `CANTOR_NO_FETCH=1`: if the pin still differs there (a release that does not know its own version), the program ends with its own "requires cantor-build x" error instead of looping.
+
+`CANTOR_NO_FETCH=1` also turns the lookup off for a build tool that must run as it is. The development layout (binaries side by side) never fetches.
+
+**Publishing** (cantor-rnow). Releases are published as **GitHub releases**, one per version with the tag `v<version>`, and users set `CANTOR_DIST_URL=https://github.com/<owner>/<repo>/releases/download/v{version}`: the launcher replaces `{version}` by the version it is after. A URL without it (`file://`, a bucket, a static host) holds all releases in one place. The first platform is macOS arm64. The repository on GitHub does not exist yet. The packages that repositories list under `[libs]` are released to Unison Share instead ([releasing packages](../../development/releasing-packages.md)); the engine and the managed libraries are in the archive. The steps of the owner are in [releasing cantor](../../development/releasing-cantor.md). `tools/test/launcher_test.sh` tests fetching without a network.
+
+Not done: a default `CANTOR_DIST_URL`, a download progress display, an automatic `latest`.
+
+## Publisher signatures (cantor-34kc)
+
+The digests a repository commits bind the content from then on. Signatures cover what is taken before there is a digest:
+
+| Fetch | Signed file | Also required of the signed content |
+|---|---|---|
+| `cantor pin <version>` | each closure record (`.closure.sig`), which names the archive and UCM by digest | its `cantor` and `platform` lines are the ones asked for |
+| another `version` without `[closure]` | the checksum file (`.tar.gz.sha256.sig`) | it names the archive asked for |
+
+The second column of checks is what keeps a validly signed file of another release from being served in its place. A missing or wrong signature is an error and nothing is written or installed. A start from a pinned or already downloaded release verifies no signature.
+
+- **Format**: `ssh-keygen -Y sign` / `-Y verify` with the namespace `cantor-release` (ed25519). OpenSSH is on macOS; a minimal Linux needs `openssh-client`, only for these two fetches.
+- **Keys**: `release_keys` in `tools/cantor-launcher.sh`, one public key per line, so that an old and a new key overlap in a rotation. `CANTOR_RELEASE_KEYS=<file>` replaces them for a distribution of one's own. They are never read from `cantor.toml`, which also chooses the release.
+- **Until the owner has added a key** the list is empty and signatures are not checked.
+- The first launcher is trusted as it was installed: signatures do not help with that.
+
+Alternatives not taken: minisign (one more program for every user), Sigstore / GitHub attestations (need `cosign` or `gh` and tie verification to a service), signing inside the launcher with `openssl` (the macOS one is LibreSSL; its ed25519 support was not relied on).
+
+## Closure pin (`[closure]`, cantor-m5ds)
+
+A repository that commits the digest of a release's closure record runs exactly that release ([managed dependencies](managed-dependencies.md#selection-and-verification)).
+
+- `tools/package.sh` writes `cantor-<version>-<platform>.closure` (platform as `cantor` names it, e.g. `macos-arm64`) next to the archive: the archive's name and SHA-256, the UCM release, the action / broker / discovery format versions, and the SHA-256 of every file of the archive. It is published with the archive under `CANTOR_DIST_URL`.
+- `cantor pin <version>` fetches the records and writes `version` and `[closure]` into `cantor.toml`.
+- With a `[closure]` table, the launcher installs the release into `~/.cache/cantor/closures/<digest>/`, checking the record against the pin, then the archive and files against the record, and renaming once.
+  - `bin/`, `libexec/`, and `lib/` are checked on every start, and `share/` when the codebase is copied into `work/`; anything that does not match is moved aside.
+  - The environment cannot replace the executables, library sources, or codebase.
+  - A missing platform entry, a mismatched record or archive, or no source for a missing release is an error.
+- The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
+- UCM is a member (cantor-21yw): `package.sh` packs the installation of the UCM that compiled the bundles as `ucm-<release>-<platform>-<digest>.tar.gz`, published under `CANTOR_DIST_URL` like the release; the record names it and lists its files. The launcher installs it beside the release, verifies every file on each start (with `openssl`, about a quarter of a second) and uses no other UCM for a pinned repository.
+- Not part of the closure yet: the record does not list the managed namespace hashes (the codebase is covered by the archive digest only until UCM writes its working copy); The first `cantor pin` verifies the [publisher's signature](#publisher-signatures-cantor-34kc) of each record.
 
 ## Obtaining the pinned version (cantor-gja)
 

@@ -63,7 +63,7 @@ select_for() {
     tools/packages.py) want check-packages ;;
     tools/merge_queue.sh) want merge-queue ;;
     tools/deploy/cloudflare/broker/*|tools/test/miniflare*) want miniflare ;;
-    tools/cantor-launcher.sh) want launcher package ;;
+    tools/cantor-launcher.sh|tools/release_sign.sh) want launcher package ;;
     tools/package.sh|tools/managed_hashes.py) want package ;;
     tools/macos/*|test/native/*) want containment ;;
     tools/lib/*) want launcher interrupt ;;

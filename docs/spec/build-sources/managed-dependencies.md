@@ -67,4 +67,4 @@ The concrete namespace layout, isolated project representation, codebase sharing
 
 ## Open questions
 
-- The release-authentication policy and the handling of credentials. The content-verification and no-substitution requirements above apply whatever is decided.
+- The handling of credentials.

@@ -19,7 +19,7 @@ Implementation status (cantor-m5ds):
 
 | Question | Decision | Alternative not taken |
 |---|---|---|
-| What vouches for a closure | the digest of the closure record, committed in the repository | publisher signatures, which need keys and a publishing place that do not exist yet (stage 3) |
+| What vouches for a closure | the digest of the closure record, committed in the repository; the publisher's signature when the digest is first taken ([packaging](packaging.md#publisher-signatures-cantor-34kc)) | signatures alone, which would accept a replaced release of the same version |
 | Where managed libraries come from | inside the release archive, in its codebase | fetched from Share on first use |
 | UCM | a member of the closure, downloaded and cached like the archive | the `ucm` on `PATH` with a version check |
 | Isolation of source resolution | one UCM project branch per dependency environment, in a codebase per closure | one codebase copy per repository |
@@ -55,7 +55,7 @@ version = "0.2.0"
 ```
 
 - The repository's committed digest is the authenticated binding: a mirror or cache can supply bytes but cannot change which bytes are accepted. Republishing a version label with other content fails the check.
-- A command (`cantor pin <version>`) fetches the records and writes the table. The first write trusts the publisher and the transport; review of the committed change is the control. Signatures can later verify that step without changing the repository format.
+- A command (`cantor pin <version>`) fetches the records and writes the table. The first write verifies the publisher's signature of each record ([packaging](packaging.md#publisher-signatures-cantor-34kc)); review of the committed change is a further control.
 - No entry for the running platform is an error. There is no fallback to another version, platform or host tool.
 - The launcher verifies the record against the digest, then each member against the record. It installs into `~/.cache/cantor/closures/<closure digest>/` through a temporary directory and one rename, and records each member's digest.
 - **Retained content** is verified before use: the launcher and native executables by digest on each start; the codebase by comparing the managed namespace hashes with the record when an environment is created from it. A mismatch is reported with the version and the member, the entry is moved aside, and it is fetched again from the same identities. A failed verification is never an ordinary cache miss that accepts other bytes.
@@ -140,9 +140,8 @@ Two versions of json coexist under their `lib.` names, and a short name of both 
 | 2 | consulted pins in the compile cache key | cantor-01zr |
 | 3 | closure record, `[closure]`, managed UCM, launcher verification | cantor-m5ds |
 | 4 | garbage collection of installed closures ([local store](../storage/local-store.md#retention-and-gc)) | cantor-zl05 |
-| later | publisher signatures | to be filed |
+| 5 | publisher signatures | cantor-34kc |
 
 ## Open questions
 
-- Where archives and records are published.
 - Credentials for private Share projects.

@@ -13,6 +13,11 @@
 #                the variables above itself (unless the caller has set them). CANTOR_UCM_RELEASE is
 #                always the validated UCM release in share/VERSION.
 set -u
+# The public keys that releases are signed with, one "ssh-ed25519 AAAA..." per line (several during a key
+# rotation). While there is none, signatures are not checked. CANTOR_RELEASE_KEYS names a file of keys to
+# use instead (a distribution of your own). Never from cantor.toml: the repository that names a release must
+# not also name who vouches for it.
+release_keys=""
 closure=""
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -53,19 +58,40 @@ set_aside() { mv "$1" "$1.rejected.$$" 2>/dev/null && echo "moved aside: $1.reje
 # download <url> <file>
 download() { curl -fsSL "$1" -o "$2" || { echo "cannot download $1" >&2; return 1; }; }
 
+# dist_url <version> <file>: {version} in CANTOR_DIST_URL is for places with a directory per release
+dist_url() { local base="${CANTOR_DIST_URL//\{version\}/$1}"; printf '%s/%s' "${base%/}" "$2"; }
+
+# verify_signature <file> <url of the file>: the publisher's signature at <url>.sig is one of this file
+verify_signature() {
+  local file="$1" url="$2" keys="$release_keys" work rc
+  if [ -n "${CANTOR_RELEASE_KEYS:-}" ]; then
+    keys="$(cat "$CANTOR_RELEASE_KEYS")" || return 1
+  elif [ -z "$keys" ]; then
+    return 0
+  fi
+  command -v ssh-keygen >/dev/null || { echo "ssh-keygen (OpenSSH) is needed to verify the signature of a release" >&2; return 1; }
+  work="$(mktemp -d)" || return 1
+  printf '%s\n' "$keys" | awk '$1 ~ /^(sk-)?(ssh|ecdsa)-/ { print "publisher " $1 " " $2 }' > "$work/signers"
+  download "$url.sig" "$work/sig" && ssh-keygen -Y verify -f "$work/signers" -I publisher -n cantor-release -s "$work/sig" < "$file" >/dev/null 2>&1
+  rc=$?
+  rm -rf "$work"
+  [ "$rc" -eq 0 ] || echo "no valid signature of the publisher for $url: not using it" >&2
+  return "$rc"
+}
+
 # fetch_release <new dir> <digest> <version> <platform> <file for the archive>: the record and the unpacked
 # archive in <new dir>, verified against the digest
 fetch_release() {
   local tmp="$1" digest="$2" version="$3" platform="$4" packed="$5" name archive want
   name="cantor-$version-$platform.closure"
-  download "${CANTOR_DIST_URL%/}/$name" "$tmp/record" || return 1
+  download "$(dist_url "$version" "$name")" "$tmp/record" || return 1
   if [ "sha256:$(sha256_of "$tmp/record")" != "$digest" ]; then
     echo "the closure record $name does not match cantor.toml (it has sha256:$(sha256_of "$tmp/record"), pinned is $digest)" >&2; return 1
   fi
   archive="$(awk '$1 == "archive" { print $2 }' "$tmp/record")"
   want="$(awk '$1 == "archive" { sub(/^sha256:/, "", $3); print $3 }' "$tmp/record")"
   case "$archive" in ""|*/*) echo "$name names no archive" >&2; return 1 ;; esac
-  download "${CANTOR_DIST_URL%/}/$archive" "$packed" || return 1
+  download "$(dist_url "$version" "$archive")" "$packed" || return 1
   if [ "$(sha256_of "$packed")" != "$want" ]; then
     echo "$archive does not match its closure record: not installing it" >&2; return 1
   fi
@@ -74,7 +100,7 @@ fetch_release() {
   archive="$(awk '$1 == "ucm" { print $3 }' "$tmp/record")"
   want="$(awk '$1 == "ucm" { sub(/^sha256:/, "", $4); print $4 }' "$tmp/record")"
   case "$archive" in ""|*/*) echo "$name names no UCM archive" >&2; return 1 ;; esac
-  download "${CANTOR_DIST_URL%/}/$archive" "$packed" || return 1
+  download "$(dist_url "$version" "$archive")" "$packed" || return 1
   if [ "$(sha256_of "$packed")" != "$want" ]; then
     echo "$archive does not match its closure record: not installing it" >&2; return 1
   fi
@@ -112,13 +138,20 @@ install_closure() {
 
 # pin_closure <cantor.toml> <version>: writes `version` and [closure] from the published records
 pin_closure() {
-  local toml="$1" version="$2" record new p entries=""
+  local toml="$1" version="$2" record new p url entries=""
   [ -n "$toml" ] || { echo "cantor pin: not inside a cantor repository" >&2; return 2; }
   case "$version" in ""|*[!A-Za-z0-9._-]*) echo "usage: cantor pin <version>" >&2; return 2 ;; esac
   [ -n "${CANTOR_DIST_URL:-}" ] || { echo "cantor pin: set CANTOR_DIST_URL to where releases are published" >&2; return 2; }
   record="$(mktemp)" || return 2
   for p in macos-arm64 linux-arm64 linux-x86_64; do
-    if curl -fsSL "${CANTOR_DIST_URL%/}/cantor-$version-$p.closure" -o "$record" 2>/dev/null; then
+    url="$(dist_url "$version" "cantor-$version-$p.closure")"
+    if curl -fsSL "$url" -o "$record" 2>/dev/null; then
+      # the digest written here is trusted from now on: check who published the record, and that it is
+      # the one asked for (the signature of another release is also valid)
+      verify_signature "$record" "$url" || { rm -f "$record"; return 2; }
+      if ! grep -qx "cantor $version" "$record" || ! grep -qx "platform $p" "$record"; then
+        echo "$url is not the record of cantor $version for $p" >&2; rm -f "$record"; return 2
+      fi
       entries="$entries\"$p\" = \"sha256:$(sha256_of "$record")\"
 "
     fi
@@ -201,6 +234,7 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
       d="$(dirname "$d")"
     done
     if [ -n "$pin" ] && [ "$pin" != "$version" ]; then
+      case "$pin" in *[!A-Za-z0-9._-]*) echo "cantor.toml has no usable version: $pin" >&2; exit 2 ;; esac
       target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
       dist="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/dist/$pin-$target"
       other="$dist/cantor-$pin/bin/cantor"
@@ -211,10 +245,12 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
         fi
         archive="cantor-$pin-$target.tar.gz"
         tmp="$(mktemp -d)"
-        if ! curl -fsSL "${CANTOR_DIST_URL%/}/$archive" -o "$tmp/$archive" || ! curl -fsSL "${CANTOR_DIST_URL%/}/$archive.sha256" -o "$tmp/$archive.sha256"; then
+        if ! curl -fsSL "$(dist_url "$pin" "$archive")" -o "$tmp/$archive" || ! curl -fsSL "$(dist_url "$pin" "$archive.sha256")" -o "$tmp/$archive.sha256"; then
           echo "cannot download cantor $pin from $CANTOR_DIST_URL ($archive and $archive.sha256)" >&2; rm -rf "$tmp"; exit 2
         fi
-        want="$(awk '{print $1}' "$tmp/$archive.sha256")"
+        verify_signature "$tmp/$archive.sha256" "$(dist_url "$pin" "$archive.sha256")" || { rm -rf "$tmp"; exit 2; }
+        # the signed line also names the archive, so that of another release is not accepted
+        want="$(awk -v name="$archive" '$2 == name { print $1 }' "$tmp/$archive.sha256")"
         got="$(shasum -a 256 "$tmp/$archive" | awk '{print $1}')"
         if [ -z "$want" ] || [ "$want" != "$got" ]; then
           echo "the checksum of $archive does not match ($archive.sha256): not installing it" >&2; rm -rf "$tmp"; exit 2

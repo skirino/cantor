@@ -38,6 +38,14 @@ mkdir -p "$dir/dist" "$dir/pkg/cantor-2.0.0/bin"
 printf '#!/bin/sh\necho "cantor 2.0.0 ran with NO_FETCH=${CANTOR_NO_FETCH:-} args: $*"\n' > "$dir/pkg/cantor-2.0.0/bin/cantor"; chmod +x "$dir/pkg/cantor-2.0.0/bin/cantor"
 tar -C "$dir/pkg" -czf "$dir/dist/cantor-2.0.0-$target.tar.gz" cantor-2.0.0
 (cd "$dir/dist" && shasum -a 256 "cantor-2.0.0-$target.tar.gz" > "cantor-2.0.0-$target.tar.gz.sha256")
+# the launcher under test has no key of its own, whatever the one in the source has
+use_keys() {
+  printf '%s\n' "$1" > "$dir/embedded-keys"
+  awk -v file="$dir/embedded-keys" '$0 == "closure=\"\"" && !done { print "release_keys=\"$(cat \047" file "\047)\""; done = 1 } { print }' \
+    "$ROOT/tools/cantor-launcher.sh" > "$inst/bin/cantor"
+}
+use_keys ""
+unset CANTOR_RELEASE_KEYS
 repo="$dir/repo/sub"; mkdir -p "$repo"; printf 'version = "2.0.0"\n' > "$dir/repo/cantor.toml"
 run() { (cd "$repo" && HOME="$dir/home" XDG_CACHE_HOME="$dir/home/.cache" CANTOR_UCM="$dir/ucm" "$@" "$inst/bin/cantor" build //x:y 2>&1) || true; }
 out="$(run env CANTOR_DIST_URL="file://$dir/dist")"
@@ -54,4 +62,55 @@ case "$out" in *"checksum"*"does not match"*) echo "ok: a download with a wrong 
 printf 'version = "1.0.0"\n' > "$dir/repo/cantor.toml"
 out="$(run env CANTOR_DIST_URL="file://$dir/dist" CANTOR_UCM_RELEASE=untrusted)"
 case "$out" in *"own cantor-bin UCM_RELEASE=9.9"*) echo "ok: the installed version exports its validated UCM release" ;; *) echo "FAIL: own: $out" >&2; exit 1 ;; esac
+
+# ---- publisher signatures ----
+ssh-keygen -q -t ed25519 -N '' -C test -f "$dir/key"
+ssh-keygen -q -t ed25519 -N '' -C other -f "$dir/other-key"
+# a release per directory, as on GitHub
+rel="$dir/releases/v2.0.0"; mkdir -p "$rel"
+cp "$dir/dist/cantor-2.0.0-$target.tar.gz" "$rel/"
+(cd "$rel" && shasum -a 256 "cantor-2.0.0-$target.tar.gz" > "cantor-2.0.0-$target.tar.gz.sha256")
+for p in macos-arm64 linux-x86_64; do printf 'format 1\ncantor 2.0.0\nplatform %s\n' "$p" > "$rel/cantor-2.0.0-$p.closure"; done
+url="file://$dir/releases/v{version}"
+use_keys "$(cat "$dir/key.pub")"
+printf 'version = "2.0.0"\n' > "$dir/repo/cantor.toml"
+fetch() { rm -rf "$dir/home/.cache"; out="$(run env CANTOR_DIST_URL="$url" "$@")"; }
+refused() { # what
+  case "$out" in *"no valid signature"*) ;; *) echo "FAIL: $1: $out" >&2; exit 1 ;; esac
+  [ -z "$(ls "$dir/home/.cache/cantor/dist" 2>/dev/null)" ] || { echo "FAIL: $1: installed" >&2; exit 1; }
+  echo "ok: $1 is refused"
+}
+fetch; refused "an unsigned release"
+"$ROOT/tools/release_sign.sh" "$dir/other-key" 2.0.0 "$rel" >/dev/null 2>&1
+fetch; refused "a release signed with another key"
+"$ROOT/tools/release_sign.sh" "$dir/key" 2.0.0 "$rel" >/dev/null 2>&1
+fetch
+case "$out" in *"cantor 2.0.0 ran"*) echo "ok: a signed release is run, from the directory of its version" ;; *) echo "FAIL: signed: $out" >&2; exit 1 ;; esac
+cat "$dir/other-key.pub" "$dir/key.pub" > "$dir/keys"
+use_keys "$(cat "$dir/keys")"
+fetch
+case "$out" in *"cantor 2.0.0 ran"*) echo "ok: any of several keys is accepted" ;; *) echo "FAIL: several keys: $out" >&2; exit 1 ;; esac
+fetch CANTOR_RELEASE_KEYS="$dir/other-key.pub"; refused "a key replaced by CANTOR_RELEASE_KEYS"
+fetch CANTOR_RELEASE_KEYS="$dir/no-such-file"
+[ -z "$(ls "$dir/home/.cache/cantor/dist" 2>/dev/null)" ] || { echo "FAIL: installed with an unreadable key file" >&2; exit 1; }
+echo "ok: an unreadable key file installs nothing"
+
+pin() { printf 'version = "1.0.0"\n' > "$dir/repo/cantor.toml"; (cd "$repo" && CANTOR_DIST_URL="$url" "$inst/bin/cantor" pin 2.0.0 2>&1) || true; }
+unchanged() { [ "$(cat "$dir/repo/cantor.toml")" = 'version = "1.0.0"' ] || { echo "FAIL: cantor.toml was changed: $out" >&2; exit 1; }; }
+out="$(pin)"
+grep -q '^"macos-arm64" = "sha256:' "$dir/repo/cantor.toml" && grep -q '^"linux-x86_64" = "sha256:' "$dir/repo/cantor.toml" || { echo "FAIL: pin of signed records: $out" >&2; exit 1; }
+echo "ok: cantor pin writes signed records"
+echo "file extra sha256:00" >> "$rel/cantor-2.0.0-linux-x86_64.closure"
+out="$(pin)"
+case "$out" in *"no valid signature"*) ;; *) echo "FAIL: pin of a changed record: $out" >&2; exit 1 ;; esac
+unchanged; echo "ok: cantor pin refuses a changed record"
+cp "$rel/cantor-2.0.0-macos-arm64.closure" "$rel/cantor-2.0.0-linux-x86_64.closure"
+cp "$rel/cantor-2.0.0-macos-arm64.closure.sig" "$rel/cantor-2.0.0-linux-x86_64.closure.sig"
+out="$(pin)"
+case "$out" in *"is not the record of cantor 2.0.0 for linux-x86_64"*) ;; *) echo "FAIL: pin of a swapped record: $out" >&2; exit 1 ;; esac
+unchanged; echo "ok: cantor pin refuses the signed record of something else"
+
+printf 'version = "../../x"\n' > "$dir/repo/cantor.toml"
+fetch
+case "$out" in *"no usable version"*) echo "ok: a version that is not a name is refused" ;; *) echo "FAIL: version: $out" >&2; exit 1 ;; esac
 echo "LAUNCHER OK"
