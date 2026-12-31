@@ -451,7 +451,13 @@ fn move_into(from: &Path, to: &Path) -> std::io::Result<()> {
 fn ask(helper: &str, request: &Path, marker: &Path, work: &Path, notice: Option<&str>) -> std::io::Result<(i32, Vec<u8>, Vec<u8>, bool)> {
     // files, not pipes: nothing reads until the helper has ended
     let (out, err) = (work.join("stdout"), work.join("stderr"));
-    let mut child = Command::new("sh")
+    let mut shell = Command::new("sh");
+    // cargo starts the compiler in the package directory and leaves PWD behind: the shell would look for
+    // the directory by walking its parents, which the sandbox refuses with a warning
+    if let Ok(directory) = env::current_dir() {
+        shell.env("PWD", directory);
+    }
+    let mut child = shell
         .arg(helper)
         .arg(request)
         .arg(marker)
