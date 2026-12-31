@@ -2234,7 +2234,8 @@ cantor.internal.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit
     List.foreach startGroup groups
     awaitGroup group = match group with
       (_, _, _, platformId, workers) ->
-        ready = cantor.internal.pool.awaitWorkers "127.0.0.1" port clientToken platformId workers
+        -- one of the group is enough to begin with: the rest take work when they have registered
+        ready = cantor.internal.pool.awaitWorkers "127.0.0.1" port clientToken platformId (Nat.min 1 workers)
         if not ready then
           cantor.fail ("the local workers did not register for platform " ++ platformId ++ " (waited 120s)")
         else ()
