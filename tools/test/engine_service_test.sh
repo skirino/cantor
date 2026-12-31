@@ -25,6 +25,7 @@ cleanup() {
   [ -z "$server" ] || kill_tree "$server" KILL
   for p in ${services[@]+"${services[@]}"}; do kill_tree "$p"; done
   # engines that were started on demand
+  cd "$work/other" 2>/dev/null && "$cantor" engine kill >/dev/null 2>&1 || true
   cd "$work/repo" 2>/dev/null && "$cantor" engine kill >/dev/null 2>&1 || true
   remove_tree "$work"
 }
@@ -192,6 +193,31 @@ BUILD
 busy() { for _ in $(seq 1 200); do status; grep -q "active sessions: 1" "$work/status.out" && return 0; sleep 0.1; done; fail "no session started" "$work/status.out"; }
 gone() { for _ in $(seq 1 100); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 pid_of() { sed -n 's/^engine: instance [0-9a-f]*, pid \([0-9]*\),.*/\1/p' "$work/status.out"; }
+
+# the resident route checks what a build read, too: an edit while it runs fails it
+# (a duration of this run only: pgrep also sees what other test runs on the machine started)
+seconds="4.$$"
+echo "$seconds" >slow/seconds
+"$cantor" build --resident //slow:wait >"$work/edited.out" 2>&1 & one=$!
+for _ in $(seq 1 200); do pgrep -f "sleep $seconds\$" >/dev/null && break; sleep 0.1; done
+pgrep -f "sleep $seconds\$" >/dev/null || fail "the action did not start" "$work/edited.out"
+echo "-- edited" >>slow/BUILD.u
+if wait "$one"; then fail "a build of edited sources succeeded" "$work/edited.out"; fi
+grep -q "slow/BUILD.u changed during the build" "$work/edited.out" || fail "the edit is not named" "$work/edited.out"
+
+# two checkouts have an engine each: both build at once, and stopping one leaves the other
+mkdir -p "$work/other"
+cp -R "$work/repo/cantor.toml" "$work/repo/hello" "$work/other/"
+(cd "$work/other" && add_shell_tools hello-basic .)
+"$cantor" build --resident //hello:shout >"$work/one.out" 2>&1 & one=$!
+(cd "$work/other" && "$cantor" build --resident //hello:shout >"$work/two.out" 2>&1) || fail "the build of the second checkout" "$work/two.out"
+wait "$one" || fail "the build of the first checkout" "$work/one.out"
+status; first="$(pid_of)"
+(cd "$work/other" && "$cantor" engine status >"$work/status.out" 2>&1); second="$(pid_of)"
+[ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] || fail "expected two engines: '$first' '$second'" "$work/status.out"
+(cd "$work/other" && "$cantor" engine stop >"$work/stop.out" 2>&1) || fail "stop of the second checkout's engine" "$work/stop.out"
+gone "$second" || fail "the stopped engine stayed"
+kill -0 "$first" 2>/dev/null || fail "the other checkout's engine ended"
 
 # stop lets the running session end, refuses new ones, and then the engine exits
 echo 4 >slow/seconds

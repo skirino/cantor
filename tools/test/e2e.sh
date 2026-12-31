@@ -29,6 +29,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/lib/proc.sh"
 # the steps use the resident engine, as users do
 export CANTOR_ENGINE_IDLE_SECONDS="${CANTOR_ENGINE_IDLE_SECONDS:-30}"
+# Steps expect the build to compile the BUILD.u files they have just written: an engine that compiles them
+# ahead would sometimes get there first.
+export CANTOR_PRECOMPILE_SECONDS=0
 if [ -n "${CANTOR_E2E_BIN:-}" ]; then
   # an installed cantor (tools/package.sh): its launcher sets the rest up itself
   CANTOR="$CANTOR_E2E_BIN"
