@@ -549,6 +549,37 @@ cantor.internal.tree.move directory from to =
   if directory then FilePath.renameDirectory (FilePath from) (FilePath to)
   else FilePath.renameFile (FilePath from) (FilePath to)
 
+-- Replaces what is at `dest` with what `write` makes at the path it is given (beside `dest`). Others may
+-- replace it at the same time, from this process or another one: each writes a whole file or tree of its
+-- own, and the last one placed stays.
+cantor.internal.fs.replace : Text -> (Text ->{IO, Exception} ()) ->{IO, Exception} ()
+cantor.internal.fs.replace dest write =
+  beside suffix = dest ++ suffix ++ Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 8))
+  -- a file and a directory are renamed by different calls
+  rename from to =
+    match catch do FilePath.renameFile (FilePath from) (FilePath to) with
+      Right _ -> ()
+      Left _ -> FilePath.renameDirectory (FilePath from) (FilePath to)
+  tmp = beside ".tmp-"
+  place tries =
+    match catch do rename tmp dest with
+      Right _ -> ()
+      Left failure ->
+        if tries == 0 then Exception.raise failure
+        else
+          -- a directory, or a file in the way of one: moved aside, unless somebody else just did
+          aside = beside ".old-"
+          _ = catch do rename dest aside
+          cantor.internal.fs.rmrf aside
+          place (tries Nat.- 1)
+  result = catch do
+    write tmp
+    place 100
+  cantor.internal.fs.rmrf tmp
+  match result with
+    Right _ -> ()
+    Left failure -> Exception.raise failure
+
 -- Lends the Action at `dest`, which must not exist, a clone that earlier Actions have used, or a new one.
 -- macOS checks an executable file the first time it is run (about 90 ms, one file at a time across the
 -- system): a file that only moves is checked once. A clone is in one place at a time; hard links to one

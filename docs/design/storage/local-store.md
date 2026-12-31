@@ -73,6 +73,7 @@ Reconsider when users report full disks, or when the resident engine is the defa
 Several builds may run at the same time against one store and one repository (`docs/spec/execution/local-execution.md`). What makes it safe, and how it is checked:
 
 - The CAS and the Action Cache are written to a temporary name and renamed, and the first write of a key wins, so two builds that run the same Action produce one entry and neither sees a half-written file.
+- Outputs and logs under `cantor-out/` are made beside their destination and renamed into place (`cantor.internal.fs.replace`), so builds that write the same ones at once do not fail and each leaves a whole file or tree; the last one stays. A destination that cannot be renamed over (a directory) is moved aside first, so for a moment it does not exist.
 - `plan-cache/` entries are content-addressed and written the same way; two builds that compile the same `BUILD.u` both compile and both write the same entry.
 - `cantor-out/` is filled from the CAS after the build; two builds that produce the same output write the same content.
 - `tools/test/concurrent_builds_test.sh` (part of `tools/ci.sh`): four cold builds of one target at once; builds of overlapping target sets at once after removing the outputs and the store; then a build that must be fully cached and whose outputs equal those of a build that runs alone. Repeated five times without a failure.

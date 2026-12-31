@@ -49,6 +49,30 @@ rm -rf cantor-out "$XDG_CACHE_HOME"
 run_all //p:c //p:b //p:c //p:a
 [ "$(cat cantor-out/p/c/*)" = "$expected" ] || { echo "FAIL: output differs after concurrent builds" >&2; exit 1; }
 
+echo "the same outputs, already there, rewritten at once: a file and a tree, by processes and by the engine"
+mkdir -p t
+cat > t/BUILD.u <<'BUILD'
+use lib.base
+use cantor.dsl
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets =
+  many = target here "many" (sh rootTools "mkdir -p t/out/d && for i in $(seq 1 200); do echo $i > t/out/d/$i; done" |> outTree "out")
+  one = target here "one" (sh rootTools "echo one > t/file" |> out "file")
+  targetsOf [many, one]
+BUILD
+"$CANTOR" build //t:many //t:one > "$work/.again" 2>&1 || { echo "FAIL: the tree does not build" >&2; cat "$work/.again" >&2; exit 1; }
+# (CANTOR_NO_RESIDENT=1 is set above: without a flag each process builds by itself)
+for route in "" --resident; do
+  for round in 1 2 3; do
+    run_all "$route //t:many //t:one" "$route //t:many //t:one" "$route //t:many //t:one" "$route //t:many //t:one"
+  done
+done
+"$CANTOR" engine kill >/dev/null 2>&1 || true
+[ "$(ls cantor-out/t/many/out/d | wc -l)" -eq 200 ] && [ "$(cat cantor-out/t/one/file)" = one ] \
+  || { echo "FAIL: wrong outputs after concurrent rewrites" >&2; exit 1; }
+[ -z "$(find cantor-out -name '*.tmp-*' -o -name '*.old-*')" ] || { echo "FAIL: leftovers in cantor-out" >&2; find cantor-out -name '*.tmp-*' -o -name '*.old-*' >&2; exit 1; }
+
 echo "a build after them is fully cached"
 "$CANTOR" build //p:c > "$work/.again" 2>&1
 grep -q "\[cached\]" "$work/.again" && ! grep -q "\[ran\]" "$work/.again" || { echo "FAIL: not cached after concurrent builds" >&2; cat "$work/.again" >&2; exit 1; }

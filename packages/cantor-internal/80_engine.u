@@ -824,17 +824,15 @@ cantor.internal.engine.materialize config target report =
       form = cantor.internal.ResolvedArtifact.form artifact
       dest = dir ++ "/" ++ path
       cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ dest)))
-      if cantor.ArtifactForm.isTree form then
-        cantor.internal.worker.rmrf dest
-        cantor.internal.tree.get store d dest
-      else
-        cantor.internal.worker.rmrf dest
-        if not (cantor.internal.cas.copyTo store d dest) then cantor.fail ("output is not in the store: " ++ path)
+      write tmp =
+        if cantor.ArtifactForm.isTree form then cantor.internal.tree.get store d tmp
+        else if not (cantor.internal.cas.copyTo store d tmp) then cantor.fail ("output is not in the store: " ++ path)
         else
           -- the time the output was written, not the stored object's
-          (code, _, err) = cantor.internal.proc.runInherit "/usr/bin/touch" [dest]
+          (code, _, err) = cantor.internal.proc.runInherit "/usr/bin/touch" [tmp]
           if code != 0 then cantor.fail ("cannot write " ++ dest ++ ": " ++ Text.trim err)
-          else if Digest.isExecutable d then cantor.internal.fs.setExecutable dest else ()
+          else if Digest.isExecutable d then cantor.internal.fs.setExecutable tmp else ()
+      cantor.internal.fs.replace dest write
       (path, form, dest))
     (cantor.internal.engine.defaultArtifacts target report)
 

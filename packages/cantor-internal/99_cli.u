@@ -751,7 +751,7 @@ cantor.internal.cli.outDir config l = engine.Config.repo config ++ "/cantor-out/
 cantor.internal.cli.writeLog : Text -> Text ->{IO, Exception} ()
 cantor.internal.cli.writeLog path log =
   cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
-  FilePath.writeFileUtf8 (FilePath path) log
+  cantor.internal.fs.replace path (tmp -> FilePath.writeFileUtf8 (FilePath tmp) log)
 
 cantor.internal.cli.build : cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
 cantor.internal.cli.build sess cwd args = cantor.internal.cli.withSession sess cwd args cantor.internal.cli.runBuild
