@@ -323,15 +323,21 @@ cantor.internal.resident.acceptLoop serve unproven listening =
         ()
       cantor.internal.resident.acceptLoop serve unproven listening
 
--- Whether nothing listens on the port any more. An engine keeps its port open for as long as it owns its
--- records, and a paused or overloaded one still does, so only a refused connection says that it is gone.
-cantor.internal.resident.gone : Text ->{IO, Exception} Boolean
-cantor.internal.resident.gone port =
-  match catch do Socket.client (HostName "127.0.0.1") (Port port) with
+-- Whether the engine with the records in `dir` is gone. It keeps its port open for as long as it owns them,
+-- and a paused or overloaded one still does, so no answer is no proof. A refused connection is one, and so is
+-- the end of its process: the port can stay open in a process that it started and that inherited the socket.
+cantor.internal.resident.gone : Text -> Text ->{IO, Exception} Boolean
+cantor.internal.resident.gone dir port =
+  ended _ =
+    path = FilePath (dir ++ "/pid")
+    FilePath.exists path
+      && IO.Process.call "/bin/sh" ["-c", "kill -0 \"$1\" 2>/dev/null", "sh", Text.trim (Text.fromUtf8 (FilePath.readFile path))] != 0
+  refused _ = match catch do Socket.client (HostName "127.0.0.1") (Port port) with
     Right socket ->
       _ = catch do Socket.close socket
       false
     Left failure -> Text.contains "Connection refused" (cantor.internal.failureText failure)
+  ended() || refused()
 
 -- Removes the records and the lock of an engine that is gone. Under a lock of its own, so that two that
 -- start at once do not remove what the other one has just created.
@@ -342,7 +348,7 @@ cantor.internal.resident.clearGone dir =
   else
     result = catch do
       match cantor.internal.resident.records dir with
-        Some (_, port, _) | cantor.internal.resident.gone port ->
+        Some (_, port, _) | cantor.internal.resident.gone dir port ->
           cantor.internal.resident.removeRecords dir
           _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]
           ()
@@ -353,7 +359,7 @@ cantor.internal.resident.clearGone dir =
       Left failure -> Exception.raise failure
 
 -- Runs an engine for the checkout until it is told to stop. It refuses to start while another one may
--- still own the records: only a refused connection on the recorded port shows that it is gone.
+-- still own the records (see `gone`).
 cantor.internal.resident.serve :
   Text -> '{IO, Exception} Text -> '{IO, Exception} () -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
 cantor.internal.resident.serve repo describe close run =
@@ -412,7 +418,7 @@ cantor.internal.resident.converseAt dir key talk =
     None ->
       if FilePath.exists (FilePath (dir ++ "/lock")) then unresponsive "it is not ready"
       else None
-    Some (_, port, _) | cantor.internal.resident.gone port -> None
+    Some (_, port, _) | cantor.internal.resident.gone dir port -> None
     Some (instance, port, secret) ->
       prove = do
         socket = Socket.client (HostName "127.0.0.1") (Port port)
@@ -503,7 +509,7 @@ cantor.internal.resident.ensureRunning repo =
   identity = cantor.internal.resident.identity repo
   dir = cantor.internal.resident.directory identity
   listening _ = match cantor.internal.resident.records dir with
-    Some (_, port, _) -> not (cantor.internal.resident.gone port)
+    Some (_, port, _) -> not (cantor.internal.resident.gone dir port)
     None -> false
   if listening() then ()
   else

@@ -213,9 +213,12 @@ cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, writ
 digest of the environment that configures a build or a program that it starts: `CANTOR_*`, `XDG_*`, `DOCKER_*`,
 `GIT_*`, `HOME`, `PATH`, `TMPDIR`, `SSH_AUTH_SOCK`, the certificate bundle and the proxy variables. An engine
 keeps every other variable as it was when it started. The port is in the
-readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
-open for as long as it owns its records, and a paused process still does. Unison offers no process handle
-or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
+readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused (it keeps the port
+open for as long as it owns its records, and a paused process still does) or when no process has its recorded
+pid. The second is needed because processes that the engine starts inherit the listening socket, which
+Unison cannot mark close-on-exec, so one that outlives a killed engine keeps the port open. A pid that was
+given to another process only leaves the decision to the port. Unison offers no process handle or file lock
+that would be a proof of its own. Records of a gone engine are removed under a takeover lock
 by the next `serve`; anything else (no answer, a wrong proof) leaves them.
 
 `status`, `stop` and `kill` address every engine whose records name the checkout, whatever environment it was
