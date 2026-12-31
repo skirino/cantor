@@ -164,7 +164,7 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStores : (Optional Text, Optional Text), workerWait : Optional Nat, retained : Optional cantor.internal.retained.Registry }
+type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStores : (Optional Text, Optional Text), workerWait : Optional Nat, retained : Optional cantor.internal.retained.Registry, compiling : (cantor.internal.frontend.Config, cantor.internal.Store, Text) }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
@@ -345,7 +345,7 @@ cantor.internal.cli.prepare sess cwd args =
       Some n -> n
       None -> match cantor.internal.cli.Context.jobs ctx with
         Some n -> n
-        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStores ctx) (cantor.internal.cli.Context.workerWait ctx) None
+        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStores ctx) (cantor.internal.cli.Context.workerWait ctx) None (frontend, cantor.internal.Store.local mainRoot, repo)
 
 -- What of the source tree the plan was constructed from and is not so any more, if anything: the
 -- repository was edited during the build.
@@ -400,9 +400,17 @@ cantor.internal.cli.diagnosticSession = do
   cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) render
 
 -- Runs `f` on a prepared session and always removes the scratch store.
-cantor.internal.cli.withSession : Optional cantor.internal.retained.Registry -> cantor.internal.session.SessionHandle -> Text -> [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
-cantor.internal.cli.withSession retained sess cwd args f =
-  session = cantor.internal.cli.Session.retained.set retained (cantor.internal.cli.prepare sess cwd args)
+cantor.internal.cli.withSession : Optional cantor.internal.cli.Engine -> cantor.internal.session.SessionHandle -> Text -> [Text] -> (cantor.internal.cli.Session ->{IO, Exception} Nat) ->{IO, Exception} Nat
+cantor.internal.cli.withSession kept sess cwd args f =
+  prepared = cantor.internal.cli.prepare sess cwd args
+  registry = match kept with
+    Some (cantor.internal.cli.Engine.Engine pools ahead) ->
+      (frontend, store, repo) = cantor.internal.cli.Session.compiling prepared
+      label spec = cantor.internal.label.package (cantor.internal.target.label spec)
+      cantor.internal.ahead.note ahead frontend store repo (List.distinct (List.map label (Map.values (cantor.internal.cli.Session.targets prepared))))
+      Some pools
+    None -> None
+  session = cantor.internal.cli.Session.retained.set registry prepared
   store = cantor.internal.Store.root (cantor.internal.cli.Session.store session)
   result = catch do cantor.internal.gc.whileRunning store do f session
   config = cantor.internal.cli.Session.config session
@@ -800,8 +808,8 @@ cantor.internal.cli.writeLog path log =
   cantor.internal.fs.mkdirp (Text.join "/" (dropLast (Text.split ?/ path)))
   cantor.internal.fs.replace path (tmp -> FilePath.writeFileUtf8 (FilePath tmp) log)
 
-cantor.internal.cli.build : Optional cantor.internal.retained.Registry -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
-cantor.internal.cli.build retained sess cwd args = cantor.internal.cli.withSession retained sess cwd args cantor.internal.cli.runBuild
+cantor.internal.cli.build : Optional cantor.internal.cli.Engine -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.build kept sess cwd args = cantor.internal.cli.withSession kept sess cwd args cantor.internal.cli.runBuild
 
 cantor.internal.cli.formName : cantor.ArtifactForm -> Text
 cantor.internal.cli.formName form = if cantor.ArtifactForm.isTree form then "tree" else "file"
@@ -913,8 +921,8 @@ cantor.internal.cli.runFingerprint lines session =
   STM.atomically do TVar.write lines computed
   0
 
-cantor.internal.cli.test : Optional cantor.internal.retained.Registry -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
-cantor.internal.cli.test retained sess cwd args = cantor.internal.cli.withSession retained sess cwd args cantor.internal.cli.runTest
+cantor.internal.cli.test : Optional cantor.internal.cli.Engine -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.test kept sess cwd args = cantor.internal.cli.withSession kept sess cwd args cantor.internal.cli.runTest
 
 cantor.internal.cli.runTest : cantor.internal.cli.Session ->{IO, Exception} Nat
 cantor.internal.cli.runTest session =
@@ -1167,7 +1175,8 @@ cantor.internal.cli.engine args =
       retained = cantor.internal.retained.new()
       pools = do cantor.internal.retained.describe retained
       close = do cantor.internal.retained.close retained
-      cantor.internal.resident.serve (repo()) pools close (cantor.internal.cli.engineSession retained)
+      kept = cantor.internal.cli.Engine.Engine retained (cantor.internal.ahead.new())
+      cantor.internal.resident.serve (repo()) pools close (cantor.internal.cli.engineSession kept)
       0
     ["status"] -> report "status"
     ["stop"] -> report "stop"
@@ -1178,17 +1187,20 @@ cantor.internal.cli.isSessionCommand : Text -> Boolean
 cantor.internal.cli.isSessionCommand command = List.contains command ["build", "test", "query"]
 
 -- build, test and query, in whichever process the session runs
-cantor.internal.cli.runCommand : Optional cantor.internal.retained.Registry -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
-cantor.internal.cli.runCommand retained sess cwd = cases
-  "build" +: rest -> cantor.internal.cli.build retained sess cwd rest
-  "test" +: rest -> cantor.internal.cli.test retained sess cwd rest
+cantor.internal.cli.runCommand : Optional cantor.internal.cli.Engine -> cantor.internal.session.SessionHandle -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.runCommand kept sess cwd = cases
+  "build" +: rest -> cantor.internal.cli.build kept sess cwd rest
+  "test" +: rest -> cantor.internal.cli.test kept sess cwd rest
   "query" +: rest -> cantor.internal.cli.query sess cwd rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 
 -- One session of the resident engine: the events go to the client as they come, and the exit status is
 -- what the same command would end with.
-cantor.internal.cli.engineSession : cantor.internal.retained.Registry -> Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat
-cantor.internal.cli.engineSession retained cancelled send cwd args =
+-- What a resident engine keeps between sessions.
+unique type cantor.internal.cli.Engine = Engine cantor.internal.retained.Registry cantor.internal.ahead.State
+
+cantor.internal.cli.engineSession : cantor.internal.cli.Engine -> Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.engineSession kept cancelled send cwd args =
   forward envelope = match cantor.internal.session.Envelope.event envelope with
     cantor.internal.session.Event.Frontend package status -> send "o" (cantor.internal.cli.frontendLine (package, status))
     cantor.internal.session.Event.Target label status -> send "o" (cantor.internal.cli.statusLine label status)
@@ -1197,7 +1209,9 @@ cantor.internal.cli.engineSession retained cancelled send cwd args =
     cantor.internal.session.Event.Output line -> send "o" line
     cantor.internal.session.Event.Diagnostic line -> send "e" line
   sess = cantor.internal.session.startCancellable (cantor.internal.session.newId()) (cantor.internal.session.newId()) cancelled forward
-  match catch do cantor.internal.cli.runCommand (Some retained) sess cwd args with
+  ahead = match kept with cantor.internal.cli.Engine.Engine _ a -> a
+  run = do cantor.internal.ahead.during ahead do cantor.internal.cli.runCommand (Some kept) sess cwd args
+  match catch run with
     Right code -> code
     Left failure ->
       send "e" ("error: " ++ cantor.internal.failureText failure)
