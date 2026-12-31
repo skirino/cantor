@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # One build sees one version of the sources: whatever it read, an edit of it while the build (or query) runs
 # makes it fail (docs/design/build-sources/source-snapshot.md). One case per kind of read, edited while an
-# Action (for the query: the discovery tool) sleeps. Not here: an edit of what the discovery tool reads, while
-# it runs.
+# Action (for the query and for what discovery reads: the discovery tool) sleeps.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export CANTOR_NO_RESIDENT=1
@@ -109,6 +108,33 @@ edited "an input of an Action" s/input 'echo two > s/input'
 edited "a package that appears" "the set of packages" 'mkdir new && echo "-- empty" > new/BUILD.u'
 edited "a file that discovery found missing" hello/mode 'echo ok > hello/mode'
 edited "a directory listed by discovery" hello/items 'echo c > hello/items/c'
+
+# Edits of what discovery reads, while the tool runs (after it has read them): they fail the build, and
+# nothing is cached from that run.
+during_discovery() { # name, what the message names, edit
+  case_name="$1"
+  echo "edited while discovery runs: $case_name"
+  discovery="5.$$$((n + 1))"
+  prepare "$discovery"
+  # (the sleep of prepare is at the start of the tool: move it to the end)
+  sed -i "/^\/bin\/sleep /d" "$repo/tools/discover.sh"
+  echo "/bin/sleep $discovery" >> "$repo/tools/discover.sh"
+  start build //hello:combined
+  wait_for_sleep "$discovery"
+  (cd "$repo" && eval "$3")
+  finished
+  [ "$status" != 0 ] || fail "the build succeeded"
+  grep -q "changed during the build: $2 " "$work/out" || fail "no message about $2"
+  sed -i "s/^\/bin\/sleep .*/\/bin\/sleep 0/" "$repo/tools/discover.sh"
+  start build //hello:combined
+  finished
+  [ "$status" = 0 ] || fail "the build after it failed"
+  grep -q "\[discover\] ran" "$work/out" || fail "a result of the failed run was cached"
+}
+during_discovery "a file it read" hello/items/a 'echo changed > hello/items/a'
+during_discovery "a directory it listed" hello/items 'echo c > hello/items/c'
+during_discovery "a file it removed" hello/items 'rm hello/items/b'
+during_discovery "a file it found missing" hello/mode 'echo ok > hello/mode'
 
 # the settings were read before discovery began
 case_name="the repository settings, during a query"

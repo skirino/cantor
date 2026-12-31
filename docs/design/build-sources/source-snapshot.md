@@ -25,7 +25,7 @@ Requirements satisfied: the content of sources / config observed by one build is
 ## Limitations
 
 - Detection happens at the end of the build. The result of an Action built from content after an edit may enter the cache (the cache remains correct because the input digest represents the content at that time). A re-run after a failed build uses the cache.
-- The read set of an external discovery is reported by the process after it has run, and the content of a file it read is digested then: an edit between the read and the end of the process is not detected. The same holds for a path reported as missing: it is digested then too, so only a creation after the process ends is detected.
+- The read set of an external discovery is reported by the process after it has run, and its digests are taken then. An edit made while it ran is found by the change times of the reported paths (`cantor.internal.discovery.changedSince`): one later than a marker written before the run fails the command and nothing is cached. The time only ever fails a build. What this does not see is a directory further up that was swapped by a rename, and a path reported as missing that was created and removed again during the run. An edit of another entry in a listed directory fails it too, also one the listing leaves out (an editor's temporary file).
 
 ## Resident engine
 

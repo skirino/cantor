@@ -478,6 +478,38 @@ cantor.internal.discovery.reads repo package chosenBy = cases (files, directorie
   dirRead p = cantor.internal.build.Read.ListDir p (cantor.internal.build.listing repo p)
   List.map fileRead (List.distinct ([cantor.internal.discovery.declPath package] ++ chosenBy ++ files ++ missing)) ++ List.map dirRead (List.distinct directories)
 
+-- The first of the reported paths that changed after `marker` was written, by its change time (ctime, which
+-- programs cannot set back). The read set is only known once the tool has ended and its digests are taken
+-- then, so an edit made while the tool ran would otherwise be recorded as what the tool saw. The time is
+-- only used to fail, never to take something as unchanged.
+cantor.internal.discovery.changedSince : Text -> Text -> ([Text], [Text], [Text]) -> [Text] ->{IO, Exception} Optional Text
+cantor.internal.discovery.changedSince marker repo reported alwaysRead = match reported with
+  (files, directories, missing) ->
+    full rel = if rel == "" then repo else repo ++ "/" ++ rel
+    exists rel = FilePath.exists (FilePath (full rel))
+    parent rel =
+      parts = Text.split ?/ rel
+      Text.join "/" (List.take (Nat.decrement (List.size parts)) parts)
+    existing rel = if rel == "" || exists rel then rel else existing (parent rel)
+    read = alwaysRead ++ files ++ directories
+    -- what was read and is gone shows as a change of the directory it was in
+    watched = List.distinct (List.map existing read ++ List.filter exists missing)
+    newer flags paths =
+      (_, out, err) = cantor.internal.proc.runInherit "/usr/bin/find" (flags ++ List.map full paths ++ ["-maxdepth", "0", "-cnewer", marker])
+      if Text.isEmpty err then List.head (List.filter (l -> not (Text.isEmpty l)) (Text.split ?\n out))
+      else cantor.fail ("cannot check for edits during discovery: " ++ err)
+    go paths =
+      if List.isEmpty paths then None
+      else
+        batch = List.take 500 paths
+        -- a symbolic link is checked itself and, with -H, what it points to
+        match newer [] batch with
+          Some path -> Some path
+          None -> match newer ["-H"] batch with
+            Some path -> Some path
+            None -> go (List.drop 500 paths)
+    Optional.map (path -> if path == repo then "." else Text.drop (Text.size repo + 1) path) (go watched)
+
 -- The cantor-build version is part of the key, like of the other plan-side caches: another version may
 -- read the same output differently.
 -- `command`: the identity of the interpreter and of the tool (content digest or pinned sha256), then the arguments
@@ -561,13 +593,23 @@ cantor.internal.discovery.load observe store repo package configuration =
           Right found ->
             (dir, installed) = cantor.internal.discovery.install root found
             (installed, Some dir)
+        scratch = cantor.internal.fs.newDirectoryIn (root ++ "/scratch")
+        marker = scratch ++ "/discovery-started"
+        FilePath.writeFile (FilePath marker) Bytes.empty
         programs = List.map (cases (_, what, _) -> program what) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
         commands = Optional.map (cantor.internal.discovery.installBundle root) bundle
         output = cantor.internal.discovery.run repo root platform (List.filterMap at2 programs) commands (List.map at1 programs ++ arguments) timeout
         (targets, providers, reported) = cantor.internal.discovery.adapt package platform (cantor.internal.json.parse output)
         chosenBy = List.map (cases (_, _, path) -> path) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
         -- mise.lock says which commands the process had
-        reads = cantor.internal.discovery.reads repo package ("mise.lock" +: chosenBy) reported
+        alwaysRead = "mise.lock" +: chosenBy
+        reads = cantor.internal.discovery.reads repo package alwaysRead reported
+        -- after the digests of `reads` were taken, so that no edit falls between the two
+        changed = cantor.internal.discovery.changedSince marker repo reported (cantor.internal.discovery.declPath package +: chosenBy)
+        cantor.internal.worker.rmrf scratch
+        match changed with
+          Some path -> cantor.fail ("source changed during the build: " ++ path ++ " was edited while the discovery of //" ++ package ++ " ran (run it again)")
+          None -> ()
         observe reads
         entry =
           cantor.api.internal.canon.text cantor.internal.discovery.cacheMagic Bytes.++ cantor.api.internal.canon.bytes (cantor.internal.build.encodeReads reads)
