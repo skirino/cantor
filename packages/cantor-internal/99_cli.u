@@ -328,7 +328,11 @@ cantor.internal.cli.prepare sess cwd args =
         scratch = cantor.internal.fs.newDirectoryIn (mainRoot ++ "/scratch")
         (scratch, scratch)
     (remoteSetting, controlSetting) = cantor.internal.cli.Context.remoteStores ctx
-    store = cantor.internal.Store.openWith remoteSetting controlSetting storeRoot
+    -- through the session: a resident engine's own standard error does not reach the client
+    warn line =
+      _ = catch do cantor.internal.session.emit sess (cantor.internal.session.Event.Diagnostic line)
+      ()
+    store = cantor.internal.Store.openWith warn remoteSetting controlSetting storeRoot
     config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
       Some given -> given
       None -> cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
@@ -970,7 +974,7 @@ cantor.internal.cli.query sess cwd args =
     sub +: rest ->
       ctx = cantor.internal.cli.context sess cwd opts
       (remoteSetting, controlSetting) = cantor.internal.cli.Context.remoteStores ctx
-      store = cantor.internal.Store.openWith remoteSetting controlSetting (cantor.internal.cli.Context.mainRoot ctx)
+      store = cantor.internal.Store.openWith cantor.internal.Remote.warnOnStdErr remoteSetting controlSetting (cantor.internal.cli.Context.mainRoot ctx)
       repo = cantor.internal.cli.Context.repo ctx
       configuration = cantor.internal.cli.Context.configuration ctx
       labelOf t = cantor.internal.label.parse (cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t)

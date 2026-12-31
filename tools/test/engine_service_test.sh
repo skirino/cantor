@@ -272,6 +272,15 @@ grep -q "^\[ran\]     //hello:greeting" "$work/remote.out" || fail "nothing ran 
 grep -q "WITH CREDENTIALS" cantor-out/hello/shout/shout.txt || fail "wrong output through the broker" "$work/remote.out"
 remote engine-client-token || fail "its second build" "$work/remote.out"
 grep -q "starting the resident engine" "$work/remote.out" && fail "the engine was not reused" "$work/remote.out"
+# a warning of the remote store reaches the client: an Action result that the bucket refuses
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-deny/action-cache/" >/dev/null
+printf 'refused result\n' >hello/input.txt
+remote engine-client-token || fail "a build whose result is refused" "$work/remote.out"
+grep -q "^warning: the Action result was not written to the remote cache: .*answered 403" "$work/remote.out" \
+  || fail "no warning of the remote store" "$work/remote.out"
+curl -fsS -X POST "$CANTOR_REMOTE_STORE/__test-deny/off" >/dev/null
+printf 'with credentials\n' >hello/input.txt
+remote engine-client-token || fail "the build after it" "$work/remote.out"
 code=0; remote other-token || code=$?
 [ "$code" = 2 ] && grep -q "^starting the resident engine$" "$work/remote.out" && grep -q "unauthorized" "$work/remote.out" \
   || fail "other credentials: $code" "$work/remote.out"

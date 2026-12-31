@@ -25,14 +25,14 @@ cantor.internal.Store.local root = cantor.internal.Store.Store root None None
 
 -- The remote store, if CANTOR_REMOTE_STORE names one.
 cantor.internal.Store.open : Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.open root = cantor.internal.Store.openWith None None root
+cantor.internal.Store.open root = cantor.internal.Store.openWith cantor.internal.Remote.warnOnStdErr None None root
 
 -- `setting`, `controlSetting`: `remote-store` and `remote-control-store` of the settings files, used when
 -- the variables are not set
-cantor.internal.Store.openWith : Optional Text -> Optional Text -> Text ->{IO, Exception} cantor.internal.Store
-cantor.internal.Store.openWith setting controlSetting root =
+cantor.internal.Store.openWith : (Text ->{IO} ()) -> Optional Text -> Optional Text -> Text ->{IO, Exception} cantor.internal.Store
+cantor.internal.Store.openWith warn setting controlSetting root =
   recording = cantor.internal.Remote.recording root
-  match cantor.internal.Remote.configured setting controlSetting with
+  match cantor.internal.Remote.configured warn setting controlSetting with
     None -> cantor.internal.Store.Store root None None
     Some (store, control) ->
       remote = recording store
