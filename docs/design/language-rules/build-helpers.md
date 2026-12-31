@@ -145,6 +145,8 @@ Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
 | `cantor.rust.toolchainWithCargo rootTools here "name" dist cargo platform` | `toolchain` with cargo in the same tree |
 | `cantor.rust.cargoShim rootTools here "n" rust` | the program `n`: the `RUSTC_WRAPPER`, compiled from the source that the library holds |
 | `cantor.rust.cargo rootTools rust shim "script"` | a command like `cantor.dsl.sh` with cargo on the `PATH`, the shim set and sub-Actions allowed |
+| `cantor.rust.vendor rootTools here "n" "Cargo.lock"` | the [crates of crates.io](#crates-from-cratesio) that the lockfile names, and the tree `n` of their sources |
+| `cantor.rust.vendored tree command` | the command with cargo taking those crates from the tree |
 
 ```text
 (toolchain, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cargo platform
@@ -153,10 +155,10 @@ app = target here "app"
   (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads (src here "Cargo.toml") |> ... |> out "app")
 ```
 
-- **Crates come from the repository.** There is no network and no registry: dependencies from crates.io have to be vendored (`cargo vendor` and `.cargo/config.toml`), and `Cargo.lock` has to be up to date, since inputs cannot be rewritten.
+- **There is no network and no registry** in the command: dependencies from crates.io are [fetched by the rules](#crates-from-cratesio) or vendored in the repository (`cargo vendor` and `.cargo/config.toml`). `Cargo.lock` has to be up to date, since inputs cannot be rewritten.
 - **The linker is the host's** (`cc`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands). The output of `cc --version` is in the environment of every compilation that links.
 - **What becomes a sub-Action**: a compilation of a crate with `--out-dir`. Queries, incremental compilation, response files, a failing pre-pass and inputs through symbolic links run as they are. Build scripts are compiled by sub-Actions and run by cargo, inside the outer Action.
-- **Inputs** of a compilation: the toolchain, what a `--emit=dep-info` pre-pass lists, every file of the package directory and of `OUT_DIR` (a proc macro may read any of them without saying so), the directories of `-L native`, the `--extern` files with those of their own dependencies, and the `.rlib` next to each `.rmeta` when the unit links. A proc macro that reads elsewhere fails in the sub-Action.
+- **Inputs** of a compilation: the toolchain, what a `--emit=dep-info` pre-pass lists, every file of the package directory and of `OUT_DIR` (a proc macro may read any of them without saying so; the tree of fetched crates is left out, and of the toolchain only the tree as a whole is an input), the directories of `-L native`, the `--extern` files with those of their own dependencies, and the `.rlib` next to each `.rmeta` when the unit links. A proc macro that reads elsewhere fails in the sub-Action.
 - **Environment**: the `CARGO*` variables, `OUT_DIR` and the variables that the dep-info names with `env!`.
 - **Outputs** are written to a directory of the sub-Action, taken as a tree and moved to cargo's `--out-dir`. The dependency file is the one of the pre-pass.
 - **Not supported on macOS: a path of the sandbox that is compiled into a program**, as `env!("CARGO_MANIFEST_DIR")` does, and used when the program runs. A sub-Action has a sandbox of its own, which is gone afterwards, so a test that opens a fixture by such a path does not find it (one that skips when the file is absent passes without testing anything). Use paths relative to the working directory or read the variable at run time. Linux has fixed paths.
@@ -164,6 +166,22 @@ app = target here "app"
 - **Cost**: a hit is about 0.1 s. 8 crates that depend on each other in a chain, on an M-series Mac in release mode: 9 s when all of them are compiled again, against 5 s with plain cargo. A store that has not run this many compilers at once takes longer (22 s in all from an empty one): macOS checks each freshly staged compiler on its first run, about 3 s, one at a time.
 
 Tests: e2e `rust-cargo`, `rust-cargo-linux` (slow).
+
+### Crates from crates.io
+
+```text
+(crates, sources) = cantor.rust.vendor rootTools here "crates" "Cargo.lock"
+app = target here "app"
+  (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && ..." |> cantor.rust.vendored sources |> ...)
+targets = ... ++ crates ++ [app]
+```
+
+- The lockfile is read while `BUILD.u` is evaluated, as `mise.lock` is. Each `[[package]]` of crates.io becomes a fetch Action of `static.crates.io`, pinned by its `checksum`; packages without a `source` are of the workspace or of paths.
+- One Action unpacks all the archives into a directory source of cargo. It runs again when any crate changes; the fetches of the others stay cached. Every package of the lockfile is fetched, also those for other platforms.
+- The command writes the source replacement to `config.toml` of its own `CARGO_HOME`, which a `.cargo/config.toml` of the repository overrides: that file must not replace crates.io itself.
+- Git dependencies and other registries are refused: the lockfile has no checksum to pin them with.
+
+Tests: e2e `rust-cargo-crates`, `rust-cargo-crates-linux` (slow).
 
 ## C and C++
 

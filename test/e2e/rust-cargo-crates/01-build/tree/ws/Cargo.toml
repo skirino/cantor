@@ -1,0 +1,11 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+cfg-if = "=1.0.0"
+itoa = "=1.0.15"
+rustversion = "=1.0.19"
+
+[workspace]

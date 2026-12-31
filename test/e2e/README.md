@@ -75,4 +75,6 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `cc-make-linux` | The same on a Linux container worker whose image has a C toolchain (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
 | `rust-cargo` | (Slow) cargo builds a workspace (proc macro that reads an untracked file, build script, `include_str!`, a vendored crate, a unit test) with one sub-Action per compilation of a crate; after an edit of one crate those that do not depend on it are cached |
 | `rust-cargo-linux` | (Slow) The same on a Linux container worker whose image has a C toolchain (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
+| `rust-cargo-crates` | (Slow) Crates of crates.io, one with a build script and a proc macro, are fetched as `Cargo.lock` pins them; after an edit only the crate of the workspace is compiled again |
+| `rust-cargo-crates-linux` | (Slow) The same on a Linux container worker (as `rust-cargo-linux`) |
 | `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |

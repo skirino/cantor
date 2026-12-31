@@ -11,3 +11,24 @@ cantor.tests.rustArchiveDir = do
   , check "outputs of the root package have no directory"
       (cantor.rust.internal.path (cantor.dsl.package "") "t" == "t" && cantor.rust.internal.path (cantor.dsl.package "a") "t" == "a/t")
   ]
+
+cantor.tests.rustLockedCrates : '{IO, Exception} [Result]
+cantor.tests.rustLockedCrates = do
+  check name ok = if ok then Ok name else Fail name
+  sha = "4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c"
+  package name source checksum =
+    Text.join "\n" (["[[package]]", "name = \"" ++ name ++ "\"", "version = \"1.0.0+x\""] ++ source ++ checksum)
+  registry = ["source = \"registry+https://github.com/rust-lang/crates.io-index\""]
+  summed = ["checksum = \"" ++ sha ++ "\""]
+  parse blocks = cantor.rust.internal.lockedCrates (Text.join "\n\n" ("version = 4" +: blocks))
+  refused part = cases
+    Left problem -> Text.contains part problem
+    Right _ -> false
+  found = match parse [package "app" [] [], package "itoa" registry summed, "[metadata]\nname = \"other\""] with
+    Right crates -> crates === [("itoa", "1.0.0+x", sha)]
+    Left _ -> false
+  [ check "the crates of crates.io are read, the others of the workspace are not" found
+  , check "a git dependency is refused" (refused "only crates of crates.io" (parse [package "g" ["source = \"git+https://example.org/g#abc\""] []]))
+  , check "a crate without a checksum is refused" (refused "no checksum" (parse [package "c" registry []]))
+  , check "a name that is not one is refused" (refused "unexpected characters" (parse [package "../up" registry summed]))
+  ]

@@ -1,0 +1,14 @@
+[frontend] compiled ws/BUILD.u
+[ran]     //ws:toolchain-rustc-archive
+[ran]     //ws:toolchain-std-archive
+[ran]     //ws:toolchain-cargo-archive
+[ran]     //ws:toolchain
+[ran]     //ws:cargo-shim
+[ran]     //ws:crates-cfg-if-1.0.0
+[ran]     //ws:crates-itoa-1.0.15
+[ran]     //ws:crates-rustversion-1.0.19
+[ran]     //ws:crates
+[sub-actions] ws/result.txt: 5 ran, 0 cached
+[ran]     //ws:app
+built //ws:app
+  file result.txt -> $WORK/cantor-out/ws/app/result.txt

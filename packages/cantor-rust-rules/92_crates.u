@@ -1,0 +1,92 @@
+use lib.base
+
+-- Crates of crates.io, as Cargo.lock pins them (docs/design/language-rules/build-helpers.md#crates-from-cratesio).
+
+-- (the specs to return from `targets`, the tree of the sources): each crate that the lockfile names is
+-- fetched and checked against its checksum, and the target `name` unpacks them as a directory source
+-- of cargo. `lock` is relative to the package. Give the tree to `cantor.rust.cargo` with `vendored`.
+--   (crates, sources) = cantor.rust.vendor rootTools here "crates" "Cargo.lock"
+cantor.rust.vendor :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> Text ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
+cantor.rust.vendor tools pkg name lock =
+  path = cantor.ArtifactRef.canonicalPath (cantor.dsl.src pkg lock)
+  content = match cantor.Build.readFile path with
+    Some text -> text
+    None -> cantor.Build.fail ("crates: there is no " ++ path)
+  crates = match cantor.rust.internal.lockedCrates content with
+    Right found -> found
+    Left problem -> cantor.Build.fail (path ++ ": " ++ problem)
+  fetch = cases (crate, version, sha256) ->
+    file = name ++ "-" ++ crate ++ "-" ++ version ++ ".crate"
+    target = name ++ "-" ++ crate ++ "-" ++ version
+    url = "https://static.crates.io/crates/" ++ crate ++ "/" ++ crate ++ "-" ++ Text.join "%2B" (Text.split ?+ version) ++ ".crate"
+    spec = cantor.dsl.fetch pkg target url sha256 file
+    (spec, cantor.ArtifactRef.OutputRef (cantor.dsl.Pkg.label pkg target) file, crate ++ "-" ++ version, sha256)
+  fetched = List.map fetch crates
+  out = cantor.rust.internal.path pkg name
+  unpack = cases (_, archive, directory, sha256) ->
+    Text.join "\n"
+      [ "tar -xzf " ++ cantor.ArtifactRef.canonicalPath archive ++ " -C " ++ out
+      -- cargo verifies the files of a directory source against this list: the archive was verified instead
+      , "printf '{\"files\":{},\"package\":\"%s\"}' " ++ sha256 ++ " > " ++ out ++ "/" ++ directory ++ "/.cargo-checksum.json" ]
+  script = Text.join "\n" (["set -eu", "mkdir -p " ++ out] ++ List.map unpack fetched)
+  command =
+    List.foldLeft
+      (cmd entry -> match entry with (_, archive, _, _) -> cantor.dsl.reads archive cmd)
+      (cantor.dsl.sh tools script)
+      fetched
+  assembled = cantor.dsl.target pkg name (cantor.dsl.outTree name command)
+  specs = List.map (cases (spec, _, _, _) -> spec) fetched
+  (specs :+ assembled, cantor.ArtifactRef.OutputRef (cantor.dsl.Pkg.label pkg name) name)
+
+-- Has cargo of `cantor.rust.cargo` take the crates of crates.io from the tree of `vendor`. The repository
+-- must not replace the source itself (in .cargo/config.toml).
+cantor.rust.vendored : cantor.ArtifactRef -> cantor.dsl.Cmd -> cantor.dsl.Cmd
+cantor.rust.vendored sources command =
+  command
+    |> cantor.dsl.reads sources
+    |> cantor.dsl.env "CANTOR_CARGO_VENDOR" (cantor.ArtifactRef.canonicalPath sources)
+
+-- (name, version, sha256) of the packages of a Cargo.lock that come from crates.io. Packages without a
+-- source are of the workspace or of a path; anything else cannot be fetched.
+cantor.rust.internal.lockedCrates : Text -> Either Text [(Text, Text, Text)]
+cantor.rust.internal.lockedCrates lock =
+  cratesIo = ["registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"]
+  -- the lines of each [[package]] table
+  group : [Text] -> Optional [Text] -> [[Text]] -> [[Text]]
+  group lines current done =
+    close = match current with
+      Some block -> done :+ block
+      None -> done
+    match lines with
+      [] -> close
+      line +: rest ->
+        if line == "[[package]]" then group rest (Some []) close
+        else if Text.startsWith "[" line then group rest None close
+        else group rest (Optional.map (block -> block :+ line) current) done
+  field key block =
+    List.head (List.filterMap (line -> match Text.split ?" line with
+      [left, value, ""] | Text.trim left == (key ++ " =") -> Some value
+      _ -> None) block)
+  only extra text =
+    text != "" && List.all (c -> isAlphaNum c || Text.contains (Char.toText c) extra) (Text.toCharList text)
+      && not (Text.startsWith "." text)
+  hex text = Text.size text == 64 && List.all (c -> Text.contains (Char.toText c) "0123456789abcdef") (Text.toCharList text)
+  crate block = match (field "name" block, field "version" block) with
+    (Some name, Some version) -> match field "source" block with
+      None -> Right None
+      Some source ->
+        if not (List.contains source cratesIo) then
+          Left (name ++ " " ++ version ++ " comes from " ++ source ++ ": only crates of crates.io can be fetched")
+        else match field "checksum" block with
+          None -> Left (name ++ " " ++ version ++ " has no checksum: write the lockfile with a newer cargo")
+          Some sha256 ->
+            if only "_-" name && only ".+-" version && hex sha256 then Right (Some (name, version, sha256))
+            else Left (name ++ " " ++ version ++ ": unexpected characters in its name, version or checksum")
+    _ -> Left "a [[package]] without a name or version"
+  step found block = match found with
+    Left problem -> Left problem
+    Right crates -> match crate block with
+      Left problem -> Left problem
+      Right one -> Right (crates ++ Optional.toList one)
+  List.foldLeft step (Right []) (group (List.map Text.trim (Text.split ?\n lock)) None [])

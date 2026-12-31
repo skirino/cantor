@@ -21,7 +21,8 @@ cantor.rust.cargoShim tools pkg name rust =
       cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.rust.internal.labelOf tools) compile [name] None (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
 
 -- A command like `cantor.dsl.sh` whose script has cargo of the toolchain `rust` (`toolchainWithCargo`) on its
--- PATH, with `shim` (`cargoShim`) as RUSTC_WRAPPER. Crates come from the repository: there is no network.
+-- PATH, with `shim` (`cargoShim`) as RUSTC_WRAPPER. There is no network: crates of crates.io are in the repository
+-- or come from `cantor.rust.vendor`.
 -- The linker is the host's, so the command requires "host-commands".
 --   cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads ... |> out "app"
 cantor.rust.cargo :
@@ -41,6 +42,8 @@ cantor.rust.cargo tools rust shim script =
           , "export CARGO_HOME=\"$TMPDIR/cargo-home\" CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true"
           -- it mostly waits for sub-Actions, which -j of the build limits
           , "export CARGO_BUILD_JOBS=\"${CARGO_BUILD_JOBS:-16}\""
+          -- cantor.rust.vendored: the sources of crates.io are a directory among the inputs
+          , "if [ -n \"${CANTOR_CARGO_VENDOR:-}\" ]; then \"$tools/bin/mkdir\" -p \"$CARGO_HOME\"; printf '[source.crates-io]\\nreplace-with = \"cantor\"\\n[source.cantor]\\ndirectory = \"%s\"\\n' \"$PWD/$CANTOR_CARGO_VENDOR\" > \"$CARGO_HOME/config.toml\"; fi"
           , "CANTOR_CC_VERSION=\"$(cc --version 2>&1)\" || exit 1"
           , "export CANTOR_CC_VERSION ZERO_AR_DATE=1"
           , "" ]
@@ -255,12 +258,21 @@ impl Unit {
                 inputs.insert(path);
             }
         }
+        let vendored: Vec<PathBuf> = env::var("CANTOR_CARGO_VENDOR")
+            .ok()
+            .and_then(|path| Some(Path::new(&env::var("CANTOR_SUB_ACTION_REPOSITORY").ok()?).join(path)))
+            .into_iter()
+            .collect();
         // a proc macro may read any file of the package without telling the compiler
         for (variable, nested_target) in [("CARGO_MANIFEST_DIR", false), ("OUT_DIR", true)] {
             if let Ok(dir) = env::var(variable) {
                 let dir = absolute(Path::new(&dir));
                 if inside(&dir) && !through_link(&dir, &bases) {
-                    files_under(&dir, nested_target, &mut inputs);
+                    let mut found = BTreeSet::new();
+                    files_under(&dir, nested_target, &mut found);
+                    // a package next to the BUILD.u holds the trees of the outer command: the crates fetched
+                    // for it are inputs of their own compilations only
+                    inputs.extend(found.into_iter().filter(|path| !vendored.iter().any(|tree| path.starts_with(tree) && !dir.starts_with(tree))));
                 }
             }
         }
@@ -279,6 +291,10 @@ impl Unit {
                 inputs.insert(path);
             }
         }
+
+        // the toolchain is an input as a whole
+        let tree = absolute(Path::new(&toolchain));
+        inputs.retain(|path| path == &tree || !path.starts_with(&tree));
 
         let mut environment = BTreeMap::new();
         for (name, v) in env::vars() {
