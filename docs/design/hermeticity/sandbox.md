@@ -108,6 +108,8 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts [--unshare-net
   - `cantor-containment tree-state` digests the inodes, modes, sizes and times of everything in the clone when it is lent and again before it is taken back. A clone that changed, or whose Action left processes that could not be reaped, is not lent again. The sandbox rules above are what protect inputs; this limits what a gap in them can do to later Actions.
   - Only for sandboxed command Actions, and not for an input that has another input inside it.
   - Hard links to one prepared copy are not used: running several links of one file at once gets a process killed (`SIGKILL`) now and then. Symbolic links would let resolved store paths into outputs.
+  - So every Action that runs at the same time as another has a clone of its own, and each new clone is checked once (cantor-p0ir). The check of large libraries is the expensive one: a Rust toolchain (`librustc_driver` and `libLLVM`, about 220 MB) costs about 3 s per clone, and 8 new clones started at once took 28 s. The clones are kept, so this is paid again mainly when more run at once than before, after `gc` removed them, or for another toolchain.
+  - Hard links for libraries alone are not used either. They remove most of the cost (8 new clones in about 2 s), but the path macOS reports for a library with several links may be that of another link. rustc finds its sysroot from the path of `librustc_driver`: with concurrent clones it named another clone's directory in 67 of 3111 runs, and 6 of 11894 compilations failed to find one.
 
 ### Linux worker on macOS (container)
 
