@@ -3,6 +3,7 @@
 # the worker, an unreachable broker is an error and does not fall back to a local pool.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null

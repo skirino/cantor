@@ -58,20 +58,35 @@ run() { # run <name> <args...>: the exit status goes to $code, the streams to <n
   local name="$1"; shift
   code=0; "$cantor" "$@" >"$work/$name.out" 2>"$work/$name.err" || code=$?
 }
+# the engine is the default; --no-resident and CANTOR_NO_RESIDENT=1 do without it
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop before the default route"
+wait "$server" || fail "the engine failed before the default route" "$work/serve.out"
+server=""
+run without build --no-resident //hello:shout
+[ "$code" = 0 ] && status && grep -qx "engine: not running" "$work/status.out" || fail "--no-resident started an engine: $code" "$work/without.err"
+CANTOR_NO_RESIDENT=1 run variable build //hello:shout
+[ "$code" = 0 ] && status && grep -qx "engine: not running" "$work/status.out" || fail "CANTOR_NO_RESIDENT started an engine: $code" "$work/variable.err"
+run default build //hello:shout
+[ "$code" = 0 ] && grep -q "^starting the resident engine$" "$work/default.err" || fail "no engine by default: $code" "$work/default.err"
+# what configures a program that a build starts is part of the engine's key
+DOCKER_HOST="unix://$work/none.sock" run docker build //hello:shout
+[ "$code" = 0 ] && grep -q "^starting the resident engine$" "$work/docker.err" || fail "another DOCKER_HOST used the same engine" "$work/docker.err"
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop of the engines by default"
+start
 run first build --resident //hello:shout
 [ "$code" = 0 ] && grep -q "^built //hello:shout$" "$work/first.out" || fail "resident build" "$work/first.err"
 run cached build --resident //hello:shout
-run here build //hello:shout
+run here build --no-resident //hello:shout
 [ "$code" = 0 ] && diff "$work/cached.out" "$work/here.out" >&2 || fail "a resident build differs from a build here"
 run tested test --resident //t:pass
 [ "$code" = 0 ] && grep -q "^\[passed\]  //t:pass" "$work/tested.out" || fail "resident test" "$work/tested.err"
 # what a session says on standard error reaches the client
 run shown build --resident --show-output //hello:shout
-run shown-here build --show-output //hello:shout
+run shown-here build --no-resident --show-output //hello:shout
 [ "$code" = 0 ] && grep -q "^--- output of //hello:shout ---$" "$work/shown.err" && diff "$work/shown.err" "$work/shown-here.err" >&2 \
   || fail "--show-output differs" "$work/shown.err"
 run queried query deps --resident //hello:shout
-run asked query deps //hello:shout
+run asked query deps --no-resident //hello:shout
 diff "$work/queried.out" "$work/asked.out" >&2 || fail "a resident query differs"
 run missing build --resident //hello:nothing
 [ "$code" = 2 ] && grep -q "undefined target" "$work/missing.err" || fail "an undefined target: $code" "$work/missing.err"

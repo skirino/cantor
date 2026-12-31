@@ -225,11 +225,14 @@ is an authenticated `stop`/`kill` if the incumbent resumes, later replacement on
 above, or the user's explicit `--no-resident` route.
 
 **First implementation** (`packages/cantor-internal/64_engine_service.u`, `tools/test/engine_service_test.sh`):
-`build`, `test` and `query` use an engine only with `--resident`, and never fall back to running here. Such a
+`build`, `test` and `query` use an engine unless given `--no-resident` or `CANTOR_NO_RESIDENT=1` (the launcher
+decides, and `--resident` overrides the variable), and never fall back to running here. Such a
 command starts the engine of its checkout and environment if none holds the records, in a process group of its
 own, with its output in `logs/<key>.log` of the runtime root; `cantor engine serve` runs one in the foreground. The key has the canonical root, the directory's device and inode, the user id, the
 cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, written when it is built), the release closure digest and the
-digest of the environment a build reads. The port is in the
+digest of the environment that configures a build or a program that it starts: `CANTOR_*`, `XDG_*`, `DOCKER_*`,
+`GIT_*`, `HOME`, `PATH`, `TMPDIR`, `SSH_AUTH_SOCK`, the certificate bundle and the proxy variables. An engine
+keeps every other variable as it was when it started. The port is in the
 readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
 open for as long as it owns its records, and a paused process still does. Unison offers no process handle
 or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
@@ -263,7 +266,7 @@ Differences from this design in the first implementation:
 - The lifecycle commands address all engines of the checkout, not only the one of the current key: with
   engines partitioned by environment the others could not be reached otherwise.
 
-For `--resident` the launcher runs `cantor-client`, a bundle of the client alone, in place of `cantor-bin`
+For a command that uses the engine the launcher runs `cantor-client`, a bundle of the client alone, in place of `cantor-bin`
 (cantor-4489). On an M-series Mac with a running engine, `query targets` takes 0.10 s and a cached build of
 one target 0.15 s; without the engine they take 0.32 s and 0.37 s (medians of 20 runs).
 

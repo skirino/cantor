@@ -89,7 +89,7 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--no-resident] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
 type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text], workerWait : Optional Nat }
@@ -1192,7 +1192,7 @@ cantor.internal.main = do cantor.internal.cli.finish do cantor.internal.cli.run 
 cantor.internal.client.main : '{IO, Exception} ()
 cantor.internal.client.main = do
   cantor.internal.cli.finish do
-    cantor.internal.cli.runResident (List.filter (a -> a != "--resident") (IO.getArgs()))
+    cantor.internal.cli.runResident (IO.getArgs())
 
 cantor.internal.cli.finish : '{IO, Exception} Nat ->{IO, Exception} ()
 cantor.internal.cli.finish command =

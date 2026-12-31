@@ -5,6 +5,7 @@
 # BENCH_TREE_FILES, BENCH_MANY_TARGETS, BENCH_JOBS and CANTOR_IO_JOBS select the workload and concurrency.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"

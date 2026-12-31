@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/lib/e2e_tree.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export CANTOR_ENGINE_IDLE_SECONDS=30
 archive="$(CANTOR_DIST="$tmp/dist" "$ROOT/tools/package.sh")"
 # the checksum next to the archive is what the launcher of another version verifies a download against
 [ -f "$archive.sha256" ] || { echo "FAIL: no $archive.sha256 next to the archive" >&2; exit 1; }
@@ -69,7 +70,13 @@ label="//hello:shout"
 run build "$label" || fail "a build with a pinned closure"
 installed="$(echo "$XDG_CACHE_HOME"/cantor/closures/*)"
 [ -x "$installed/release/cantor-$version/bin/cantor" ] || fail "the release is not kept under its closure digest"
-[ -f "$installed/used" ] && [ -z "$(ls "$installed/running")" ] || fail "the launcher did not record the use of the release"
+[ -f "$installed/used" ] || fail "the launcher did not record the use of the release"
+# the launcher's own mark is gone; the engine that the build started runs the release on
+marks="$(ls "$installed/running")"
+[ -n "$marks" ] || fail "the engine is not recorded as using the release"
+for mark in $marks; do
+  ps -o command= -p "$mark" | grep -q "cantor-bin engine serve" || fail "a mark of a process that is no engine: $mark"
+done
 # the release that runs `cantor gc` is in use and stays, however long ago it was started
 touch -t 202001010000 "$installed/used"
 offline gc --keep-days 0 || fail "cantor gc"

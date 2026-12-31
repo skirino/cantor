@@ -4,6 +4,7 @@
 #   2. a real build: the Unison worker and the Unison build tool talk to it through ws://
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 cd "$ROOT/tools/test/miniflare-broker"

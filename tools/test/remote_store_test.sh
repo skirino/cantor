@@ -4,6 +4,7 @@
 # The server is tools/test/s3_test_server.py; it verifies the request signatures.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
 "$ROOT/tools/dev.sh" build >/dev/null

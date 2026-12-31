@@ -39,6 +39,13 @@ cantor.internal.resident.executableDigest path =
 cantor.internal.resident.checkoutRoot : Text ->{IO, Exception} Text
 cantor.internal.resident.checkoutRoot repo = cantor.internal.resident.output "cd \"$1\" && pwd -P" [repo]
 
+-- The variables that a build, or a program that it starts (docker, git, a download), is configured by: an
+-- engine keeps those it was started with. The launcher's status file differs on every run.
+cantor.internal.resident.environmentScript : Text
+cantor.internal.resident.environmentScript =
+  "env | grep -E '^(CANTOR_|XDG_|DOCKER_|GIT_|HOME=|PATH=|TMPDIR=|SSH_AUTH_SOCK=|SSL_CERT_FILE=|SSL_CERT_DIR=|CURL_CA_BUNDLE=|REQUESTS_CA_BUNDLE=|(HTTP|HTTPS|FTP|ALL|NO)_PROXY=|(http|https|ftp|all|no)_proxy=)'"
+    ++ " | grep -v '^CANTOR_EXIT_FILE=' | LC_ALL=C sort"
+
 -- The engine key of a checkout: its canonical root, the file system's identity of that directory, the
 -- user, the cantor and UCM releases, the executable and release closure that run, and the environment.
 cantor.internal.resident.identity : Text ->{IO, Exception} cantor.internal.resident.Identity
@@ -51,7 +58,7 @@ cantor.internal.resident.identity repo =
     None -> cantor.internal.failUser "CANTOR_BIN is not set (run through the cantor launcher)"
   -- what a build takes from the environment; the launcher's status file differs on every run. Only its
   -- digest goes into the key, which is written to a file: the environment may hold credentials.
-  environment = cantor.internal.resident.output "env | grep -E '^(CANTOR_|XDG_|HOME=|PATH=|TMPDIR=)' | grep -v '^CANTOR_EXIT_FILE=' | LC_ALL=C sort" []
+  environment = cantor.internal.resident.output cantor.internal.resident.environmentScript []
   fields =
     [ root, file, user, cantor.internal.version
     , Optional.getOrElse "" (cantor.internal.resident.env "CANTOR_UCM_RELEASE")
@@ -538,4 +545,4 @@ cantor.internal.resident.runSession repo cwd args show =
   cantor.internal.resident.converse repo session
 
 cantor.internal.resident.usage : Text
-cantor.internal.resident.usage = "usage: cantor engine serve|status|stop|kill (experimental: build, test and query use the engine only with --resident, which starts it)"
+cantor.internal.resident.usage = "usage: cantor engine serve|status|stop|kill (build, test and query start and use the engine unless --no-resident)"

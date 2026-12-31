@@ -38,7 +38,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 | direct execution | Default outputs are listed and retrieved for the user to run; self-contained Python applications | `packages/cantor-api/90_direct_execution.u`, `packages/cantor-python-rules/`, [design](../design/execution/direct-execution.md) |
 | managed dependencies | The launcher runs the release pinned by `version`; with `[closure]` the release and its UCM are verified against a committed digest. Base and JSON are resolved in an isolated environment | `tools/cantor-launcher.sh`, `tools/package.sh`, [design](../design/build-sources/managed-dependencies.md) |
 | public API | A report of the public surface, compared with its baselines | `tools/api/`, [design](../design/distribution/public-api-compatibility.md) |
-| resident engine (experimental) | `cantor engine serve|status|stop`; `--resident` runs one build / test / query in the engine. Nothing is retained between sessions | `packages/cantor-internal/64_engine_service.u`, `packages/cantor-internal/98_session.u`, [design](../design/planning/resident-engine.md) |
+| resident engine | Default for build / test / query (`--no-resident` to opt out); `cantor engine serve|status|stop|kill`. Nothing is retained between sessions | `packages/cantor-internal/64_engine_service.u`, `packages/cantor-internal/98_session.u`, [design](../design/planning/resident-engine.md) |
 
 ### Execution
 

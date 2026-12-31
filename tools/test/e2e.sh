@@ -27,6 +27,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$ROOT/tools/lib/proc.sh"
+# the steps use the resident engine, as users do
+export CANTOR_ENGINE_IDLE_SECONDS="${CANTOR_ENGINE_IDLE_SECONDS:-30}"
 if [ -n "${CANTOR_E2E_BIN:-}" ]; then
   # an installed cantor (tools/package.sh): its launcher sets the rest up itself
   CANTOR="$CANTOR_E2E_BIN"
@@ -224,6 +226,8 @@ run_case() {
     echo "  $step (${step_time}s)"
     echo "step $step_time $c/$step" >> "$timings"
   done
+  # the engines that the steps started (others exit when idle, see CANTOR_ENGINE_IDLE_SECONDS above)
+  (cd "$work" && env XDG_CACHE_HOME="$work/.xdg-cache" "$CANTOR" engine kill) >/dev/null 2>&1 || true
   remove_tree "$work"
   case_time="$(elapsed "$case_start" "$(now)")"
   echo "  total ${case_time}s"

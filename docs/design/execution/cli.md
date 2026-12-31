@@ -19,7 +19,7 @@ cantor version
 
 - Multiple targets can be specified. The closure of their dependencies is built together, in dependency order.
 
-### Resident selection and lifecycle (designed, not implemented)
+### Resident selection and lifecycle
 
 `build`, `test`, and `query` use a compatible resident engine by default. `--no-resident` selects a fresh
 in-process engine adapter for one invocation; `CANTOR_NO_RESIDENT=1` is its environment equivalent.
@@ -28,8 +28,8 @@ resident session has been accepted, including on startup, authentication, or acq
 external broker is never silently replaced by a local pool. Explicit `--no-resident` is the recovery route
 when an ambiguous resident incumbent remains quarantined; that route does not disturb the incumbent.
 
-`cantor engine status`, `stop` and `kill` exist; builds use an engine only with the experimental `--resident`
-option of `build`, `test` and `query`, which starts one ([first implementation](../planning/resident-engine.md#runtime-records-startup-and-discovery)).
+A command starts the engine that it needs (`--resident` is accepted and says what is the default);
+`cantor engine status`, `stop` and `kill` manage the engines ([first implementation](../planning/resident-engine.md#runtime-records-startup-and-discovery)).
 
 ```text
 cantor engine status

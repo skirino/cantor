@@ -5,6 +5,7 @@
 # Needs a Docker-compatible engine that can run linux/amd64 images (see the spike's README.md).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/e2e_tree.sh"
 HERE="$ROOT/tools/test/miniflare-container-broker"
 source "$ROOT/tools/lib/proc.sh"

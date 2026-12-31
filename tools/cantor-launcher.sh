@@ -304,13 +304,29 @@ if [ "$bin" = "$here/cantor-bin" ] && [ -f "$here/.ucm-release" ]; then
 fi
 status_file="$(mktemp)"
 trap 'rm -f "$status_file" ${closure:+"$closure/running/$$"}' EXIT
-# a client of the resident engine does not load the whole of cantor-bin
+# build, test and query run in the resident engine of the checkout, unless --no-resident or
+# CANTOR_NO_RESIDENT=1 says otherwise. The client does not load the whole of cantor-bin.
 program="$bin"
 case "${1:-}" in
   build|test|query)
-    for argument in "$@"; do
-      if [ "$argument" = --resident ]; then program="$(dirname "$bin")/cantor-client"; fi
-    done ;;
+    resident=1
+    [ "${CANTOR_NO_RESIDENT:-}" != 1 ] || resident=""
+    remaining=$#
+    value=""
+    while [ "$remaining" -gt 0 ]; do
+      argument="$1"
+      shift
+      remaining=$((remaining - 1))
+      # the value of an option may look like one
+      if [ -n "$value" ]; then value=""; set -- "$@" "$argument"; continue; fi
+      case "$argument" in
+        --resident) resident=1 ;;
+        --no-resident) resident="" ;;
+        --test-arg|--test-filter) value=1; set -- "$@" "$argument" ;;
+        *) set -- "$@" "$argument" ;;
+      esac
+    done
+    if [ -n "$resident" ]; then program="$(dirname "$bin")/cantor-client"; fi ;;
 esac
 # Ctrl-C reaches the launcher and the program. The runtime then ends with 1 and writes no status, so the
 # launcher tells an interrupted build from a failed one. (Bash runs the trap when the program has ended.)

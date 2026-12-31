@@ -3,6 +3,7 @@
 # share it; clones, other repositories and nested cantor repositories do not.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/proc.sh"
 source "$ROOT/tools/lib/e2e_tree.sh"
 "$ROOT/tools/dev.sh" build >/dev/null

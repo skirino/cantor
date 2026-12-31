@@ -31,6 +31,7 @@ inst="$dir/inst"
 mkdir -p "$inst/bin" "$inst/libexec" "$inst/share" "$dir/home"
 cp "$ROOT/tools/cantor-launcher.sh" "$inst/bin/cantor"
 printf '#!/usr/bin/env bash\necho "own cantor-bin UCM_RELEASE=$CANTOR_UCM_RELEASE"\n' > "$inst/libexec/cantor-bin"; chmod +x "$inst/libexec/cantor-bin"
+printf '#!/usr/bin/env bash\necho "own cantor-client UCM_RELEASE=$CANTOR_UCM_RELEASE args: $*"\n' > "$inst/libexec/cantor-client"; chmod +x "$inst/libexec/cantor-client"
 printf 'cantor 1.0.0\nucm 9.9\n' > "$inst/share/VERSION"
 printf '#!/bin/sh\necho "ucm version: 9.9 (fake)"\n' > "$dir/ucm"; chmod +x "$dir/ucm"
 target="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m)"
@@ -61,7 +62,24 @@ case "$out" in *"checksum"*"does not match"*) echo "ok: a download with a wrong 
 [ -z "$(ls "$dir/home/.cache/cantor/dist" 2>/dev/null)" ] || { echo "FAIL: a refused download was installed" >&2; exit 1; }
 printf 'version = "1.0.0"\n' > "$dir/repo/cantor.toml"
 out="$(run env CANTOR_DIST_URL="file://$dir/dist" CANTOR_UCM_RELEASE=untrusted)"
-case "$out" in *"own cantor-bin UCM_RELEASE=9.9"*) echo "ok: the installed version exports its validated UCM release" ;; *) echo "FAIL: own: $out" >&2; exit 1 ;; esac
+case "$out" in *"own cantor-client UCM_RELEASE=9.9"*) echo "ok: the installed version exports its validated UCM release" ;; *) echo "FAIL: own: $out" >&2; exit 1 ;; esac
+
+# ---- which program runs a command: the client of the resident engine unless told otherwise ----
+printf '#!/usr/bin/env bash\necho "bin: $*"\n' > "$inst/libexec/cantor-bin"
+printf '#!/usr/bin/env bash\necho "client: $*"\n' > "$inst/libexec/cantor-client"
+route() { # expected-output variable-value arguments...
+  local expected="$1" variable="$2" got; shift 2
+  got="$(cd "$repo" && HOME="$dir/home" XDG_CACHE_HOME="$dir/home/.cache" CANTOR_UCM="$dir/ucm" CANTOR_NO_RESIDENT="$variable" "$inst/bin/cantor" "$@" 2>/dev/null)"
+  [ "$got" = "$expected" ] || { echo "FAIL: route of '$*' (CANTOR_NO_RESIDENT=$variable): $got" >&2; exit 1; }
+}
+route "client: build //x:y"                 "" build //x:y
+route "client: test //x:y"                  "" test --resident //x:y
+route "bin: query targets"                  "" query --no-resident targets
+route "bin: build //x:y"                    1  build //x:y
+route "client: build //x:y"                 1  build --resident //x:y
+route "client: test --test-arg --no-resident //x:y" "" test --test-arg --no-resident //x:y
+route "bin: version"                        "" version
+echo "ok: build, test and query go to the client of the engine unless told otherwise"
 
 # ---- publisher signatures ----
 ssh-keygen -q -t ed25519 -N '' -C test -f "$dir/key"

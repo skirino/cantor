@@ -3,6 +3,7 @@
 # usage: BENCH_TREE_DIR=/path/to/rust-toolchain tools/bench/tree_pack.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/proc.sh"
 fixture="${BENCH_TREE_DIR:-}"
 if [ -z "$fixture" ] || [ ! -d "$fixture" ]; then
