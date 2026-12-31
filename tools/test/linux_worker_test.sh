@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 "$ROOT/tools/dev.sh" sync >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-linux-worker:current}"
-TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden cantor.tests.mode cantor.tests.treeAction cantor.tests.worker cantor.tests.bwrap cantor.tests.fnAction cantor.tests.fetchHttp cantor.tests.fetchCancellation}"
+TESTS="${*:-cantor.tests.tree cantor.tests.treeSubpath cantor.tests.treeGolden cantor.tests.mode cantor.tests.treeAction cantor.tests.worker cantor.tests.bwrap cantor.tests.sandboxProtectsInputs cantor.tests.sandboxHidesHostCommands cantor.tests.sandboxHostShell cantor.tests.fnAction cantor.tests.fetchHttp cantor.tests.fetchCancellation}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 { echo '```ucm'; for t in $TESTS; do echo "cantor/main> io.test $t"; done; echo '```'; } > "$tmp/t.md"

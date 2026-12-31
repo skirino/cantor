@@ -306,6 +306,11 @@ cantor.internal.bwrap.guestDir = "/sandbox"
 cantor.internal.bwrap.privateGuestDir : Text
 cantor.internal.bwrap.privateGuestDir = "/cantor-action"
 
+-- A worker that runs as root (the container worker) would otherwise hand its capabilities to the Action,
+-- which could then remount its read-only inputs writable, and with them what is mounted from the store.
+cantor.internal.bwrap.base : [Text]
+cantor.internal.bwrap.base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL"]
+
 -- /etc/resolv.conf is often a link into /run (systemd-resolved and others), which is not mounted: with
 -- network access its targets are, and nothing else of /run.
 cantor.internal.bwrap.resolver : Boolean -> [Text]
@@ -317,7 +322,6 @@ cantor.internal.bwrap.resolver network =
 -- private directories have separate fixed mounts; only declared inputs receive read-only bindings.
 cantor.internal.bwrap.actionArgsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
 cantor.internal.bwrap.actionArgsAtWithAccess repository private inputs privateReadOnly readPaths executables network =
-  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
     [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
@@ -327,7 +331,7 @@ cantor.internal.bwrap.actionArgsAtWithAccess repository private inputs privateRe
   privateProtected = List.flatMap (p ->
     ["--ro-bind", private ++ "/" ++ p, cantor.internal.bwrap.privateGuestDir ++ "/" ++ p]) privateReadOnly
   bind p = ["--ro-bind", p, p]
-  base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.internal.bwrap.guestDir, "--"]
+  cantor.internal.bwrap.base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ mounts ++ readOnly ++ privateProtected ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", cantor.internal.bwrap.guestDir, "--"]
 
 -- Mounts `source` where the arguments would have mounted the copy at a host path.
 cantor.internal.bwrap.bindFrom : Map Text Text -> [Text] -> [Text]
@@ -345,7 +349,6 @@ cantor.internal.bwrap.argsAt host guest inputs network = cantor.internal.bwrap.a
 -- paths are deliberately explicit: granting a store or executable must not make the whole host visible.
 cantor.internal.bwrap.argsAtWithAccess : Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean -> [Text]
 cantor.internal.bwrap.argsAtWithAccess host guest inputs readPaths executables network =
-  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
     [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
@@ -353,18 +356,17 @@ cantor.internal.bwrap.argsAtWithAccess host guest inputs readPaths executables n
   writable = ["--bind", host, guest]
   readOnly = List.flatMap (p -> ["--ro-bind", host ++ "/" ++ p, guest ++ "/" ++ p]) inputs
   bind p = ["--ro-bind", p, p]
-  base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ writable ++ readOnly ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", guest, "--"]
+  cantor.internal.bwrap.base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ writable ++ readOnly ++ List.flatMap bind readPaths ++ List.flatMap bind executables ++ ["--chdir", guest, "--"]
 
 cantor.internal.bwrap.args : Text -> [Text] -> Boolean -> [Text]
 cantor.internal.bwrap.args dir inputPaths network =
-  base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
   net = if network then [] else ["--unshare-net"]
   system =
     [ "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib"
     , "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp" ]
   writable = ["--bind", dir, dir]
   readOnly = List.flatMap (p -> ["--ro-bind", p, p]) inputPaths
-  base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ writable ++ readOnly ++ ["--chdir", dir, "--"]
+  cantor.internal.bwrap.base ++ net ++ system ++ cantor.internal.bwrap.resolver network ++ writable ++ readOnly ++ ["--chdir", dir, "--"]
 
 -- The canonical path of a directory (macOS temp dirs are reached through symlinks, and the sandbox
 -- matches canonical paths).

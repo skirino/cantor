@@ -80,6 +80,8 @@ cantor.tests.bwrap = do
       (List.contains "--ro-bind" noNet && List.contains "--bind" noNet && List.contains "/usr" noNet)
   , check "an input is bound read-only below the writable sandbox"
       (Text.contains "--bind|/s/x|/s/x|--ro-bind|/s/x/in|/s/x/in" (Text.join "|" noNet))
+  , check "the command gets no capabilities of the worker"
+      (List.all (Text.contains "--cap-drop|ALL") [Text.join "|" noNet, atText, actionText])
   , check "the command starts in the sandbox" (Text.endsWith "--chdir|/s/x|--" (Text.join "|" noNet))
   ]
 
@@ -132,3 +134,14 @@ cantor.tests.sandboxHostShell = do
     [ cantor.test.check "an Action that declares the host's shell runs it" (ran == 0)
     , cantor.test.check "and no other command of the host" (other != 0)
     ]
+
+cantor.tests.sandboxProtectsInputs : '{IO, Exception} [Result]
+cantor.tests.sandboxProtectsInputs = do
+  cantor.test.withStore cases store ->
+    input = cantor.internal.cas.put store (Text.toUtf8 "original")
+    inputs = [("in.txt", cantor.test.artifact input)]
+    script = "if [ -r /proc/self/status ]; then grep -q '^CapEff:.0000000000000000$' /proc/self/status || exit 3; mount -o remount,bind,rw in.txt 2>/dev/null && exit 4; fi; (echo changed >> in.txt) 2>/dev/null && exit 5; echo ok > out.txt"
+    action =
+      cantor.internal.ResolvedAction.ResolvedAction ["/bin/sh", "-c", script] inputs (cantor.test.fileOutputs ["out.txt"]) [] cantor.platform [] false 30 cantor.internal.finalActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot inputs)
+    code = cantor.test.exitOf (cantor.internal.worker.execute store (cantor.test.onHost action))
+    [ cantor.test.check ("an Action has no capabilities and cannot write to its inputs: " ++ Nat.toText code) (code == 0) ]
