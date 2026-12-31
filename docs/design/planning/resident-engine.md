@@ -548,7 +548,7 @@ pool routes.
 | Bound | Default (environment variable of the engine) | When it is reached |
 | --- | --- | --- |
 | Workers in all pools of the engine | 32 (`CANTOR_POOL_WORKERS`) | Unused pools are retired to make room; a build that still does not fit uses a pool of its own |
-| Sessions on one pool | 64 | The build fails, saying so |
+| Sessions on one pool | 64 (`CANTOR_POOL_SESSIONS`) | The build fails, saying so |
 | Resident set of a worker | 2048 MiB (`CANTOR_POOL_WORKER_RSS_MB`) | The pool is retired when the last session leaves it: loaded code cannot be unloaded |
 | Time without a session | 600 s (`CANTOR_POOL_IDLE_SECONDS`) | The pool is retired; the engine stays |
 

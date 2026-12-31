@@ -42,8 +42,8 @@ cantor.internal.retained.idleSeconds = do cantor.internal.retained.setting "CANT
 cantor.internal.retained.workerMegabytes : '{IO} Nat
 cantor.internal.retained.workerMegabytes = do cantor.internal.retained.setting "CANTOR_POOL_WORKER_RSS_MB" 2048
 
-cantor.internal.retained.maxSessions : Nat
-cantor.internal.retained.maxSessions = 64
+cantor.internal.retained.maxSessions : '{IO} Nat
+cantor.internal.retained.maxSessions = do cantor.internal.retained.setting "CANTOR_POOL_SESSIONS" 64
 
 -- A grant is renewed while its session runs; one that the engine no longer renews ends by itself.
 cantor.internal.retained.grantSeconds : Nat
@@ -276,8 +276,9 @@ cantor.internal.retained.acquire registry brokerExe groups storeRoot waitSeconds
           none = cases (command, host, platform, platformId, _) -> (command, host, platform, platformId, 0)
           cantor.internal.retained.Pool.Pool broker (List.map none groups) [] marker 0 +0
       users = cantor.internal.retained.Pool.users pool
-      if users >= cantor.internal.retained.maxSessions then
-        cantor.fail ("too many builds share the engine's local pool (" ++ Nat.toText cantor.internal.retained.maxSessions ++ "): run some with --no-resident")
+      sessions = cantor.internal.retained.maxSessions()
+      if users >= sessions then
+        cantor.fail ("too many builds share the engine's local pool (" ++ Nat.toText sessions ++ "): run some with --no-resident")
       else
         filled = cantor.internal.retained.fill storeRoot pool groups
         broker = cantor.internal.retained.Pool.broker filled
