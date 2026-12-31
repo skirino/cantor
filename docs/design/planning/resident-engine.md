@@ -225,13 +225,22 @@ is an authenticated `stop`/`kill` if the incumbent resumes, later replacement on
 above, or the user's explicit `--no-resident` route.
 
 **First implementation** (`packages/cantor-internal/64_engine_service.u`, `tools/test/engine_service_test.sh`):
-`cantor engine serve` runs an engine in the foreground from the same executable, `status` and `stop` talk to
-it; `build`, `test` and `query` use it only with `--resident`, and never fall back to running here. The key has the canonical root, the directory's device and inode, the user id, the
+`build`, `test` and `query` use an engine only with `--resident`, and never fall back to running here. Such a
+command starts the engine of its checkout and environment if none holds the records, in a process group of its
+own, with its output in `logs/<key>.log` of the runtime root; `cantor engine serve` runs one in the foreground. The key has the canonical root, the directory's device and inode, the user id, the
 cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, written when it is built) and the release closure digest. The port is in the
 readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
 open for as long as it owns its records, and a paused process still does. Unison offers no process handle
 or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
 by the next `serve`; anything else (no answer, a wrong proof) leaves them.
+
+`status`, `stop` and `kill` address every engine whose records name the checkout, whatever environment it was
+started in. `stop` makes an engine refuse new sessions; with active ones it says so and fails, and the engine
+exits when the last one ends. `kill` makes the engine end its program without waiting; what its sessions
+started goes with it, as when a command running here is killed. Both return once the records are removed. An
+engine that does not answer is left alone, and the report gives its process id. An engine without a session
+for three hours exits (`CANTOR_ENGINE_IDLE_SECONDS`, 0 for never; part of the key like every `CANTOR_`
+variable).
 
 Differences from this design in the first implementation:
 
@@ -243,14 +252,15 @@ Differences from this design in the first implementation:
   service does not keep a session's credentials.
 - **The engine writes the outputs and logs** under `cantor-out`; the CLI shows the lines and the exit status.
 - A client that goes away is noticed only when the engine next sends it something, and running Actions are
-  not cancelled. `stop` is refused while sessions are active.
+  not cancelled.
+- The lifecycle commands address all engines of the checkout, not only the one of the current key: with
+  engines partitioned by environment the others could not be reached otherwise.
 
 For `--resident` the launcher runs `cantor-client`, a bundle of the client alone, in place of `cantor-bin`
 (cantor-4489). On an M-series Mac with a running engine, `query targets` takes 0.10 s and a cached build of
 one target 0.15 s; without the engine they take 0.32 s and 0.37 s (medians of 20 runs).
 
-Starting on demand, a separate `cantor-engine` entry point, `kill`, cancellation and retained values are not
-implemented.
+A separate `cantor-engine` entry point, cancellation of a session and retained values are not implemented.
 
 ### Mutual authentication and authorization handshake
 

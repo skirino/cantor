@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The resident engine as a service (docs/design/planning/resident-engine.md): status and stop, one owner per
-# checkout, nothing for a client without the credential, a paused engine is not replaced
+# The resident engine as a service (docs/design/planning/resident-engine.md): status, stop, kill, start on
+# demand, idle exit, one owner per checkout, nothing for a client without the credential, a paused engine is not replaced
 # and a dead one is.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -20,7 +20,12 @@ work="$(cd "$(mktemp -d)" && pwd -P)"
 export XDG_CACHE_HOME="$work/cache"
 unset XDG_RUNTIME_DIR
 server=""
-cleanup() { [ -z "$server" ] || kill_tree "$server" KILL; remove_tree "$work"; }
+cleanup() {
+  [ -z "$server" ] || kill_tree "$server" KILL
+  # engines that were started on demand
+  cd "$work/repo" 2>/dev/null && "$cantor" engine kill >/dev/null 2>&1 || true
+  remove_tree "$work"
+}
 trap cleanup EXIT
 fail() { echo "FAIL: $1" >&2; [ $# -lt 2 ] || cat "$2" >&2; exit 1; }
 mkdir -p "$work/repo" && echo "# repo" >"$work/repo/cantor.toml"
@@ -37,7 +42,8 @@ status() { "$cantor" engine status >"$work/status.out" 2>&1; }
 
 status && grep -qx "engine: not running" "$work/status.out" || fail "status without an engine" "$work/status.out"
 start
-status && grep -q "^engine: instance [0-9a-f]\{16\}, no active sessions$" "$work/status.out" || fail "status" "$work/status.out"
+status && grep -q "^engine: instance [0-9a-f]\{16\}, pid [0-9]*, no active sessions$" "$work/status.out" || fail "status" "$work/status.out"
+ps -o command= -p "$(sed -n 's/.*, pid \([0-9]*\),.*/\1/p' "$work/status.out")" | grep -q "engine serve" || fail "the pid is not the engine's" "$work/status.out"
 dir="$(echo "$XDG_CACHE_HOME"/cantor/run/engines/*)"
 [ "$(ls -ld "$dir" | cut -c1-10)" = "drwx------" ] || fail "the directory is not private"
 for f in credential ready; do [ "$(ls -l "$dir/$f" | cut -c1-10)" = "-rw-------" ] || fail "$f is not private"; done
@@ -75,8 +81,24 @@ status && grep -q "no active sessions" "$work/status.out" || fail "a session sta
 # an environment with credentials, or another environment, does not use this engine
 code=0; CANTOR_BROKER_TOKEN=x "$cantor" build --resident //hello:shout >"$work/token.out" 2>&1 || code=$?
 [ "$code" = 2 ] && grep -q "credentials" "$work/token.out" || fail "credentials were not refused: $code" "$work/token.out"
-code=0; CANTOR_STORE="$work/other-store" "$cantor" build --resident //hello:shout >"$work/env.out" 2>&1 || code=$?
-[ "$code" = 2 ] && grep -q "no engine of this checkout and environment" "$work/env.out" || fail "another environment: $code" "$work/env.out"
+# another environment has an engine of its own, started on demand
+CANTOR_STORE="$work/other-store" "$cantor" build --resident //hello:shout >"$work/env.out" 2>&1 || fail "another environment" "$work/env.out"
+grep -q "^starting the resident engine$" "$work/env.out" || fail "no engine was started" "$work/env.out"
+CANTOR_STORE="$work/other-store" "$cantor" build --resident //hello:shout >"$work/env2.out" 2>&1 || fail "its second build" "$work/env2.out"
+grep -q "starting the resident engine" "$work/env2.out" && fail "the engine was not reused" "$work/env2.out"
+# an interrupt at a terminal reaches its process group: a started engine is in another one, and holds
+# none of the client's streams
+status
+own="$(ps -o pgid= -p "$$" | tr -d ' ')"
+started="$(sed -n 's/.*, pid \([0-9]*\),.*/\1/p' "$work/status.out")"
+others=0
+for p in $started; do
+  [ "$(ps -o pgid= -p "$p" | tr -d ' ')" = "$own" ] || others=$((others + 1))
+done
+[ "$others" -ge 1 ] || fail "the started engine shares the process group" "$work/status.out"
+CANTOR_STORE="$work/piped-store" timeout 60 "$cantor" build --resident //hello:shout 2>&1 | timeout 60 cat >"$work/piped.out" || fail "a piped command that starts an engine" "$work/piped.out"
+grep -q "^built //hello:shout$" "$work/piped.out" || fail "its output" "$work/piped.out"
+status && [ "$(grep -c "^engine: instance" "$work/status.out")" = 3 ] || fail "status of every engine" "$work/status.out"
 
 # a peer without the credential: garbage, then an over-long frame; the engine stays and keeps its secret
 port="$(cut -d' ' -f2 "$dir/ready")"
@@ -89,10 +111,14 @@ if status; then fail "a wrong credential was accepted" "$work/status.out"; fi
 cp "$work/credential" "$dir/credential"
 status || fail "status after the refused clients" "$work/status.out"
 
-"$cantor" engine stop >"$work/stop.out" 2>&1 && grep -qx "engine: stopping" "$work/stop.out" || fail "stop" "$work/stop.out"
+"$cantor" engine stop >"$work/stop.out" 2>&1 && [ "$(grep -cx "engine: stopping" "$work/stop.out")" = 3 ] || fail "stop" "$work/stop.out"
 wait "$server" || fail "the engine failed" "$work/serve.out"
 server=""
 [ -z "$(ls -A "$dir")" ] || fail "records left after stop"
+# stop has finished: the next command starts an engine at once
+run again build --resident //hello:shout
+[ "$code" = 0 ] && grep -q "^starting the resident engine$" "$work/again.err" || fail "a command right after stop: $code" "$work/again.err"
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop of that engine"
 status && grep -qx "engine: not running" "$work/status.out" || fail "status after stop" "$work/status.out"
 
 # a paused engine still owns its records: it does not answer, and no other engine takes its place
@@ -113,4 +139,52 @@ status && grep -q "^engine: instance" "$work/status.out" || fail "status of the 
 "$cantor" engine stop >/dev/null 2>&1 || fail "stop of the replacement"
 wait "$server" || fail "the replacement failed" "$work/serve.out"
 server=""
+
+# an action that lasts, for stop and kill during a session
+mkdir -p slow
+cat >slow/BUILD.u <<'BUILD'
+use lib.base
+use cantor.dsl
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets =
+  wait = target here "wait" (sh rootTools "sleep $(cat slow/seconds) && echo done > slow/out" |> reads (src here "seconds") |> out "out")
+  targetsOf [wait]
+BUILD
+busy() { for _ in $(seq 1 200); do status; grep -q "active sessions: 1" "$work/status.out" && return 0; sleep 0.1; done; fail "no session started" "$work/status.out"; }
+gone() { for _ in $(seq 1 100); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+pid_of() { sed -n 's/^engine: instance [0-9a-f]*, pid \([0-9]*\),.*/\1/p' "$work/status.out"; }
+
+# stop lets the running session end, refuses new ones, and then the engine exits
+echo 4 >slow/seconds
+"$cantor" build --resident //slow:wait >"$work/drain.out" 2>&1 & one=$!
+busy
+engine="$(pid_of)"
+code=0; "$cantor" engine stop >"$work/stop.out" 2>&1 || code=$?
+[ "$code" = 1 ] && grep -q "^engine: draining: active sessions: 1" "$work/stop.out" || fail "stop during a session: $code" "$work/stop.out"
+code=0; "$cantor" build --resident //hello:shout >"$work/refused.out" 2>&1 || code=$?
+[ "$code" = 2 ] && grep -q "the engine is stopping" "$work/refused.out" || fail "a session while draining: $code" "$work/refused.out"
+wait "$one" || fail "the session of a draining engine" "$work/drain.out"
+gone "$engine" || fail "the drained engine stayed"
+
+# kill ends the session and what it runs
+echo 60.125 >slow/seconds
+"$cantor" build --resident //slow:wait >"$work/killed.out" 2>&1 & one=$!
+busy
+engine="$(pid_of)"
+for _ in $(seq 1 200); do pgrep -f "sleep 60.125" >/dev/null && break; sleep 0.1; done
+pgrep -f "sleep 60.125" >/dev/null || fail "the action did not start" "$work/killed.out"
+"$cantor" engine kill >"$work/kill.out" 2>&1 && grep -qx "engine: killed" "$work/kill.out" || fail "kill" "$work/kill.out"
+if wait "$one"; then fail "the session of a killed engine succeeded" "$work/killed.out"; fi
+grep -q "engine was lost" "$work/killed.out" || fail "no explanation" "$work/killed.out"
+gone "$engine" || fail "the killed engine stayed"
+for _ in $(seq 1 100); do pgrep -f "sleep 60.125" >/dev/null || break; sleep 0.1; done
+if pgrep -f "sleep 60.125" >/dev/null; then pkill -f "sleep 60.125"; fail "the action outlived the engine"; fi
+
+# an engine without sessions stops by itself
+CANTOR_ENGINE_IDLE_SECONDS=2 "$cantor" build --resident //hello:shout >"$work/idle.out" 2>&1 || fail "a build before idling" "$work/idle.out"
+status; engine="$(pid_of)"
+[ -n "$engine" ] || fail "no idle engine" "$work/status.out"
+gone "$engine" || fail "the idle engine stayed"
+status && grep -qx "engine: not running" "$work/status.out" || fail "status after idling" "$work/status.out"
 echo "ENGINE SERVICE OK"

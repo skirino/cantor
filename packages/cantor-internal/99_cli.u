@@ -1002,17 +1002,25 @@ cantor.internal.cli.engine args =
     match cantor.internal.root.find cwd with
       Some r -> r
       None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+  -- to every engine of the checkout: one per environment that used it
   report what =
-    match cantor.internal.resident.request (repo()) what with
-      Some reply -> printLine ("engine: " ++ reply)
-      None -> printLine "engine: not running"
-    0
+    replies = cantor.internal.resident.requestAll (repo()) what
+    if List.isEmpty replies then printLine "engine: not running" else ()
+    show code = cases
+      Right reply ->
+        printLine ("engine: " ++ reply)
+        if Text.startsWith "draining" reply then 1 else code
+      Left failure ->
+        Handle.putText Handle.stdErr ("error: " ++ failure ++ "\n")
+        1
+    List.foldLeft show 0 replies
   match args with
     ["serve"] ->
       cantor.internal.resident.serve (repo()) cantor.internal.cli.engineSession
       0
     ["status"] -> report "status"
     ["stop"] -> report "stop"
+    ["kill"] -> report "kill"
     _ -> cantor.internal.failUser cantor.internal.resident.usage
 
 cantor.internal.cli.isSessionCommand : Text -> Boolean
@@ -1057,7 +1065,7 @@ cantor.internal.cli.runResident args =
     if kind == "o" then printLine line else Handle.putText Handle.stdErr (line ++ "\n")
   match cantor.internal.resident.runSession repo cwd args show with
     Some code -> code
-    None -> cantor.internal.failUser "no engine of this checkout and environment is running (start one with `cantor engine serve`, or leave out --resident)"
+    None -> cantor.fail "the resident engine stopped before it took the command: run it again"
 
 cantor.internal.cli.run : [Text] ->{IO, Exception} Nat
 cantor.internal.cli.run args = match args with

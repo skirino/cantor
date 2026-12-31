@@ -28,8 +28,8 @@ resident session has been accepted, including on startup, authentication, or acq
 external broker is never silently replaced by a local pool. Explicit `--no-resident` is the recovery route
 when an ambiguous resident incumbent remains quarantined; that route does not disturb the incumbent.
 
-`cantor engine status` and `stop` exist, with an experimental foreground `cantor engine serve`; builds
-use it only with the experimental `--resident` option of `build`, `test` and `query` ([first implementation](../planning/resident-engine.md#runtime-records-startup-and-discovery)).
+`cantor engine status`, `stop` and `kill` exist; builds use an engine only with the experimental `--resident`
+option of `build`, `test` and `query`, which starts one ([first implementation](../planning/resident-engine.md#runtime-records-startup-and-discovery)).
 
 ```text
 cantor engine status
@@ -37,7 +37,7 @@ cantor engine stop
 cantor engine kill
 ```
 
-These commands address the selected checkout's current engine key and one verified service incarnation.
+These commands address the engines of the selected checkout, each as one verified service incarnation.
 The [mutual transcript handshake](../planning/resident-engine.md#mutual-authentication-and-authorization-handshake)
 completes before any session or lifecycle request; the raw instance credential is never sent. `stop`
 rejects new work and drains or reports active sessions; `kill` explicitly cancels and discards only that

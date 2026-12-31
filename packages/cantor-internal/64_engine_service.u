@@ -45,11 +45,14 @@ cantor.internal.resident.executableDigest path =
   if FilePath.exists written then Text.trim (Text.fromUtf8 (FilePath.readFile written))
   else cantor.internal.Digest.toHex (cantor.internal.Digest.ofFile (FilePath path))
 
+cantor.internal.resident.checkoutRoot : Text ->{IO, Exception} Text
+cantor.internal.resident.checkoutRoot repo = cantor.internal.resident.output "cd \"$1\" && pwd -P" [repo]
+
 -- The engine key of a checkout: its canonical root, the file system's identity of that directory, the
 -- user, the cantor and UCM releases, and the executable and release closure that run.
 cantor.internal.resident.identity : Text ->{IO, Exception} cantor.internal.resident.Identity
 cantor.internal.resident.identity repo =
-  root = cantor.internal.resident.output "cd \"$1\" && pwd -P" [repo]
+  root = cantor.internal.resident.checkoutRoot repo
   file = cantor.internal.resident.output "stat -c '%d %i' \"$1\" 2>/dev/null || /usr/bin/stat -f '%d %i' \"$1\"" [root]
   user = cantor.internal.resident.output "id -u" []
   executable = match cantor.internal.resident.env "CANTOR_BIN" with
@@ -64,18 +67,37 @@ cantor.internal.resident.identity repo =
   key = cantor.internal.canon.list cantor.api.internal.canon.text fields
   cantor.internal.resident.Identity.Identity (cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes key)) key
 
--- The directory of an engine's records, below the per-user runtime root.
+-- The per-user directory of the records and logs of engines.
+cantor.internal.resident.runtimeRoot : '{IO, Exception} Text
+cantor.internal.resident.runtimeRoot = do
+  match cantor.internal.resident.env "XDG_RUNTIME_DIR" with
+    Some dir | Text.startsWith "/" dir -> dir ++ "/cantor"
+    _ ->
+      cache = match cantor.internal.resident.env "XDG_CACHE_HOME" with
+        Some dir | Text.startsWith "/" dir -> dir
+        _ -> Optional.getOrElse "" (cantor.internal.resident.env "HOME") ++ "/.cache"
+      cache ++ "/cantor/run"
+
+-- The directory of an engine's records.
 cantor.internal.resident.directory : cantor.internal.resident.Identity ->{IO, Exception} Text
 cantor.internal.resident.directory = cases
-  cantor.internal.resident.Identity.Identity name _ ->
-    base = match cantor.internal.resident.env "XDG_RUNTIME_DIR" with
-      Some dir | Text.startsWith "/" dir -> dir ++ "/cantor"
-      _ ->
-        cache = match cantor.internal.resident.env "XDG_CACHE_HOME" with
-          Some dir | Text.startsWith "/" dir -> dir
-          _ -> Optional.getOrElse "" (cantor.internal.resident.env "HOME") ++ "/.cache"
-        cache ++ "/cantor/run"
-    base ++ "/engines/" ++ name
+  cantor.internal.resident.Identity.Identity name _ -> cantor.internal.resident.runtimeRoot() ++ "/engines/" ++ name
+
+-- What an engine that was started on demand writes; kept when it stops.
+cantor.internal.resident.logFile : cantor.internal.resident.Identity ->{IO, Exception} Text
+cantor.internal.resident.logFile = cases
+  cantor.internal.resident.Identity.Identity name _ -> cantor.internal.resident.runtimeRoot() ++ "/logs/" ++ name ++ ".log"
+
+-- The files of an engine's records. `ready` is written last and removed first: others connect by it.
+cantor.internal.resident.recordNames : [Text]
+cantor.internal.resident.recordNames = ["ready", "credential", "key", "pid", "checkout"]
+
+cantor.internal.resident.removeRecords : Text ->{IO, Exception} ()
+cantor.internal.resident.removeRecords dir =
+  remove name =
+    path = FilePath (dir ++ "/" ++ name)
+    if FilePath.exists path then FilePath.removeFile path else ()
+  List.foreach remove cantor.internal.resident.recordNames
 
 -- Creates the directory for its owner only, and refuses one that somebody else owns or can read.
 cantor.internal.resident.createPrivate : Text ->{IO, Exception} ()
@@ -121,6 +143,43 @@ cantor.internal.resident.send socket text = cantor.internal.net.writeFrame socke
 cantor.internal.resident.receive : Socket ->{IO, Exception} Text
 cantor.internal.resident.receive socket = Text.fromUtf8 (cantor.internal.resident.readFrame socket)
 
+-- An engine that had no session for this long stops; 0: it stays.
+cantor.internal.resident.idleSeconds : '{IO} Nat
+cantor.internal.resident.idleSeconds = do
+  match Optional.flatMap Nat.fromText (cantor.internal.resident.env "CANTOR_ENGINE_IDLE_SECONDS") with
+    Some seconds -> seconds
+    None -> 3 * 60 * 60
+
+cantor.internal.resident.now : '{IO, Exception} Nat
+cantor.internal.resident.now = do Int.truncate0 (Duration.countMicrosecondsInt (Clock.monotonic()) / +1000000)
+
+-- the running sessions, whether no more are accepted, and when the last one ended
+unique type cantor.internal.resident.Sessions = Sessions Nat Boolean Nat
+
+cantor.internal.resident.Sessions.active : cantor.internal.resident.Sessions -> Nat
+cantor.internal.resident.Sessions.active = cases cantor.internal.resident.Sessions.Sessions n _ _ -> n
+
+cantor.internal.resident.Sessions.draining : cantor.internal.resident.Sessions -> Boolean
+cantor.internal.resident.Sessions.draining = cases cantor.internal.resident.Sessions.Sessions _ d _ -> d
+
+-- Stops an engine that was idle for too long. Deciding and closing to new sessions are one step.
+cantor.internal.resident.retireWhenIdle : TVar cantor.internal.resident.Sessions -> Promise () -> Nat ->{IO, Exception} ()
+cantor.internal.resident.retireWhenIdle sessions stopping limit =
+  if limit == 0 then ()
+  else
+    IO.concurrent.sleepMicroseconds (Nat.max 1 (Nat.min 30 (limit / 4)) * 1000000)
+    time = cantor.internal.resident.now()
+    retire = STM.atomically do
+      match TVar.read sessions with
+        cantor.internal.resident.Sessions.Sessions 0 false since | since + limit <= time ->
+          TVar.write sessions (cantor.internal.resident.Sessions.Sessions 0 true since)
+          true
+        _ -> false
+    if retire then
+      _ = Promise.write stopping ()
+      ()
+    else cantor.internal.resident.retireWhenIdle sessions stopping limit
+
 -- The server's side of one connection: the handshake, then one request.
 cantor.internal.resident.serveConnection :
   cantor.internal.resident.Identity
@@ -128,11 +187,11 @@ cantor.internal.resident.serveConnection :
   -> Bytes
   -> TVar Nat
   -> Promise ()
-  -> TVar Nat
+  -> TVar cantor.internal.resident.Sessions
   -> ((Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat)
   -> Socket
   ->{IO, Exception} ()
-cantor.internal.resident.serveConnection identity instance credential unproven stopping active run socket =
+cantor.internal.resident.serveConnection identity instance credential unproven stopping sessions run socket =
   (key, principal) = match identity with
     cantor.internal.resident.Identity.Identity name k -> (k, name)
   proven = TVar.newIO false
@@ -154,7 +213,7 @@ cantor.internal.resident.serveConnection identity instance credential unproven s
       Right p -> p
       Left reason -> cantor.fail reason
     nonce = IO.randomBytes cantor.internal.resident.nonceBytes
-    answerHello = cantor.internal.resident.ServerHello.ServerHello protocol key cantor.internal.version instanceBytes nonce principal ["status", "stop", "run"]
+    answerHello = cantor.internal.resident.ServerHello.ServerHello protocol key cantor.internal.version instanceBytes nonce principal ["status", "stop", "kill", "run"]
     body = cantor.internal.resident.encodeServerHello answerHello
     cantor.internal.net.writeFrame socket body
     cantor.internal.net.writeFrame socket (cantor.internal.resident.serverAuthenticator credential hello body)
@@ -164,37 +223,69 @@ cantor.internal.resident.serveConnection identity instance credential unproven s
       settle()
       match cantor.internal.resident.receive socket with
         "status" ->
-          n = TVar.readIO active
-          sessions = if n == 0 then "no active sessions" else "active sessions: " ++ Nat.toText n
-          cantor.internal.resident.send socket ("instance " ++ Text.take 16 instance ++ ", " ++ sessions)
+          now = TVar.readIO sessions
+          n = cantor.internal.resident.Sessions.active now
+          running = if n == 0 then "no active sessions" else "active sessions: " ++ Nat.toText n
+          stoppingNote = if cantor.internal.resident.Sessions.draining now then ", stopping" else ""
+          pid = cantor.internal.resident.output "echo $PPID" []
+          cantor.internal.resident.send socket ("instance " ++ Text.take 16 instance ++ ", pid " ++ pid ++ ", " ++ running ++ stoppingNote)
         "stop" ->
-          n = TVar.readIO active
-          if n != 0 then cantor.internal.resident.send socket ("not stopped: active sessions: " ++ Nat.toText n)
+          n = STM.atomically do
+            match TVar.read sessions with
+              cantor.internal.resident.Sessions.Sessions n _ since ->
+                TVar.write sessions (cantor.internal.resident.Sessions.Sessions n true since)
+                n
+          if n != 0 then
+            cantor.internal.resident.send socket ("draining: active sessions: " ++ Nat.toText n ++ "; it stops when they end")
           else
             _ = Promise.write stopping ()
             cantor.internal.resident.send socket "stopping"
             -- the reply is read before the program ends: wait for the client to close
             _ = catch do cantor.internal.resident.receive socket
             ()
+        -- the program ends with its sessions; what they started goes with it, as when it is killed
+        "kill" ->
+          _ = Promise.write stopping ()
+          cantor.internal.resident.send socket "killed"
+          _ = catch do cantor.internal.resident.receive socket
+          ()
         "run" ->
           cwd = cantor.internal.resident.receive socket
           count = Optional.getOrElse 0 (Nat.fromText (cantor.internal.resident.receive socket))
           args = List.map (_ -> cantor.internal.resident.receive socket) (List.range 0 count)
-          STM.atomically do
-            n = TVar.read active
-            TVar.write active (n + 1)
+          admitted = STM.atomically do
+            match TVar.read sessions with
+              cantor.internal.resident.Sessions.Sessions n false since ->
+                TVar.write sessions (cantor.internal.resident.Sessions.Sessions (n + 1) false since)
+                true
+              _ -> false
           sending = MVar.new ()
           held kind line u =
             cantor.internal.resident.send socket (kind ++ line)
             (u, ())
           emit kind line = MVar.modify sending (held kind line)
-          code = catch do run emit cwd args
-          STM.atomically do
-            n = TVar.read active
-            TVar.write active (n Nat.- 1)
-          match code with
-            Right c -> emit "x" (Nat.toText c)
-            Left failure -> Exception.raise failure
+          if not admitted then
+            emit "e" "error: the engine is stopping: run the command again when it has, or without --resident"
+            emit "x" "2"
+          else
+            code = catch do run emit cwd args
+            time = cantor.internal.resident.now()
+            last = STM.atomically do
+              match TVar.read sessions with
+                cantor.internal.resident.Sessions.Sessions n draining _ ->
+                  TVar.write sessions (cantor.internal.resident.Sessions.Sessions (n Nat.- 1) draining time)
+                  draining && n == 1
+            answered = catch do
+              match code with
+                Right c -> emit "x" (Nat.toText c)
+                Left failure -> Exception.raise failure
+            if last then
+              _ = Promise.write stopping ()
+              ()
+            else ()
+            match answered with
+              Right () -> ()
+              Left failure -> Exception.raise failure
         _ -> cantor.internal.resident.send socket "unknown request"
   settle()
   _ = catch do Socket.close socket
@@ -244,7 +335,7 @@ cantor.internal.resident.clearGone dir =
     result = catch do
       match cantor.internal.resident.records dir with
         Some (_, port, _) | cantor.internal.resident.gone port ->
-          List.foreach (name -> FilePath.removeFile (FilePath (dir ++ "/" ++ name))) ["ready", "credential"]
+          cantor.internal.resident.removeRecords dir
           _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]
           ()
         _ -> ()
@@ -270,39 +361,46 @@ cantor.internal.resident.serve repo run =
     instance = cantor.internal.resident.randomHex()
     secret = cantor.internal.resident.randomHex()
     (listening, port) = cantor.internal.broker.listen "127.0.0.1" "0"
+    -- what the lifecycle commands find this engine by, whatever environment they run in
+    cantor.internal.resident.writeSecret (dir ++ "/checkout") (cantor.internal.resident.checkoutRoot repo)
+    match identity with
+      cantor.internal.resident.Identity.Identity _ key -> FilePath.writeFile (FilePath (dir ++ "/key")) key
+    cantor.internal.resident.writeSecret (dir ++ "/pid") (cantor.internal.resident.output "echo $PPID" [])
     cantor.internal.resident.writeSecret (dir ++ "/credential") secret
     cantor.internal.resident.writeSecret (dir ++ "/ready") (instance ++ " " ++ Nat.toText port)
     stopping = Promise.new()
     unproven = TVar.newIO 0
-    active = TVar.newIO 0
-    connection = cantor.internal.resident.serveConnection identity instance (Text.toUtf8 secret) unproven stopping active run
+    sessions = TVar.newIO (cantor.internal.resident.Sessions.Sessions 0 false (cantor.internal.resident.now()))
+    connection = cantor.internal.resident.serveConnection identity instance (Text.toUtf8 secret) unproven stopping sessions run
+    limit = cantor.internal.resident.idleSeconds()
+    _ = IO.concurrent.fork do
+      _ = catch do cantor.internal.resident.retireWhenIdle sessions stopping limit
+      ()
     _ = IO.concurrent.fork do cantor.internal.resident.acceptLoop connection unproven listening
     -- whoever started the engine waits for this line, also through a pipe or a file
     Handle.setBuffering Handle.stdOut BufferMode.NoBuffering
     printLine "engine ready"
     Promise.read stopping
     -- the record that others connect by goes first, the lock that keeps another engine out last
-    List.foreach (name -> FilePath.removeFile (FilePath (dir ++ "/" ++ name))) ["ready", "credential"]
+    cantor.internal.resident.removeRecords dir
     _ = IO.Process.call "/bin/rmdir" [dir ++ "/lock"]
     -- lets the connection that asked for this finish its reply
     IO.concurrent.sleepMicroseconds 200000
 
--- Connects to the engine of the checkout, proves both sides and hands the connection to `talk`. None:
--- there is no engine.
-cantor.internal.resident.converse : Text -> (Socket ->{IO, Exception} a) ->{IO, Exception} Optional a
-cantor.internal.resident.converse repo talk =
-  identity = cantor.internal.resident.identity repo
-  dir = cantor.internal.resident.directory identity
+-- Connects to the engine whose records are in `dir`, proves both sides and hands the connection to
+-- `talk`. None: there is no engine.
+cantor.internal.resident.converseAt : Text -> Bytes -> (Socket ->{IO, Exception} a) ->{IO, Exception} Optional a
+cantor.internal.resident.converseAt dir key talk =
   unresponsive reason =
-    cantor.fail ("the engine does not answer (" ++ reason ++ "); its records are left as they are: " ++ dir)
+    pid = FilePath (dir ++ "/pid")
+    process = if FilePath.exists pid then "; its process is " ++ Text.fromUtf8 (FilePath.readFile pid) else ""
+    cantor.fail ("the engine does not answer (" ++ reason ++ "); its records are left as they are: " ++ dir ++ process)
   match cantor.internal.resident.records dir with
     None ->
       if FilePath.exists (FilePath (dir ++ "/lock")) then unresponsive "it is not ready"
       else None
     Some (_, port, _) | cantor.internal.resident.gone port -> None
     Some (instance, port, secret) ->
-      key = match identity with
-        cantor.internal.resident.Identity.Identity _ k -> k
       prove = do
         socket = Socket.client (HostName "127.0.0.1") (Port port)
         proven = TVar.newIO false
@@ -332,13 +430,86 @@ cantor.internal.resident.converse repo talk =
       _ = catch do Socket.close socket
       Some reply
 
--- One lifecycle request.
-cantor.internal.resident.request : Text -> Text ->{IO, Exception} Optional Text
-cantor.internal.resident.request repo what =
+cantor.internal.resident.converse : Text -> (Socket ->{IO, Exception} a) ->{IO, Exception} Optional a
+cantor.internal.resident.converse repo talk =
+  identity = cantor.internal.resident.identity repo
+  key = match identity with
+    cantor.internal.resident.Identity.Identity _ k -> k
+  cantor.internal.resident.converseAt (cantor.internal.resident.directory identity) key talk
+
+-- The record directories of the engines of a checkout, of whatever environment.
+cantor.internal.resident.enginesOf : Text ->{IO, Exception} [Text]
+cantor.internal.resident.enginesOf repo =
+  root = cantor.internal.resident.checkoutRoot repo
+  engines = cantor.internal.resident.runtimeRoot() ++ "/engines"
+  ofRoot dir =
+    path = FilePath (dir ++ "/checkout")
+    FilePath.exists path && Text.fromUtf8 (FilePath.readFile path) == root
+  List.filter ofRoot (List.map (name -> engines ++ "/" ++ name) (cantor.internal.fs.names engines))
+
+-- Waits until the engine that had the records `before` has removed them.
+cantor.internal.resident.awaitRetired : Text -> Optional (Text, Text, Text) -> Nat ->{IO, Exception} ()
+cantor.internal.resident.awaitRetired dir before tries =
+  now = catch do cantor.internal.resident.records dir
+  -- records of another instance: a new engine has already taken its place
+  replaced = match (before, now) with
+    (Some (instance, _, _), Right (Some (current, _, _))) -> current != instance
+    _ -> false
+  held = FilePath.exists (FilePath (dir ++ "/lock")) && not replaced
+  if not held then ()
+  else if tries == 0 then cantor.fail ("the engine did not finish stopping: " ++ dir)
+  else
+    IO.concurrent.sleepMicroseconds 50000
+    cantor.internal.resident.awaitRetired dir before (tries Nat.- 1)
+
+-- A lifecycle request to every engine of the checkout: the reply of each, or why there is none.
+cantor.internal.resident.requestAll : Text -> Text ->{IO, Exception} [Either Text Text]
+cantor.internal.resident.requestAll repo what =
   ask socket =
     cantor.internal.resident.send socket what
     cantor.internal.resident.receive socket
-  cantor.internal.resident.converse repo ask
+  one dir =
+    reply = catch do
+      before = cantor.internal.resident.records dir
+      answer = cantor.internal.resident.converseAt dir (FilePath.readFile (FilePath (dir ++ "/key"))) ask
+      -- "stopping" and "killed" are true only once the engine has given up its records
+      match answer with
+        Some text | List.contains text ["stopping", "killed"] -> cantor.internal.resident.awaitRetired dir before 200
+        _ -> ()
+      answer
+    match reply with
+      Right (Some text) -> Some (Right text)
+      Right None -> None
+      Left failure -> Some (Left (cantor.internal.failureText failure))
+  List.filterMap one (cantor.internal.resident.enginesOf repo)
+
+-- Starts an engine for this checkout and environment unless one holds its records, and waits for it. It
+-- runs in a process group of its own, so that an interrupt at the terminal does not reach it.
+cantor.internal.resident.ensureRunning : Text ->{IO, Exception} ()
+cantor.internal.resident.ensureRunning repo =
+  identity = cantor.internal.resident.identity repo
+  dir = cantor.internal.resident.directory identity
+  listening _ = match cantor.internal.resident.records dir with
+    Some (_, port, _) -> not (cantor.internal.resident.gone port)
+    None -> false
+  if listening() then ()
+  else
+    log = cantor.internal.resident.logFile identity
+    Handle.putText Handle.stdErr "starting the resident engine\n"
+    -- the launcher of a pinned release marks it as in use by process; the engine outlives this one
+    script =
+      "umask 077; mkdir -p \"$(dirname \"$2\")\"; cd \"$1\" || exit 1; unset CANTOR_EXIT_FILE; set -m; "
+        ++ "nohup \"$CANTOR_BIN\" engine serve </dev/null >>\"$2\" 2>&1 & "
+        ++ "[ -z \"${CANTOR_CLOSURE_RECORD:-}\" ] || : >\"$(dirname \"$CANTOR_CLOSURE_RECORD\")/running/$!\""
+    _ = IO.Process.call "/bin/bash" ["-c", script, "bash", repo, log]
+    wait : Nat ->{IO, Exception} ()
+    wait tries =
+      if listening() then ()
+      else if tries == 0 then cantor.fail ("the resident engine did not start: see " ++ log)
+      else
+        IO.concurrent.sleepMicroseconds 50000
+        wait (tries Nat.- 1)
+    wait 600
 
 -- Shows what the engine sends until the exit status. Its messages can be longer than a greeting's (a
 -- failed Action's output).
@@ -358,6 +529,7 @@ cantor.internal.resident.follow socket show =
 -- is the exit status. Losing the engine is an error.
 cantor.internal.resident.runSession : Text -> Text -> [Text] -> (Text -> Text ->{IO, Exception} ()) ->{IO, Exception} Optional Nat
 cantor.internal.resident.runSession repo cwd args show =
+  cantor.internal.resident.ensureRunning repo
   session socket =
     cantor.internal.resident.send socket "run"
     cantor.internal.resident.send socket cwd
@@ -367,4 +539,4 @@ cantor.internal.resident.runSession repo cwd args show =
   cantor.internal.resident.converse repo session
 
 cantor.internal.resident.usage : Text
-cantor.internal.resident.usage = "usage: cantor engine serve|status|stop (experimental: build, test and query use the engine only with --resident)"
+cantor.internal.resident.usage = "usage: cantor engine serve|status|stop|kill (experimental: build, test and query use the engine only with --resident, which starts it)"
