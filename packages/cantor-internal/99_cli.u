@@ -1077,9 +1077,18 @@ cantor.internal.cli.run args = match args with
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 
 cantor.internal.main : '{IO, Exception} ()
-cantor.internal.main = do
-  args = IO.getArgs()
-  match catch do cantor.internal.cli.run args with
+cantor.internal.main = do cantor.internal.cli.finish do cantor.internal.cli.run (IO.getArgs())
+
+-- The program that the launcher runs for `--resident`: only what a client of the engine needs, which
+-- loads in a fraction of the time of the whole.
+cantor.internal.client.main : '{IO, Exception} ()
+cantor.internal.client.main = do
+  cantor.internal.cli.finish do
+    cantor.internal.cli.runResident (List.filter (a -> a != "--resident") (IO.getArgs()))
+
+cantor.internal.cli.finish : '{IO, Exception} Nat ->{IO, Exception} ()
+cantor.internal.cli.finish command =
+  match catch command with
     Right code -> cantor.internal.cli.setExit code
     Left f ->
       Handle.putText Handle.stdErr ("error: " ++ cantor.internal.failureText f ++ "\n")

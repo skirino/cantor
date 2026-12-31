@@ -227,7 +227,7 @@ above, or the user's explicit `--no-resident` route.
 **First implementation** (`packages/cantor-internal/64_engine_service.u`, `tools/test/engine_service_test.sh`):
 `cantor engine serve` runs an engine in the foreground from the same executable, `status` and `stop` talk to
 it; `build`, `test` and `query` use it only with `--resident`, and never fall back to running here. The key has the canonical root, the directory's device and inode, the user id, the
-cantor and UCM releases, the digest of the executable and the release closure digest. The port is in the
+cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, written when it is built) and the release closure digest. The port is in the
 readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
 open for as long as it owns its records, and a paused process still does. Unison offers no process handle
 or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
@@ -244,6 +244,10 @@ Differences from this design in the first implementation:
 - **The engine writes the outputs and logs** under `cantor-out`; the CLI shows the lines and the exit status.
 - A client that goes away is noticed only when the engine next sends it something, and running Actions are
   not cancelled. `stop` is refused while sessions are active.
+
+For `--resident` the launcher runs `cantor-client`, a bundle of the client alone, in place of `cantor-bin`
+(cantor-4489). On an M-series Mac with a running engine, `query targets` takes 0.10 s and a cached build of
+one target 0.15 s; without the engine they take 0.32 s and 0.37 s (medians of 20 runs).
 
 Starting on demand, a separate `cantor-engine` entry point, `kill`, cancellation and retained values are not
 implemented.

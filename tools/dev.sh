@@ -459,7 +459,7 @@ cmd_build() {
   local f
   while IFS= read -r f; do files+=("$f"); done <<<"$listed"
   want="$(cat "${files[@]}" | sha256sum | cut -d' ' -f1)-ucm=$CANTOR_UCM_RELEASE"
-  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ] && [ -x "$DEV/bin/cantor-bin" ] && [ -f "$DEV/bin/cantor-bin.sha256" ] && [ -x "$DEV/bin/cantor-client" ] && [ -x "$DEV/bin/cantor-worker" ] && [ -x "$DEV/bin/cantor-broker" ]; then
     write_ucm_release
     echo "built: $DEV/bin (up to date)"
     return 0
@@ -467,7 +467,12 @@ cmd_build() {
   rm -f "$stamp"
   local key
   key="$(basename "$(template_dir)")-$(printf '%s' "$want" | sha256sum | cut -d' ' -f1)"
+  rm -f "$DEV/bin/cantor-bin.sha256"
   bundle cantor-bin cantor.internal.main "$key"
+  # part of the key of a resident engine, so that a command does not hash the whole executable
+  sha256sum "$DEV/bin/cantor-bin" | cut -d' ' -f1 >"$DEV/bin/cantor-bin.sha256.tmp.$$"
+  mv -f "$DEV/bin/cantor-bin.sha256.tmp.$$" "$DEV/bin/cantor-bin.sha256"
+  bundle cantor-client cantor.internal.client.main "$key"
   if grep -q '^cantor\.internal\.broker\.main' "${files[@]}" 2>/dev/null; then
     bundle cantor-broker cantor.internal.broker.main "$key"
   fi

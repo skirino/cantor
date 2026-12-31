@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds a distributable archive of cantor: dist/cantor-<version>-<os>-<arch>.tar.gz
 #   cantor-<version>/bin/cantor        the launcher
-#   cantor-<version>/libexec/          cantor-bin, cantor-broker, cantor-worker (Unison bundles),
+#   cantor-<version>/libexec/          cantor-bin, cantor-client, cantor-broker, cantor-worker (Unison bundles),
+#                                      cantor-bin.sha256 (the digest of cantor-bin),
 #                                      plus the native containment helpers on macOS
 #   cantor-<version>/lib/<package>/*.u  the library sources (their content is part of the bundle cache key)
 #   cantor-<version>/share/codebase/   the UCM codebase with the cantor definitions (the frontend codebase)
@@ -27,7 +28,7 @@ trap 'rm -rf "$stage" "$DEV"' EXIT
 d="$stage/$name"
 mkdir -p "$d/bin" "$d/libexec" "$d/lib" "$d/share"
 cp "$ROOT/tools/cantor-launcher.sh" "$d/bin/cantor"; chmod +x "$d/bin/cantor"
-for b in cantor-bin cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
+for b in cantor-bin cantor-bin.sha256 cantor-client cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 if [ "$(uname -s)" = Darwin ]; then
   for b in cantor-containment cantor-supervisor; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 fi

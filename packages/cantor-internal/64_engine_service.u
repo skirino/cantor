@@ -37,6 +37,14 @@ cantor.internal.resident.output script args =
   (code, out, err) = cantor.internal.proc.runInherit "/bin/sh" (["-c", script, "sh"] ++ args)
   if code == 0 then Text.trim out else cantor.fail ("engine: " ++ Text.trim err)
 
+-- Hashing the executable takes longer than a client otherwise runs, so a build of cantor writes the
+-- digest beside it. It only tells engines apart; what may talk to one is decided by the handshake.
+cantor.internal.resident.executableDigest : Text ->{IO, Exception} Text
+cantor.internal.resident.executableDigest path =
+  written = FilePath (path ++ ".sha256")
+  if FilePath.exists written then Text.trim (Text.fromUtf8 (FilePath.readFile written))
+  else cantor.internal.Digest.toHex (cantor.internal.Digest.ofFile (FilePath path))
+
 -- The engine key of a checkout: its canonical root, the file system's identity of that directory, the
 -- user, the cantor and UCM releases, and the executable and release closure that run.
 cantor.internal.resident.identity : Text ->{IO, Exception} cantor.internal.resident.Identity
@@ -45,7 +53,7 @@ cantor.internal.resident.identity repo =
   file = cantor.internal.resident.output "stat -c '%d %i' \"$1\" 2>/dev/null || /usr/bin/stat -f '%d %i' \"$1\"" [root]
   user = cantor.internal.resident.output "id -u" []
   executable = match cantor.internal.resident.env "CANTOR_BIN" with
-    Some path -> cantor.internal.Digest.toHex (cantor.internal.Digest.ofFile (FilePath path))
+    Some path -> cantor.internal.resident.executableDigest path
     None -> cantor.internal.failUser "CANTOR_BIN is not set (run through the cantor launcher)"
   fields =
     [ root, file, user, cantor.internal.version

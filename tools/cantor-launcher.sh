@@ -268,7 +268,15 @@ if [ "$bin" = "$here/cantor-bin" ] && [ -f "$here/.ucm-release" ]; then
 fi
 status_file="$(mktemp)"
 trap 'rm -f "$status_file" ${closure:+"$closure/running/$$"}' EXIT
-CANTOR_BIN="$bin" CANTOR_EXIT_FILE="$status_file" "$bin" "$@"
+# a client of the resident engine does not load the whole of cantor-bin
+program="$bin"
+case "${1:-}" in
+  build|test|query)
+    for argument in "$@"; do
+      if [ "$argument" = --resident ]; then program="$(dirname "$bin")/cantor-client"; fi
+    done ;;
+esac
+CANTOR_BIN="$bin" CANTOR_EXIT_FILE="$status_file" "$program" "$@"
 rc=$?
 if [ -s "$status_file" ]; then exit "$(cat "$status_file")"; fi
 # No status was written: the program was killed or crashed.
