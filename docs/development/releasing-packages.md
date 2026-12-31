@@ -8,7 +8,7 @@ A package is released after the packages its `package.toml` names:
 
 1. `cantor-types`
 2. `cantor-api`, `cantor-python-types`, `cantor-rust-types`
-3. `cantor-python-rules`, `cantor-rust-rules`
+3. `cantor-python-rules`, `cantor-rust-rules`, `cantor-cc-rules`
 
 ## Before releasing
 
@@ -21,6 +21,7 @@ In an authenticated UCM (`auth.login`) on a codebase that is kept for releases (
 ```ucm
 scratch/main> project.create <name>
 <name>/main> lib.install @unison/base/releases/<the version of tools/dev.sh>
+<name>/main> lib.install @unison/json/releases/<the version of tools/dev.sh>   -- only if package.toml names @unison/json
 <name>/main> lib.install @<user>/<dependency>/releases/<version>   -- each package of package.toml, direct ones only
 <name>/main> load packages/<name>/<file>.u                        -- every *.u of the package, in name order,
 <name>/main> update                                               -- with an update after each; not test/
