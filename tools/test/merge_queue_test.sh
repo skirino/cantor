@@ -65,6 +65,7 @@ branch a a 1
 work
 closed i-a; in_main a; [ "$(ci_runs)" = 1 ] || fail "one CI run for one branch"
 [ -z "$(git branch --list a mq-integration)" ] || fail "branches are left"
+[ "$(git rev-list --count --first-parent main)" = 2 ] || fail "one first-parent commit for a branch"
 git log -1 --format=%B main | grep -q "^title of i-a (i-a)$" || fail "commit message"
 git log -1 --format=%B main | grep -q "^Co-Authored-By: someone" || fail "trailers are not kept"
 
@@ -102,6 +103,54 @@ branch low code low
 branch high code high low
 work
 closed i-low; closed i-high; [ "$(git show main:code)" = high ] || fail "stacked branches in one run"
+
+# commit <branch> <file> <content>
+commit() { git switch -q "$1"; echo "$3" >"$2"; git add "$2"; git commit -qm "$3"; git switch -q main; }
+unqueue() { "$tmp/bd" update "$1" --remove-label merge-ready; }
+
+# the parent gets a commit after the child branched from it
+branch parent code parent
+branch child code child parent
+unqueue i-child
+commit parent other fix
+work
+closed i-parent; mq add i-child child >/dev/null
+work
+closed i-child; [ "$(git show main:code)" = child ] || fail "child of a parent that moved on"
+
+# the child's author merges main after the parent landed
+branch first code first
+branch second code second first
+unqueue i-second
+work
+git switch -q second; git merge -q --no-edit main >/dev/null || fail "merging main into a stacked branch conflicts"
+git switch -q main
+
+# two issues on one branch: one commit that names both
+branch shared s 1
+mq add i-other shared >/dev/null
+work
+closed i-shared; closed i-other; [ "$(ci_runs)" = 1 ] || fail "one CI run for a shared branch"
+git log -1 --format=%B main | grep -qx "title of i-other (i-other)" || fail "the second issue is not named"
+[ -z "$(git branch --list shared)" ] || fail "the shared branch is left"
+
+# a failing shared branch is tried once, not once per issue
+branch sharedbad bad 1
+mq add i-sharedbad2 sharedbad >/dev/null
+branch fine fine 1
+work
+closed i-fine; returned i-sharedbad; returned i-sharedbad2
+# together twice, the bad branch twice and main once, the good one once
+[ "$(ci_runs)" = 6 ] || fail "CI runs for a failing shared branch: $(ci_runs)"
+
+# a waiting issue's branch is not replaced; a returned one can get another branch
+branch one o 1
+git branch -q two-of-one one
+! mq add i-one two-of-one >"$tmp/out" 2>&1 || fail "the branch of a waiting issue was replaced"
+[ "$(field i-one metadata.merge_branch)" = one ] || fail "the recorded branch changed"
+mq add i-one one >/dev/null || fail "adding the same branch again"
+mq add i-sharedbad two-of-one >/dev/null || fail "a returned issue takes another branch"
+work
 
 # flaky: the second run counts
 branch flaky f 1

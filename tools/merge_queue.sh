@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The merge queue (docs/development/dev-workflow.md#merge-queue): the waiting topic branches are squashed onto
-# `main`, tested together with the full CI, and `main` is fast-forwarded only to what has passed.
+# The merge queue (docs/development/dev-workflow.md#merge-queue): the waiting topic branches are merged onto
+# `main` (one merge commit each), tested together with the full CI, and `main` is fast-forwarded only to what has passed.
 #
 #   tools/merge_queue.sh add <issue> [branch]   put a finished branch (default: the current one) on the queue
 #   tools/merge_queue.sh list                   what is waiting
@@ -25,7 +25,6 @@ main_worktree() {
 }
 
 checked_out() { git worktree list --porcelain | grep -qx "branch refs/heads/$1"; }
-ancestor() { git merge-base --is-ancestor "$1" "$2"; }
 
 waiting() { # lines of <order> <id> <branch or -> <keep-open: 0|1>, oldest branch first
   local id branch keep time json
@@ -48,7 +47,12 @@ add() {
   local id="${1:?usage: merge_queue.sh add <issue> [branch]}" branch="${2:-$(git branch --show-current)}"
   case "$branch" in "" | main) die "name the topic branch" ;; esac
   git rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "no branch $branch"
-  local dir; dir="$(main_worktree)"
+  local dir current; dir="$(main_worktree)"
+  # an issue has one branch: replacing it while it waits would drop the other one without a word
+  current="$(cd "${dir:-.}" && "$BD" show "$id" --json | jq -r '(if type == "object" then .data else . end)
+    | if type == "array" then .[0] else . end | select((.labels // []) | index("merge-ready")) | .metadata.merge_branch // empty')"
+  [ -z "$current" ] || [ "$current" = "$branch" ] ||
+    die "$id already waits with branch $current. File another issue for $branch, or take $id off first: bd update $id --remove-label merge-ready"
   (cd "${dir:-.}" && "$BD" update "$id" --set-metadata "merge_branch=$branch" --add-label merge-ready)
 }
 
@@ -58,35 +62,22 @@ give_back() { # id reason
   "$BD" update "$1" --remove-label merge-ready --append-notes "Merge queue, $(date +%F): NOT merged. $2" >/dev/null
 }
 
-# A branch that was stacked on a merged one still carries the commits that `main` has as one squashed commit.
-# Every merge records that pair (refs/merge-queue/<squash> -> <merged tip>), so that only the rest is applied.
-merge_base() { # onto tip
-  local base squash merged count best=0 found=""
-  base="$(git merge-base "$1" "$2")"
-  while read -r squash merged; do
-    ancestor "$squash" "$1" && ! ancestor "$squash" "$2" && ancestor "$merged" "$2" && ! ancestor "$merged" "$base" || continue
-    count="$(git rev-list --count "$merged")"
-    if [ "$count" -gt "$best" ]; then best=$count; found=$merged; fi
-  done < <(git for-each-ref --format='%(refname:lstrip=2) %(objectname)' refs/merge-queue)
-  echo "${found:-$base}"
+merged_tree() { # onto tip: the tree, or the conflicted files and failure
+  git merge-tree --write-tree --name-only --no-messages "$1" "$2"
 }
 
-squash_tree() { # onto tip: the tree, or the conflicted files and failure
-  git merge-tree --write-tree --name-only --no-messages --merge-base="$(merge_base "$1" "$2")" "$1" "$2"
-}
-
-# Squashes the entries onto main in the integration worktree. Sets `merged` (entries with their commits).
+# Merges the entries onto main, to be tested in the integration worktree. Sets `merged` (entries with their
+# commits). Merge commits, not squashes: git then knows what a branch stacked on a merged one already has.
 integrate() { # entry...
-  local entry time id branch keep tip onto base tree out message trailers
+  local entry other time id branch keep tip onto tree out message trailers other_id other_branch
   onto="$start"
   merged=()
   for entry in "$@"; do
     IFS=$'\t' read -r time id branch keep <<<"$entry"
     tip="$(git rev-parse "refs/heads/$branch")"
-    base="$(merge_base "$onto" "$tip")"
-    if ! out="$(squash_tree "$onto" "$tip")"; then
+    if ! out="$(merged_tree "$onto" "$tip")"; then
       # one that fits main alone waits: the branches before it may not pass
-      if [ "$onto" != "$start" ] && squash_tree "$start" "$tip" >/dev/null; then
+      if [ "$onto" != "$start" ] && merged_tree "$start" "$tip" >/dev/null; then
         say "$id waits: it conflicts with a branch before it"
       else
         give_back "$id" "Branch $branch conflicts with main $(git rev-parse --short "$start") in: $(tail -n +2 <<<"$out" | paste -sd' ' -). Merge main into the branch and add it again."
@@ -95,11 +86,14 @@ integrate() { # entry...
     fi
     tree="$(head -n 1 <<<"$out")"
     if [ "$tree" != "$(git rev-parse "$onto^{tree}")" ]; then
-      trailers="$(git log --format='%(trailers:key=Co-Authored-By)' "$base..$tip" | sed '/^$/d' | sort -u)"
-      message="$(title_of "$id") ($id)"
-      [ -z "$trailers" ] || message+=$'\n\n'"$trailers"
-      onto="$(git commit-tree "$tree" -p "$onto" -m "$message")"
-      git update-ref "refs/merge-queue/$onto" "$tip"
+      message=""
+      for other in "$@"; do # every issue of this branch is named: it gets one commit
+        IFS=$'\t' read -r _ other_id other_branch _ <<<"$other"
+        [ "$other_branch" != "$branch" ] || message+="$(title_of "$other_id") ($other_id)"$'\n'
+      done
+      trailers="$(git log --format='%(trailers:key=Co-Authored-By)' "$onto..$tip" | sed '/^$/d' | sort -u)"
+      [ -z "$trailers" ] || message+=$'\n'"$trailers"
+      onto="$(git commit-tree "$tree" -p "$onto" -p "$tip" -m "$message")"
     fi
     merged+=("$time"$'\t'"$id"$'\t'"$branch"$'\t'"$keep"$'\t'"$tip"$'\t'"$onto")
   done
@@ -134,7 +128,7 @@ passes() { # commit
 }
 
 finish() { # how-it-was-verified
-  local entry time id branch keep tip commit short
+  local entry time id branch keep tip commit short still done_branches=""
   for entry in "${merged[@]}"; do
     IFS=$'\t' read -r time id branch keep tip commit <<<"$entry"
     short="$(git rev-parse --short "$commit")"
@@ -142,7 +136,7 @@ finish() { # how-it-was-verified
       give_back "$id" "Only branch $branch up to $(git rev-parse --short "$tip") is in main ($short): it got more commits during the run. Add it again."
       continue
     fi
-    if checked_out "$branch"; then say "kept branch $branch: a worktree has it"; else git branch -q -D "$branch"; fi
+    done_branches+="$branch"$'\n'
     "$BD" update "$id" --remove-label merge-ready >/dev/null
     if [ "$keep" = 1 ]; then
       "$BD" update "$id" --append-notes "Merge queue: in main $short; $1. Left open (keep-open)." >/dev/null
@@ -151,11 +145,18 @@ finish() { # how-it-was-verified
     fi
     say "merged $id ($branch) as $short"
   done
+  # only now: several issues may share a branch, also one that was added during this run
+  still="$(waiting | cut -f3)"
+  for branch in $(sort -u <<<"$done_branches"); do
+    if grep -qxF "$branch" <<<"$still"; then say "kept branch $branch: an issue still waits for it"
+    elif checked_out "$branch"; then say "kept branch $branch: a worktree has it"
+    else git branch -q -D "$branch"; fi
+  done
 }
 
-# Tests the entries together and moves main. Entries that fail together are then tried one by one.
+# Tests the entries together and moves main. Branches that fail together are then tried one by one.
 attempt() { # entry...
-  local tries entry branch_log
+  local tries entry branch branches group branch_log
   for tries in 1 2 3; do
     start="$(git rev-parse refs/heads/main)"
     integrate "$@"
@@ -165,15 +166,22 @@ attempt() { # entry...
     if docs_only "$result"; then
       verified="documentation only, merged without CI"
     elif ! passes "$result"; then
-      if [ "$#" -gt 1 ]; then
+      branches="$(printf '%s\n' "$@" | cut -f3 | awk '!seen[$0]++')"
+      if [ "$(wc -l <<<"$branches")" -gt 1 ]; then
         say "CI failed twice; trying the branches one by one"
-        for entry in "$@"; do attempt "$entry"; done
+        for branch in $branches; do
+          group=()
+          for entry in "$@"; do [ "$(cut -f3 <<<"$entry")" != "$branch" ] || group+=("$entry"); done
+          attempt "${group[@]}"
+        done
         return 0
       fi
       branch_log="$log"
       # no branch is blamed for what fails without it (docker is down, a full disk, ...)
       passes "$start" || die "the CI fails on main itself: nothing was returned (log: $log)"
-      give_back "$(cut -f2 <<<"$1")" "The full CI failed twice with this branch on main $(git rev-parse --short "$start"), which passes without it. Log: $branch_log. Last lines: $(tail -n 5 "$branch_log")"
+      for entry in "$@"; do
+        give_back "$(cut -f2 <<<"$entry")" "The full CI failed twice with this branch on main $(git rev-parse --short "$start"), which passes without it. Log: $branch_log. Last lines: $(tail -n 5 "$branch_log")"
+      done
       return 0
     fi
     if [ "$(git rev-parse refs/heads/main)" != "$start" ]; then say "main moved; testing again"; continue; fi

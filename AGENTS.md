@@ -36,7 +36,7 @@
   Branches reach `main` through the [merge queue](docs/development/dev-workflow.md#merge-queue).
 - Commit freely and often on topic branches; do not leave the worktree dirty, because
   uncommitted diffs are invisible to humans unless they enter the worktree. Add new commits
-  instead of amending old ones — topic branches are squash-merged into `main` branch anyway.
+  instead of amending old ones — the history of a topic branch is kept in `main` under its merge commit.
 - When the work is done, propagate the changes to other branches if needed, then remove the
   worktree. A branch whose change is not in `main` yet is kept; once it is in `main`, delete it. Do
   this proactively on your own, without waiting for a human instruction.

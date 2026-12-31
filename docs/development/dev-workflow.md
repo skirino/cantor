@@ -59,7 +59,7 @@ For the author of a branch:
 
 1. Pass `tools/ci.sh --fast` on the topic branch and commit.
 2. File follow-up issues for what is not verified, and note what was verified. Label the issue `keep-open` if it must stay open once the change is in `main` (something is left to check there).
-3. `tools/merge_queue.sh add <id> [branch]` (default: the current branch) records the branch in the issue and labels it `merge-ready`. Remove the worktree, keep the branch.
+3. `tools/merge_queue.sh add <id> [branch]` (default: the current branch) records the branch in the issue and labels it `merge-ready`. Remove the worktree, keep the branch. Several issues may be added with one branch. An issue has one branch: for a second one, file another issue.
 4. Take the next issue. One that depends on a waiting change may branch from that branch.
 
 Running the queue (one terminal, left open):
@@ -70,7 +70,7 @@ tools/merge_queue.sh loop        # every 600 s; `run` works it once, `list` show
 
 Each run:
 
-- squashes the waiting branches onto `main`, one commit per branch, oldest first, a branch before those stacked on it. What a stacked branch shares with an already merged one is left out;
+- merges the waiting branches onto `main`, one merge commit per branch, oldest first, a branch before those stacked on it. `git log --first-parent main` shows one commit per branch. They are not squashed, so that a stacked branch still merges after its parent has landed, whether or not the parent got more commits;
 - runs the full `tools/ci.sh` on the result, and once more if it fails. A change to documentation only (`docs/`, `*.md` at the root) needs no CI;
 - if it passes, fast-forwards `main` (testing again if `main` has moved meanwhile), closes the issues (unless `keep-open`) and deletes the branches that no worktree has;
 - if it fails twice, tries the branches one by one. A branch that fails alone, where `main` alone passes, is **returned**: the `merge-ready` label is removed and the reason is noted in the issue. A branch that conflicts with `main` is returned too.
