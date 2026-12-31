@@ -311,6 +311,30 @@ cantor.internal.bwrap.privateGuestDir = "/cantor-action"
 cantor.internal.bwrap.base : [Text]
 cantor.internal.bwrap.base = ["--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--cap-drop", "ALL"]
 
+-- A root worker leaves the Action these: they let it treat files as root does (GNU tar restores owners and
+-- fails without them), and none of them lets it mount. A worker that is not root must not add them: bubblewrap
+-- would grant them to the Action within its user namespace.
+cantor.internal.bwrap.keepFileCapabilities : [Text] -> [Text]
+cantor.internal.bwrap.keepFileCapabilities = cases
+  "--cap-drop" +: ("ALL" +: rest) ->
+    ["--cap-drop", "ALL", "--cap-add", "CAP_CHOWN", "--cap-add", "CAP_DAC_OVERRIDE", "--cap-add", "CAP_FOWNER"] ++ rest
+  first +: rest -> first +: cantor.internal.bwrap.keepFileCapabilities rest
+  [] -> []
+
+cantor.internal.bwrap.asRoot : '{IO, Exception} Boolean
+cantor.internal.bwrap.asRoot = do
+  (stdin, stdout, stderr, p) = IO.Process.start "/usr/bin/id" ["-u"]
+  Handle.close stdin
+  out = Text.trim (Text.fromUtf8 (cantor.internal.proc.drain stdout))
+  _ = cantor.internal.proc.drain stderr
+  _ = IO.Process.wait p
+  out == "0"
+
+-- The command that runs what follows under bubblewrap.
+cantor.internal.bwrap.command : [Text] ->{IO, Exception} [Text]
+cantor.internal.bwrap.command args =
+  cantor.internal.bwrap.exe +: (if cantor.internal.bwrap.asRoot() then cantor.internal.bwrap.keepFileCapabilities args else args)
+
 -- /etc/resolv.conf is often a link into /run (systemd-resolved and others), which is not mounted: with
 -- network access its targets are, and nothing else of /run.
 cantor.internal.bwrap.resolver : Boolean -> [Text]
@@ -471,7 +495,7 @@ cantor.internal.worker.functionWrapperWithExtra attempt repository private execu
     [cantor.internal.sandbox.exe, "-f", profileFile]
   else if cantor.internal.bwrap.available() then
     args = cantor.internal.bwrap.actionArgsAtWithAccess repository private readOnlyRelative privateReadOnly readPaths extraExecutables network
-    cantor.internal.bwrap.exe +: args
+    cantor.internal.bwrap.command args
   else []
 
 cantor.internal.worker.functionWrapper : Text -> Text -> Text -> Text -> [Text] -> [Text] -> [Text] -> Boolean ->{IO, Exception} [Text]
@@ -1342,7 +1366,7 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
       -- by their names under /usr: /bin is a link into it in the sandbox
       publication = if publishes then [cantor.internal.sandbox.findCommand, "/usr" ++ cantor.internal.sandbox.copyCommand] else []
       shell = if hostShell then ["/usr/bin/sh"] else []
-      cantor.internal.bwrap.exe +: (if hostCommands then args else cantor.internal.bwrap.hideCommands (publication ++ shell) args)
+      cantor.internal.bwrap.command (if hostCommands then args else cantor.internal.bwrap.hideCommands (publication ++ shell) args)
     else []
     fetchTo = Optional.getOrElse "" (List.head outputPaths)
     fetched url sha256 executable =
