@@ -159,6 +159,25 @@ status && grep -q "^engine: instance" "$work/status.out" || fail "status of the 
 wait "$server" || fail "the replacement failed" "$work/serve.out"
 server=""
 
+# the same while something else accepts on the port, as a process that the dead engine started can do with
+# the socket it inherited
+start
+port="$(awk '{print $2}' "$dir/ready")"
+kill_tree "$server" KILL; wait "$server" 2>/dev/null || true; server=""
+python3 -c 'import socket, sys, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); print("held", flush=True); time.sleep(600)' "$port" >"$work/holder.log" 2>&1 &
+holder=$!
+services+=($holder)
+for _ in $(seq 1 50); do grep -q held "$work/holder.log" 2>/dev/null && break; sleep 0.1; done
+grep -q held "$work/holder.log" || fail "the port was not taken" "$work/holder.log"
+status && grep -qx "engine: not running" "$work/status.out" || fail "status of a dead engine whose port is open" "$work/status.out"
+start
+status && grep -q "^engine: instance" "$work/status.out" || fail "status of its replacement" "$work/status.out"
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop of its replacement"
+wait "$server" || fail "its replacement failed" "$work/serve.out"
+server=""
+kill "$holder"
+
 # an action that lasts, for stop and kill during a session
 mkdir -p slow
 cat >slow/BUILD.u <<'BUILD'
