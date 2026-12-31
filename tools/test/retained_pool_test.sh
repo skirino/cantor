@@ -49,6 +49,12 @@ targets _ =
   [ run "quick" ["/usr/bin/true"] [SourceRef "p/input"]
   , run "other" ["/usr/bin/true", "other"] [SourceRef "p/input"]
   , run "slow" ["/bin/sleep", "@MARKER@"] [SourceRef "p/input"]
+  , ofAction
+      (Label "//p:copy")
+      []
+      (requiring ["host-commands"] (command ["/bin/cp", "p/input", "p/copied"] [SourceRef "p/input"] [cantor.OutputDecl.OutputDecl "copied" cantor.ArtifactForm.RegularFile] [] cantor.platform false 120))
+      ["copied"]
+      None
   ]
 XEOF
 sed -i "s/@MARKER@/$marker/" p/BUILD.u
@@ -192,6 +198,52 @@ b="$(brokers)"; w="$(workers)"
 gone $b $w || fail "the idle pool stayed"
 status | grep -q "local pools" && fail "status still shows a pool"
 build -j 3 //p:quick
+
+step="a cold pool and a reused one give the same output"
+"$CANTOR" engine kill >/dev/null 2>&1
+unset CANTOR_POOL_IDLE_SECONDS
+echo same > p/input
+"$CANTOR" build -j 3 //p:copy >"$work/out" 2>&1 || fail "cold build"
+cp cantor-out/p/copy/copied "$work/cold"
+remove_tree "$CANTOR_STORE/action-cache"
+"$CANTOR" build -j 3 //p:copy >"$work/out" 2>&1 || fail "warm build"
+grep -q "^\[ran\] *//p:copy" "$work/out" || fail "the second build did not run the Action"
+cmp "$work/cold" cantor-out/p/copy/copied || fail "outputs differ"
+
+step="pools of different stores side by side; an idle one makes room"
+b="$(brokers)"
+remove_tree "$CANTOR_STORE"
+build -j 3 //p:quick
+[ "$(count "$(brokers)")" = 2 ] && [ "$(count "$(workers)")" = 6 ] || fail "expected two pools: '$(brokers)' '$(workers)'"
+"$CANTOR" engine kill >/dev/null 2>&1
+export CANTOR_POOL_WORKERS=4
+build -j 3 //p:quick
+b="$(brokers)"
+remove_tree "$CANTOR_STORE"
+build -j 3 //p:quick
+[ "$(count "$(brokers)")" = 1 ] && [ "$(brokers)" != "$b" ] && [ "$(count "$(workers)")" = 3 ] || fail "the idle pool stayed: '$(brokers)' '$(workers)'"
+unset CANTOR_POOL_WORKERS
+
+step="too many builds on one pool"
+"$CANTOR" engine kill >/dev/null 2>&1
+export CANTOR_POOL_SESSIONS=1
+echo crowded > p/input
+"$CANTOR" build -j 3 //p:slow >"$work/slow.out" 2>&1 & client=$!
+for _ in $(seq 1 300); do pgrep -f "sleep $marker" >/dev/null && break; sleep 0.1; done
+pgrep -f "sleep $marker" >/dev/null || fail "the Action did not start"
+"$CANTOR" build -j 3 //p:quick >"$work/out" 2>&1 && fail "a second build was admitted"
+grep -q "too many builds share" "$work/out" || fail "no explanation"
+pkill -f "sleep $marker"
+wait "$client" || true
+"$CANTOR" engine kill >/dev/null 2>&1
+unset CANTOR_POOL_SESSIONS
+
+step="a worker above the memory limit: the pool goes when the build has ended"
+export CANTOR_POOL_WORKER_RSS_MB=1
+build -j 3 //p:quick
+for _ in $(seq 1 100); do [ -z "$(brokers)$(workers)" ] && break; sleep 0.1; done
+[ -z "$(brokers)$(workers)" ] || fail "the pool stayed: '$(brokers)' '$(workers)'"
+unset CANTOR_POOL_WORKER_RSS_MB
 
 step="a remote store: its credentials stay with the build"
 "$CANTOR" engine kill >/dev/null 2>&1
