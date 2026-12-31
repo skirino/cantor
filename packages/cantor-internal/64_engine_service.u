@@ -23,15 +23,6 @@ cantor.internal.resident.env name = match catch do IO.getEnv name with
   Right value | value != "" -> Some value
   _ -> None
 
-cantor.internal.resident.credentials : [Text]
-cantor.internal.resident.credentials = ["CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY", "CANTOR_BROKER_TOKEN", "CANTOR_WORKER_TOKEN"]
-
-cantor.internal.resident.refuseCredentials : '{IO, Exception} ()
-cantor.internal.resident.refuseCredentials = do
-  match List.find (name -> Optional.isSome (cantor.internal.resident.env name)) cantor.internal.resident.credentials with
-    Some name -> cantor.internal.failUser ("the resident engine is not used with credentials in the environment (" ++ name ++ " is set)")
-    None -> ()
-
 cantor.internal.resident.output : Text -> [Text] ->{IO, Exception} Text
 cantor.internal.resident.output script args =
   (code, out, err) = cantor.internal.proc.runInherit "/bin/sh" (["-c", script, "sh"] ++ args)
@@ -49,7 +40,7 @@ cantor.internal.resident.checkoutRoot : Text ->{IO, Exception} Text
 cantor.internal.resident.checkoutRoot repo = cantor.internal.resident.output "cd \"$1\" && pwd -P" [repo]
 
 -- The engine key of a checkout: its canonical root, the file system's identity of that directory, the
--- user, the cantor and UCM releases, and the executable and release closure that run.
+-- user, the cantor and UCM releases, the executable and release closure that run, and the environment.
 cantor.internal.resident.identity : Text ->{IO, Exception} cantor.internal.resident.Identity
 cantor.internal.resident.identity repo =
   root = cantor.internal.resident.checkoutRoot repo
@@ -58,12 +49,14 @@ cantor.internal.resident.identity repo =
   executable = match cantor.internal.resident.env "CANTOR_BIN" with
     Some path -> cantor.internal.resident.executableDigest path
     None -> cantor.internal.failUser "CANTOR_BIN is not set (run through the cantor launcher)"
+  -- what a build takes from the environment; the launcher's status file differs on every run. Only its
+  -- digest goes into the key, which is written to a file: the environment may hold credentials.
+  environment = cantor.internal.resident.output "env | grep -E '^(CANTOR_|XDG_|HOME=|PATH=|TMPDIR=)' | grep -v '^CANTOR_EXIT_FILE=' | LC_ALL=C sort" []
   fields =
     [ root, file, user, cantor.internal.version
     , Optional.getOrElse "" (cantor.internal.resident.env "CANTOR_UCM_RELEASE")
     , executable
-    -- what a build takes from the environment; the launcher's status file differs on every run
-    , cantor.internal.resident.output "env | grep -E '^(CANTOR_|XDG_|HOME=|PATH=|TMPDIR=)' | grep -v '^CANTOR_EXIT_FILE=' | LC_ALL=C sort" [] ]
+    , cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes (Text.toUtf8 environment)) ]
   key = cantor.internal.canon.list cantor.api.internal.canon.text fields
   cantor.internal.resident.Identity.Identity (cantor.internal.Digest.toHex (cantor.api.internal.Digest.ofBytes key)) key
 
@@ -349,7 +342,6 @@ cantor.internal.resident.clearGone dir =
 cantor.internal.resident.serve :
   Text -> ((Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
 cantor.internal.resident.serve repo run =
-  cantor.internal.resident.refuseCredentials()
   identity = cantor.internal.resident.identity repo
   dir = cantor.internal.resident.directory identity
   cantor.internal.resident.createPrivate dir

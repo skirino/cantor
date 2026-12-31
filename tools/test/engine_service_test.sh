@@ -20,8 +20,10 @@ work="$(cd "$(mktemp -d)" && pwd -P)"
 export XDG_CACHE_HOME="$work/cache"
 unset XDG_RUNTIME_DIR
 server=""
+services=()
 cleanup() {
   [ -z "$server" ] || kill_tree "$server" KILL
+  for p in ${services[@]+"${services[@]}"}; do kill_tree "$p"; done
   # engines that were started on demand
   cd "$work/repo" 2>/dev/null && "$cantor" engine kill >/dev/null 2>&1 || true
   remove_tree "$work"
@@ -78,9 +80,6 @@ wait "$two" || fail "the second of two sessions" "$work/two.out"
 grep -q "//t:" "$work/one.out" && fail "the sessions' outputs are mixed" "$work/one.out"
 grep -q "//hello:" "$work/two.out" && fail "the sessions' outputs are mixed" "$work/two.out"
 status && grep -q "no active sessions" "$work/status.out" || fail "a session stayed" "$work/status.out"
-# an environment with credentials, or another environment, does not use this engine
-code=0; CANTOR_BROKER_TOKEN=x "$cantor" build --resident //hello:shout >"$work/token.out" 2>&1 || code=$?
-[ "$code" = 2 ] && grep -q "credentials" "$work/token.out" || fail "credentials were not refused: $code" "$work/token.out"
 # another environment has an engine of its own, started on demand
 CANTOR_STORE="$work/other-store" "$cantor" build --resident //hello:shout >"$work/env.out" 2>&1 || fail "another environment" "$work/env.out"
 grep -q "^starting the resident engine$" "$work/env.out" || fail "no engine was started" "$work/env.out"
@@ -187,4 +186,34 @@ status; engine="$(pid_of)"
 [ -n "$engine" ] || fail "no idle engine" "$work/status.out"
 gone "$engine" || fail "the idle engine stayed"
 status && grep -qx "engine: not running" "$work/status.out" || fail "status after idling" "$work/status.out"
+# an external broker and a remote store, both with credentials: the engine of that environment has them,
+# no file of it does, and other credentials mean another engine
+case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") platform=linux-arm64 ;; *) platform=linux-x86_64 ;; esac
+python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIAENGINETEST engine-s3-secret >"$work/s3.log" 2>&1 &
+services+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+store_port="$(awk '/listening/ {print $2}' "$work/s3.log")"
+port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=engine-client-token CANTOR_BROKER_WORKER_TOKENS=engine-pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 ) &
+services+=($!)
+for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+export CANTOR_REMOTE_STORE="http://127.0.0.1:$store_port/cantor"
+export CANTOR_S3_ACCESS_KEY=AKIAENGINETEST CANTOR_S3_SECRET_KEY=engine-s3-secret
+mkdir -p "$work/worker-store"
+CANTOR_WORKER_TOKEN=engine-pool-token "$DEV/bin/cantor-worker" "$work/worker-store" "127.0.0.1:$port" "$platform" >"$work/worker.out" 2>&1 &
+services+=($!)
+printf 'with credentials\n' >hello/input.txt
+remote() { CANTOR_STORE="$work/client-store" CANTOR_BROKER_TOKEN="$1" "$cantor" build --resident --broker "127.0.0.1:$port" //hello:shout >"$work/remote.out" 2>&1; }
+remote engine-client-token || { cat "$work/worker.out" >&2; fail "a resident build with credentials" "$work/remote.out"; }
+grep -q "^\[ran\]     //hello:greeting" "$work/remote.out" || fail "nothing ran through the broker" "$work/remote.out"
+grep -q "WITH CREDENTIALS" cantor-out/hello/shout/shout.txt || fail "wrong output through the broker" "$work/remote.out"
+remote engine-client-token || fail "its second build" "$work/remote.out"
+grep -q "starting the resident engine" "$work/remote.out" && fail "the engine was not reused" "$work/remote.out"
+code=0; remote other-token || code=$?
+[ "$code" = 2 ] && grep -q "^starting the resident engine$" "$work/remote.out" && grep -q "unauthorized" "$work/remote.out" \
+  || fail "other credentials: $code" "$work/remote.out"
+if grep -r -e engine-client-token -e engine-s3-secret -e AKIAENGINETEST -e other-token "$XDG_CACHE_HOME/cantor/run" >&2; then
+  fail "a credential was written to a file of the engine"
+fi
+"$cantor" engine stop >"$work/stop.out" 2>&1 || fail "stop of the engines with credentials" "$work/stop.out"
 echo "ENGINE SERVICE OK"

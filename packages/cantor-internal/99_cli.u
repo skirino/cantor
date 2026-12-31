@@ -1060,7 +1060,6 @@ cantor.internal.cli.runResident args =
   repo = match cantor.internal.root.find cwd with
     Some r -> r
     None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
-  cantor.internal.resident.refuseCredentials()
   show kind line =
     if kind == "o" then printLine line else Handle.putText Handle.stdErr (line ++ "\n")
   match cantor.internal.resident.runSession repo cwd args show with

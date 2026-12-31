@@ -228,7 +228,8 @@ above, or the user's explicit `--no-resident` route.
 `build`, `test` and `query` use an engine only with `--resident`, and never fall back to running here. Such a
 command starts the engine of its checkout and environment if none holds the records, in a process group of its
 own, with its output in `logs/<key>.log` of the runtime root; `cantor engine serve` runs one in the foreground. The key has the canonical root, the directory's device and inode, the user id, the
-cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, written when it is built) and the release closure digest. The port is in the
+cantor and UCM releases, the digest of the executable (`cantor-bin.sha256`, written when it is built), the release closure digest and the
+digest of the environment a build reads. The port is in the
 readiness record. Unauthenticated connections are limited to 16 and 10 seconds. An engine is taken to be gone when a connection to its recorded port is refused: it keeps the port
 open for as long as it owns its records, and a paused process still does. Unison offers no process handle
 or file lock that would be a proof of its own. Records of a gone engine are removed under a takeover lock
@@ -248,8 +249,10 @@ Differences from this design in the first implementation:
   its child processes (UCM, broker, workers, discovery) inherit; the environment variables that a build
   reads are part of the key. Passing them per session would need every read to be a session value and a way
   to give a child process variables without putting secrets on its command line.
-- **No credentials.** With S3 or broker tokens in the environment, neither `serve` nor `--resident` runs: a
-  service does not keep a session's credentials.
+- **Credentials partition engines.** S3 keys and broker tokens are part of the environment, so an engine holds
+  the ones it was started with, for as long as it runs, and serves only commands that present the same ones.
+  Its child processes get them as they do without an engine. Only the digest of the environment goes into the
+  key, so that no record holds them.
 - **The engine writes the outputs and logs** under `cantor-out`; the CLI shows the lines and the exit status.
 - A client that goes away is noticed only when the engine next sends it something, and running Actions are
   not cancelled.

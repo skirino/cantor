@@ -7,7 +7,6 @@ cantor.spike.client = do
   args = IO.getArgs()
   cwd = FilePath.toText (FilePath.getCurrentDirectory())
   repo = Optional.getOrElse cwd (cantor.internal.root.find cwd)
-  cantor.internal.resident.refuseCredentials()
   show kind line = if kind == "o" then printLine line else Handle.putText Handle.stdErr (line ++ "\n")
   match cantor.internal.resident.runSession repo cwd args show with
     Some code -> printLine ("exit " ++ Nat.toText code)
