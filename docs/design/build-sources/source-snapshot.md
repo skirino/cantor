@@ -27,14 +27,11 @@ Requirements satisfied: the content of sources / config observed by one build is
 - Detection happens at the end of the build. The result of an Action built from content after an edit may enter the cache (the cache remains correct because the input digest represents the content at that time). A re-run after a failed build uses the cache.
 - The read set of an external discovery is reported by the process after it has run, and the content of a file it read is digested then: an edit between the read and the end of the process is not detected. The same holds for a path reported as missing: it is digested then too, so only a creation after the process ends is detected.
 
-## Resident session boundary (not implemented)
+## Resident engine
 
-The [resident engine design](../planning/resident-engine.md#one-observation-journal-per-session) replaces
-these separate checks with one per-session observation journal for direct reads and every retained-cache
-admission. It includes graph/path and discovery dependencies and repeats all used observations during
-finalization. The initial resident path performs direct validation on every reuse and does not use a
-watcher as evidence that an observation is unchanged. The independent optional `cantor-n63k` watch
-experiment neither blocks that implementation nor relaxes its direct admission and final checks.
+The [resident engine](../planning/resident-engine.md#what-a-session-observes) runs the same session code, so
+these checks are the same there, made by the engine. It does not use a watcher as evidence that a read is
+unchanged. `tools/test/source_edit_test.sh` covers one edit for each kind of read.
 
 ## Cost of the checks (cantor-v4dk)
 

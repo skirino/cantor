@@ -42,14 +42,14 @@ client.
 | Initial change detection | Direct validation only. There is **no filesystem watcher** in the initial implementation |
 | Initial execution | Existing external-broker route or a per-session local pool; a subsequent stage adds retained local pools |
 | Non-resident selection | `--no-resident`, with `CANTOR_NO_RESIDENT=1` as the environment equivalent; persistent caches still follow their ordinary rules |
-| User-visible outputs | The invoking CLI owns console rendering, `cantor-out` materialization, log writes, exit status, and signal UX |
+| User-visible outputs | The CLI owns console rendering, exit status and signal UX. The session that runs the build, in the engine or in the non-resident process, writes `cantor-out` and the logs: the client stays a small program without the store's code |
 | Cross-engine pool sharing | Not used. Each retained pool belongs to one engine incarnation; compatible engines do not implicitly share workers |
 
 The implementation stages are deliberately separated:
 
 | Stage | Scope | Issue |
 | --- | --- | --- |
-| 1 | Engine/control plane, non-resident routing, session snapshot journal, conservative retained evaluation, and existing per-build pools | `cantor-g29m` |
+| 1 | Engine/control plane, non-resident routing, per-session source checks, conservative retained evaluation, and existing per-build pools | `cantor-g29m` |
 | 2 | Retained compatible local broker/worker pools and optional worker caches | `cantor-6roh` |
 | Deferred independent design | [Cross-session graph validation reuse](graph-validation-reuse.md): examined and not adopted | `cantor-bi7e` |
 | Deferred independent experiment | Optional baseline-ordered, non-authoritative filesystem watching; does not block core implementation | `cantor-n63k` |
@@ -71,15 +71,16 @@ The CLI remains the owner of invocation-local concerns:
 - the pin-selected launcher and location of the matching internal executables;
 - signal handling, connection loss, and requesting cancellation of its one build session;
 - receiving ordered events and choosing the existing stable progress/query presentation;
-- retrieving and materializing requested default outputs and writing Action/test logs; and
-- reporting success only after session finalization has validated every used source observation.
+- reporting the outcome of the session.
 
 The engine owns session execution concerns:
 
 - constructing the effective per-session configuration and store/broker selection from that invocation,
   rather than copying process-global state from another request;
 - frontend compilation, discovery, target evaluation, graph construction/validation, dynamic expansion,
-  Action scheduling through an injected ordinary broker client, and the source-snapshot journal;
+  Action scheduling through an injected ordinary broker client, and the record of source reads;
+- materializing requested default outputs, writing Action/test logs, and checking the reads again after
+  that;
 - retained plan entries and their reference/eviction state;
 - per-session event queues, cancellation tokens, outstanding work, and any per-session local pool; and
 - in stage 2, acquisition and retirement of retained pools, including their worker-group registry.
@@ -88,32 +89,11 @@ The broker continues to own opaque job routing, worker leases, per-client fairne
 and cancellation. It does not learn labels, Providers, source snapshots, or graph meaning. Platform
 containment continues to own recursive Action cleanup after a worker disappears.
 
-Conceptually, the common driver interface is:
-
-```text
-BuildSessionDriver.start(SessionRequest)   -> SessionHandle
-BuildSessionDriver.events(SessionHandle)   -> ordered SessionEvent stream
-BuildSessionDriver.results(SessionHandle)  -> ResultsReady
-BuildSessionDriver.finish(SessionHandle,
-                          ClientMaterializationOutcome) -> FinalOutcome
-BuildSessionDriver.cancel(SessionHandle)   -> cancellation acknowledgement
-
-ResidentDriver    = versioned transport to a retained engine
-NonResidentDriver = fresh in-process engine value, destroyed after this invocation
-```
-
-`ResultsReady` is not a successful terminal result. The CLI performs the same materialization and log
-operations it performs today, calls `finish` with any client-side output failure, and only then receives a
-final outcome. Finalization repeats the observation journal check after those client operations. This keeps
-all source-derived results subordinate to start-to-end edit detection without moving repository writes into
-the engine. Failure of finalization can leave already written outputs, as the current direct CLI path can;
-it never turns them into a successful build report. This design adds no cross-invocation atomic output
-transaction or new concurrent-writer semantics.
-
-The lifecycle of a session (identity and sequence of events, results that are not yet success, one final
-outcome, cancellation) is in `packages/cantor-internal/98_session.u`, and `build` and `test` present their
-progress from its events. `query`, the request and result forms of the driver, and the resident adapter are
-still to come.
+`ResultsReady` is not a successful terminal result. The session writes the outputs and logs, checks its
+source reads again, and only then finishes with a final outcome
+(`packages/cantor-internal/98_session.u`). Failure of that check can leave already written outputs; it never
+turns them into a successful build report. There is no cross-invocation atomic output transaction: each file
+or tree is renamed into place, and of two builds writing one output the last remains.
 
 `query` uses the same start/finalize path but does not acquire workers or execute build Actions. `version`,
 `gc`, and lifecycle administration remain direct CLI operations. An external discovery tool still runs
@@ -161,7 +141,7 @@ version token. Those are diagnostics, not proof of a complete compatible release
 Per-build platform, `[env]`, labels, keep-going, cache mode, remote broker/store endpoints, and build
 credentials remain in `SessionRequest`; they do not fork or mutate the engine-wide evaluation environment.
 Bootstrap settings used to select a release/service are not implicitly the build's accepted configuration:
-session setup reconstructs and validates them through the session journal, including the repository pin.
+session setup reconstructs and validates them in the session's reads, including the repository pin.
 Cache keys still include the configuration fields required by their own specs. Different pool/store realms
 are partitioned below rather than solved by retaining the first invocation's environment.
 
@@ -436,59 +416,23 @@ record. Dead-process cleanup does not delete shared CAS, Action Cache, plan-cach
 
 ## Source observations and retained evaluation
 
-### One observation journal per session
+### What a session observes
 
-The initial slice replaces the split definition/source/read-set checks with one `SourceSnapshotJournal`
-used by every frontend, discovery, graph-validation, Action-input, and query path. A cached and an uncached
-read call the same observation operation. The journal is not a whole-repository scan and stores only paths
-actually consulted plus their query-specific outcomes.
+There is no single journal object; a session keeps two records and checks them when it ends, and `build` and
+`test` once more after the outputs were written ([source snapshot](../build-sources/source-snapshot.md)):
 
-An observation key contains an operation-schema version, canonical repository-relative path, and any
-operation parameters (for example Provider type/version). Its value preserves the complete semantic result,
-not only a timestamp:
+- the reads of plan construction with their results (settings, `BUILD.u` and `EXPORTS.u`, reads through the
+  `Build` ability, the read sets of discovery and of reused cache entries, the packages matched by a
+  pattern), checked by making the read again;
+- the digests of the source inputs of Actions, checked by hashing them again.
 
-| Observation | Recorded and later compared result |
-| --- | --- |
-| File read | Missing/not-a-regular-file distinction, confinement result, and content digest; the same read primitive returns the bytes |
-| Directory enumeration | Missing/not-a-directory distinction and exact visible-name sequence with normal exclusions, sorting and folded-name validation |
-| `SourceRef` resolution | Exact regular-file or tree content/form identity, including the selected tree/subpath representation and symlink/confinement behavior |
-| Output/path ancestry probe | `lstat`-style object kind for every consulted component, dangling-link presence, real-parent/ancestor spellings and required link/confinement evidence |
-| Nested-package/path-membership probe | Presence and content/identity of every consulted package marker and any directory listing used to establish membership or folded ancestry |
-| Provider/discovery dependency | Provider label, expected type/version, canonical returned value identity, plus the discovery entry's own complete key and read set |
+What graph validation saw at output roots is checked by validating again. Both records belong to the session:
+two simultaneous builds observe the same path independently. `tools/test/source_edit_test.sh` edits each
+kind of read during a build.
 
-Operation-specific evidence is intentional: revalidation invokes the **same resolver/read primitive** and
-compares its canonical outcome. A raw metadata timestamp, a path's continued existence, or a file digest
-alone does not stand in for directory, ancestry, link, listing, or folded-path behavior. A content digest
-is computed rather than inferred from file size or mtime. UCM source assembly and other direct frontend
-reads go through this layer. A fresh external discovery uses either a mediated snapshot or its versioned
-observation report; the engine obtains and journals every reported operation before accepting the result,
-and a missing/malformed observation record is an ordinary discovery failure rather than an unrecorded
-dependency. This preserves the existing option of a pinned discovery process reporting its reads without
-copying the repository, while giving fresh and retained discovery the same final check.
-
-Recording a second incompatible result for the same observation key in one session fails immediately as a
-changed source. Equivalent observations coalesce and share cost. The journal retains all first-use results,
-including observations made solely to validate an in-memory or persistent cache hit. Discovery Provider
-lookups validate their backing discovery read sets rather than treating a Provider returned by another
-cached value as independent proof.
-
-Admission of any retained entry is therefore:
-
-1. compute its complete existing logical key using the current definitions and session configuration;
-2. pin a candidate immutable entry so eviction cannot remove it during use;
-3. directly probe every source/path/discovery observation in its stored read set through this session's
-   journal; if anything is absent, unknown, incomparable, or different, discard the candidate for this
-   session and recompute it; and
-4. use the value only after all required observations match, retaining those observations for final
-   validation.
-
-No repository-wide invalidation stamp is added: an edit outside an entry's key/read set does not invalidate
-it. Conversely, an unchanged unrelated set cannot compensate for a missing required observation.
-Finalization repeats every operation used by that session, including direct compile/source/settings reads
-and graph path probes. Any difference makes the result the ordinary "changed during the build (build
-again)" failure, regardless of cache hits or an immutable graph. Persistent entries written from mixed
-reads remain regenerable data; their identities/read sets prevent promotion to a later successful session,
-and the failed session is not reported as successful.
+A retained entry is admitted only if every read in its stored read set, made again by the session, has the
+same result; those reads then join the session's record. A raw timestamp or a path's continued existence does
+not stand in for them.
 
 ### Retained value forms and identities
 
@@ -497,9 +441,9 @@ points to validated immutable values; it does not invent weaker daemon-specific 
 
 | State | Cross-session retention and key | Required admission / reconstruction |
 | --- | --- | --- |
-| Compiled bundle | Definition-closure identity required by the compile-cache spec, selected frontend/library roots and cantor/UCM versions, format/type markers, and recorded bundle digest | Re-read all source observations used to establish the key, verify digest/type/format before use, then reuse decoded data or the already loaded compatible code image. Rebuild through ordinary UCM if absent |
+| Compiled bundle | The compile cache key (assembled source and library fingerprint), selected frontend/library roots and cantor/UCM versions, format/type markers, and recorded bundle digest | Re-read all source observations used to establish the key, verify digest/type/format before use, then reuse decoded data or the already loaded compatible code image. Rebuild through ordinary UCM if absent |
 | Loaded definitions | `RuntimeImageKey`: compiled bundle identity plus runtime/execution form, codec, core type compatibility, JIT/runtime configuration and engine executable identity | `Code.cache_` only after the compiled checks. The in-memory code image never substitutes for source/config/session validation |
-| Discovery result | Existing tool digest, arguments, target platform, protocol, cantor-build version, package/discovery dependencies and canonical configuration, with its complete read set | Full direct read-set and Provider validation through the journal. Otherwise rerun the pinned discovery tool |
+| Discovery result | Existing tool digest, arguments, target platform, protocol, cantor-build version, package/discovery dependencies and canonical configuration, with its complete read set | Full direct read-set and Provider validation in this session. Otherwise rerun the pinned discovery tool |
 | Static target instantiation | Existing bundle/definition, target/package instantiation boundary, effective configuration, and every discovery/Provider dependency, with complete Build-ability read set | Full direct read-set validation. Values are immutable and later graph construction remains session-local. Current package-level entries are not relabelled as per-target entries |
 | Frozen target graph | **Session only** | Construct fresh from admitted target values. Mutable builders, promise/cell links, resolved Action results and graph indices never escape that session |
 | Graph validation/path index | **Session only** | Recompute fresh, recording all repository/path observations. No persistent or retained cross-session validation hit in the initial slice |
@@ -512,12 +456,12 @@ Similarly, warm JIT code is never a reason to skip target evaluation or graph va
 
 ### Immutable per-session views
 
-A session receives an immutable snapshot view containing its configuration, journal, and selected target
+A session receives an immutable snapshot view containing its configuration, record of reads, and selected target
 values. The graph builder adds only session-owned maps, package indices, promise cells, and expansion
 batches. Retained values are immutable persistent data or opaque runtime definitions, never the session's
 mutable graph/cancellation/result store. Once a graph batch is committed, no other session, cache refresh,
 edit, or background preparation can mutate it. Two simultaneous builds may validate different outcomes of
-the same path independently; neither installs its journal globally.
+the same path independently; neither installs its reads globally.
 
 The initial no-cross-session-graph decision also covers partial fragments, package path indices, and
 "already validated" bits. Those require a separately reviewed composition identity for exactly which
@@ -531,7 +475,7 @@ implemented.
 ### Watching is not in the initial slice
 
 Stage 1 performs the direct probes above on every retained-entry admission and performs final edit checks
-on every used journal entry. There is no watcher process, watch-derived cache generation, fallback interval,
+on every recorded read. There is no watcher process, watch-derived cache generation, fallback interval,
 or claim that an absence of events proves stability. Consequently there is no coverage gap to repair when
 files change before watching, a watched root is replaced, events overflow, or a platform cannot represent
 an absent-path observation.
@@ -637,7 +581,7 @@ Every retained class has an owner and reclamation rule:
 
 | Owner | Bounded contents | Reclamation |
 | --- | --- | --- |
-| Session | Configuration, journal, graph/cells/results, event queue, credentials, pool grant, session-owned processes | Release on final acknowledgement/cancellation cleanup; keep only a small bounded tombstone without secrets or large result values |
+| Session | Configuration, record of reads, graph/cells/results, event queue, credentials, pool grant, session-owned processes | Release on final acknowledgement/cancellation cleanup; keep only a small bounded tombstone without secrets or large result values |
 | Engine plan index | Entry-count and serialized-byte budgets for discovered/evaluated values; explicit pins for sessions; code-image/RSS budget | LRU/idle eviction of unpinned handles; direct revalidation on later use; restart/rebuild when representation cannot be reclaimed |
 | Engine runtime | Loaded definitions/JIT and process RSS | Admission before new code images; at high water stop new admissions and gracefully recycle at idle. Never kill active work merely to evict |
 | Retained pool | Worker/group counts, queued/grant state, process RSS and optional code caches | Stop idle workers, recycle replaced/retired workers, release grants, or stop the owned pool with session-aware drain |
@@ -670,7 +614,7 @@ validation, scheduling, and Action execution separately.
 | Retirement with active work | Stop admissions, drain and report; do not cancel unrelated or active work to appear graceful |
 | Forced discard | After mutual instance authentication, cancel/report the instance's sessions and contained processes, then drop volatile state; an unresponsive instance is left owned unless explicit native-handle cleanup has exact ownership and subsequent death proof, never an unverified stale PID |
 
-A replacement never accepts an old `SessionId`, journal, cancellation token, output result, or event
+A replacement never accepts an old `SessionId`, record of reads, cancellation token, output result, or event
 sequence merely because identifiers happen to match. Only complete independently valid persistent entries
 survive restart, under their normal store ownership and validation rules.
 
@@ -713,14 +657,12 @@ no engine-only installation shortcut.
 | Current area | Current implementation and gap relative to this design |
 | --- | --- |
 | CLI (`packages/cantor-internal/99_cli.u`) | Parses settings, directly loads/evaluates packages, starts pools, renders progress, materializes outputs/logs and performs the definition/source final check. It has no common resident/non-resident driver, service protocol, session registry, lifecycle commands, per-session transport cancellation, or `--no-resident` route. Queries check only their plan reads at the end (`finishQuery`), not through a common finalizer |
-| Frontend (`packages/cantor-internal/85_frontend.u`, `packages/cantor-internal/46_buildrun.u`) | Has persistent compile/discovery/instantiation caches and direct `cantor.internal.build.holds` checks, but values/read sets are returned to a short-lived CLI. The current compile key substitutes BUILD content and library fingerprint for the normative definition-closure identity, which a retained implementation must close rather than relabel. There is no retained entry index/pinning/eviction or loaded `RuntimeImageKey`; current package-level values must not be represented as finer target or graph reuse |
-| Source snapshot (`packages/cantor-internal/80_engine.u`, source-snapshot design) | Action sources and definitions have separate final checks; Build read-set checks are not all journaled. The current limitation for mid-build `readFile` edits, graph/path probes, Provider/discovery dependencies, cached reads and query finalization requires the unified observation layer; merely porting current digest pairs is insufficient |
+| Frontend (`packages/cantor-internal/85_frontend.u`, `packages/cantor-internal/46_buildrun.u`) | Has persistent compile/discovery/instantiation caches and direct `cantor.internal.build.holds` checks, but values/read sets are returned to a short-lived CLI. There is no retained entry index/pinning/eviction or loaded `RuntimeImageKey`; current package-level values must not be represented as finer target or graph reuse |
 | Graph and canonical paths | Validation constructs per-build graph/package indices and directly probes repository paths. The data needed to admit cross-session validation is not a complete standalone identity/observation record, which is why graph reuse is excluded rather than approximated |
 | Broker (`packages/cantor-internal/62_broker.u`) | Has opaque Action routing, per-connection fairness/in-flight reports, role tokens, cancellation-on-disconnect, worker loss/retry and early-output transport. It lacks finite dynamically issued per-session grants/expiry and retained owner/instance registration; individual client cancellation and client protocol negotiation also remain gaps to avoid conflating with the new engine protocol |
 | Pool (`cantor.internal.pool.startGroups`, CLI `withLocalPool`) | Creates per-build random credentials and broker/worker groups, waits for readiness and always stops them. It has no retained registry, compatibility partitions, shared capacity policy, per-session demand/limit mapping, idle retirement, replacement revalidation, or worker-cache bound/eviction policy |
 | Worker/definition stores | Ordinary serialized object and closure completion already provides the required cold reconstruction path. The design must not bypass it with engine-memory passing or assume a warm cache/codebase exists; worker RSS/code unloading requires measurement and recycling |
-| Toolchain/frontend packaging | Pins/builds bundles and workers. Managed release closure acquisition is separate work, so complete closure identity must not be replaced by visible version strings |
-| Output/result ownership | Engine library helpers expose reports/materialization and CLI performs writes. That split is preserved; a transport result must carry references/status rather than letting a long-lived process independently change another invocation's `cantor-out` presentation |
+| Toolchain/frontend packaging | Pins/builds bundles and workers. |
 
 ## Verification strategy
 

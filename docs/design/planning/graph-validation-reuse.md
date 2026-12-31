@@ -55,14 +55,14 @@ Observation
 `Entries` records only the names that fold to the segment asked for, so an unrelated file in the same
 directory does not invalidate, while a new spelling variant does. Absent paths are observations too.
 
-- **Admission**: every observation is made again, through the session's source-snapshot journal, and must
+- **Admission**: every observation is made again, in the session's reads, and must
   be equal. They then take part in the end-of-build check like any first read.
 - **Composition**: the problems of a build are those of its fragments and of the pure parts. Fragments hold
   no cross-package state.
 - **Dynamic additions and discovery**: an added batch changes the declarations of its packages, hence their
   keys. The union of a package's declarations is validated as one; two fragments that succeeded for parts
   of it are never merged. A frozen part is not revisited.
-- **Sessions**: a fragment is immutable. A session's graph, promises and journal are its own.
+- **Sessions**: a fragment is immutable. A session's graph, promises and record of reads are its own.
 - **Frozen graph**: not retained. It is maps over the target values, and building them is cheaper than
   deciding whether an old one applies.
 

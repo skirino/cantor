@@ -55,7 +55,7 @@ Frees space in the local store ([local store](../storage/local-store.md#retentio
 
 ## query
 
-This is a [read-only query](../../spec/planning/graph-validation.md). It does not run Actions and does not start workers. `BUILD.u` is compiled and loaded through the same path as in a normal build (the plan-side cache is used). The frontend status lines are printed to standard error. Under the resident design it also uses the same per-session observation journal and final edit check as a build, while still running no Actions.
+This is a [read-only query](../../spec/planning/graph-validation.md). It does not run Actions and does not start workers. `BUILD.u` is compiled and loaded through the same path as in a normal build (the plan-side cache is used). The frontend status lines are printed to standard error. Like a build it checks its reads again before it succeeds, also when the resident engine runs it.
 
 | query | Content |
 | --- | --- |
