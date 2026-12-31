@@ -1,1 +1,1 @@
-Actions are held back by the limit of 1 jobs in flight (own limit 1, broker's limit 128)
+Actions are held back by the limit of 1 jobs in flight (own limit 1, broker's limit 1)
