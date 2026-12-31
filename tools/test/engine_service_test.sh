@@ -180,6 +180,40 @@ gone "$engine" || fail "the killed engine stayed"
 for _ in $(seq 1 100); do pgrep -f "sleep 60.125" >/dev/null || break; sleep 0.1; done
 if pgrep -f "sleep 60.125" >/dev/null; then pkill -f "sleep 60.125"; fail "the action outlived the engine"; fi
 
+# a client that is interrupted or killed: its session is cancelled, the engine and other sessions go on
+running() { pgrep -f "sleep $1" >/dev/null; }
+started_action() { for _ in $(seq 1 200); do running "$1" && return 0; sleep 0.1; done; fail "the action did not start" "$work/cancelled.out"; }
+ended_action() { for _ in $(seq 1 200); do running "$1" || return 0; sleep 0.1; done; pkill -f "sleep $1"; fail "$2" "$work/cancelled.out"; }
+idle() { for _ in $(seq 1 200); do status; grep -q "no active sessions" "$work/status.out" && return 0; sleep 0.1; done; fail "a cancelled session stayed" "$work/status.out"; }
+interrupt() { # interrupt <signal> <seconds of the action> <build arguments...>
+  local signal="$1" seconds="$2" client code=0; shift 2
+  echo "$seconds" >slow/seconds
+  rm -rf cantor-out/slow
+  "$cantor" build --resident "$@" //slow:wait >"$work/cancelled.out" 2>&1 & client=$!
+  started_action "$seconds"
+  kill "-$signal" "$(pgrep -P "$client")"
+  wait "$client" || code=$?
+  [ "$code" = 4 ] || fail "exit status of an interrupted client: $code" "$work/cancelled.out"
+  ended_action "$seconds" "the action outlived its client"
+  idle
+  [ ! -e cantor-out/slow ] || fail "outputs of a cancelled session were written"
+}
+echo 61.25 >slow/seconds
+"$cantor" build --resident //hello:shout >/dev/null 2>&1 || fail "a build before interruptions"
+status; engine="$(pid_of)"
+interrupt TERM 61.25
+interrupt KILL 61.375
+# the others are not touched
+echo 3.5 >slow/seconds
+"$cantor" build --resident //slow:wait >"$work/other.out" 2>&1 & other=$!
+started_action 3.5
+"$cantor" test --resident //t:pass >"$work/quick.out" 2>&1 & client=$!
+kill -TERM "$(pgrep -P "$client")" 2>/dev/null || true
+wait "$client" 2>/dev/null || true
+wait "$other" || fail "a session beside a cancelled one" "$work/other.out"
+status; [ "$(pid_of)" = "$engine" ] || fail "the engine was replaced" "$work/status.out"
+"$cantor" engine stop >/dev/null 2>&1 || fail "stop after the interruptions"
+
 # an engine without sessions stops by itself
 CANTOR_ENGINE_IDLE_SECONDS=2 "$cantor" build --resident //hello:shout >"$work/idle.out" 2>&1 || fail "a build before idling" "$work/idle.out"
 status; engine="$(pid_of)"
@@ -212,6 +246,12 @@ grep -q "starting the resident engine" "$work/remote.out" && fail "the engine wa
 code=0; remote other-token || code=$?
 [ "$code" = 2 ] && grep -q "^starting the resident engine$" "$work/remote.out" && grep -q "unauthorized" "$work/remote.out" \
   || fail "other credentials: $code" "$work/remote.out"
+# an interrupted client of an external broker: the broker is told, and the worker stops the command
+export CANTOR_BROKER_TOKEN=engine-client-token CANTOR_STORE="$work/client-store"
+interrupt TERM 62.25 --broker "127.0.0.1:$port"
+echo 1.125 >slow/seconds
+"$cantor" build --resident --broker "127.0.0.1:$port" //slow:wait >"$work/cancelled.out" 2>&1 || fail "the worker after a cancelled job" "$work/cancelled.out"
+unset CANTOR_BROKER_TOKEN CANTOR_STORE
 if grep -r -e engine-client-token -e engine-s3-secret -e AKIAENGINETEST -e other-token "$XDG_CACHE_HOME/cantor/run" >&2; then
   fail "a credential was written to a file of the engine"
 fi

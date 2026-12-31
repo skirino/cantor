@@ -181,7 +181,7 @@ cantor.internal.resident.serveConnection :
   -> TVar Nat
   -> Promise ()
   -> TVar cantor.internal.resident.Sessions
-  -> ((Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat)
+  -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat)
   -> Socket
   ->{IO, Exception} ()
 cantor.internal.resident.serveConnection identity instance credential unproven stopping sessions run socket =
@@ -253,15 +253,22 @@ cantor.internal.resident.serveConnection identity instance credential unproven s
                 true
               _ -> false
           sending = MVar.new ()
+          -- a line for a client that is gone is dropped
           held kind line u =
-            cantor.internal.resident.send socket (kind ++ line)
+            _ = catch do cantor.internal.resident.send socket (kind ++ line)
             (u, ())
           emit kind line = MVar.modify sending (held kind line)
           if not admitted then
             emit "e" "error: the engine is stopping: run the command again when it has, or without --resident"
             emit "x" "2"
           else
-            code = catch do run emit cwd args
+            -- the client sends nothing more: what ends this read is its going away
+            cancelled = Promise.new()
+            _ = IO.concurrent.fork do
+              _ = catch do cantor.internal.resident.receive socket
+              _ = Promise.write cancelled ()
+              ()
+            code = catch do run cancelled emit cwd args
             time = cantor.internal.resident.now()
             last = STM.atomically do
               match TVar.read sessions with
@@ -340,7 +347,7 @@ cantor.internal.resident.clearGone dir =
 -- Runs an engine for the checkout until it is told to stop. It refuses to start while another one may
 -- still own the records: only a refused connection on the recorded port shows that it is gone.
 cantor.internal.resident.serve :
-  Text -> ((Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
+  Text -> (Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat) ->{IO, Exception} ()
 cantor.internal.resident.serve repo run =
   identity = cantor.internal.resident.identity repo
   dir = cantor.internal.resident.directory identity

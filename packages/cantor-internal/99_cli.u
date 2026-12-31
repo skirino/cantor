@@ -507,6 +507,23 @@ cantor.internal.cli.withPool session f =
     Some endpoint -> cantor.internal.cli.withExternalBroker session endpoint admitted
     None -> cantor.internal.cli.withLocalPool session admitted
 
+-- Runs `close` if the session is cancelled while `work` runs. `work` ends by closing the same thing, and
+-- waits there for a `close` that is under way.
+cantor.internal.cli.onCancel :
+  cantor.internal.session.SessionHandle -> '{IO, Exception} () -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.cli.onCancel sess close work =
+  cancelled = cantor.internal.session.cancellation sess
+  watcher = IO.concurrent.fork do
+    _ = catch do
+      Promise.read cancelled
+      close()
+    ()
+  result = catch do work()
+  _ = catch do IO.concurrent.kill watcher
+  match result with
+    Left e -> Exception.raise e
+    Right r -> r
+
 -- A broker that is already running (`--broker host:port`, or `broker = "..."` in a settings file):
 -- the workers are started by whoever runs the broker (`cantor-worker <store> <host:port> <platform>`).
 -- A broker that cannot be reached is an error; it is never replaced by a local pool silently.
@@ -520,7 +537,14 @@ cantor.internal.cli.withExternalBroker session endpoint f =
     Left e -> cantor.internal.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.internal.failureText e)
     Right client ->
       _ = Optional.map (cantor.internal.broker.Client.setWorkerWait client) (cantor.internal.cli.Session.workerWait session)
-      f (cantor.internal.cli.runThrough session client (cantor.internal.broker.SubShare.new()))
+      close reason = do cantor.internal.broker.Client.close client reason
+      work = do
+        result = catch do f (cantor.internal.cli.runThrough session client (cantor.internal.broker.SubShare.new()))
+        cantor.internal.broker.Client.close client "the build ended"
+        match result with
+          Left e -> Exception.raise e
+          Right r -> r
+      cantor.internal.cli.onCancel (cantor.internal.cli.Session.lifecycle session) (close "the build was cancelled") work
 
 -- The local pool (a broker and workers) of this build is started by the first Action that has to run:
 -- starting and stopping it costs seconds, and a fully cached build runs none.
@@ -595,15 +619,46 @@ cantor.internal.cli.withLocalPool session f =
   run action onEarly =
     pool = acquire()
     cantor.internal.cli.runThrough session (cantor.internal.pool.client pool) share action onEarly
-  result = catch do f run
-  match TVar.readIO slot with
-    None -> ()
-    Some started -> match Promise.read started with
-      Right pool -> cantor.internal.pool.stop pool
-      Left _ -> ()
-  match result with
-    Left e -> Exception.raise e
-    Right r -> r
+  stopping = TVar.newIO false
+  stopped = Promise.new()
+  -- stops the pool once; who comes second waits for the first
+  shutdown how pool =
+    first = STM.atomically do
+      if TVar.read stopping then false
+      else
+        TVar.write stopping true
+        true
+    if first then
+      outcome = catch do how pool
+      Promise.write_ stopped ()
+      match outcome with
+        Left e -> Exception.raise e
+        Right () -> ()
+    else Promise.read stopped
+  abandon = do
+    mine = Promise.new()
+    claim = do match TVar.read slot with
+      Some theirs -> Some theirs
+      None ->
+        -- no pool is started any more
+        TVar.write slot (Some mine)
+        None
+    match STM.atomically claim with
+      None -> Promise.write_ mine (catch do cantor.fail "the build was cancelled")
+      Some started -> match Promise.read started with
+        Right pool -> shutdown cantor.internal.pool.cancel pool
+        Left _ -> ()
+  work = do
+    result = catch do f run
+    match TVar.readIO slot with
+      None -> ()
+      Some started -> match Promise.read started with
+        Right pool -> shutdown cantor.internal.pool.stop pool
+        Left _ -> ()
+    match result with
+      Left e -> Exception.raise e
+      Right r -> r
+  cantor.internal.cli.onCancel (cantor.internal.cli.Session.lifecycle session) abandon work
 
 -- The graph with what the expansions that the patterns need add to it (their anchors are built), the labels
 -- that this build reported, the selected labels, and those of them that a pattern matched.
@@ -720,6 +775,8 @@ cantor.internal.cli.runBuild session =
     -- the outputs are fetched from the store (the remote one too) and written in parallel; the report is printed in order
     retrieve l = match Map.get (cantor.api.internal.label.text l) targets with
       Some t ->
+        -- nothing is written for a client that is gone
+        cantor.internal.session.requireLive (cantor.internal.cli.Session.lifecycle session)
         outputs = engine.materialize config t report
         match statusOf l with
           Some engine.Status.Aliased -> ()
@@ -1036,8 +1093,8 @@ cantor.internal.cli.runCommand sess cwd = cases
 
 -- One session of the resident engine: the events go to the client as they come, and the exit status is
 -- what the same command would end with.
-cantor.internal.cli.engineSession : (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat
-cantor.internal.cli.engineSession send cwd args =
+cantor.internal.cli.engineSession : Promise () -> (Text -> Text ->{IO, Exception} ()) -> Text -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.engineSession cancelled send cwd args =
   forward envelope = match cantor.internal.session.Envelope.event envelope with
     cantor.internal.session.Event.Frontend package status -> send "o" (cantor.internal.cli.frontendLine (package, status))
     cantor.internal.session.Event.Target label status -> send "o" (cantor.internal.cli.statusLine label status)
@@ -1045,7 +1102,7 @@ cantor.internal.cli.engineSession send cwd args =
     cantor.internal.session.Event.QueryItem line -> send "o" line
     cantor.internal.session.Event.Output line -> send "o" line
     cantor.internal.session.Event.Diagnostic line -> send "e" line
-  sess = cantor.internal.session.start (cantor.internal.session.newId()) (cantor.internal.session.newId()) forward
+  sess = cantor.internal.session.startCancellable (cantor.internal.session.newId()) (cantor.internal.session.newId()) cancelled forward
   match catch do cantor.internal.cli.runCommand sess cwd args with
     Right code -> code
     Left failure ->

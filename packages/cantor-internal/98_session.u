@@ -54,14 +54,26 @@ cantor.internal.session.start : Text -> Text -> (cantor.internal.session.Envelop
 cantor.internal.session.start instance session sink =
   cantor.internal.session.SessionHandle.SessionHandle instance session (MVar.new (cantor.internal.session.Phase.Running, 0)) (Promise.new()) sink
 
+-- A session that is cancelled when somebody else writes `cancelled`.
+cantor.internal.session.startCancellable :
+  Text -> Text -> Promise () -> (cantor.internal.session.Envelope ->{IO, Exception} ()) ->{IO} cantor.internal.session.SessionHandle
+cantor.internal.session.startCancellable instance session cancelled sink =
+  cantor.internal.session.SessionHandle.SessionHandle instance session (MVar.new (cantor.internal.session.Phase.Running, 0)) cancelled sink
+
+cantor.internal.session.cancellation : cantor.internal.session.SessionHandle -> Promise ()
+cantor.internal.session.cancellation = cases
+  cantor.internal.session.SessionHandle.SessionHandle _ _ _ cancelled _ -> cancelled
+
 -- 128 random bits, to name an engine instance or a session
 cantor.internal.session.newId : '{IO, Exception} Text
 cantor.internal.session.newId = do Text.fromUtf8 (Bytes.toBase16 (IO.randomBytes 16))
 
--- Delivers an event in order; one that comes after the results are ready is dropped.
+-- Delivers an event in order; one that comes after the results are ready is dropped. A cancelled session
+-- ends here, between its stages.
 cantor.internal.session.emit : cantor.internal.session.SessionHandle -> cantor.internal.session.Event ->{IO, Exception} ()
 cantor.internal.session.emit sess event = match sess with
   cantor.internal.session.SessionHandle.SessionHandle instance session state _ sink ->
+    cantor.internal.session.requireLive sess
     MVar.modify state (cases
       (cantor.internal.session.Phase.Running, n) ->
         sink (cantor.internal.session.Envelope.Envelope instance session n event)
@@ -85,6 +97,10 @@ cantor.internal.session.cancel = cases
 cantor.internal.session.isCancelled : cantor.internal.session.SessionHandle ->{IO} Boolean
 cantor.internal.session.isCancelled = cases
   cantor.internal.session.SessionHandle.SessionHandle _ _ _ cancelled _ -> Optional.isSome (Promise.tryRead cancelled)
+
+cantor.internal.session.requireLive : cantor.internal.session.SessionHandle ->{IO, Exception} ()
+cantor.internal.session.requireLive sess =
+  if cantor.internal.session.isCancelled sess then cantor.fail "the build was cancelled" else ()
 
 -- The one final outcome. `client` is the outcome of what the client did with the results, `changed` the
 -- check of the observations, made after that: an edited source keeps a success from being one.

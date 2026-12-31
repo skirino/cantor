@@ -254,8 +254,12 @@ Differences from this design in the first implementation:
   Its child processes get them as they do without an engine. Only the digest of the environment goes into the
   key, so that no record holds them.
 - **The engine writes the outputs and logs** under `cantor-out`; the CLI shows the lines and the exit status.
-- A client that goes away is noticed only when the engine next sends it something, and running Actions are
-  not cancelled.
+- **Cancellation is the client going away.** The client sends nothing after its request, so the engine reads
+  on the connection and cancels the session when that ends, for whatever reason: the client's broker
+  connection is closed, or its local pool stopped, which stops its running Actions, and nothing is written
+  under `cantor-out` any more. A compile or discovery process that is running is left to finish (its result
+  is cached), and the session ends at its next report. The CLI does not wait for the cleanup: it cannot
+  receive the signal of an interrupt and ask for one.
 - The lifecycle commands address all engines of the checkout, not only the one of the current key: with
   engines partitioned by environment the others could not be reached otherwise.
 
@@ -263,7 +267,7 @@ For `--resident` the launcher runs `cantor-client`, a bundle of the client alone
 (cantor-4489). On an M-series Mac with a running engine, `query targets` takes 0.10 s and a cached build of
 one target 0.15 s; without the engine they take 0.32 s and 0.37 s (medians of 20 runs).
 
-A separate `cantor-engine` entry point, cancellation of a session and retained values are not implemented.
+A separate `cantor-engine` entry point and retained values are not implemented.
 
 ### Mutual authentication and authorization handshake
 

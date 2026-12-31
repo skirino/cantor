@@ -1438,7 +1438,8 @@ cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds ho
         _ = catch do cantor.internal.net.Out.send newOut (cantor.internal.broker.submitAfter id platform requires lease request used)
         ()) entries
   recover used =
-    if used >= reconnections then
+    if Optional.isSome (TVar.readIO dead) then None
+    else if used >= reconnections then
       giveUp (if reconnections == 0 then "the broker closed the connection"
         else "the broker could not be reached: the connection was lost " ++ Nat.toText (used + 1) ++ " times")
       None
@@ -1453,12 +1454,16 @@ cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds ho
       again delay =
         remaining = deadline Int.- now()
         unreachable = "the broker could not be reached for " ++ Nat.toText seconds ++ "s"
-        if Int.truncate0 remaining == 0 then
+        if Optional.isSome (TVar.readIO dead) then None
+        else if Int.truncate0 remaining == 0 then
           giveUp unreachable
           None
         else match cantor.internal.broker.Client.attempt host port token (Int.truncate0 remaining) with
           Some (Right (link, newOut, newLimit)) ->
-            if newLimit < limit then
+            if Optional.isSome (TVar.readIO dead) then
+              cantor.internal.net.Link.close link
+              None
+            else if newLimit < limit then
               giveUp ("the broker now allows " ++ Nat.toText newLimit ++ " jobs in flight, fewer than the " ++ Nat.toText limit ++ " this build uses")
               None
             else
@@ -1515,6 +1520,25 @@ cantor.internal.broker.Client.connectWatching heartbeat reconnections seconds ho
     _ = catch do report Set.empty
     ()
   cantor.internal.broker.Client.Client out pending counter inflight limit brokerLimit heldBack dead reconnections workerWait askers subJobs
+
+-- Ends the connection and fails what waits on it. The broker drops the waiting jobs of a connection that
+-- is gone and stops its running ones.
+cantor.internal.broker.Client.close : cantor.internal.broker.Client -> Text ->{IO, Exception} ()
+cantor.internal.broker.Client.close client reason =
+  out = cantor.internal.broker.Client.out client
+  pending = cantor.internal.broker.Client.pending client
+  dead = cantor.internal.broker.Client.dead client
+  (current, waiting) = STM.atomically do
+    current = TVar.read out
+    waiting = TVar.read pending
+    TVar.write dead (Some reason)
+    TVar.write out None
+    TVar.write pending Map.empty
+    (current, waiting)
+  match current with
+    Some (cantor.internal.net.Out.Out link _) -> cantor.internal.net.Link.close link
+    None -> ()
+  List.foreach (cases (_, cantor.internal.broker.ClientPending.ClientPending _ _ _ _ _ p _ _) -> Promise.write_ p (Left reason)) (Map.toList waiting)
 
 -- To be called before the first job. A broker that does not know the message either ignores it or closes
 -- the connection, so it is sent only when the user configured a time.
@@ -2228,6 +2252,27 @@ cantor.internal.pool.startGroups brokerExe groups storeRoot waitSeconds ownLimit
 
 cantor.internal.pool.client : cantor.internal.pool.Pool -> cantor.internal.broker.Client
 cantor.internal.pool.client = cases cantor.internal.pool.Pool.Pool _ _ _ c -> c
+
+-- Stops a pool that is running Actions: its workers notice that the broker is gone and stop their
+-- commands before they exit. One that does not is killed.
+cantor.internal.pool.cancel : cantor.internal.pool.Pool ->{IO, Exception} ()
+cantor.internal.pool.cancel = cases cantor.internal.pool.Pool.Pool stdin broker procs _ ->
+  Handle.close stdin
+  _ = IO.Process.wait broker
+  kill p =
+    _ = catch do IO.Process.kill p
+    ()
+  await p =
+    _ = catch do IO.Process.wait p
+    ()
+  limit = IO.concurrent.fork do
+    _ = catch do
+      IO.concurrent.sleepMicroseconds 15000000
+      List.foreach kill procs
+    ()
+  List.foreach await procs
+  _ = catch do IO.concurrent.kill limit
+  ()
 
 cantor.internal.pool.stop : cantor.internal.pool.Pool ->{IO, Exception} ()
 cantor.internal.pool.stop = cases cantor.internal.pool.Pool.Pool stdin broker procs _ ->
