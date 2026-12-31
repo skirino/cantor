@@ -77,11 +77,11 @@ Checked by `cantor.tests.json`, `cantor.tests.discovery` (the adapter's errors) 
 
 Pins are checked by `cantor.tests.discoveryPins` and the e2e cases `hello-pinned-discovery` (a single binary) and `rust-workspace` (a Python from an archive).
 
-Not done: further kinds from rule libraries (the Provider declaration is below), and kinds other than `cantor.command`.
+**Kinds registered by rule libraries are not planned** (cantor-ipxj): the adapter knows `cantor.command` and `cantor.alias`. An external process can express its targets with these, and a rule that wants to translate JSON in Unison can read it at a [dynamic expansion](../../spec/planning/dynamic-graph.md) point. Registration would need the engine to find and evaluate library functions during discovery, and no use asks for it. Adding it later breaks no existing declaration.
 
 ## Declaration of the Provider (cantor-5h5)
 
-Implementation: `packages/cantor-internal/83_discovery.u` (the declaration), `packages/cantor-internal/11_build.u` and `packages/cantor-internal/46_buildrun.u` (the `provider` and `fail` operations and their read), `packages/cantor-internal/85_frontend.u` (the lookup), `packages/cantor-internal/47_json.u` (`cantor.provider.require`). Checked by `cantor.tests.discovery` and the e2e case `hello-external-provider`.
+Implementation: `packages/cantor-internal/83_discovery.u` (the declaration), `packages/cantor-internal/11_build.u` and `packages/cantor-internal/46_buildrun.u` (the `provider` and `fail` operations and their read), `packages/cantor-internal/85_frontend.u` (the lookup), `packages/cantor-api/47_provider.u` (`cantor.provider.require`, `cantor.provider.target`). Checked by `cantor.tests.discovery` and the e2e case `hello-external-provider`.
 
 - **The declaration.** A target may have `"provider": {"type": "<name>", "version": <n>, "value": <JSON>}` (all three required, no other field; `version` 1 or more; `type` a non-empty name such as `python.library`; `value` any JSON that passes the checks of `47_json.u`: non-negative integers, strings, booleans, null, arrays, objects). It is stored with the discovery result (the discovery cache entry is v2) as `(label, (type, version, value as compact JSON text))`.
 - **The type is named, not shipped.** The JSON does not carry a Unison type. The rule library that understands `demo.info` version 1 reads the value with `@unison/json`'s `Decoder`; the type is therefore static in the rule, as the spec requires, and the declaration only says which Provider this is.
@@ -89,9 +89,10 @@ Implementation: `packages/cantor-internal/83_discovery.u` (the declaration), `pa
   - It returns the value as JSON text if the discovery of the label's package declared that Provider; `None` if the target or declaration does not exist; and an error naming both when the declared type or version differs.
   - The handler asks the discovery of the package (cached on its own read set). The read is recorded as `ReadProvider label type version result`, so changing the Provider invalidates the `BUILD.u` instantiation that read it.
   - The rule library function `cantor.provider.require label type version decoder` decodes the value; a missing declaration or a decode failure (with the failing path) is a user error.
+- **As a `Target<P>`.** `cantor.provider.target label type version decoder` returns `Target a` with the decoded value as its public information. A rule that uses it takes its label and outputs as it does those of any `Target`. The `TargetSpec` inside only stands in for the discovered one: the discovery is what declares the target, and returning the stand-in from `targets` is an error (a duplicate label, or a target of another package). The names of outputs are not checked here, as with other output references.
 - **Cycles.** The discovery process does not depend on BUILD.u, so a BUILD.u that reads a Provider cannot form a cycle through it.
 - **Ordering of the report.** A discovery that a BUILD.u triggered by asking for a Provider is reported as `ran` in its own line (the frontend config remembers the packages whose discovery ran in this process).
-- **Not done.** Registering further kinds from rule libraries (the adapter knows only `cantor.command`); Provider values with negative or fractional numbers (the checks of `47_json.u` refuse them); a typed `Target<P>` value for an external target (a rule builds its own typed view from the decoded value).
+- **Negative and fractional numbers are not planned** (cantor-ipxj): the checks of `47_json.u` refuse them in the whole document. Such a value can be passed as a string, and accepting numbers later breaks nothing.
 
 ## Execution of the discovery process
 

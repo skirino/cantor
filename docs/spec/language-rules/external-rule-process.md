@@ -38,8 +38,8 @@ A target created from external JSON and a target of a Unison-based typed rule co
 
 A target returned by external discovery or external JSON can also have a [Provider](../model/provider-and-action.md). This is so that a Unison-based typed rule can depend on an externally derived target and read its public information in a typed way.
 
-- The JSON declares the **type** of the Provider the target exposes. Only known types that typed rules understand (for example `PythonLibraryInfo`) can be declared. How to write type names is decided in the [design](../../design/language-rules/external-rule-process.md).
-- The language-dependent adapter validates the JSON content against the declared type and converts it to a typed Provider value. If conversion is not possible, or an unknown type is declared, it is an error.
+- The JSON declares the **type** and version of the Provider the target exposes, and its value. The type is a name (for example `PythonLibraryInfo`) that means something to the typed rules that understand it. How to write type names is decided in the [design](../../design/language-rules/external-rule-process.md).
+- A typed rule that reads the Provider names the type and version it expects, and the value is converted to a typed Provider value then. A declaration of another type or version, or a value that cannot be converted, is an error. A declaration that no rule reads is checked only for its form.
 - The Provider type is determined statically. This is the same as the rules of [dynamic graph expansion](../planning/dynamic-graph.md).
 - A target that was converted successfully can be used from other typed rules as a `Target<P>`, the same as a typed rule's target.
 - A target that does not declare a Provider can be used only as the engine core's `TargetSpec`. A typed rule cannot read its Provider. Use that merely establishes a dependency relation is not prevented.

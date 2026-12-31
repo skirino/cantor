@@ -1,0 +1,15 @@
+use lib.base
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
+
+-- Returning the stand-in of //ext:tool from `targets` is an error. It is used as a Target of its Provider "demo.info" version 1.
+unique type DemoInfo = DemoInfo Text Nat
+
+tool : '{cantor.Build} cantor.Target DemoInfo
+tool = do
+  cantor.provider.target "//ext:tool" "demo.info" 1 do
+    DemoInfo
+      (lib.unison_json_1_4_2.Decoder.object.at! "name" lib.unison_json_1_4_2.Decoder.text)
+      (lib.unison_json_1_4_2.Decoder.object.at! "count" lib.unison_json_1_4_2.Decoder.nat)
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets _ = [cantor.Target.erase (tool())]

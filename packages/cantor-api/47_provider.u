@@ -14,3 +14,13 @@ cantor.provider.require label ty version decoder =
     Some text -> match lib.unison_json_1_4_2.Decoder.tryRun decoder text with
       Left e -> cantor.Build.fail (what ++ " is malformed: " ++ lib.unison_json_1_4_2.Decoder.DecodingFailure.toText e)
       Right v -> v
+
+-- The externally discovered target `label` as a Target of its typed public information, to be used like the
+-- Target of a rule: `Target.info`, `Target.label`, `Target.output`. Its TargetSpec only stands in for the
+-- one the discovery declared, so a BUILD.u that returns it from `targets` is an error.
+--   tool = cantor.provider.target "//ext:tool" "demo.info" 1 decoder
+cantor.provider.target : Text -> Text -> Nat -> '{lib.unison_json_1_4_2.Decoder} a ->{cantor.Build} cantor.Target a
+cantor.provider.target label ty version decoder =
+  info = cantor.provider.require label ty version decoder
+  action = cantor.ActionSpec.command [] [] [] [] cantor.platform false 0
+  cantor.Target.Target (cantor.TargetSpec.ofAction (cantor.Label.Label label) [] action [] None) info

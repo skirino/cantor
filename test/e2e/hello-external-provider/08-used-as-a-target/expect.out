@@ -1,0 +1,6 @@
+[frontend] compiled app/BUILD.u
+[discover] cached   ext/DISCOVER.json
+[cached]  //ext:tool
+[ran]     //app:greeting
+built //app:greeting
+  file out.txt -> $WORK/cantor-out/app/greeting/out.txt

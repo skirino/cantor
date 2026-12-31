@@ -1,0 +1,34 @@
+use lib.base
+use cantor Label.Label ActionSpec.command TargetSpec.ofAction
+
+-- //ext:tool used as a Target of its Provider "demo.info" version 1.
+unique type DemoInfo = DemoInfo Text Nat
+
+tool : '{cantor.Build} cantor.Target DemoInfo
+tool = do
+  cantor.provider.target "//ext:tool" "demo.info" 1 do
+    DemoInfo
+      (lib.unison_json_1_4_2.Decoder.object.at! "name" lib.unison_json_1_4_2.Decoder.text)
+      (lib.unison_json_1_4_2.Decoder.object.at! "count" lib.unison_json_1_4_2.Decoder.nat)
+
+greeting : cantor.Configuration ->{cantor.Build} cantor.TargetSpec
+greeting _ =
+  dep = tool()
+  match cantor.Target.info dep with
+    DemoInfo name count ->
+      ofAction
+        (Label "//app:greeting")
+        [cantor.Target.label dep]
+        (command
+          ["./shell-tools/bin/sh", "-c", "echo hi " ++ name ++ " x" ++ Nat.toText count ++ " > app/out.txt"]
+          []
+          [cantor.OutputDecl.OutputDecl "out.txt" cantor.ArtifactForm.RegularFile]
+          []
+          cantor.platform
+          false
+          60)
+        ["out.txt"]
+        None
+
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets cfg = List.map (cantor.dsl.withTools cantor.dsl.rootTools) [greeting cfg]
