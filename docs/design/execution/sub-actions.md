@@ -51,7 +51,9 @@ A sub-Action does not take the store's sweep gate (`cantor gc` waits for the out
 
 `cantor.internal.broker.Client.runAsking` gets each request with a function that has a worker run it. The CLI looks the key up in the Action Cache, else runs it and stores a successful result; the worker asking never reads or writes the cache for it. It prints `[sub-actions] <first output of the outer Action>: N ran, M cached`, and the logs of failed ones.
 
-Two builds, or two outer Actions of one build, that ask for the same sub-Action at the same time each run it. Sharing them is left to a later change.
+Identical sub-Actions of one build run once (`cantor.internal.broker.SubShare`, one table per build). Requests share if they agree on the Action key, timeout, requirements and early outputs. The first one looks up the cache and runs; the others get the early outputs published so far and later ones, then the result, and count as cached. A successful attempt stays in the table; a failed one is given to those waiting and removed. After an attempt without a result (an exception: cancellation, timeout, a lost worker) a waiting request starts over, unless it has been told of an early output. Waiting takes no job slot, so it cannot keep the attempt it waits for from running.
+
+Separate builds that ask for the same sub-Action at the same time each run it.
 
 ## Broker: the lent slot
 

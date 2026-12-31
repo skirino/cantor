@@ -438,9 +438,9 @@ cantor.internal.cli.waiting session line =
 
 -- Runs an Action through the broker, with the sub-Actions it asks for: each is taken from the Action Cache
 -- or run and stored like any Action. They are reported under the first output of the asking Action.
-cantor.internal.cli.runThrough : cantor.internal.cli.Session -> cantor.internal.broker.Client -> cantor.internal.ResolvedAction
+cantor.internal.cli.runThrough : cantor.internal.cli.Session -> cantor.internal.broker.Client -> cantor.internal.broker.SubShare -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
-cantor.internal.cli.runThrough session client action onEarly =
+cantor.internal.cli.runThrough session client share action onEarly =
   store = cantor.internal.cli.Session.store session
   config = cantor.internal.cli.Session.config session
   name = Optional.getOrElse "?" (List.head (cantor.internal.ResolvedAction.outputPaths action))
@@ -458,22 +458,32 @@ cantor.internal.cli.runThrough session client action onEarly =
         cantor.internal.ResolvedAction.ResolvedEarlyAction argv _ _ _ _ _ _ _ _ _ _ _ -> Text.join " " argv
       emit ("[sub-actions] " ++ name ++ ": failed (exit " ++ Nat.toText code ++ "): " ++ command
         ++ "\n--- stdout ---\n" ++ text out ++ "--- stderr ---\n" ++ text err)
-  answer sub run =
+  -- an identical sub-Action of this build that is under way or done counts as cached
+  answer : cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ())
+    -> ((cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+    ->{IO, Exception} cantor.internal.ActionResult
+  answer sub forward run =
     key = cantor.internal.ActionKey.of sub
-    match cantor.internal.engine.cacheLookup config key with
+    ran = TVar.newIO false
+    fromCacheOrRun : (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
+    fromCacheOrRun publish = match cantor.internal.engine.cacheLookup config key with
       Some result ->
         cantor.internal.validation.requireResult sub result
-        STM.atomically do TVar.modify counts (cases (ran, cached) -> (ran, cached + 1))
         result
       None ->
-        result = run()
-        STM.atomically do TVar.modify counts (cases (ran, cached) -> (ran + 1, cached))
+        result = run publish
+        cantor.internal.tvar.write ran true
         match result with
           cantor.internal.ActionResult.ActionResult 0 _ _ _ ->
             cantor.internal.validation.requireResult sub result
             cantor.internal.engine.cacheStore config key result
           _ -> report sub result
         result
+    (result, _) = cantor.internal.broker.SubShare.run share sub forward fromCacheOrRun
+    executed = TVar.readIO ran
+    STM.atomically do TVar.modify counts (cases (executions, cached) ->
+      if executed then (executions + 1, cached) else (executions, cached + 1))
+    result
   outcome = catch do cantor.internal.broker.Client.runAsking client store action onEarly answer
   (ran, cached) = TVar.readIO counts
   if ran + cached == 0 then ()
@@ -510,7 +520,7 @@ cantor.internal.cli.withExternalBroker session endpoint f =
     Left e -> cantor.internal.failUser ("cannot connect to the broker " ++ endpoint ++ ": " ++ cantor.internal.failureText e)
     Right client ->
       _ = Optional.map (cantor.internal.broker.Client.setWorkerWait client) (cantor.internal.cli.Session.workerWait session)
-      f (cantor.internal.cli.runThrough session client)
+      f (cantor.internal.cli.runThrough session client (cantor.internal.broker.SubShare.new()))
 
 -- The local pool (a broker and workers) of this build is started by the first Action that has to run:
 -- starting and stopping it costs seconds, and a fully cached build runs none.
@@ -581,9 +591,10 @@ cantor.internal.cli.withLocalPool session f =
     match Promise.read started with
       Right pool -> pool
       Left failure -> Exception.raise failure
+  share = cantor.internal.broker.SubShare.new()
   run action onEarly =
     pool = acquire()
-    cantor.internal.cli.runThrough session (cantor.internal.pool.client pool) action onEarly
+    cantor.internal.cli.runThrough session (cantor.internal.pool.client pool) share action onEarly
   result = catch do f run
   match TVar.readIO slot with
     None -> ()

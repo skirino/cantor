@@ -74,6 +74,7 @@ A queued or running attempt is also shared (for example, when several targets ne
 
 - A request that cannot share an existing attempt gets its own, and does not inherit the other attempt or its early events. One build can therefore run several attempts with the same Action key. Once one has succeeded, its result is reused by Action key ([cache identity](../caching/action-cache-identity.md)), whatever its timeout or worker was.
 - If a shared execution fails, the same failure is returned to the requests sharing that attempt. Since failures are [not cached](../caching/action-cache-identity.md), they are run again in the next build.
+- [Sub-Actions](action-semantics.md#sub-actions) are shared by the same rules; requests also share only if they name the same early outputs. An attempt that ends without a result (it was cancelled with the Action that asked for it, it timed out, or a worker or the broker failed it) is not passed on: each request sharing it runs its own, unless it has already seen an early output of that attempt, in which case it fails.
 - Duplicates across multiple clients or builds are not deduplicated ([abnormal cases](#abnormal-cases)).
 
 ## When the remote infrastructure cannot be reached

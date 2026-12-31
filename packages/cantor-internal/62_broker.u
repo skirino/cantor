@@ -1620,11 +1620,72 @@ cantor.internal.broker.Client.runWithEarly : cantor.internal.broker.Client -> ca
 cantor.internal.broker.Client.runWithEarly client store action onEarly =
   cantor.internal.broker.Client.runJob client store action onEarly None None
 
+-- The sub-Actions of one build that are queued, running or have succeeded, so that identical ones run
+-- once. An attempt keeps what it has published early and, once it has ended, its result if it got one.
+unique type cantor.internal.broker.SubAttempt = SubAttempt (TVar [cantor.internal.EarlyOutputPublication]) (TVar (Optional (Optional cantor.internal.ActionResult)))
+
+unique type cantor.internal.broker.SubShare = SubShare (TVar (Map Text cantor.internal.broker.SubAttempt))
+
+cantor.internal.broker.SubShare.new : '{IO} cantor.internal.broker.SubShare
+cantor.internal.broker.SubShare.new = do cantor.internal.broker.SubShare.SubShare (TVar.newIO Map.empty)
+
+-- Runs `run`, unless an attempt with the same identity is there: then its early outputs and its result are
+-- taken. True if it was taken. The identity is what a request must agree on to share a queued or running
+-- attempt (docs/spec/execution/scheduling.md).
+cantor.internal.broker.SubShare.run : cantor.internal.broker.SubShare -> cantor.internal.ResolvedAction
+  -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ())
+  -> ((cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult)
+  ->{IO, Exception} (cantor.internal.ActionResult, Boolean)
+cantor.internal.broker.SubShare.run share sub forward run = match share with
+  cantor.internal.broker.SubShare.SubShare table ->
+    identity = Text.join "\n" ([cantor.internal.Digest.toHex (cantor.internal.ActionKey.of sub), Nat.toText (cantor.internal.ResolvedAction.timeout sub)]
+      ++ cantor.internal.ResolvedAction.requirements sub ++ ["early:"] ++ cantor.internal.ResolvedAction.earlyOutputs sub)
+    mine = cantor.internal.broker.SubAttempt.SubAttempt (TVar.newIO []) (TVar.newIO None)
+    existing = STM.atomically do
+      attempts = TVar.read table
+      match Map.get identity attempts with
+        Some attempt -> Some attempt
+        None ->
+          TVar.write table (Map.insert identity mine attempts)
+          None
+    match existing with
+      None -> match mine with
+        cantor.internal.broker.SubAttempt.SubAttempt published ended ->
+          publish event =
+            STM.atomically do TVar.modify published (events -> events :+ event)
+            forward event
+          outcome = catch do run publish
+          succeeded = match outcome with
+            Right (cantor.internal.ActionResult.ActionResult 0 _ _ _) -> true
+            _ -> false
+          STM.atomically do
+            TVar.write ended (Some (Either.toOptional outcome))
+            if succeeded then () else TVar.modify table (Map.delete identity)
+          match outcome with
+            Right result -> (result, false)
+            Left failure -> Exception.raise failure
+      Some (cantor.internal.broker.SubAttempt.SubAttempt published ended) ->
+        follow taken =
+          (events, end) = STM.atomically do
+            events = TVar.read published
+            end = TVar.read ended
+            if List.size events == taken && Optional.isNone end then STM.retry() else (events, end)
+          List.foreach forward (List.drop taken events)
+          match end with
+            Some (Some result) -> (result, true)
+            Some None ->
+              -- what was published cannot be replaced by the outputs of another attempt
+              if List.isEmpty events then cantor.internal.broker.SubShare.run share sub forward run
+              else cantor.fail "sub-Action: the attempt that published early outputs ended without a result"
+            None -> follow (List.size events)
+        follow 0
+
 -- runWithEarly of a build tool that runs sub-Actions: `answer` gets each one the Action asks for, and how to
 -- have a worker run it, and returns its result (from the Action Cache or by running it).
 cantor.internal.broker.Client.runAsking : cantor.internal.broker.Client -> cantor.internal.Store -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ())
-  -> (cantor.internal.ResolvedAction -> '{IO, Exception} cantor.internal.ActionResult ->{IO, Exception} cantor.internal.ActionResult)
+  -> (cantor.internal.ResolvedAction -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ())
+      -> ((cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult) ->{IO, Exception} cantor.internal.ActionResult)
   ->{IO, Exception} cantor.internal.ActionResult
 cantor.internal.broker.Client.runAsking client store action onEarly answer =
   if not (List.contains cantor.internal.capability.askingSubActions (cantor.internal.ResolvedAction.requirements action)) then
@@ -1642,7 +1703,8 @@ cantor.internal.broker.Client.runAsking client store action onEarly answer =
         allowed = List.contains cantor.internal.capability.isSubAction requirements && not (List.contains cantor.internal.capability.askingSubActions requirements) && cantor.internal.ResolvedAction.platform sub == cantor.internal.ResolvedAction.platform action
         if not allowed then cantor.fail "sub-Action: not an Action that this one may ask for" else ()
         forward event = early (cantor.internal.codec.encodeEarly event)
-        answer sub do cantor.internal.broker.Client.runJob client store sub forward None (Some parent)
+        run publish = cantor.internal.broker.Client.runJob client store sub publish None (Some parent)
+        answer sub forward run
       cantor.internal.wire.encodeResponse (Either.mapLeft cantor.internal.failureText outcome)
     cantor.internal.broker.Client.runJob client store action onEarly (Some respond) None
 

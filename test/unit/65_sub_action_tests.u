@@ -21,6 +21,73 @@ cantor.tests.subActionRequest = do
   , check "a command is required" (rejected "argv is required" "/s/repository" "{}")
   ]
 
+-- Identical sub-Actions of a build that are asked for at the same time run once.
+cantor.tests.subActionShare : '{IO, Exception} [Result]
+cantor.tests.subActionShare = do
+  withStore cases store ->
+    log = cantor.internal.cas.put store (Text.toUtf8 "")
+    result code = cantor.internal.ActionResult.ActionResult code [] log log
+    action early =
+      outputs = [cantor.internal.ResolvedOutput.ResolvedOutput "o" cantor.ArtifactForm.RegularFile]
+      base = cantor.internal.ResolvedAction.ResolvedAction ["x"] [] outputs [] "p" [] false 60 cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+      if not early then base
+      else cantor.internal.ResolvedAction.ResolvedEarlyAction ["x"] [] outputs ["o"] [] "p" [] false 60 cantor.internal.requiringActionProtocolVersion "" (cantor.internal.ActionKey.inputRoot [])
+    event = cantor.internal.EarlyOutputPublication.EarlyOutputPublication "o" log
+    -- starts an attempt that publishes (if asked), waits to be told how to end, and lets another join
+    both early code end =
+      share = cantor.internal.broker.SubShare.new()
+      started = Promise.new()
+      release = Promise.new()
+      runs = TVar.newIO 0
+      seen = TVar.newIO 0
+      run publish =
+        first = STM.atomically do
+          n = TVar.read runs
+          TVar.write runs (n + 1)
+          n == 0
+        if first then
+          if early then publish event else ()
+          Promise.write_ started ()
+          Promise.read release
+          if end then result code else cantor.fail "cancelled"
+        else result code
+      ask forward = catch do cantor.internal.broker.SubShare.run share (action early) forward run
+      owner = Promise.new()
+      _ = IO.concurrent.fork do
+        _ = catch do Promise.write_ owner (ask (_ -> ()))
+        ()
+      Promise.read started
+      joiner = Promise.new()
+      _ = IO.concurrent.fork do
+        _ = catch do Promise.write_ joiner (ask (_ -> STM.atomically do TVar.modify seen (n -> n + 1)))
+        ()
+      IO.concurrent.sleepMicroseconds 200000
+      Promise.write_ release ()
+      first = Promise.read owner
+      second = Promise.read joiner
+      -- afterwards only a success is still there
+      _ = ask (_ -> ())
+      (first, second, TVar.readIO runs, TVar.readIO seen)
+    taken = cases
+      Right (_, joined) -> Some joined
+      Left _ -> None
+    ok = match both false 0 true with
+      (first, second, runs, _) -> taken first === Some false && taken second === Some true && runs === 1
+    failed = match both false 1 true with
+      (_, second, runs, _) -> taken second === Some true && runs === 2
+    lost = match both false 0 false with
+      (first, second, runs, _) -> Either.isLeft first && taken second === Some false && runs === 2
+    published = match both true 0 true with
+      (_, second, runs, seen) -> taken second === Some true && runs === 1 && seen === 1
+    lostPublished = match both true 0 false with
+      (_, second, _, seen) -> Either.isLeft second && seen === 1
+    [ check "the second request takes the result of the first" ok
+    , check "a failure is shared, and asked for again it runs again" failed
+    , check "after an attempt without a result the other runs it" lost
+    , check "early outputs reach the one who joins" published
+    , check "an attempt lost after publishing is not replaced for those who saw it" lostPublished
+    ]
+
 -- A bound input is not in the sandbox directory: a request still sees what the sandbox shows there.
 cantor.tests.subActionBoundInputs : '{IO, Exception} [Result]
 cantor.tests.subActionBoundInputs = do
