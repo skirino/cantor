@@ -12,7 +12,8 @@ Implementation status (cantor-m5ds):
   - Pins are complete hashes read from `debug.dump-namespace`; `version` and `[libs]` follow the precedence below.
 - **Stage 3, in part**: the closure record, `[closure]`, `cantor pin`, launcher verification ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)), and UCM as a closure member (cantor-21yw).
 - **Managed code roots** (cantor-mm9n): the record lists `managed lib.<name> <hash>` for each managed library and `source <hash>` for cantor's definitions (`tools/managed_hashes.py`, from the shipped codebase). When an environment is made in a pinned repository, the frontend compares them (the launcher names the record in `CANTOR_CLOSURE_RECORD`); a codebase that differs is moved aside to `codebase.rejected-*` and the next run restores the release's.
-- **Not yet**: consulted-pin records. `base` is the library `project.create` adds, whose version nothing pins (the record lists its hash).
+- **Stage 2**: the pins that sources may consult in the compile cache key (cantor-01zr, [consulted pins](#consulted-pins)).
+- **Not yet**: a version pin of `base`, which is the library `project.create` adds, whose version nothing pins (the record lists its hash).
 
 ## Decisions at a glance
 
@@ -100,10 +101,20 @@ A pin is the complete namespace hash (`namespaceHash` in the UCM codebase API). 
 
 ## Cache identity and invalidation
 
-- A code bundle must depend on the closure, the `BUILD.u` sources and the libraries it actually resolved. Its cache entry is found under (closure digest, sources) and records the pins it consulted; it is used only if those are unchanged in the current environment. An added or changed library that was not consulted does not invalidate it.
+- A code bundle depends on the closure, the `BUILD.u` sources and the libraries it can have resolved. Its cache entry is found under the closure's sources and the [consulted pins](#consulted-pins), so an added or changed library that cannot have been consulted does not invalidate it.
 - The environment is established and checked before the cache is consulted, in every mode. A hit cannot make an unpinned definition visible.
-- Stage 1 puts the whole environment digest in the key instead. It is safe but invalidates more than the spec allows; consulted-pin records are stage 2.
 - Resident evaluation uses the same identities: the closure digest and environment digest are part of a retained image's key ([resident engine](../planning/resident-engine.md)).
+
+## Consulted pins
+
+The pins in a compile cache key are chosen before compiling, from what is written. A definition is referred to by a suffix of its name, so a library none of whose names is written cannot take part in the typecheck, whether as a term, a type or an ability.
+
+- The names of a pinned library are listed from an environment (`find.all.verbose`) once per release and hash, and kept beside the environment markers.
+- The sources scanned are the file that is compiled (`BUILD.u` with the exports it imports) and the libraries of the repository. Comments and literals are not told apart.
+- A pin is consulted if a written name is a suffix of one of its names, or its `lib.` name is written. All pins are consulted if a definition is written by hash, or the names cannot be listed.
+- The names are those of the pin's current content, so an update that introduces a name already written, which may make it ambiguous, changes the key.
+
+The choice errs towards consulting: a name of the source that a library happens to share costs a recompile. Reading the consulted libraries from the compiled closure was not taken: the dependencies of compiled code omit what is used only as a type, and the walk of the codebase API that would find it is costly.
 
 [Package exports](../language-rules/package-exports.md) are names within one repository and do not change with this design.
 
@@ -126,7 +137,7 @@ Two versions of json coexist under their `lib.` names, and a short name of both 
 | Stage | Content | Issue |
 |---|---|---|
 | 1 | environment branches, complete hashes, precedence | cantor-s3lw |
-| 2 | consulted-pin cache records | cantor-s3lw |
+| 2 | consulted pins in the compile cache key | cantor-01zr |
 | 3 | closure record, `[closure]`, managed UCM, launcher verification | cantor-m5ds |
 | 4 | garbage collection of installed closures ([local store](../storage/local-store.md#retention-and-gc)) | cantor-zl05 |
 | later | publisher signatures | to be filed |

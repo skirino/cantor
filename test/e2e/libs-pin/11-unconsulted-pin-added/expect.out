@@ -1,0 +1,4 @@
+[frontend] cached   p/BUILD.u
+[cached]  //p:copy
+built //p:copy
+  file out.txt -> $WORK/cantor-out/p/copy/out.txt

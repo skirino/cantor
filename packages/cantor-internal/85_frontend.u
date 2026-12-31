@@ -8,7 +8,7 @@ use lib.base
 -- function `targets` and the code it depends on. The build tool loads the bundle into its own process, after checking that
 -- the bundle was built for the same Configuration and TargetSpec types, and applies `targets` to the
 -- configuration of the build. Bundles are cached by the content of BUILD.u,
--- the library fingerprint and the cantor version.
+-- the library fingerprint, the cantor version and the pins that BUILD.u may consult.
 
 -- ---------------------------------------------------------------------------------------------
 -- Bundle: magic, type tag, value (serialized), code entries (serialized [(Link.Term, Bytes)])
@@ -418,7 +418,12 @@ cantor.internal.frontend.collectEnvironments config workRoot directory =
 -- The environment branch for these library sources and pins, created on first use.
 cantor.internal.frontend.ensureEnvironment : cantor.internal.frontend.Config -> Text ->{IO, Exception} Text
 cantor.internal.frontend.ensureEnvironment config workRoot =
-  branch = "env-" ++ Text.take 32 (cantor.internal.Digest.toHex (cantor.internal.frontend.fingerprint config))
+  cantor.internal.frontend.ensureEnvironmentOf config workRoot (cantor.internal.frontend.fingerprint config)
+
+-- Like ensureEnvironment, for a caller that has the fingerprint already.
+cantor.internal.frontend.ensureEnvironmentOf : cantor.internal.frontend.Config -> Text -> cantor.Digest ->{IO, Exception} Text
+cantor.internal.frontend.ensureEnvironmentOf config workRoot environment =
+  branch = "env-" ++ Text.take 32 (cantor.internal.Digest.toHex environment)
   directory = cantor.internal.frontend.Config.codebase config ++ "/cantor-env"
   marker = directory ++ "/" ++ branch
   if FilePath.exists (FilePath marker) then
@@ -681,24 +686,169 @@ cantor.internal.frontend.librarySources dir under =
     else []
   List.flatMap entry (List.map FilePath.toText (FilePath.directoryContents (FilePath here)))
 
--- Fingerprint of the library the bundles are built against: the cantor version and the content of
--- the library sources (sorted by file name).
+-- Identifies the environment that BUILD.u files are compiled in: the cantor version, the content of
+-- the library sources (sorted by file name) and the pins.
 cantor.internal.frontend.fingerprint : cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
 cantor.internal.frontend.fingerprint config =
+  cantor.internal.frontend.fingerprintWith (cantor.internal.frontend.Config.libs config) config
+
+cantor.internal.frontend.fingerprintWith : [(Text, Text)] -> cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
+cantor.internal.frontend.fingerprintWith libs config =
   dir = cantor.internal.frontend.Config.libDir config
   names = List.sortBy id (cantor.internal.frontend.librarySources dir "")
   addFile acc n = acc Bytes.++ cantor.api.internal.canon.text n Bytes.++ cantor.api.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
   withSources = List.foldLeft addFile (cantor.api.internal.canon.text cantor.internal.version) names
   addPin acc kv = acc Bytes.++ cantor.api.internal.canon.text (at1 kv) Bytes.++ cantor.api.internal.canon.text (at2 kv)
-  pinned = List.foldLeft addPin withSources (List.sortBy at1 (cantor.internal.frontend.Config.libs config))
+  pinned = List.foldLeft addPin withSources (List.sortBy at1 libs)
   addSource acc source = acc Bytes.++ cantor.api.internal.canon.text (at1 source) Bytes.++ cantor.api.internal.canon.text (at2 source)
   addLocal acc lib = List.foldLeft addSource (acc Bytes.++ cantor.api.internal.canon.text ("path:" ++ at1 lib)) (at2 lib)
   material = List.foldLeft addLocal pinned (cantor.internal.frontend.Config.locals config)
   cantor.api.internal.Digest.ofBytes material
 
-cantor.internal.frontend.cacheKey : cantor.Digest -> Bytes -> cantor.Digest
-cantor.internal.frontend.cacheKey fingerprint buildSource =
-  material = cantor.api.internal.canon.text "cantor-frontend-v3-environments" Bytes.++ cantor.internal.canon.digest fingerprint Bytes.++ cantor.api.internal.canon.bytes buildSource
+-- What every load of a build shares: the environment, the same without the pins (the part of every
+-- compile cache key), and the names written in the libraries of the repository (None: a hash is).
+unique type cantor.internal.frontend.Identity = Identity cantor.Digest cantor.Digest (Optional (Set Text))
+
+cantor.internal.frontend.Identity.environment : cantor.internal.frontend.Identity -> cantor.Digest
+cantor.internal.frontend.Identity.environment = cases cantor.internal.frontend.Identity.Identity e _ _ -> e
+
+cantor.internal.frontend.Identity.code : cantor.internal.frontend.Identity -> cantor.Digest
+cantor.internal.frontend.Identity.code = cases cantor.internal.frontend.Identity.Identity _ c _ -> c
+
+cantor.internal.frontend.Identity.written : cantor.internal.frontend.Identity -> Optional (Set Text)
+cantor.internal.frontend.Identity.written = cases cantor.internal.frontend.Identity.Identity _ _ w -> w
+
+cantor.internal.frontend.identity : cantor.internal.frontend.Config ->{IO, Exception} cantor.internal.frontend.Identity
+cantor.internal.frontend.identity config =
+  locals = List.flatMap (cases (_, sources) -> List.map at2 sources) (cantor.internal.frontend.Config.locals config)
+  written =
+    if List.isEmpty (cantor.internal.frontend.Config.libs config) then Some Set.empty
+    else cantor.internal.frontend.writtenNames Set.empty (Text.join "\n" locals)
+  cantor.internal.frontend.Identity.Identity
+    (cantor.internal.frontend.fingerprint config) (cantor.internal.frontend.fingerprintWith [] config) written
+
+-- ---------------------------------------------------------------------------------------------
+-- The pins that a source consults. A definition is referred to by a suffix of its name, so a pinned
+-- library none of whose names is written in the sources cannot take part in compiling them.
+-- ---------------------------------------------------------------------------------------------
+
+-- The names written in a source, `Json.array` or `List.++` as one; comments and literals count too.
+cantor.internal.frontend.nameTokens : Text -> [Text]
+cantor.internal.frontend.nameTokens source =
+  -- identifiers may hold letters of any script: everything beyond ASCII counts as one
+  starts c = isAlphaNum c || c == ?_ || Char.toNat c > 127
+  wordy c = starts c || c == ?! || c == ?'
+  symbolic c = Text.contains (Char.toText c) "!$%^&*-=+<>~\\/|:"
+  dotted : [Text] -> [Char] -> ([Text], [Char])
+  dotted segments cs =
+    segments2 = segments :+ Text.fromCharList (List.takeWhile wordy cs)
+    after = List.dropWhile wordy cs
+    match after with
+      ?. +: (d +: more) | starts d -> dotted segments2 (d +: more)
+                        | symbolic d -> (segments2 :+ Text.fromCharList (List.takeWhile symbolic (d +: more)), List.dropWhile symbolic (d +: more))
+      _ -> (segments2, after)
+  go : [Char] -> [Text] -> [Text]
+  go cs acc = match cs with
+    [] -> acc
+    c +: rest ->
+      -- `!x` forces a thunk; `!=` is an operator
+      force = c == ?! && (match rest with
+        d +: _ -> not (symbolic d)
+        [] -> true)
+      if starts c then
+        (segments, remaining) = dotted [] cs
+        go remaining (acc :+ Text.join "." segments)
+      else if symbolic c && not force then go (List.dropWhile symbolic cs) (acc :+ Text.fromCharList (List.takeWhile symbolic cs))
+      else go rest acc
+  go (Text.toCharList source) []
+
+-- Whether a definition may be written by its hash (`#abc`, `##Nat.+`): there is no name to find then.
+cantor.internal.frontend.writesHash : Text -> Boolean
+cantor.internal.frontend.writesHash source =
+  List.any (part -> match Text.toCharList (Text.take 1 part) with
+    [c] -> isAlphaNum c
+    _ -> false) (List.drop 1 (Text.split ?# source))
+    || Text.contains "##" source
+
+-- `known` with the names written in the source; None when it writes a hash.
+cantor.internal.frontend.writtenNames : Set Text -> Text -> Optional (Set Text)
+cantor.internal.frontend.writtenNames known source =
+  if cantor.internal.frontend.writesHash source then None
+  else Some (List.foldLeft (set token -> Set.insert token set) known (cantor.internal.frontend.nameTokens source))
+
+-- The names that `find.all.verbose` printed: after each `N. -- #hash` line, `[type] a, b : ...`.
+cantor.internal.frontend.parseFind : Text -> [Text]
+cantor.internal.frontend.parseFind output =
+  header line = match Text.words line with
+    [n, "--", h] -> Text.endsWith "." n && Text.startsWith "#" h
+    _ -> false
+  keywords = ["type", "ability", "unique", "structural"]
+  named : [Text] -> [Text]
+  named = cases
+    word +: rest ->
+      if Text.endsWith "," word then Text.dropEnd 1 word +: named rest
+      else [word]
+    [] -> []
+  go : [Text] -> [Text] -> [Text]
+  go lines acc = match lines with
+    [] -> acc
+    line +: rest ->
+      if header line then
+        words = List.flatMap Text.words (List.takeWhile (l -> not (header l)) (List.take 20 rest))
+        go rest (acc ++ named (List.dropWhile (w -> List.contains w keywords) words))
+      else go rest acc
+  go (Text.split ?\n output) []
+
+-- Whether sources with these names can refer to the library: by one of its definitions, or by its
+-- own name (`use lib.<name>`).
+cantor.internal.frontend.mayConsult : Set Text -> Text -> [Text] -> Boolean
+cantor.internal.frontend.mayConsult tokens lib names =
+  written name =
+    segments = Text.split ?. name
+    suffixes = List.map (n -> Text.join "." (List.drop n segments)) (List.range 0 (List.size segments))
+    -- an operator with a dot in it: not told apart here
+    List.any Text.isEmpty segments || List.any (s -> Set.contains s tokens) suffixes
+  mentioned = List.any (t -> List.contains lib (Text.split ?. t)) (Set.toList tokens)
+  mentioned || List.any written names
+
+-- The names of a pinned library, listed once from an environment that holds it (a release with a
+-- given hash never changes). None when they cannot be listed.
+cantor.internal.frontend.libNames : cantor.internal.frontend.Config -> Text -> Text -> (Text, Text) ->{IO, Exception} Optional [Text]
+cantor.internal.frontend.libNames config workRoot branch pin =
+  (release, pinned) = pin
+  digest = cantor.api.internal.Digest.ofBytes (cantor.api.internal.canon.text release Bytes.++ cantor.api.internal.canon.text pinned)
+  path = cantor.internal.frontend.Config.codebase config ++ "/cantor-env/names-" ++ Text.take 32 (cantor.internal.Digest.toHex digest)
+  if FilePath.exists (FilePath path) then Some (Text.split ?\n (Text.fromUtf8 (FilePath.readFile (FilePath path))))
+  else
+    prefix = "lib." ++ cantor.internal.frontend.libName release ++ "."
+    (code, _, output) = cantor.internal.frontend.transcript true config workRoot branch ["find.all.verbose " ++ prefix]
+    names = List.filter (Text.startsWith prefix) (cantor.internal.frontend.parseFind output)
+    if code != 0 || List.isEmpty names then None
+    else
+      cantor.internal.fs.writeAtomic path (Text.toUtf8 (Text.join "\n" names))
+      Some names
+
+-- The pins that compiling the source (with the libraries of the repository) may consult. The
+-- environment is made first, so every pin is verified even when the bundle is cached.
+cantor.internal.frontend.consultedPins : cantor.internal.frontend.Config -> Text -> cantor.internal.frontend.Identity -> Bytes ->{IO, Exception} [(Text, Text)]
+cantor.internal.frontend.consultedPins config workRoot identity buildSource =
+  pins = cantor.internal.frontend.Config.libs config
+  if List.isEmpty pins then []
+  else
+    branch = cantor.internal.frontend.ensureEnvironmentOf config workRoot (cantor.internal.frontend.Identity.environment identity)
+    match Optional.flatMap (known -> cantor.internal.frontend.writtenNames known (Text.fromUtf8 buildSource)) (cantor.internal.frontend.Identity.written identity) with
+      None -> pins
+      Some written ->
+        consulted pin = match cantor.internal.frontend.libNames config workRoot branch pin with
+          Some names -> cantor.internal.frontend.mayConsult written (cantor.internal.frontend.libName (at1 pin)) names
+          None -> true
+        List.filter consulted pins
+
+-- `pins` are those the source may consult.
+cantor.internal.frontend.cacheKey : cantor.Digest -> [(Text, Text)] -> Bytes -> cantor.Digest
+cantor.internal.frontend.cacheKey code pins buildSource =
+  addPin acc kv = acc Bytes.++ cantor.api.internal.canon.text (at1 kv) Bytes.++ cantor.api.internal.canon.text (at2 kv)
+  material = cantor.api.internal.canon.text "cantor-frontend-v4-consulted-pins" Bytes.++ cantor.internal.canon.digest code Bytes.++ cantor.internal.canon.list (kv -> addPin Bytes.empty kv) (List.sortBy at1 pins) Bytes.++ cantor.api.internal.canon.bytes buildSource
   cantor.api.internal.Digest.ofBytes material
 
 structural type cantor.internal.frontend.Status = Compiled | FromCache | Discovered | DiscoveryCached
@@ -771,8 +921,8 @@ cantor.internal.frontend.instantiate config store repo bundleKey configuration f
 -- compile cache are compiled together, at most CANTOR_COMPILE_JOBS (default 4) processes at a time
 -- (docs/development/spikes/cold-start.md). A compile that fails is left to the sequential load that
 -- follows, which reports it for its package. Returns the packages that were compiled here.
-cantor.internal.frontend.precompile : cantor.internal.frontend.Config -> cantor.Digest -> cantor.internal.Store -> Text -> [Text] ->{IO, Exception} [Text]
-cantor.internal.frontend.precompile config fingerprint store repo packages =
+cantor.internal.frontend.precompile : cantor.internal.frontend.Config -> cantor.internal.frontend.Identity -> cantor.internal.Store -> Text -> [Text] ->{IO, Exception} [Text]
+cantor.internal.frontend.precompile config identity store repo packages =
   jobs = match IO.getEnv.impl "CANTOR_COMPILE_JOBS" with
     Right t -> match Nat.fromText t with
       Some n -> if n == 0 then 1 else n
@@ -782,11 +932,14 @@ cantor.internal.frontend.precompile config fingerprint store repo packages =
   missing package =
     buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
     if not (FilePath.exists (FilePath buildPath)) then None
-    else match catch do cantor.internal.frontend.sourceOf config repo package with
+    else match catch do
+      source = cantor.internal.frontend.sourceOf config repo package
+      (combined, _, _) = source
+      pins = cantor.internal.frontend.consultedPins config workRoot identity combined
+      (source, cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex (cantor.internal.frontend.cacheKey (cantor.internal.frontend.Identity.code identity) pins combined))
+    with
       Left _ -> None
-      Right source ->
-        (combined, _, _) = source
-        cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex (cantor.internal.frontend.cacheKey fingerprint combined)
+      Right (source, cachePath) ->
         if FilePath.exists (FilePath cachePath) then None else Some (package, source, cachePath)
   todo = List.filterMap missing packages
   if List.size todo < 2 then []
@@ -814,21 +967,22 @@ cantor.internal.frontend.precompile config fingerprint store repo packages =
 cantor.internal.frontend.loadPackage :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> Text -> cantor.Configuration ->{IO, Exception} ([cantor.TargetSpec], cantor.internal.frontend.Status)
 cantor.internal.frontend.loadPackage config store repo package configuration =
-  (ts, _, status) = cantor.internal.frontend.loadPackageX config (cantor.internal.frontend.fingerprint config) store repo package configuration
+  (ts, _, status) = cantor.internal.frontend.loadPackageX config (cantor.internal.frontend.identity config) store repo package configuration
   (ts, status)
 
 -- Like loadPackage, and also returns the expansion points of the package.
--- The caller passes the fingerprint: it reads and hashes every library source, once is enough for a load
+-- The caller passes the identity: it reads and hashes every library source, once is enough for a load
 cantor.internal.frontend.loadPackageX :
-  cantor.internal.frontend.Config -> cantor.Digest -> cantor.internal.Store -> Text -> Text -> cantor.Configuration
+  cantor.internal.frontend.Config -> cantor.internal.frontend.Identity -> cantor.internal.Store -> Text -> Text -> cantor.Configuration
   ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], cantor.internal.frontend.Status)
-cantor.internal.frontend.loadPackageX config fingerprint store repo package configuration =
+cantor.internal.frontend.loadPackageX config identity store repo package configuration =
   buildPath = repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"
   if not (FilePath.exists (FilePath buildPath)) then cantor.internal.failUser ("no BUILD.u for package " ++ package ++ " (" ++ buildPath ++ ")")
   else
     source = cantor.internal.frontend.sourceOf config repo package
     (combined, _, _) = source
-    key = cantor.internal.frontend.cacheKey fingerprint combined
+    pins = cantor.internal.frontend.consultedPins config (cantor.internal.Store.root store ++ "/plan-cache/tmp") identity combined
+    key = cantor.internal.frontend.cacheKey (cantor.internal.frontend.Identity.code identity) pins combined
     cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex key
     if FilePath.exists (FilePath cachePath) then
       pkg = cantor.internal.frontend.decode (FilePath.readFile (FilePath cachePath))
@@ -852,7 +1006,7 @@ cantor.internal.frontend.loadPackages :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
   ->{IO, Exception} (Map Text cantor.TargetSpec, [cantor.Expansion], [(Text, cantor.internal.frontend.Status)])
 cantor.internal.frontend.loadPackages config store repo configuration initial =
-  fingerprint = cantor.internal.frontend.fingerprint config
+  identity = cantor.internal.frontend.identity config
   -- seen: the packages that were offered to precompile already; here: those that it compiled (they
   -- are cache hits when they are loaded, and are reported as compiled). The queue has a package once
   -- for every dependency on it, so these are sets: lists made a load cubic in the number of packages.
@@ -865,14 +1019,14 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
         if Set.contains package seen0 then (seen0, here0)
         else
           newOnes = List.filter (p -> not (Set.contains p seen0)) (List.distinct pending)
-          (addAll seen0 newOnes, addAll here0 (cantor.internal.frontend.precompile config fingerprint store repo newOnes))
+          (addAll seen0 newOnes, addAll here0 (cantor.internal.frontend.precompile config identity store repo newOnes))
       if Set.contains package loaded then go rest targets expansions statuses loaded seen here
       else
         hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
         discovered = cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo package configuration
         (ts, exps, buildStatuses) =
           if hasBuild || Optional.isNone discovered then
-            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config fingerprint store repo package configuration
+            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config identity store repo package configuration
             shown = if Set.contains package here then cantor.internal.frontend.Status.Compiled else bstatus
             (bts, bexps, [shown])
           else ([], [], [])

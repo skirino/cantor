@@ -65,11 +65,14 @@ cantor.tests.frontend = do
   , check "a successful UCM command is never repeated because of its stderr" successOk
   , check "a persistent UCM credentials lock stops at the retry bound" exhaustedOk
   , check "cache key depends on BUILD.u content"
-      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "a"))
-        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) (Text.toUtf8 "b")))
+      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) [] (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) [] (Text.toUtf8 "b")))
   , check "cache key depends on the library fingerprint"
-      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "x")) (Text.toUtf8 "a"))
-        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "y")) (Text.toUtf8 "a")))
+      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "x")) [] (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes (Text.toUtf8 "y")) [] (Text.toUtf8 "a")))
+  , check "cache key depends on the consulted pins"
+      (Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) [("r", "#1")] (Text.toUtf8 "a"))
+        != Digest.toHex (cantor.internal.frontend.cacheKey (Digest.ofBytes Bytes.empty) [("r", "#2")] (Text.toUtf8 "a")))
   ]
 
 cantor.tests.expansion : '{IO, Exception} [Result]
@@ -295,3 +298,21 @@ cantor.tests.queryFinalization = do
     , cantor.test.check "an edit of a file it read fails it" (cantor.internal.cli.finishQuery (cantor.internal.cli.localSession()) repo reads 0 == 1)
     , cantor.test.check "a failure keeps its own status" (cantor.internal.cli.finishQuery (cantor.internal.cli.localSession()) repo reads 2 == 2)
     ]
+
+cantor.tests.consultedPins : '{IO, Exception} [Result]
+cantor.tests.consultedPins = do
+  tokens source = cantor.internal.frontend.nameTokens source
+  uses source names = cantor.internal.frontend.mayConsult (Set.fromList (tokens source)) "x_1" names
+  array = ["lib.x_1.core.Json.array"]
+  found = "  1.  -- #abc\n      type lib.x_1.T\n      \n  2.  -- #def\n      lib.x_1.a, lib.x_1.b : Nat\n      -> Nat\n      \n  3.  -- #fed\n      lib.x_1.long\n      : Nat\n"
+  [ check "names are read with their namespaces and operators"
+      (tokens "x = !force 'Json.array (a List.++ b) != c" === ["x", "=", "force", "Json.array", "a", "List.++", "b", "!=", "c"])
+  , check "a suffix of a name consults the library" (uses "y = Json.array []" array && uses "y = array []" array)
+  , check "other names with common parts do not" (not (uses "y = Json.object [] core.Json" array))
+  , check "naming the library consults it" (uses "use lib.x_1.core" array)
+  , check "a definition written by its hash is noticed, other uses of # are not"
+      (cantor.internal.frontend.writesHash "x = #ab12" && cantor.internal.frontend.writesHash "x = ##Nat.+" && not (cantor.internal.frontend.writesHash "x = \"#[test] #!\" -- # c"))
+  , check "an operator is found" (uses "y = a |+| b" ["lib.x_1.|+|"])
+  , check "every alias is read from what find prints"
+      (cantor.internal.frontend.parseFind found === ["lib.x_1.T", "lib.x_1.a", "lib.x_1.b", "lib.x_1.long"])
+  ]
