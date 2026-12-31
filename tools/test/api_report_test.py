@@ -91,6 +91,8 @@ def main():
         expect("a recorded boundary lets it pass",
                check.check({"demo": new}, baselines, stable, "`demo.signature` `demo.Box.Box`", quiet) == [])
         expect("other differences do not fail", check.check({"demo": new}, baselines, [], "", quiet) == [])
+        expect("a stable name that does not exist fails",
+               [f.split()[1] for f in check.check({"demo": new}, baselines, ["demo.sgnature"], "", quiet)] == ["demo.sgnature"])
         expect("a missing baseline fails", check.check({"other": new}, baselines, [], "", quiet) != [])
         expect("the comparison leaves the baseline", (baselines / "demo.txt").read_text() == old)
     print("API REPORT OK")

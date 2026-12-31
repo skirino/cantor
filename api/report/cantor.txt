@@ -1,11 +1,15 @@
 type ActionSpec #sjgqr4fn7a
 constructor ActionSpec.ActionSpec #f5a2b070e0e431f2878ce1d7785e4e5c Execution -> [ArtifactRef] -> [OutputDecl] -> [Text] -> [(Text, Text)] -> Text -> Boolean -> Nat -> [(Text, Value)] -> ActionSpec
+term ActionSpec.allowingSubActions #d4917df033cce758a04233d2a9c1fc88 ActionSpec -> ActionSpec
+term ActionSpec.allowsSubActions #a2d6e6704d5026a45871bb10f0993693 ActionSpec -> Boolean
 term ActionSpec.command #3f20c16d274940b14d801864202e9f6f [Text] -> [ArtifactRef] -> [OutputDecl] -> [(Text, Text)] -> Text -> Boolean -> Nat -> ActionSpec
 term ActionSpec.earlyCommand #0dc97199ebf018f851186c1c673d7012 [Text] -> [ArtifactRef] -> [OutputDecl] -> [Text] -> [(Text, Text)] -> Text -> Boolean -> Nat -> ActionSpec
 term ActionSpec.earlyOutputs #7d7784a424fe7c06cfeaef541b33ffe1 ActionSpec -> [Text]
 term ActionSpec.inputs #e5d10e72b474e8c93e4f28b29530588e ActionSpec -> [ArtifactRef]
 term ActionSpec.outputPaths #7d7784a424fe7c06cfeaef541b33ffe1 ActionSpec -> [Text]
 term ActionSpec.outputs #68ba4e291529b9879dd2ecd5ad982d16 ActionSpec -> [OutputDecl]
+term ActionSpec.requirements #7d7784a424fe7c06cfeaef541b33ffe1 ActionSpec -> [Text]
+term ActionSpec.requiring #ebc2cca1ff767419bd3acc0e059639e4 [Text] -> ActionSpec -> ActionSpec
 type ArtifactForm #jqfqo29338
 constructor ArtifactForm.RegularFile #6846771cbfcf3fb0e00b909b1fc0facd ArtifactForm
 constructor ArtifactForm.Tree #6846771cbfcf3fb0e00b909b1fc0facd ArtifactForm
@@ -88,50 +92,78 @@ constructor Value.List #fb36a77a64dd227117e225ebb72fcc32 [Value] -> Value
 constructor Value.Nat #4706fb453aeaa4a88b86242ce31e5e87 Nat -> Value
 constructor Value.Record #460b081739cf6e4a0a7d287cc52a11eb [(Text, Value)] -> Value
 constructor Value.Text #97702547d2b92995f22f8445f934f7e4 Text -> Value
+term api.internal.ActionSpec.upstream #5bf798950706b462695d4ee00dae10fd ActionSpec -> [Label]
+term api.internal.ArtifactRef.upstream #fa822b092f06e785ca2332823a8e065a ArtifactRef -> [Label]
+term api.internal.Digest.ofBytes #883e5d827f8e65bcb0e37c997086c4bb Bytes -> Digest
+term api.internal.canon.bytes #ba4c0bee7e8057cf42a9608978711155 Bytes -> Bytes
+term api.internal.canon.nat #2eb0a2058509a5e8e2728606ffef1d20 Nat -> Bytes
+term api.internal.canon.text #4e97d4acc068a6bf3e915765d3d1b27a Text -> Bytes
+term api.internal.directExecution.firstOverlap #96ef34decdd45b429b0b2012a003f85e [Text] -> #nirp5os0q6 Text
+term api.internal.directExecution.isConfined #00ed220821a07e797c7961efa69eb880 Text -> Boolean
+term api.internal.directExecution.overlap #2089507307d320694a66093a80144943 Text -> Text -> Boolean
+term api.internal.fetch.builtinMarker #c007c28d8a63b24ac0d0230399838955 Text
+term api.internal.fetch.safe #00ed220821a07e797c7961efa69eb880 Text -> Boolean
+term api.internal.fn.action #933c8161c707c5625069dfb1a70baf4a ([(Text, Bytes)] -> #0o7mf021fo Text [(Text, Bytes)]) -> [ArtifactRef] -> [OutputDecl] -> Text -> ActionSpec
+term api.internal.fn.tag #ee7f2c86b2fe9bfff2f9c6350b8da729 Bytes
+term api.internal.label.text #18a01c56f4966ff362baf11d78ada184 Label -> Text
+term api.internal.mise.key #765ec0497489215727e80609b1e6d5b7 Text -> Text
+term api.internal.mise.pin #d668b0809291fab80f57e0e91bd13894 [Text] -> #nirp5os0q6 (Text, Text)
+term api.internal.mise.section #f3083363bf561b5cd25b0d12fb5440f5 Text -> (Text ->{g} Boolean) ->{g} [Text]
+term api.internal.mise.toolSection #222e91744fcad8418ce8293301b2aa57 Text -> Text -> Text -> [Text]
+term api.internal.requirements.add #505468edc95305d5e826b13d4c518690 [Text] -> [(Text, Value)] -> [(Text, Value)]
+term api.internal.requirements.names #00408c85b4828437b90537da0cd9cb80 [(Text, Value)] -> [Text]
+term api.internal.shellBundle.builtinMarker #c007c28d8a63b24ac0d0230399838955 Text
+term api.internal.shellBundle.condaTools #44ad310d970806b0324392100f061c64 [Text]
+term api.internal.uo.digest #9f56e4cf26a65d4ddd4fbbf89ae652f6 Bytes -> a -> Digest
+term api.internal.uo.envelope #ab233093bf4fe6392e33a85a1e05e08e Bytes -> Bytes -> Bytes
+term api.internal.uo.envelopeMagic #c007c28d8a63b24ac0d0230399838955 Text
 term directExecution.decoder #0dbd9da4ed3968bee44737699f366d03 '{#57j7t0f3u4} DirectExecutionInfo
 term directExecution.problem #8ca29d5edb35fcf339e2f42c953d368a [OutputDecl] -> [Text] -> DirectExecutionInfo -> #nirp5os0q6 Text
-type dsl.Cmd #ao9uvnkbl6
-constructor dsl.Cmd.Cmd #d24e3af909d832e8de0736e9f78540e5 [Text] -> [ArtifactRef] -> [OutputDecl] -> [Text] -> [(Text, Text)] -> Boolean -> Nat -> #nirp5os0q6 Text -> #nirp5os0q6 ActionSpec -> [Label] -> dsl.Cmd
-term dsl.Cmd.after #cbda94d5c85b1652371d31f11e72dcfd dsl.Cmd -> [Label]
-term dsl.Cmd.after.modify #a58e2c0f712aeb9a3f4a5c44eb303128 ([Label] ->{g} [Label]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.after.set #08ed4c5e6758dd2fc124f0f313b395ce [Label] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.argv #a46008366328634f641a9e2891af7970 dsl.Cmd -> [Text]
-term dsl.Cmd.argv.modify #7234f2271a6a2035ffa3ebaeb8b9971a ([Text] ->{g} [Text]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.argv.set #4999768b07e6d81da448c3abfe9523d8 [Text] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.earlyOutputs #a46008366328634f641a9e2891af7970 dsl.Cmd -> [Text]
-term dsl.Cmd.earlyOutputs.modify #7234f2271a6a2035ffa3ebaeb8b9971a ([Text] ->{g} [Text]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.earlyOutputs.set #4999768b07e6d81da448c3abfe9523d8 [Text] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.env #940b240af5a6ba2603b6554d4f31a616 dsl.Cmd -> [(Text, Text)]
-term dsl.Cmd.env.modify #1e34f67e99a0463c9296151c5adfcab7 ([(Text, Text)] ->{g} [(Text, Text)]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.env.set #f037354ab1007895ae65ffb46b74ef65 [(Text, Text)] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.inputs #790bfec7d8a15ada67911ad6445379f0 dsl.Cmd -> [ArtifactRef]
-term dsl.Cmd.inputs.modify #a6e923408dd6e84c9b9747324ac6a36f ([ArtifactRef] ->{g} [ArtifactRef]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.inputs.set #80fbdd5e2584d987da1d821b34e9ff70 [ArtifactRef] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.network #b8d37e4e79123ac10cb36b7bd96177c6 dsl.Cmd -> Boolean
-term dsl.Cmd.network.modify #ce7b10439e819fd82afc780a87f183c8 (Boolean ->{g} Boolean) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.network.set #b0e8bea86620ef07f2ad8287a1e5b479 Boolean -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.outputs #027389d50eff7f6eb719c3e6c21b0ba8 dsl.Cmd -> [OutputDecl]
-term dsl.Cmd.outputs.modify #36ec0329f1d17dad67b803d0e03b2aaa ([OutputDecl] ->{g} [OutputDecl]) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.outputs.set #f82abe1b6210cec967da8531ff3d85a2 [OutputDecl] -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.platform #8ea388d30297c550148dd476c0b09133 dsl.Cmd -> #nirp5os0q6 Text
-term dsl.Cmd.platform.modify #8a645201e11a7f8a3d593f1c6beed44f (#nirp5os0q6 Text ->{g} #nirp5os0q6 Text) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.platform.set #b6d28a96debd298e5c57a74e95cc9588 #nirp5os0q6 Text -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.test #ca9cd20e6f49550eca5bc662c7056a39 dsl.Cmd -> #nirp5os0q6 ActionSpec
-term dsl.Cmd.test.modify #9096475b1248ff3a446fe284e54061e6 (#nirp5os0q6 ActionSpec ->{g} #nirp5os0q6 ActionSpec) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.test.set #99d3199787de0b4cd6dda779164ad0d0 #nirp5os0q6 ActionSpec -> dsl.Cmd -> dsl.Cmd
-term dsl.Cmd.timeout #61ad1994eea2a74b4b29f2fc29eb500c dsl.Cmd -> Nat
-term dsl.Cmd.timeout.modify #d4ba3913bb99fc0d532a6ec07f1c1ae4 (Nat ->{g} Nat) -> dsl.Cmd ->{g} dsl.Cmd
-term dsl.Cmd.timeout.set #8fafe6531e1283ec13ff5f5e30ace6fb Nat -> dsl.Cmd -> dsl.Cmd
+type dsl.Cmd #rckpi98chj
+constructor dsl.Cmd.Cmd #779434e6b0c1b396969d3dba82478525 [Text] -> [ArtifactRef] -> [OutputDecl] -> [Text] -> [(Text, Text)] -> Boolean -> Nat -> #nirp5os0q6 Text -> #nirp5os0q6 ActionSpec -> [Label] -> [(Text, Value)] -> dsl.Cmd
+term dsl.Cmd.after #64ae9e36c33d318fb4f7944a68736ac8 dsl.Cmd -> [Label]
+term dsl.Cmd.after.modify #5d5faa8dedf4cdacd9bd83d42181cd17 ([Label] ->{g} [Label]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.after.set #d124ddbf463b2aea5cda745f2d265318 [Label] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.argv #d9bb7b7b1c7169eaafb35b2a75995b73 dsl.Cmd -> [Text]
+term dsl.Cmd.argv.modify #2d95955873f5fc97d84eed4806a8ed7a ([Text] ->{g} [Text]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.argv.set #bca3ebe2dc7314b501113f60ad47739a [Text] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.earlyOutputs #d9bb7b7b1c7169eaafb35b2a75995b73 dsl.Cmd -> [Text]
+term dsl.Cmd.earlyOutputs.modify #2d95955873f5fc97d84eed4806a8ed7a ([Text] ->{g} [Text]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.earlyOutputs.set #bca3ebe2dc7314b501113f60ad47739a [Text] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.env #480a711fbb084765ce5a655cc6948218 dsl.Cmd -> [(Text, Text)]
+term dsl.Cmd.env.modify #574a485b633e6ec53f27a5ac1090a143 ([(Text, Text)] ->{g} [(Text, Text)]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.env.set #81d012dc2abb806ec973746c36df33bc [(Text, Text)] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.extra #e68f23bf471995057ff8a17806d106d9 dsl.Cmd -> [(Text, Value)]
+term dsl.Cmd.extra.modify #dc95717e09656636ab4c78e06756213a ([(Text, Value)] ->{g} [(Text, Value)]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.extra.set #092cbeb7cec22e00e313e5cd3a4eed5a [(Text, Value)] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.inputs #f4a16995fffd4d4391caed4fabae86d3 dsl.Cmd -> [ArtifactRef]
+term dsl.Cmd.inputs.modify #ed02dfa75078bd783206700dcf63dddf ([ArtifactRef] ->{g} [ArtifactRef]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.inputs.set #9405580ddb3a22d04c68c18005f2c0b1 [ArtifactRef] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.network #7717c87dcd778dbfea918b1812650c64 dsl.Cmd -> Boolean
+term dsl.Cmd.network.modify #2f009618f8d5a8ebeb773420a85539e2 (Boolean ->{g} Boolean) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.network.set #47b9773292971df178f49a1aa7abc7db Boolean -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.outputs #5e7c223bc1ec1708a258d7926b18aebd dsl.Cmd -> [OutputDecl]
+term dsl.Cmd.outputs.modify #3ea884f79d991c6690243925623a1915 ([OutputDecl] ->{g} [OutputDecl]) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.outputs.set #b8818a824ffd7088a7ccf81f811abee7 [OutputDecl] -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.platform #534f83b277e11c148ff334e3a7437e40 dsl.Cmd -> #nirp5os0q6 Text
+term dsl.Cmd.platform.modify #a7b7160df5e92ac3659df68497cd32a0 (#nirp5os0q6 Text ->{g} #nirp5os0q6 Text) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.platform.set #1532687f797395ff0ee0161a3441467c #nirp5os0q6 Text -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.test #38807c36e739f775f39476e9fad33c3c dsl.Cmd -> #nirp5os0q6 ActionSpec
+term dsl.Cmd.test.modify #7bfb08847519e3d323d6a9386eed6b2f (#nirp5os0q6 ActionSpec ->{g} #nirp5os0q6 ActionSpec) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.test.set #16a470f0adc6c92d64a4b9f196feedcb #nirp5os0q6 ActionSpec -> dsl.Cmd -> dsl.Cmd
+term dsl.Cmd.timeout #6cca774ab50d2155d2c5d0682b78193d dsl.Cmd -> Nat
+term dsl.Cmd.timeout.modify #89b6e680b41f77c3182d64d2fe2ded91 (Nat ->{g} Nat) -> dsl.Cmd ->{g} dsl.Cmd
+term dsl.Cmd.timeout.set #5cafe30ac60a10a78cc2c7306f88d01c Nat -> dsl.Cmd -> dsl.Cmd
 type dsl.Pkg #nmk29qa4uc
 constructor dsl.Pkg.Pkg #0bbca446962d5ae418238d89a3cb1637 Text -> dsl.Pkg
 term dsl.Pkg.label #dc4f56ea371ce52ebef893fb0e84975c dsl.Pkg -> Text -> Label
 term dsl.`alias` #55f9e94ff473f499e342fba20bef1f81 dsl.Pkg -> Text -> ArtifactRef -> TargetSpec
-term dsl.after #46cbf2fc311fecedc53779270a3a853a TargetSpec -> dsl.Cmd -> dsl.Cmd
+term dsl.after #df38bf1e95b7ee3e3441ab6ecadb4df1 TargetSpec -> dsl.Cmd -> dsl.Cmd
 term dsl.aliasAs #292d5da93adcef6b18fee743b7fbd7a1 dsl.Pkg -> Text -> Text -> ArtifactRef -> TargetSpec
-term dsl.cmd #2f90afe42a82c205ee8f040db9d15d9e [Text] -> dsl.Cmd
-term dsl.copy #b0e9f3385c79f3d06cddced1db745357 dsl.Pkg -> ArtifactRef -> Text -> dsl.Cmd
-term dsl.early #82cb365b1738ae3ae30fbf90bdac0ceb Text -> dsl.Cmd -> dsl.Cmd
-term dsl.env #121990abb2f310aa08d5acccaf23f606 Text -> Text -> dsl.Cmd -> dsl.Cmd
+term dsl.cmd #f89f9301e7762caf6351db7f40ff12b3 [Text] -> dsl.Cmd
+term dsl.copy #a97ae3ace80ad7628df7f353d93952e7 ArtifactRef -> dsl.Pkg -> ArtifactRef -> Text -> dsl.Cmd
+term dsl.early #87c1b9062be4ba071a8f2f69c52e87c4 Text -> dsl.Cmd -> dsl.Cmd
+term dsl.env #74cd761e2c3de39afee65905bfb6ce1f Text -> Text -> dsl.Cmd -> dsl.Cmd
 term dsl.fetch #82b185fb253ce85de35f6de8c9298b03 dsl.Pkg -> Text -> Text -> Text -> Text -> TargetSpec
 term dsl.fileSubpath #a2c16d6d0f1b91b05f5b141f5438882b ArtifactRef -> Text -> ArtifactRef
 term dsl.fnAction #d9e1373ced6db8414c29667de017a3bc ([(Text, Bytes)] -> #0o7mf021fo Text [(Text, Bytes)]) -> [ArtifactRef] -> [Text] -> ActionSpec
@@ -142,23 +174,29 @@ term dsl.lockedFileOn #2fe2c367ea5ef612dc4990b5f2f7b0d6 Text -> dsl.Pkg -> Text 
 term dsl.lockedOn #2fe2c367ea5ef612dc4990b5f2f7b0d6 Text -> dsl.Pkg -> Text -> Text -> Text ->{Build} TargetSpec
 term dsl.lockedWith #70b89fe19b89a2c75e62ec66cc55eebc Boolean -> dsl.Pkg -> Text -> Text -> Text ->{Build} TargetSpec
 term dsl.lockedWithOn #330a1cb5b1326453a77ef1ac4ac1eaa7 Text -> Boolean -> dsl.Pkg -> Text -> Text -> Text ->{Build} TargetSpec
-term dsl.needs #201c95b8f4824f0059d2866fe82d9cbb TargetSpec -> Text -> dsl.Cmd -> dsl.Cmd
-term dsl.network #d60bdc09469dd44d81a74fca1ce18a99 dsl.Cmd -> dsl.Cmd
-term dsl.onHost #d60bdc09469dd44d81a74fca1ce18a99 dsl.Cmd -> dsl.Cmd
-term dsl.out #82cb365b1738ae3ae30fbf90bdac0ceb Text -> dsl.Cmd -> dsl.Cmd
-term dsl.outFile #82cb365b1738ae3ae30fbf90bdac0ceb Text -> dsl.Cmd -> dsl.Cmd
-term dsl.outTree #82cb365b1738ae3ae30fbf90bdac0ceb Text -> dsl.Cmd -> dsl.Cmd
+term dsl.needs #faa6048d9c00669d132688266da6c0a0 TargetSpec -> Text -> dsl.Cmd -> dsl.Cmd
+term dsl.network #5107e42a31cd0a4e3804bc1295520bdc dsl.Cmd -> dsl.Cmd
+term dsl.onHost #5107e42a31cd0a4e3804bc1295520bdc dsl.Cmd -> dsl.Cmd
+term dsl.out #87c1b9062be4ba071a8f2f69c52e87c4 Text -> dsl.Cmd -> dsl.Cmd
+term dsl.outFile #87c1b9062be4ba071a8f2f69c52e87c4 Text -> dsl.Cmd -> dsl.Cmd
+term dsl.outTree #87c1b9062be4ba071a8f2f69c52e87c4 Text -> dsl.Cmd -> dsl.Cmd
 term dsl.outputOf #56c4a58b22b0c270fc26f88814a5370a dsl.Pkg -> Text -> Text -> ArtifactRef
 term dsl.package #0bbca446962d5ae418238d89a3cb1637 Text -> dsl.Pkg
-term dsl.reads #5a85f4244a828e93239ced2c2f2513af ArtifactRef -> dsl.Cmd -> dsl.Cmd
-term dsl.sh #cc74413341f60b4ca927bf3fcb63974f Text -> dsl.Cmd
+term dsl.reads #d67c3bc15218150a81f254cf06d2d23d ArtifactRef -> dsl.Cmd -> dsl.Cmd
+term dsl.requires #87c1b9062be4ba071a8f2f69c52e87c4 Text -> dsl.Cmd -> dsl.Cmd
+term dsl.rootTools #2d09f98e9f1466a8feba1c79721b329e ArtifactRef
+term dsl.sh #90334c207235cf418c7902f1980ac4ef ArtifactRef -> Text -> dsl.Cmd
+term dsl.shellTools #630840a88e7e967b23397c4fa4c01099 Configuration -> dsl.Pkg ->{Build} ([TargetSpec], ArtifactRef)
 term dsl.src #65a69995e2ada7a3094a95a443a72efd dsl.Pkg -> Text -> ArtifactRef
-term dsl.target #3d603442e22ba371e05b0cfd3b39f213 dsl.Pkg -> Text -> dsl.Cmd -> TargetSpec
+term dsl.subActions #5107e42a31cd0a4e3804bc1295520bdc dsl.Cmd -> dsl.Cmd
+term dsl.target #142a2145046196306a94da3a0097d38f dsl.Pkg -> Text -> dsl.Cmd -> TargetSpec
 term dsl.targetsOf #9c8684a76fd35ce0c70630d4b41d5cc5 [TargetSpec] -> Configuration -> [TargetSpec]
-term dsl.testedBy #218f1c9a3578392c69df8e2d92bb6ffa dsl.Cmd -> dsl.Cmd -> dsl.Cmd
-term dsl.timeout #8fafe6531e1283ec13ff5f5e30ace6fb Nat -> dsl.Cmd -> dsl.Cmd
-term dsl.toAction #552bb9e34db73c92eaa776ef530913a9 dsl.Cmd -> ActionSpec
+term dsl.testedBy #88c0d3468cb5ec39045f2697a40dae2f dsl.Cmd -> dsl.Cmd -> dsl.Cmd
+term dsl.timeout #5cafe30ac60a10a78cc2c7306f88d01c Nat -> dsl.Cmd -> dsl.Cmd
+term dsl.toAction #32f6f3672dd11e73d9ed864a12b1d4c4 dsl.Cmd -> ActionSpec
+term dsl.tool #5e62188f8998453583f5faeba9cf431f ArtifactRef -> Text -> Text
 term dsl.treeSubpath #a2c16d6d0f1b91b05f5b141f5438882b ArtifactRef -> Text -> ArtifactRef
+term dsl.withTools #134fecfdffc0865e3109ad8a069366bc ArtifactRef -> TargetSpec -> TargetSpec
 term fail #6866b9d28928260446f8d2357061c719 Text ->{#4n0fgs00hp} a
 term fetch.spec #4c888e604275b16225a00233bf31699f Text -> Text -> Text -> Text -> ActionSpec
 term fetch.specExecutable #4c888e604275b16225a00233bf31699f Text -> Text -> Text -> Text -> ActionSpec
@@ -169,40 +207,6 @@ term frontend.Package.expansions #1c10191c16068ebe8aecd49c1da2ded9 frontend.Pack
 term frontend.Package.targets #e4a915d170181af019c0706eb2f7618c frontend.Package -> Configuration ->{Build} [TargetSpec]
 term frontend.write #1d01aad7e946e37fdfd31e32b965ce4e Text -> frontend.Package ->{IO, #4n0fgs00hp} ()
 term mise.locked #de74a367b2009b072ab4e2cd790a3663 Text -> Text -> Text -> #nirp5os0q6 (Text, Text)
+term mise.lockedConda #305444582d3bede969c2fe38f8c4c318 Text -> Text -> Text -> #nirp5os0q6 [(Text, Text)]
 term platform #c007c28d8a63b24ac0d0230399838955 Text
 term provider.require #c66d27f3876e064e680d0831f22af04d Text -> Text -> Nat -> '{#57j7t0f3u4} a ->{Build} a
-type python.ApplicationInfo #fhhp6o03cd
-constructor python.ApplicationInfo.ApplicationInfo #a57e368b78bb98c22cae49c076765ca9 DirectExecutionInfo -> ArtifactRef -> python.Compatibility -> python.ApplicationInfo
-term python.ApplicationInfo.compatibility #0e3c794ffb641b983dbf3f54f552d07a python.ApplicationInfo -> python.Compatibility
-term python.ApplicationInfo.compatibility.modify #6e97b80c9fa469662a7955fadcecc9bb (python.Compatibility ->{g} python.Compatibility) -> python.ApplicationInfo ->{g} python.ApplicationInfo
-term python.ApplicationInfo.compatibility.set #53d5e483af9c48a2919154cda859c29e python.Compatibility -> python.ApplicationInfo -> python.ApplicationInfo
-term python.ApplicationInfo.execution #57b37bcbc650887dcc02defff423037a python.ApplicationInfo -> DirectExecutionInfo
-term python.ApplicationInfo.execution.modify #129016f0061a028c0f75d821afb1307b (DirectExecutionInfo ->{g} DirectExecutionInfo) -> python.ApplicationInfo ->{g} python.ApplicationInfo
-term python.ApplicationInfo.execution.set #4c152fb35332c0547310f4565a46e8f8 DirectExecutionInfo -> python.ApplicationInfo -> python.ApplicationInfo
-term python.ApplicationInfo.runtimeTree #b93c73161df8cbc239d619c76722dfb7 python.ApplicationInfo -> ArtifactRef
-term python.ApplicationInfo.runtimeTree.modify #9f7ed035fb3573d6d32f1e3762abe42c (ArtifactRef ->{g} ArtifactRef) -> python.ApplicationInfo ->{g} python.ApplicationInfo
-term python.ApplicationInfo.runtimeTree.set #53ff6004ac808574d2d311dd1342d90c ArtifactRef -> python.ApplicationInfo -> python.ApplicationInfo
-type python.Compatibility #61sqe3qlbs
-constructor python.Compatibility.Compatibility #0766f24dd1e9e945734d4933e989a6e5 Text -> Text -> [Text] -> python.Compatibility
-term python.Compatibility.baseEnvironment #1a84cda2c25eb921e2f5c12527af4e5a python.Compatibility -> Text
-term python.Compatibility.baseEnvironment.modify #04bf98f3a3d4900b73ae96fbd45213c3 (Text ->{g} Text) -> python.Compatibility ->{g} python.Compatibility
-term python.Compatibility.baseEnvironment.set #9a0e8aa52730e54c815b1b551086d9fe Text -> python.Compatibility -> python.Compatibility
-term python.Compatibility.targetPlatform #1a84cda2c25eb921e2f5c12527af4e5a python.Compatibility -> Text
-term python.Compatibility.targetPlatform.modify #04bf98f3a3d4900b73ae96fbd45213c3 (Text ->{g} Text) -> python.Compatibility ->{g} python.Compatibility
-term python.Compatibility.targetPlatform.set #9a0e8aa52730e54c815b1b551086d9fe Text -> python.Compatibility -> python.Compatibility
-term python.Compatibility.userFacilities #caff5545da3c97be01125b17dbf24499 python.Compatibility -> [Text]
-term python.Compatibility.userFacilities.modify #0bd1f3cf67eabfc57328bfe7c759c06a ([Text] ->{g} [Text]) -> python.Compatibility ->{g} python.Compatibility
-term python.Compatibility.userFacilities.set #d516bf6cc7ee90b7e60e656ee717f2bc [Text] -> python.Compatibility -> python.Compatibility
-type python.EnvironmentInfo #q9b8rek176
-constructor python.EnvironmentInfo.EnvironmentInfo #8d7b55cd274cdd5cd82f0871f55e8f2f ArtifactRef -> Text -> python.Compatibility -> python.EnvironmentInfo
-term python.EnvironmentInfo.compatibility #b843c02d7184d142a955c84c4a917ce4 python.EnvironmentInfo -> python.Compatibility
-term python.EnvironmentInfo.compatibility.modify #baf0f4162a954fe87795d1f6fbb6e695 (python.Compatibility ->{g} python.Compatibility) -> python.EnvironmentInfo ->{g} python.EnvironmentInfo
-term python.EnvironmentInfo.compatibility.set #d98f56e34b4d31bf77f46c48b9db3992 python.Compatibility -> python.EnvironmentInfo -> python.EnvironmentInfo
-term python.EnvironmentInfo.interpreter #d717c0825eaf68c019cd54bf6adba3b7 python.EnvironmentInfo -> Text
-term python.EnvironmentInfo.interpreter.modify #80105350a6cb8347fa37490d630eb44b (Text ->{g} Text) -> python.EnvironmentInfo ->{g} python.EnvironmentInfo
-term python.EnvironmentInfo.interpreter.set #59da2c96e17184b10411e6ff7fcd9477 Text -> python.EnvironmentInfo -> python.EnvironmentInfo
-term python.EnvironmentInfo.tree #90f155c1b01997b25da9ce25e0c78579 python.EnvironmentInfo -> ArtifactRef
-term python.EnvironmentInfo.tree.modify #a2143c93be8953de7a89e44f190acfa8 (ArtifactRef ->{g} ArtifactRef) -> python.EnvironmentInfo ->{g} python.EnvironmentInfo
-term python.EnvironmentInfo.tree.set #40068f241bb5212570d108b81eda5dfc ArtifactRef -> python.EnvironmentInfo -> python.EnvironmentInfo
-term python.application #2d015333279711c9c3913757bc5c0b94 dsl.Pkg -> Text -> Target python.EnvironmentInfo -> ArtifactRef -> [(Text, ArtifactRef)] -> [(Text, ArtifactRef)] ->{Build} Target python.ApplicationInfo
-term python.environment #b7a898ca7a000383edb45c245f6c4678 Target p -> Text -> Text -> Text -> Text -> Target python.EnvironmentInfo

@@ -26,6 +26,12 @@ gh release create v<version> --repo <owner>/<repo> \
 
 `dist/` also keeps files of earlier builds: upload only those of this version. Then check from a repository outside this one, with `CANTOR_DIST_URL=https://github.com/<owner>/<repo>/releases/download/v{version}`, that `cantor pin <version>` and a build work.
 
+Then fix what later versions are compared with, and merge it:
+
+1. `git tag v<version>` on the released commit, and put `v<version>` into `test/compat/<version>/roots`. The sources under `test/compat/<version>/` are not edited from then on (expected CLI output may follow the CLI).
+2. `tools/api/check.py --update`: the baselines are those of this release.
+3. When a later version adds stable names, its consumers go into a directory of its own, `test/compat/<that version>/`.
+
 A published file is not replaced: fix a release by publishing the next version.
 
 ## Changing the key

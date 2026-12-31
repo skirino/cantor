@@ -1,0 +1,22 @@
+use lib.base
+
+-- The consumer of old.u, compiled against the current release: values of the shared types cross in both
+-- directions.
+
+cantor.compat.tests.exchange : '{IO, Exception} [Result]
+cantor.compat.tests.exchange = do
+  pkg = cantor.dsl.package "app"
+  made = cantor.compat.rule pkg "made"
+  spec = cantor.Target.spec made
+  finished = cantor.compat.finish pkg (cantor.dsl.cmd ["cp"] |> cantor.dsl.outFile "x") spec
+  label = cantor.Label.Label "//app:made"
+  output = cantor.ArtifactRef.OutputRef label "made"
+  check name ok = if ok then Ok name else Fail name
+  inputsOf = cases
+    cantor.TargetSpec.TargetSpec _ _ _ (cantor.Production.Action (cantor.ActionSpec.ActionSpec _ inputs _ _ _ _ _ _ _) _ _) _ -> inputs
+    _ -> []
+  [ check "an old target has its label" (Universal.eq (cantor.TargetSpec.label spec) label)
+  , check "old information is read by the consumer"
+      (match cantor.Target.info made with cantor.compat.Info.Info ref from -> Universal.eq ref output && Universal.eq (cantor.dsl.Pkg.label from "made") label)
+  , check "an old rule takes values of the consumer" (Universal.eq (inputsOf finished) [output])
+  ]

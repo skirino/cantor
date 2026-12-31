@@ -70,4 +70,4 @@ Those compatibility requirements are checked and versioned separately under [run
 
 ## Open questions
 
-- The [shared vocabulary](#shared-vocabulary-and-coexisting-versions) and published interface definitions carry the commitment above. Which managed rule functions carry an explicit stability commitment, and which old consumers establish it for each release, must be recorded with the release's compatibility policy. Public Base and JSON availability alone does not settle that question.
+- The [shared vocabulary](#shared-vocabulary-and-coexisting-versions), published interface definitions and the functions of the rule API that declare targets carry a commitment. Whether language rules take one on is open. The names and the old consumers that establish it are recorded with each release. Public Base and JSON availability alone commits to nothing.

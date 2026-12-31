@@ -1,0 +1,6 @@
+[frontend] cached   app/BUILD.u
+[frontend] cached   BUILD.u
+[cached]  //app:copied
+[cached]  //app:upper
+[cached]  //app:checked
+[passed]  //app:checked

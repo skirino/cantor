@@ -5,6 +5,7 @@
 #   tools/test/e2e.sh hello-basic  run the named case(s)
 #   E2E_JOBS=N tools/test/e2e.sh   run N cases at the same time (default 4; 1 = in order)
 #   CANTOR_E2E_TIMEOUT=N        fail a foreground step after N seconds (default 600)
+#   E2E_DIR=<dir>               take the cases from <dir> (relative to the repository) instead of test/e2e
 #   UPDATE=1 tools/test/e2e.sh     rewrite expect.out from the actual output (review the diff!)
 #
 # A case may have a `requires` file, or the case is skipped. One requirement per line:
@@ -62,7 +63,8 @@ seeded() { [ -f "$1/shell-tools" ] && grep -qx seeded "$1/shell-tools"; }
 # the default store of a repository that is no git work tree (docs/design/storage/local-store.md)
 default_store() { printf '%s/.xdg-cache/cantor/store/%s' "$1" "$(printf 'cantor-store-v1\ndir\n%s' "$(cd "$1" && pwd -P)" | sha256sum | cut -d' ' -f1)"; }
 
-if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$ROOT/test/e2e" && ls -d */ | tr -d /)); fi
+CASES="$ROOT/${E2E_DIR:-test/e2e}"
+if [ "$#" -gt 0 ]; then cases=("$@"); else cases=($(cd "$CASES" && ls -d */ | tr -d /)); fi
 
 # elapsed seconds (GNU date): one line per case and per step, ranked at the end
 now() { date +%s.%N; }
@@ -183,7 +185,7 @@ run_step() {
 # local `failures` (bash scoping is dynamic), so cases can run as parallel jobs.
 run_case() {
   local c="$1" failures=0
-  case_dir="$ROOT/test/e2e/$c"
+  case_dir="$CASES/$c"
   missing=""
   if [ -f "$case_dir/requires" ]; then
     while IFS= read -r cmd; do
@@ -236,14 +238,14 @@ run_case() {
 }
 
 for c in "${cases[@]}"; do
-  if [ ! -d "$ROOT/test/e2e/$c" ]; then echo "no such case: $c" >&2; exit 2; fi
+  if [ ! -d "$CASES/$c" ]; then echo "no such case: $c" >&2; exit 2; fi
 done
 # E2E_JOBS cases run at the same time (each has its own work directory and store); the report of a case is
 # printed when it has finished, so with more than one job the order of the cases varies.
 jobs_max="${E2E_JOBS:-4}"
 if [ -z "${CANTOR_E2E_BIN:-}" ]; then
   for c in "${cases[@]}"; do
-    if seeded "$ROOT/test/e2e/$c"; then seed_bundle; break; fi
+    if seeded "$CASES/$c"; then seed_bundle; break; fi
   done
 fi
 res="$(mktemp -d)"

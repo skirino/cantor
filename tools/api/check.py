@@ -6,7 +6,8 @@ usage: check.py [--update] [--codebase <dir>]     (default: the dev codebase, af
 
 For every surface the whole namespace is reported (tools/api/report.py) and compared with
 api/report/<surface>.txt. Every difference is printed. It fails when a name that api/stable.txt lists was
-removed or changed and api/boundaries.md does not record it; other differences do not fail. The baselines
+removed or changed and api/boundaries.md does not record it, or when a listed name is in no surface; other
+differences do not fail. The baselines
 are the last release's: only --update rewrites them.
 """
 
@@ -105,6 +106,10 @@ def check(found, baselines, stable, boundaries, out=sys.stdout):
         changes = compare(parse(baseline.read_text()), parse(text))
         out.write(describe(surface, changes))
         failures += violations(surface, changes, stable, boundaries)
+        # a mistyped line would otherwise commit to nothing (a removed name is reported above)
+        names = {f"{surface}.{name}" for report in (baseline.read_text(), text) for name, _ in parse(report)}
+        failures += [f"FAIL: {s} is listed as stable, but there is no such name" for s in stable
+                     if s.startswith(f"{surface}.") and not s.endswith(".*") and s not in names]
     return failures
 
 

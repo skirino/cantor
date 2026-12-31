@@ -1,7 +1,9 @@
 # Names whose removal or change fails tools/api/check.py unless api/boundaries.md records it.
 # A line is a name with its surface, or a namespace as `name.*`.
-# The shared vocabulary (docs/spec/distribution/public-api-compatibility.md): its types and abilities with their
-# constructors and operations. Which rule functions also carry a commitment is undecided (cantor-e3yu).
+# The commitment (docs/spec/distribution/public-api-compatibility.md): the shared vocabulary (its types and
+# abilities with their constructors and operations) and the cantor.dsl functions that declare targets. The
+# other functions of cantor-api, the language rules and Base carry none. The functions listed here are used by
+# the consumers of test/compat/.
 cantor.ActionSpec
 cantor.ActionSpec.ActionSpec
 cantor.ArtifactForm
@@ -51,3 +53,39 @@ cantor.Value.List
 cantor.Value.Nat
 cantor.Value.Record
 cantor.Value.Text
+cantor.dsl.Cmd
+cantor.dsl.Cmd.*
+cantor.dsl.Cmd.Cmd
+cantor.dsl.Pkg
+cantor.dsl.Pkg.Pkg
+cantor.dsl.Pkg.label
+cantor.dsl.`alias`
+cantor.dsl.after
+cantor.dsl.aliasAs
+cantor.dsl.cmd
+cantor.dsl.copy
+cantor.dsl.early
+cantor.dsl.env
+cantor.dsl.fileSubpath
+cantor.dsl.needs
+cantor.dsl.network
+cantor.dsl.onHost
+cantor.dsl.out
+cantor.dsl.outFile
+cantor.dsl.outTree
+cantor.dsl.outputOf
+cantor.dsl.package
+cantor.dsl.reads
+cantor.dsl.requires
+cantor.dsl.rootTools
+cantor.dsl.sh
+cantor.dsl.shellTools
+cantor.dsl.src
+cantor.dsl.subActions
+cantor.dsl.target
+cantor.dsl.targetsOf
+cantor.dsl.testedBy
+cantor.dsl.timeout
+cantor.dsl.tool
+cantor.dsl.treeSubpath
+cantor.dsl.withTools

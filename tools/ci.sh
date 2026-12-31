@@ -25,7 +25,7 @@ for arg in "$@"; do
 done
 
 # In the order in which they run.
-ALL_STAGES=(reset build check-packages public-types api-report api-check package e2e unit containment launcher
+ALL_STAGES=(reset build check-packages public-types api-report api-check compat package e2e unit containment launcher
   interrupt pool-args engine-service external-broker remote-store remote-tree-pack fn-action miniflare
   concurrent-builds codebase-snapshot shared-store python-app merge-queue fingerprint linux)
 CORE_E2E=(hello-basic hello-failures hello-test hello-cross-package hello-discovery hello-expansion hello-outputs
@@ -57,8 +57,10 @@ select_for() {
         85_frontend.u) want concurrent-builds codebase-snapshot ;;
         99_cli.u) want launcher interrupt pool-args engine-service ;;
       esac ;;
+    packages/cantor-types/*|packages/cantor-api/*) want check-packages public-types api-report api-check compat ;;
     packages/cantor-python-*) want check-packages public-types api-report api-check python-app ;;
     packages/*) want check-packages public-types api-report api-check ;;
+    test/compat/*) want compat ;;
     api/*|tools/api/*|tools/test/api_report_test.py|tools/test/public_types_test.py) want public-types api-report api-check ;;
     tools/packages.py) want check-packages ;;
     tools/merge_queue.sh) want merge-queue ;;
@@ -136,6 +138,7 @@ run_stage() {
     public-types) stage python3 -I "$ROOT/tools/test/public_types_test.py" ;;
     api-report) stage python3 -I "$ROOT/tools/test/api_report_test.py" ;;
     api-check) stage python3 -I "$ROOT/tools/api/check.py" ;;
+    compat) stage python3 -I "$ROOT/tools/test/compat_test.py" ;;
     e2e)
       if [ "$mode" = fast ]; then stage "$ROOT/tools/test/e2e.sh" "${e2e_cases[@]}"
       else stage "$ROOT/tools/test/e2e.sh"; fi ;;

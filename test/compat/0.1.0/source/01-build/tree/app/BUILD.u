@@ -1,0 +1,81 @@
+use lib.base
+use cantor.dsl
+
+-- Written for cantor 0.1.0 and not edited after its release: every function that api/stable.txt names
+-- is used here, and what it builds is checked.
+
+copied = target here "copied" (copy rootTools here (src here "input.txt") "copied.txt")
+
+upper =
+  target here "upper"
+    (sh rootTools "tr a-z A-Z < app/copied.txt > app/upper.txt" |> needs copied "copied.txt" |> outFile "upper.txt")
+
+tree =
+  target here "tree"
+    (cmd [tool rootTools "sh", "-c", "PATH=\"$PWD/${1%/sh}\"; mkdir -p app/tree/sub && cp \"$2\" app/tree/file && cp \"$2\" app/tree/sub/file", "sh", tool rootTools "sh", "app/other.txt"]
+      |> reads (src here "other.txt")
+      |> reads rootTools
+      |> env "WORD" "value"
+      |> timeout 300
+      |> onHost
+      |> outTree "tree")
+
+shell =
+  target here "shell"
+    (sh rootTools "echo $WORD > app/shell.txt"
+      |> env "WORD" "word"
+      |> after copied
+      |> network
+      |> subActions
+      |> early "shell.txt"
+      |> out "shell.txt")
+
+-- only linux-x86_64 has worker capabilities
+capable : cantor.Configuration -> Cmd -> Cmd
+capable config command =
+  if cantor.Configuration.platform config == "linux-x86_64" then requires "x86-64-v3" command else command
+
+aliased = `alias` here "aliased" (outputOf here "upper" "upper.txt")
+renamed = aliasAs here "renamed" "renamed.txt" (outputOf here "upper" "upper.txt")
+
+subpaths =
+  target here "subpaths"
+    (sh rootTools "cat app/tree/file > app/subpaths.txt && cat app/tree/sub/file >> app/subpaths.txt"
+      |> reads (fileSubpath (outputOf here "tree" "tree") "file")
+      |> reads (treeSubpath (outputOf here "tree" "tree") "sub")
+      |> out "subpaths.txt")
+
+checked config =
+  target here "checked"
+    (capable config (sh rootTools "cp app/upper.txt app/checked.txt" |> needs upper "upper.txt" |> out "checked.txt")
+      |> testedBy (sh rootTools "grep -qx HELLO app/checked.txt" |> reads (outputOf here "checked" "checked.txt")))
+
+-- a command of the bundle in a TargetSpec written with `cmd`: withTools makes the bundle an input
+bare =
+  withTools rootTools
+    (target here "bare"
+      (cmd [tool rootTools "cp", "app/input.txt", "app/bare.txt"] |> reads (src here "input.txt") |> out "bare.txt"))
+
+labelled =
+  target here "labelled"
+    (sh rootTools ("echo " ++ text (Pkg.label (package "app") "labelled") ++ " > app/labelled.txt")
+      |> out "labelled.txt")
+
+text : cantor.Label -> Text
+text = cases cantor.Label.Label t -> t
+
+all config =
+  target here "all"
+    (sh rootTools "cat app/upper.txt app/shell.txt app/aliased app/renamed.txt app/subpaths.txt app/checked.txt app/bare.txt app/labelled.txt > app/all.txt"
+      |> needs upper "upper.txt"
+      |> needs shell "shell.txt"
+      |> reads (outputOf here "aliased" "aliased")
+      |> reads (outputOf here "renamed" "renamed.txt")
+      |> needs subpaths "subpaths.txt"
+      |> needs (checked config) "checked.txt"
+      |> needs bare "bare.txt"
+      |> needs labelled "labelled.txt"
+      |> out "all.txt")
+
+targets config =
+  targetsOf [copied, upper, tree, shell, aliased, renamed, subpaths, checked config, bare, labelled, all config] config

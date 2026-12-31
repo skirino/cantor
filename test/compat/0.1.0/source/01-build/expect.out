@@ -1,0 +1,35 @@
+[frontend] compiled app/BUILD.u
+[frontend] cached   BUILD.u
+[ran]     //app:copied
+[ran]     //app:upper
+[alias]   //app:aliased
+[ran]     //app:shell
+[alias]   //app:renamed
+[ran]     //app:tree
+[ran]     //app:subpaths
+[ran]     //app:checked
+[ran]     //app:bare
+[ran]     //app:labelled
+[ran]     //app:all
+built //app:aliased
+  file aliased -> $WORK/cantor-out/app/aliased/aliased
+built //app:all
+  file all.txt -> $WORK/cantor-out/app/all/all.txt
+built //app:bare
+  file bare.txt -> $WORK/cantor-out/app/bare/bare.txt
+built //app:checked
+  file checked.txt -> $WORK/cantor-out/app/checked/checked.txt
+built //app:copied
+  file copied.txt -> $WORK/cantor-out/app/copied/copied.txt
+built //app:labelled
+  file labelled.txt -> $WORK/cantor-out/app/labelled/labelled.txt
+built //app:renamed
+  file renamed.txt -> $WORK/cantor-out/app/renamed/renamed.txt
+built //app:shell
+  file shell.txt -> $WORK/cantor-out/app/shell/shell.txt
+built //app:subpaths
+  file subpaths.txt -> $WORK/cantor-out/app/subpaths/subpaths.txt
+built //app:tree
+  tree tree -> $WORK/cantor-out/app/tree/tree/
+built //app:upper
+  file upper.txt -> $WORK/cantor-out/app/upper/upper.txt

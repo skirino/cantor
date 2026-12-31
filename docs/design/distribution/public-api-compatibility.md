@@ -4,7 +4,7 @@ Corresponding spec: [public Unison API compatibility](../../spec/distribution/pu
 
 Requirements satisfied: every name of the managed public surface is compared between releases without a hand-kept list; a smaller stability commitment is a separate file; source and value-exchange compatibility are tested, not inferred from hashes.
 
-Implemented: the surface report, its baselines and the check (`tools/api/`), part of CI. Not implemented: the [old-consumer tests](#old-consumer-tests).
+Implemented: the surface report, its baselines and the check (`tools/api/`) and the [old-consumer tests](#old-consumer-tests), part of CI.
 
 ## Shared vocabulary
 
@@ -148,11 +148,11 @@ A declaration hash does not cover constructor names; they are terms of the names
 
 ## Report and baseline
 
-`tools/api/report.py <codebase> <namespace>` writes one sorted line per name, `<kind> <name> <identity> <readable signature>`. The readable signature is for review only and is not compared. `api/report/<surface>.txt` holds the baselines of the surfaces `cantor` (without `internal`), `base` and `json` (the pinned releases): they are those of the last release, and only `tools/api/check.py --update` rewrites them.
+`tools/api/report.py <codebase> <namespace>` writes one sorted line per name, `<kind> <name> <identity> <readable signature>`. The readable signature is for review only and is not compared. `api/report/<surface>.txt` holds the baselines of the surfaces `cantor` (without `internal`), `base` and `json` (the pinned releases): they are those of the last release, and only `tools/api/check.py --update` rewrites them. Until the first release they are provisional: they were last recorded with cantor-km7t.
 
 `tools/api/check.py` reports every surface and prints additions, removals and changes against the baseline; the terms whose signature mentions a changed declaration are listed under it. `tools/api/check.py diff <old> <new>` compares two reports.
 
-The report covers the whole surface. **Stability is a separate file**, `api/stable.txt`: names (or namespaces) with a commitment. A removal or change of a stable name fails the check unless `api/boundaries.md` records it; other differences are reported and do not fail. It lists the shared vocabulary.
+The report covers the whole surface. **Stability is a separate file**, `api/stable.txt`: names (or namespaces) with a commitment. A removal or change of a stable name fails the check unless `api/boundaries.md` records it; other differences are reported and do not fail. It lists the shared vocabulary and the `cantor.dsl` functions that declare targets (cantor-km7t); the other functions of `cantor-api`, the language rules and Base carry no commitment. A listed name that no surface has fails the check.
 
 ## Incompatible transitions
 
@@ -166,12 +166,16 @@ Libraries of different versions coexist under different names ([environments](..
 
 ## Old-consumer tests
 
+`tools/test/compat_test.py`, part of CI, runs every `test/compat/<release>/`:
+
 | Test | Old side | New side | Shows |
 |---|---|---|---|
-| source compatibility | the consumer source of an earlier release, unchanged, in `test/compat/<release>/` | compiled and run against the new roots | supported use still compiles and behaves |
-| value exchange | an endpoint compiled against the old roots | an endpoint compiled against the new roots, through the declared adapter | the two can exchange values |
+| source compatibility | the repositories in `source/`, written for the release and not edited after it | built with the current roots (the runner of `tools/test/e2e.sh`); every `cantor.dsl` function of `api/stable.txt` is used by one of them | supported use still compiles and behaves |
+| value exchange | `exchange/old.u`, compiled against `cantor-types` and `cantor-api` of the commit or tag in `roots` | `exchange/new.u`, compiled against the current ones, which runs the old rules | the two can exchange values |
 
-Both run at release time. Neither says that an already compiled bundle, a serialised value or a protocol message is compatible; those have their own identities ([runtime compatibility](../../spec/distribution/runtime-compatibility.md)).
+The old side is built from git, in a branch of a throwaway copy of the codebase: neither copies of the sources nor a published release are needed. As a control the exchange is run again with another identity for `cantor.dsl.Pkg` on the old side, where it has to fail. An adapter or version boundary is exercised here when one is first declared; none is yet.
+
+No release has been published: `test/compat/0.1.0` and its `roots` are provisional until the release of 0.1.0 ([releasing cantor](../../development/releasing-cantor.md#one-release)). Neither test says that an already compiled bundle, a serialised value or a protocol message is compatible; those have their own identities ([runtime compatibility](../../spec/distribution/runtime-compatibility.md)).
 
 ## Verified, and to be checked before implementation
 
@@ -181,4 +185,4 @@ Checked in [the signature spike](../../development/spikes/api-signatures.md) (ca
 
 ## Open questions
 
-- Which rule functions (`cantor.dsl`, the language rules) carry a commitment beside the shared vocabulary. This also decides which consumer sources the old-consumer tests freeze at the first release.
+- Whether language rules take on a commitment once they are released.

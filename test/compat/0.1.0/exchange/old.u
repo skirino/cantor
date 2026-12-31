@@ -1,0 +1,16 @@
+use lib.base
+
+-- A rule library written for cantor 0.1.0, compiled against the types and functions of that release.
+
+unique[c5b0e6c1d9a24f7b8e3d2a91f4c6b7d80] type cantor.compat.Info = Info cantor.ArtifactRef cantor.dsl.Pkg
+
+cantor.compat.rule : cantor.dsl.Pkg -> Text -> cantor.Target cantor.compat.Info
+cantor.compat.rule pkg name =
+  command = cantor.dsl.cmd ["make", name] |> cantor.dsl.outFile name
+  info = cantor.compat.Info.Info (cantor.dsl.outputOf pkg name name) pkg
+  cantor.Target.new (cantor.dsl.Pkg.label pkg name) [] (cantor.dsl.toAction command) [name] None info
+
+-- takes values that the consumer made
+cantor.compat.finish : cantor.dsl.Pkg -> cantor.dsl.Cmd -> cantor.TargetSpec -> cantor.TargetSpec
+cantor.compat.finish pkg command made =
+  cantor.dsl.target pkg "finished" (command |> cantor.dsl.needs made "made")
