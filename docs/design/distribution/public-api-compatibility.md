@@ -39,6 +39,7 @@ packages/
   cantor-python-rules/
   cantor-rust-types/
   cantor-rust-rules/
+  cantor-cc-rules/        rules only: no interface package
     package.toml          direct dependencies
     *.u                   loaded in file-name order
     test/*.u              tests that need only the package's dependencies, if any
@@ -50,7 +51,7 @@ packages/
 deps = ["cantor-types", "cantor-api", "cantor-python-types", "@unison/base"]
 ```
 
-Publishing a package is described in [releasing packages](../../development/releasing-packages.md).
+Publishing a package is described in [releasing packages](../../development/releasing-packages.md). `cantor-types` and `cantor-api` are released to Share like the other packages, and cantor's own release also ships them with the engine.
 
 The one exception to git being the source of truth is `cantor-types` once published: others depend on the published definitions by hash (above).
 
@@ -79,17 +80,16 @@ Day-to-day development may still load all packages into one codebase in dependen
 
 ### The packages so far
 
-`tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The Rust packages do not exist yet. The engine is built from `cantor-types`, `cantor-api` and `cantor-internal`; a language's packages are used as [libraries of the repository](../build-sources/rule-libraries.md#libraries-of-the-repository) until they are published.
+`tools/packages.py` holds the table and the load order; `tools/dev.sh check-packages`, part of CI, does the check. The packages are `cantor-types`, `cantor-api`, `cantor-internal`, `cantor-python-types`, `cantor-python-rules`, `cantor-rust-types`, `cantor-rust-rules` and `cantor-cc-rules`; none has been released to Share. The engine is built from `cantor-types`, `cantor-api` and `cantor-internal`; a language's packages are used as [libraries of the repository](../build-sources/rule-libraries.md#libraries-of-the-repository) until they are published.
 
-- A package holds its helpers in a private namespace of its own: `cantor.internal` (the engine), `cantor.api.internal`, `cantor.python.internal`, `cantor.rust.internal`. The environment of a `BUILD.u` removes these, and `tools/packages.py` rejects a definition in another package's namespace. The engine may use the helpers of `cantor-api`; a language's rules keep copies of what they need instead.
+- A package holds its helpers in a private namespace of its own: `cantor.internal` (the engine), `cantor.api.internal`, `cantor.python.internal`, `cantor.rust.internal`, `cantor.cc.internal`. The environment of a `BUILD.u` removes these, and `tools/packages.py` rejects a definition in another package's namespace. The engine may use the helpers of `cantor-api`; a language's rules keep copies of what they need instead.
 - `cantor.frontend.write`, the driver appended to a `BUILD.u`, belongs to the engine.
 
 ### Stable identity
 
 - Every `type` and `ability` of `cantor-types` and of an interface package is declared with an explicit GUID (`unique[...]`; it has to start with a letter). Without one, UCM 2.0.2 gives a `type`, `unique type` or `ability` a new GUID in each new codebase. With one, two new codebases give the same hashes (checked for a recursive type and an ability).
 - A `structural type` is stable too, but any type of the same shape is the same type, and it is only as stable as the types it mentions.
-- `api/<package>.txt` (see [report and baseline](#report-and-baseline)) records the hashes; CI fails when an existing one changes.
-- Until the packages are split, the public types and abilities of `packages/` carry GUIDs already, and `tools/test/public_types_test.py` (part of CI) compares their hashes with `api/cantor-type-hashes.txt`.
+- `api/cantor-type-hashes.txt` records the hashes of the public types and abilities of `packages/`; `tools/test/public_types_test.py` (part of CI) fails when one differs.
 
 ### Extension slot
 
@@ -129,12 +129,6 @@ request : Text -> cantor.Value -> cantor.Value
 ```
 
 A later operation is a function in `cantor-api` that calls `request` with a new name; the handler fails on a name it does not know. A request that reads the source is recorded in the read set like the other reads.
-
-### To settle before the first publication
-
-Changing any of these later is an incompatible transition.
-
-- Decide how `cantor-types` and `cantor-api` are published.
 
 ## Surface
 
