@@ -1001,6 +1001,25 @@ cantor.internal.frontend.loadClosureX :
 cantor.internal.frontend.loadClosureX config store repo configuration roots =
   cantor.internal.frontend.loadPackages config store repo configuration (List.map cantor.internal.label.package roots)
 
+-- What one package declares: its BUILD.u, its DISCOVER.json or both, with a status for each. `compiled`: the
+-- packages that precompile compiled here.
+cantor.internal.frontend.loadOne :
+  cantor.internal.frontend.Config -> cantor.internal.frontend.Identity -> cantor.internal.Store -> Text -> Text -> cantor.Configuration -> Set Text
+  ->{IO, Exception} ([cantor.TargetSpec], [cantor.Expansion], [cantor.internal.frontend.Status])
+cantor.internal.frontend.loadOne config identity store repo package configuration compiled =
+  hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
+  discovered = cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo package configuration
+  (ts, exps, buildStatuses) =
+    if hasBuild || Optional.isNone discovered then
+      (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config identity store repo package configuration
+      shown = if Set.contains package compiled then cantor.internal.frontend.Status.Compiled else bstatus
+      (bts, bexps, [shown])
+    else ([], [], [])
+  (dts, dstatuses) = match discovered with
+    Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (TVar.readIO (cantor.internal.frontend.Config.discoveriesRun config))) then cantor.internal.frontend.Status.DiscoveryCached else cantor.internal.frontend.Status.Discovered])
+    None -> ([], [])
+  (ts ++ dts, exps, buildStatuses ++ dstatuses)
+
 -- Loads the given packages and, transitively, the packages of their dependencies.
 cantor.internal.frontend.loadPackages :
   cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> cantor.Configuration -> [Text]
@@ -1022,25 +1041,13 @@ cantor.internal.frontend.loadPackages config store repo configuration initial =
           (addAll seen0 newOnes, addAll here0 (cantor.internal.frontend.precompile config identity store repo newOnes))
       if Set.contains package loaded then go rest targets expansions statuses loaded seen here
       else
-        hasBuild = FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))
-        discovered = cantor.internal.discovery.load (cantor.internal.frontend.observe config) store repo package configuration
-        (ts, exps, buildStatuses) =
-          if hasBuild || Optional.isNone discovered then
-            (bts, bexps, bstatus) = cantor.internal.frontend.loadPackageX config identity store repo package configuration
-            shown = if Set.contains package here then cantor.internal.frontend.Status.Compiled else bstatus
-            (bts, bexps, [shown])
-          else ([], [], [])
-        (dts, dstatuses) = match discovered with
-          Some (found, _, fromCache) -> (found, [if fromCache && not (List.contains package (TVar.readIO (cantor.internal.frontend.Config.discoveriesRun config))) then cantor.internal.frontend.Status.DiscoveryCached else cantor.internal.frontend.Status.Discovered])
-          None -> ([], [])
-        status = buildStatuses ++ dstatuses
+        (all, exps, status) = cantor.internal.frontend.loadOne config identity store repo package configuration here
         addTarget acc t =
           label = cantor.internal.target.label t
           if cantor.internal.label.package label != package then
             cantor.fail ("target " ++ cantor.api.internal.label.text label ++ " is defined in " ++ cantor.internal.package.path package "BUILD.u" ++ ", but belongs to package " ++ cantor.internal.label.package label)
           else if Map.contains (cantor.api.internal.label.text label) acc then cantor.fail ("duplicate target: " ++ cantor.api.internal.label.text label)
           else Map.insert (cantor.api.internal.label.text label) t acc
-        all = ts ++ dts
         added = List.foldLeft addTarget targets all
         depPackages = List.map cantor.internal.label.package (List.flatMap cantor.internal.target.deps all)
         -- a package without a status (nothing to load in it) may be queued and looked at again

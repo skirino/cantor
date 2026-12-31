@@ -1,0 +1,13 @@
+[discover] cached   hello/DISCOVER.json
+[cached]  //hello:copy-a
+[cached]  //hello:copy-b
+[cached]  //hello:copy-c
+[cached]  //hello:combined
+built //hello:combined
+  file all.txt -> $WORK/cantor-out/hello/combined/all.txt
+built //hello:copy-a
+  file part-a.txt -> $WORK/cantor-out/hello/copy-a/part-a.txt
+built //hello:copy-b
+  file part-b.txt -> $WORK/cantor-out/hello/copy-b/part-b.txt
+built //hello:copy-c
+  file part-c.txt -> $WORK/cantor-out/hello/copy-c/part-c.txt

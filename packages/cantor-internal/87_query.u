@@ -60,13 +60,13 @@ cantor.internal.query.show t =
         [ "  outputs: " ++ Text.join ", " (cantor.internal.query.actionOutputs action)
         , "  default outputs: " ++ Text.join ", " (cantor.internal.target.defaultOutputs t), "  test: " ++ testLine ])
 
--- Packages (relative directories, "" for the root) that have a BUILD.u, sorted.
+-- Packages (relative directories, "" for the root) that have a BUILD.u or a DISCOVER.json, sorted.
 cantor.internal.repo.packages : Text ->{IO, Exception} [Text]
 cantor.internal.repo.packages root =
   walk : Text -> Text ->{IO, Exception} [Text]
   walk dir rel =
     names = List.sortBy id (List.map FilePath.toText (FilePath.directoryContents (FilePath dir)))
-    here = if List.contains "BUILD.u" names then [rel] else []
+    here = if List.contains "BUILD.u" names || List.contains "DISCOVER.json" names then [rel] else []
     visit name =
       skip = Text.startsWith "." name || name == "cantor-out"
       full = dir ++ "/" ++ name
@@ -83,10 +83,10 @@ cantor.internal.frontend.loadAll config store repo configuration packages =
   compiledHere = cantor.internal.frontend.precompile config identity store repo packages
   step acc package =
     (targets, expansions, statuses, errors) = acc
-    match catch do cantor.internal.frontend.loadPackageX config identity store repo package configuration with
+    compiled = Set.fromList compiledHere
+    match catch do cantor.internal.frontend.loadOne config identity store repo package configuration compiled with
       Left f -> (targets, expansions, statuses, errors :+ ("package " ++ package ++ ": " ++ cantor.internal.failureText f))
-      Right (ts, exps, loaded) ->
-        status = if List.contains package compiledHere then cantor.internal.frontend.Status.Compiled else loaded
+      Right (ts, exps, status) ->
         addTarget st t =
           (m, errs) = st
           label = cantor.internal.target.label t
@@ -95,5 +95,5 @@ cantor.internal.frontend.loadAll config store repo configuration packages =
           else if Map.contains (cantor.api.internal.label.text label) m then (m, errs :+ ("duplicate target: " ++ cantor.api.internal.label.text label))
           else (Map.insert (cantor.api.internal.label.text label) t m, errs)
         (targets2, errors2) = List.foldLeft addTarget (targets, errors) ts
-        (targets2, expansions ++ exps, statuses :+ (package, status), errors2)
+        (targets2, expansions ++ exps, statuses ++ List.map (s -> (package, s)) status, errors2)
   List.foldLeft step (Map.empty, [], [], []) packages
