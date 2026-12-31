@@ -1,0 +1,106 @@
+-- The resident engine compiles a BUILD.u that was edited before the next build asks for it
+-- (docs/design/planning/resident-engine.md, "Compiling edited build definitions ahead"). It only fills the
+-- compile cache: a build admits the entry by the ordinary key, so nothing here can change a result.
+
+-- a package that a build of this engine loaded: how it was compiled, the store of the compile cache, and
+-- the source that was last looked at
+unique type cantor.internal.ahead.Watched = Watched cantor.internal.frontend.Config cantor.internal.Store Text Text Bytes
+
+-- the packages by store and name, the builds that run, whether a compile is under way
+unique type cantor.internal.ahead.State = State (TVar (Map Text cantor.internal.ahead.Watched)) (TVar Nat) (TVar Boolean)
+
+-- Seconds between two looks at the sources; 0 compiles nothing ahead.
+cantor.internal.ahead.interval : '{IO} Nat
+cantor.internal.ahead.interval = do cantor.internal.retained.setting "CANTOR_PRECOMPILE_SECONDS" 5
+
+cantor.internal.ahead.new : '{IO, Exception} cantor.internal.ahead.State
+cantor.internal.ahead.new = do
+  state = cantor.internal.ahead.State.State (TVar.newIO Map.empty) (TVar.newIO 0) (TVar.newIO false)
+  seconds = cantor.internal.ahead.interval()
+  look _ =
+    IO.concurrent.sleepMicroseconds (seconds * 1000000)
+    _ = catch do cantor.internal.ahead.round state
+    look()
+  if seconds == 0 then ()
+  else
+    _ = IO.concurrent.fork do
+      _ = catch look
+      ()
+    ()
+  state
+
+-- What a compile of the package would read now; a configuration of its own, so that nothing is added to the
+-- reads of a session.
+cantor.internal.ahead.source : cantor.internal.frontend.Config -> Text -> Text ->{IO, Exception} (cantor.internal.frontend.Config, (Bytes, Text, Text))
+cantor.internal.ahead.source config repo package = match config with
+  cantor.internal.frontend.Config.Config ucm codebase libDir pins _ _ locals ->
+    own = cantor.internal.frontend.Config.Config ucm codebase libDir pins (TVar.newIO []) (TVar.newIO []) locals
+    (own, cantor.internal.frontend.sourceOf own repo package)
+
+-- After a build has loaded these packages.
+cantor.internal.ahead.note :
+  cantor.internal.ahead.State -> cantor.internal.frontend.Config -> cantor.internal.Store -> Text -> [Text] ->{IO} ()
+cantor.internal.ahead.note state config store repo packages = match state with
+  cantor.internal.ahead.State.State watched _ _ ->
+    add package =
+      noting = do
+        (_, (seen, _, _)) = cantor.internal.ahead.source config repo package
+        entry = cantor.internal.ahead.Watched.Watched config store repo package seen
+        cantor.internal.tvar.modify watched (Map.insert (cantor.internal.Store.root store ++ "\n" ++ package) entry)
+      -- a package without a BUILD.u (only discovery) is not watched
+      _ = catch noting
+      ()
+    if cantor.internal.ahead.interval() == 0 then () else List.foreach add packages
+
+-- Compiles what changed since the last look, one at a time and only while no build runs.
+cantor.internal.ahead.round : cantor.internal.ahead.State ->{IO, Exception} ()
+cantor.internal.ahead.round state = match state with
+  cantor.internal.ahead.State.State watched busy compiling ->
+    each = cases (name, entry) -> match entry with
+      cantor.internal.ahead.Watched.Watched config store repo package seen ->
+        if not (FilePath.exists (FilePath (repo ++ "/" ++ cantor.internal.package.path package "BUILD.u"))) then
+          cantor.internal.tvar.modify watched (Map.delete name)
+        else
+          (own, source) = cantor.internal.ahead.source config repo package
+          (combined, _, _) = source
+          claim = do
+            if TVar.read busy > 0 then false
+            else
+              TVar.write compiling true
+              true
+          if not (combined === seen) && STM.atomically claim then
+            cantor.internal.tvar.modify watched (Map.insert name (cantor.internal.ahead.Watched.Watched config store repo package combined))
+            compiled = catch do cantor.internal.ahead.compile own store source
+            STM.atomically do TVar.write compiling false
+          else ()
+    one pair =
+      -- a source that cannot be read is looked at again next time
+      _ = catch do each pair
+      ()
+    List.foreach one (Map.toList (TVar.readIO watched))
+
+cantor.internal.ahead.compile : cantor.internal.frontend.Config -> cantor.internal.Store -> (Bytes, Text, Text) ->{IO, Exception} ()
+cantor.internal.ahead.compile config store source =
+  workRoot = cantor.internal.Store.root store ++ "/plan-cache/tmp"
+  (combined, _, _) = source
+  identity = cantor.internal.frontend.identity config
+  pins = cantor.internal.frontend.consultedPins config workRoot identity combined
+  key = cantor.internal.frontend.cacheKey (cantor.internal.frontend.Identity.code identity) pins combined
+  cachePath = cantor.internal.Store.root store ++ "/plan-cache/compile/" ++ cantor.internal.Digest.toHex key
+  if FilePath.exists (FilePath cachePath) then ()
+  else cantor.internal.fs.writeAtomic cachePath (cantor.internal.frontend.compile config workRoot source)
+
+-- Runs a build: no compile is started while it runs, and one that is under way is waited for, since it is
+-- likely the one that the build would make itself.
+cantor.internal.ahead.during : cantor.internal.ahead.State -> '{IO, Exception} a ->{IO, Exception} a
+cantor.internal.ahead.during state session = match state with
+  cantor.internal.ahead.State.State _ busy compiling ->
+    STM.atomically do TVar.write busy (TVar.read busy Nat.+ 1)
+    result = catch do
+      STM.atomically do
+        if TVar.read compiling then STM.retry() else ()
+      session()
+    STM.atomically do TVar.write busy (cantor.internal.s3.sub (TVar.read busy) 1)
+    match result with
+      Right a -> a
+      Left failure -> Exception.raise failure

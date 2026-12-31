@@ -475,20 +475,31 @@ enabled. Neither that design nor its implementation blocks the selected resident
 it is completed and separately adopted, omission is explicit, not a claim that partial reuse is
 implemented.
 
-### Watching is not in the initial slice
+### No filesystem watcher
 
-Stage 1 performs the direct probes above on every retained-entry admission and performs final edit checks
-on every recorded read. There is no watcher process, watch-derived cache generation, fallback interval,
-or claim that an absence of events proves stability. Consequently there is no coverage gap to repair when
-files change before watching, a watched root is replaced, events overflow, or a platform cannot represent
-an absent-path observation.
+There is no watcher process, watch-derived cache generation, or claim that an absence of events proves
+stability. Every retained-entry admission is checked by the direct probes above and every recorded read by
+the final edit checks, so there is no coverage gap to repair when files change between two looks, a watched
+root is replaced, events overflow, or a platform cannot represent an absent-path observation.
 
-The independent optional `cantor-n63k` experiment may later inform a separate proposal to use events for
-eager eviction or validation prioritization. It does not block core implementation, cannot change these
-admission rules, and need not ever be adopted. Any future watch preparation remains outside an authorized
-build's Action execution, is tagged by its baseline, and cannot publish a speculative build result. A
-missing or uncertain ordered baseline always falls back to the same direct probes or conservative
-recomputation.
+### Compiling edited build definitions ahead
+
+A compile of a `BUILD.u` takes about a second, so the engine does it before the next build asks
+(`packages/cantor-internal/89_ahead.u`):
+
+- It remembers the packages that its build and test sessions loaded, with the configuration of the latest
+  one. Nothing else of the repository is looked at.
+- Every `CANTOR_PRECOMPILE_SECONDS` (default 5, 0 for never) it reads each one's `BUILD.u` and the
+  `EXPORTS.u` it imports, and compiles a changed one into the plan cache, under the ordinary compile-cache
+  key. It polls; no events are involved.
+- One compile at a time, and only while no session runs. A session that starts during one waits for it: it
+  is likely the compile that the session would make itself.
+- It runs no discovery, instantiates nothing, launches no Action and reports nothing. A failure is left to
+  the build that loads the package.
+
+The next build admits the entry as any compile-cache entry, so a change that was not seen, or an edit during
+the compile, costs time and nothing else. A change of `cantor.toml`, a settings file or a rule library is
+taken up by the next session; until then what is compiled ahead may go unused.
 
 ## Retained local execution pool (stage 2)
 
