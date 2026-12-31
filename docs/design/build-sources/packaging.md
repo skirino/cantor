@@ -12,7 +12,7 @@ The planned replacement of the host UCM, the same-origin checksum and the shared
 
 ```text
 cantor-<version>/bin/cantor          the launcher (tools/cantor-launcher.sh)
-cantor-<version>/libexec/            cantor-bin, cantor-client, cantor-engine, cantor-broker, cantor-worker (Unison bundles)
+cantor-<version>/libexec/            cantor-bin, cantor-client, cantor-broker, cantor-worker (Unison bundles)
                                      (cantor-client: what a command that uses the resident engine runs; cantor-bin.sha256 beside cantor-bin)
 cantor-<version>/lib/<package>/*.u   the library sources (their content is part of the BUILD.u bundle cache key)
 cantor-<version>/share/codebase/     the UCM codebase with the cantor definitions (the frontend codebase)
@@ -21,20 +21,11 @@ cantor-<version>/share/VERSION       "cantor <version>" and "ucm <version>"
 
 The version is `cantor.internal.version` in `packages/cantor-internal/00_smoke.u`. Only the platform it was built on is included (a macOS arm64 archive does not run on Linux).
 
-### Resident engine entry point (not implemented)
+### Resident engine
 
-`cantor-engine` is the internal resident evaluator/service selected by
-[the resident engine design](../planning/resident-engine.md#routing-packaging-and-current-gaps). The CLI
-launcher resolves that sibling from the same verified installation, never from an unrelated executable on
-`PATH`, and it supplies the selected UCM/runtime and frontend identities explicitly. No system-wide daemon,
-root service or install-time repository registration is introduced. Development and packaged layouts use
-the same side-by-side executables. Startup/connection timeout does not authorize the launcher to unlink an
-incumbent socket or launch a second owner for the same key; it reports the
-[ownership/quarantine failure](../planning/resident-engine.md#runtime-records-startup-and-discovery), and
-explicit non-resident operation remains available. Package tests also exercise the credential-free
-first exchange and pre-request mutual authentication using the packaged CLI/engine pair. The current
-package scripts and archive tests still have to gain this entry point and its startup/non-resident
-coverage.
+The [resident engine](../planning/resident-engine.md) is `libexec/cantor-bin` run as `engine serve`; a command
+that uses it runs `libexec/cantor-client`. The launcher takes both from the same verified installation.
+`tools/test/package_test.sh` starts, reuses, stops and kills an engine of an unpacked archive.
 
 ## Launcher in the installed layout
 

@@ -46,6 +46,25 @@ XEOF
 chmod +x "$tmp/ucm"
 if (cd "$repo" && CANTOR_NO_FETCH=1 CANTOR_UCM="$tmp/ucm" "$bin" version >/dev/null 2>"$tmp/err2"); then echo "FAIL: a wrong UCM version was accepted" >&2; exit 1; fi
 grep -q "needs UCM" "$tmp/err2" || { echo "FAIL: UCM version message missing" >&2; cat "$tmp/err2" >&2; exit 1; }
+# the resident engine of the unpacked release: started by the first command, reused, stopped, killed
+engine_repo="$tmp/engine-repo"
+cp -R "$ROOT/test/e2e/hello-basic/01-first-build/tree" "$engine_repo"
+add_shell_tools hello-basic "$engine_repo"
+in_repo() { (cd "$engine_repo" && CANTOR_STORE="$tmp/engine-store" "$bin" "$@" >"$tmp/engine.out" 2>&1); }
+engine_fail() { echo "FAIL: $1" >&2; cat "$tmp/engine.out" >&2; exit 1; }
+# the engine's process, as the engine reports it
+engine_pid() { sed -n 's/^engine: instance [0-9a-f]*, pid \([0-9]*\),.*/\1/p' "$tmp/engine.out"; }
+ended() { for _ in $(seq 1 100); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+for end in stop kill; do
+  in_repo build //hello:shout && grep -q "^starting the resident engine$" "$tmp/engine.out" || engine_fail "no engine was started"
+  in_repo engine status || engine_fail "status of the packaged engine"
+  pid="$(engine_pid)"
+  [ -n "$pid" ] && ps -o command= -p "$pid" | grep -q "libexec/cantor-bin engine serve" || engine_fail "the engine is not the release's"
+  in_repo build //hello:shout && ! grep -q "starting the resident engine" "$tmp/engine.out" || engine_fail "the engine was not reused"
+  in_repo engine "$end" || engine_fail "engine $end"
+  ended "$pid" || engine_fail "the engine stayed after $end"
+  in_repo engine status && grep -qx "engine: not running" "$tmp/engine.out" || engine_fail "status after $end"
+done
 # [closure]: `cantor pin` writes it from the published record; the release is fetched, verified against it,
 # kept by digest, and fetched again only if what is kept no longer matches
 closure_repo="$tmp/closure-repo"

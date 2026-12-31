@@ -23,7 +23,7 @@ to obtain distinct types.
 
 ## Selected architecture and implementation boundaries
 
-The selected topology is one short-lived CLI process per invocation, at most one owning `cantor-engine`
+The selected topology is one short-lived CLI process per invocation, at most one owning engine
 process per engine key, ordinary UCM compiler invocations when compilation is necessary, and separate
 brokers/workers. UCM is not retained as the evaluator and workers never load engine memory. One engine
 serves one source checkout and local security owner. Active, draining, and unresponsive-but-not-proven-dead
@@ -35,7 +35,7 @@ client.
 | Concern | Selected decision |
 | --- | --- |
 | Public entry point | The existing `bin/cantor` launcher and `cantor-bin`; resident use is the default for `build`, `test`, and `query` |
-| Engine entry point | A new internal `libexec/cantor-engine` bundle from the same selected release, started and supervised by the CLI-side launcher logic |
+| Engine entry point | `cantor-bin engine serve` of the same selected release, started by the client; there is no executable of its own for the engine |
 | Shared semantics | Both resident and non-resident routes instantiate the same `BuildSessionDriver` and session finalizer; only the transport/engine adapter differs |
 | Initial retained plan state | Loaded compiled bundles, discovery results, and static target-instantiation values, all admitted by direct identity/read-set validation |
 | Initial graph state | A fresh, immutable graph and fresh graph validation per session; **no cross-session frozen-fragment or graph-validation reuse** |
@@ -183,7 +183,7 @@ bundle, Action object, output, session credential, or persistent cache root.
 
 A starter atomically claims a creation lock, confirms that no live or ambiguous incumbent owns that key,
 revalidates the checkout and executable identities, then starts
-`cantor-engine --serve --runtime-dir <private-dir>`. It passes an explicit allowlist of release,
+`cantor-bin engine serve`. It passes an explicit allowlist of release,
 resource-policy, and executable settings; ambient repository, broker, and storage credentials are not
 captured as permanent service defaults. The engine generates independent, cryptographically random,
 at-least-256-bit `EngineInstanceId` and instance credential values, installs cleanup handlers, writes
@@ -270,7 +270,8 @@ For a command that uses the engine the launcher runs `cantor-client`, a bundle o
 (cantor-4489). On an M-series Mac with a running engine, `query targets` takes 0.10 s and a cached build of
 one target 0.15 s; without the engine they take 0.32 s and 0.37 s (medians of 20 runs).
 
-A separate `cantor-engine` entry point and retained values are not implemented.
+Retained values are not implemented. There is no `cantor-engine` bundle: `cantor-bin` holds everything an engine
+runs, and a second bundle of about the same content would only make the archive larger.
 
 ### Mutual authentication and authorization handshake
 
@@ -693,15 +694,14 @@ single-owner retirement/death-proof procedure above, not as an ordinary retry af
 
 ### Packaging impact
 
-The installed archive extends its current layout with `libexec/cantor-engine`; `bin/cantor`,
-`libexec/cantor-bin`, `libexec/cantor-broker`, and `libexec/cantor-worker` retain their roles. The launcher
-selects the engine sibling from the same verified installation rather than `PATH`, and supplies the already
-validated UCM/runtime and frontend identities explicitly. Development `tools/dev.sh build` and packaged
-archives need the same side-by-side behavior. No system-wide service installation, root daemon, install-time
-repository registration, or resident UCM process is required.
+The installed archive has `libexec/cantor-client`, the client of the engine, beside `bin/cantor`,
+`libexec/cantor-bin`, `libexec/cantor-broker` and `libexec/cantor-worker`; the engine is `cantor-bin`. The
+launcher selects both from the same verified installation rather than `PATH`. Development `tools/dev.sh build`
+and packaged archives have the same side-by-side behavior. No system-wide service installation, root daemon,
+install-time repository registration, or resident UCM process is required.
 
-The engine is another Unison bundle built from the same release libraries; it implies no additional runtime
-distribution or host-service installation. Its archive-size cost is measured rather than assumed. Packaging
+The client is another Unison bundle built from the same release libraries; it implies no additional runtime
+distribution or host-service installation. Packaging
 tests must verify startup from an uninstalled archive location, runtime-directory creation, non-resident
 operation when no engine can be launched, version/UCM incompatibility refusal, and a fresh engine
 reconstruction after all volatile state disappears. These are complements to existing package and toolchain
@@ -719,7 +719,7 @@ no engine-only installation shortcut.
 | Broker (`packages/cantor-internal/62_broker.u`) | Has opaque Action routing, per-connection fairness/in-flight reports, role tokens, cancellation-on-disconnect, worker loss/retry and early-output transport. It lacks finite dynamically issued per-session grants/expiry and retained owner/instance registration; individual client cancellation and client protocol negotiation also remain gaps to avoid conflating with the new engine protocol |
 | Pool (`cantor.internal.pool.startGroups`, CLI `withLocalPool`) | Creates per-build random credentials and broker/worker groups, waits for readiness and always stops them. It has no retained registry, compatibility partitions, shared capacity policy, per-session demand/limit mapping, idle retirement, replacement revalidation, or worker-cache bound/eviction policy |
 | Worker/definition stores | Ordinary serialized object and closure completion already provides the required cold reconstruction path. The design must not bypass it with engine-memory passing or assume a warm cache/codebase exists; worker RSS/code unloading requires measurement and recycling |
-| Toolchain/frontend packaging | Pins/builds bundles and workers but does not ship `cantor-engine` or its readiness protocol. Managed release closure acquisition is separate work, so complete closure identity must not be replaced by visible version strings |
+| Toolchain/frontend packaging | Pins/builds bundles and workers. Managed release closure acquisition is separate work, so complete closure identity must not be replaced by visible version strings |
 | Output/result ownership | Engine library helpers expose reports/materialization and CLI performs writes. That split is preserved; a transport result must carry references/status rather than letting a long-lived process independently change another invocation's `cantor-out` presentation |
 
 ## Verification strategy
