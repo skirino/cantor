@@ -20,7 +20,6 @@ In an authenticated UCM (`auth.login`) on a codebase that is kept for releases (
 
 ```ucm
 scratch/main> project.create <name>
-<name>/main> lib.install @unison/base/releases/<the version of tools/dev.sh>
 <name>/main> lib.install @unison/json/releases/<the version of tools/dev.sh>   -- only if package.toml names @unison/json
 <name>/main> lib.install @<user>/<dependency>/releases/<version>   -- each package of package.toml, direct ones only
 <name>/main> load packages/<name>/<file>.u                        -- every *.u of the package, in name order,
@@ -28,6 +27,8 @@ scratch/main> project.create <name>
 <name>/main> push @<user>/<name>
 <name>/main> release.draft <version>
 ```
+
+`project.create` installs the base library itself, as `lib.base`, which the sources use: install no second one. It has to be the base that cantor is built with: the hash that `history lib.base` shows starts the `managed lib.base` line of the release's `.closure` file. If `project.create` fetched another one, stop there.
 
 `release.draft` creates a draft; it is published from the project's page on Share. For a later release, start from the project's `main` and use `lib.upgrade` for the dependencies.
 
