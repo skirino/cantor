@@ -2057,11 +2057,23 @@ cantor.internal.worker.serveCapable capabilities heartbeat drain store link out 
       Left failure -> Exception.raise failure
   live = cantor.internal.broker.Liveness.new()
   cantor.internal.broker.Liveness.pinging heartbeat live out do cantor.internal.net.Link.close link
+  -- why this worker cannot serve any job, once it is known
+  unfit = TVar.newIO (None : Optional Text)
+  -- A job that failed because the object store refused the credential is not the job's failure: it is left
+  -- unanswered, and the broker, which loses this worker, gives it to another.
+  answer id response = match cantor.internal.wire.decodeResponse response with
+    Left message | Text.contains cantor.internal.s3.refused message ->
+      STM.atomically do TVar.write unfit (Some message)
+      cantor.internal.net.Link.close link
+    _ -> cantor.internal.net.Out.send out (cantor.internal.broker.done "done" id response)
   loop = do
     match cantor.internal.net.Link.read link with
       None ->
         cantor.internal.broker.Liveness.done live
         stopRunning()
+        match TVar.readIO unfit with
+          Some message -> cantor.fail ("this worker cannot use the object store and ends: " ++ message)
+          None -> ()
       Some msg ->
         _ = cantor.internal.broker.Liveness.arrived live msg
         (tag, r0) = cantor.internal.codec.readText msg
@@ -2086,7 +2098,7 @@ cantor.internal.worker.serveCapable capabilities heartbeat drain store link out 
           _ = IO.concurrent.fork do
             early event = cantor.internal.net.Out.send out (cantor.internal.broker.done "early" id (cantor.internal.codec.encodeEarly event))
             response = cantor.internal.worker.serveAsking (Some (ask id cancel)) capabilities cantor.internal.worker.actionFetchLimit store cancel request early
-            _ = catch do cantor.internal.net.Out.send out (cantor.internal.broker.done "done" id response)
+            _ = catch do answer id response
             IO.concurrent.Promise.write_ done ()
             STM.atomically do TVar.modify active (Map.delete id)
           loop()
@@ -2160,6 +2172,9 @@ cantor.internal.worker.main = do
       absolute = if Text.startsWith "/" root then root else FilePath.toText (FilePath.getCurrentDirectory()) ++ "/" ++ root
       store = cantor.internal.Store.open absolute
       platformId = cantor.internal.platform.fullId platform (cantor.internal.platform.baseEnvironment())
+      -- a worker that cannot read the store would fail every job it is given (the local pool has the
+      -- credential of its build, which reports the error itself)
+      if exitWithBroker then () else cantor.internal.Store.requireAccess store
       drain = cantor.internal.worker.watchDrainFile drainFile deadline
       -- for whoever set this worker up: a build for another platform names the part after the "+"
       capabilities = cantor.internal.capability.detect platform

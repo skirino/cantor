@@ -25,7 +25,7 @@ add_shell_tools hello-basic "$work"
 
 fail() { echo "FAIL: $1" >&2; [ -z "${2:-}" ] || cat "$2" >&2; exit 1; }
 
-S3_TEST_CONTROL_BUCKET=control python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+S3_TEST_CONTROL_BUCKET=control S3_TEST_READER=AKIAWORKER:worker-secret-key python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 s3port="$(awk '/listening/ {print $2}' "$work/s3.log")"
@@ -40,7 +40,7 @@ port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 CANTOR_WORKER_TOKEN=alice-secret "$DEV/bin/cantor-worker" "$work/worker-store" "127.0.0.1:$port" "$platform" >"$work/worker.out" 2>&1 &
-pids+=($!)
+worker=$!; pids+=($worker)
 export CANTOR_BROKER_TOKEN=client-secret
 
 cd "$work"
@@ -76,6 +76,29 @@ grep -q '^HEAD control:action-cache-withdrawn/' s3.log || fail "the withdrawal w
 rm -rf cantor-out
 build store-c c.out
 grep -q "\[ran\]     //hello:greeting" c.out || fail "a withdrawn result was used" c.out
+
+# a worker that the store refuses does not start
+kill_tree "$worker"
+if CANTOR_S3_SECRET_KEY=wrong CANTOR_WORKER_TOKEN=worker-secret "$DEV/bin/cantor-worker" "$work/bad-store" "127.0.0.1:$port" "$platform" >bad-worker.out 2>&1; then
+  fail "a worker with a wrong storage key started" bad-worker.out
+fi
+grep -q "the credential was refused" bad-worker.out || fail "expected the refusal" bad-worker.out
+
+# one whose credential is revoked while it serves ends, and its job goes to another worker
+CANTOR_S3_ACCESS_KEY=AKIAWORKER CANTOR_S3_SECRET_KEY=worker-secret-key CANTOR_WORKER_TOKEN=alice-secret \
+  "$DEV/bin/cantor-worker" "$work/revoked-store" "127.0.0.1:$port" "$platform" >revoked.out 2>&1 &
+revoked=$!; pids+=($revoked)
+sleep 2
+curl -fsS -X POST "http://127.0.0.1:$s3port/cantor/__test-revoke/AKIAWORKER" >/dev/null
+printf 'changed\n' >hello/input.txt
+CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" build --broker "127.0.0.1:$port" //hello:shout >revoke-build.out 2>&1 &
+job=$!; pids+=($job)
+for _ in $(seq 1 100); do kill -0 "$revoked" 2>/dev/null || break; sleep 0.2; done
+! kill -0 "$revoked" 2>/dev/null || fail "the refused worker did not end" revoked.out
+grep -q "cannot use the object store" revoked.out || fail "expected the reason" revoked.out
+CANTOR_WORKER_TOKEN=worker-secret "$DEV/bin/cantor-worker" "$work/good-store" "127.0.0.1:$port" "$platform" >good.out 2>&1 &
+pids+=($!)
+wait "$job" || fail "the job was not given to another worker" revoke-build.out
 
 if CANTOR_STORE="$work/store-a" "$DEV/bin/cantor" cache withdraw '../x' >bad.out 2>&1; then fail "a bad name was accepted" bad.out; fi
 echo "VOLUNTEER OK"

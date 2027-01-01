@@ -586,7 +586,12 @@ cantor.internal.s3.forget remote key = match cantor.internal.s3.record remote ke
 
 cantor.internal.s3.failStatus : cantor.internal.Remote -> Text -> Text -> Nat -> Bytes ->{Exception} a
 cantor.internal.s3.failStatus remote what key status body =
-  cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
+  -- a worker looks for the mark in the errors of its jobs
+  mark = if status == 401 || status == 403 then " (" ++ cantor.internal.s3.refused ++ ")" else ""
+  cantor.fail ("the object store " ++ cantor.internal.Remote.describe remote ++ " answered " ++ Nat.toText status ++ " to " ++ what ++ " " ++ key ++ mark ++ ": " ++ Text.take 200 (Text.fromUtf8 body))
+
+cantor.internal.s3.refused : Text
+cantor.internal.s3.refused = "the credential was refused"
 
 -- Copies an old object onto itself, which makes it new for the bucket's expiry. False if it is gone.
 cantor.internal.s3.keep : cantor.internal.Remote -> Text -> Bytes ->{IO, Exception} Boolean

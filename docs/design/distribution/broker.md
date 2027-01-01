@@ -48,6 +48,17 @@ Implements [drain](../../spec/execution/worker-scaling.md#provisioning-drain-and
 - **Deadline**: with `--drain-seconds <n>` the worker closes the connection n seconds after the request and stops the Action it still runs; the broker treats this as the loss of the worker (retry within the attempt limit, terminal after an early output).
 - Not implemented: telling the broker to drain a worker from outside, draining slots in observations (cantor-xzjg). Checked by `cantor.tests.brokerDrain` with the Unison broker.
 
+## A worker that cannot use the object store
+
+A job must not fail because of the worker it was given (cantor-od9p).
+
+- A `cantor-worker` with a remote store reads from it (`HEAD bucket-id` of each bucket) before it connects, and does not start if it is refused. The workers of the local pool have the credential of their build and are not checked.
+- When a job fails because the store answered 401 or 403, the worker does not send the result: it closes the connection and ends. The broker treats this as the loss of the worker, so the job goes to another one within the attempt limit (after an early output it fails, as for any lost worker).
+- Function and fetch Actions reach the store from child processes; a refusal that only shows in their logs is still reported as the job's failure.
+- A store that answers 403 for an object that does not exist (AWS S3 without `s3:ListBucket`) refuses the check until `bucket-id` exists; R2 answers 404.
+
+Checked by `tools/test/volunteer_test.sh`.
+
 ## Provisionable pools
 
 Implements [provisioning](../../spec/execution/worker-scaling.md#provisioning-drain-and-scale-to-zero) for the Unison broker. `CANTOR_BROKER_POOLS` (comma separated; each a platform id, optionally followed by the [capabilities](../execution/worker-capabilities.md#broker) of its workers) names the platforms for which something outside the broker can start workers. A job for one of them waits up to `CANTOR_BROKER_PROVISION_SECONDS` (default 600) for a worker instead of the no-worker time, then fails with `the pool did not provide a worker for platform …`; the client is told meanwhile that its jobs wait with no worker registered. The same holds after the last worker of the platform drains or is lost (scale to zero and back). A platform that is neither registered nor listed fails after the no-worker time, as before.
