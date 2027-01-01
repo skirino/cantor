@@ -77,7 +77,7 @@ directory does not invalidate, while a new spelling variant does. Absent paths a
 The repository part can be expensive, for a reason that reuse would not remove. Listing the symbolic links
 of a directory starts a `find` process, once per directory entered. With 100 packages whose outputs go into
 an existing subdirectory, `query validate` took 0.76 s more than `query targets`, against 0.07 s when they
-go beside the sources (dev build of 90277d8, median of 7, load 15 to 25, so rough). A build validates twice,
+go beside the sources (dev build of 4f4676b, median of 7, load 15 to 25, so rough). A build validates twice,
 before and after. That is to be made cheaper in validation itself (one process for many directories, or
 none), which helps the non-resident route as well.
 

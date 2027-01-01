@@ -2,7 +2,7 @@
 
 A non-normative record. The spec is the authoritative source of the intended behavior; the state of the implementation is tracked here and in bd issues. It is updated at each milestone. Last checked against the code and the closed issues on 2027-01-02.
 
-`tools/ci.sh` runs on macOS arm64. Linux is run only with `CANTOR_CI_LINUX=1` (a container on macOS); on a native x86_64 host the port was checked once at d568d7a (cantor-f9q4) and the volunteer workers at e920bb4 (cantor-cvr3). The rest is cantor-f61e.
+`tools/ci.sh` runs on macOS arm64. Linux is run only with `CANTOR_CI_LINUX=1` (a container on macOS); on a native x86_64 host the port was checked once at 1c0bc84 (cantor-f9q4) and the volunteer workers at 169846d (cantor-cvr3). The rest is cantor-f61e.
 
 ## What works (checked by `tools/ci.sh`)
 
