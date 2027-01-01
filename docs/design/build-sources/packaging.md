@@ -48,8 +48,7 @@ When `bin/cantor` finds `../libexec/cantor-bin`, it:
 
 ## Not done
 
-- Creating the GitHub repository of the releases; no release has been published.
-- Archives for other platforms.
+- No release has been published.
 - The frontend codebase is the full development codebase (about 20 MB). A smaller one with only what `BUILD.u` needs is possible.
 
 ## Closure pin (`[closure]`, cantor-m5ds)
