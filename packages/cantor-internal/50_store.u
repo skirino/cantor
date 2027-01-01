@@ -40,6 +40,15 @@ cantor.internal.Store.openWith warn setting controlSetting root =
       same = cantor.internal.Remote.describe store == cantor.internal.Remote.describe control
       cantor.internal.Store.Store root (Some remote) (Some (if same then remote else recording control))
 
+-- Fails unless the remote stores, if any, accept the credential for reading. (`bucket-id` need not exist.)
+cantor.internal.Store.requireAccess : cantor.internal.Store ->{IO, Exception} ()
+cantor.internal.Store.requireAccess store =
+  look remote =
+    key = "bucket-id"
+    (status, body) = cantor.internal.s3.parseResponse (cantor.internal.s3.requestRaw remote "HEAD" key [] Bytes.empty)
+    if status == 200 || status == 404 then () else cantor.internal.s3.failStatus remote "HEAD" key status body
+  List.foreach look (Optional.toList (cantor.internal.Store.remote store) ++ Optional.toList (cantor.internal.Store.control store))
+
 -- A new directory inside the system's temporary directory. createTempDirectory takes a name prefix, which it
 -- resolves in that directory: the directory itself as the prefix names a sibling of it when it does not end in
 -- "/" (Linux: "/tmp-<hex>" at the root).

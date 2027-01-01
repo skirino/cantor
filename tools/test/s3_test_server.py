@@ -21,6 +21,7 @@ objects = {}
 modified = {}
 busy = []
 saved = {}
+revoked = set()
 # PUTs of keys with these prefixes are refused
 denied = []
 # [kind, number of requests still to fail]
@@ -97,6 +98,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(n) if n else b""
         if not self.verified(body):
             return self.reply(403, b"signature mismatch")
+        if self.access in revoked:
+            return self.reply(403, b"revoked")
         in_control = control is not None and self.path.startswith("/" + control + "/")
         if not in_control and not self.path.startswith("/" + bucket + "/"):
             return self.reply(404)
@@ -172,6 +175,10 @@ class Handler(BaseHTTPRequestHandler):
             # object_key is <kind>/<count>: the next <count> signed requests fail that way
             kind, count = object_key.split("/")
             fault[:] = [kind, int(count)]
+            return self.reply(200)
+        if operation == "__test-revoke":
+            # object_key is an access key id: its signed requests are refused from now on
+            revoked.add(object_key)
             return self.reply(200)
         if operation == "__test-deny":
             # object_key is a key prefix, or "off"
