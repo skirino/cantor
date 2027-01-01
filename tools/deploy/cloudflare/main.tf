@@ -79,7 +79,11 @@ resource "cloudflare_account_token" "r2_build" {
 resource "cloudflare_account_token" "r2_worker" {
   account_id = var.account_id
   name       = "${var.name_prefix}-worker"
-  policies = [
+  policies   = local.worker_policies
+}
+
+locals {
+  worker_policies = [
     {
       effect            = "allow"
       permission_groups = [{ id = local.permission_group_ids["Write"] }]

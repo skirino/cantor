@@ -59,7 +59,7 @@ resource "cloudflare_workers_script" "broker" {
   # A later date changes how WebSocket messages are delivered to the code: the date the tests run with.
   compatibility_date = "2025-01-01"
 
-  bindings = [
+  bindings = concat([
     { type = "durable_object_namespace", name = "BROKER", class_name = "Broker" },
     # a deployed broker is public: it serves nobody without both token lists
     { type = "plain_text", name = "REQUIRE_TOKENS", text = "1" },
@@ -68,7 +68,11 @@ resource "cloudflare_workers_script" "broker" {
     { type = "secret_text", name = "CLIENT_TOKENS", text = random_password.broker_client_token.result },
     { type = "secret_text", name = "WORKER_TOKENS", text = random_password.broker_worker_token.result },
     { type = "secret_text", name = "OBSERVER_TOKENS", text = random_password.broker_observer_token.result },
-  ]
+    ], length(var.volunteers) == 0 ? [] : [{
+      type = "secret_text"
+      name = "VOLUNTEER_TOKENS"
+      text = join(",", [for name in sort(var.volunteers) : "${name}=${random_password.volunteer_broker_token[name].result}"])
+  }])
 
   # SQLite-backed classes are the only ones the Workers Free plan has.
   migrations = {

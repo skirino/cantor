@@ -44,6 +44,17 @@ Check the permissions after the first `apply` (writes two small objects under `c
 
 Remove everything with one command: `terraform destroy` (the buckets are deleted together with their objects: `force_destroy`; they are caches, everything in them is rebuilt by the next build).
 
+## Volunteer workers
+
+Developers' machines can serve as workers ([design](../../../docs/design/execution/volunteer-workers.md)). Each owner gets a broker token and R2 credentials of their own:
+
+```sh
+terraform apply -var account_id=... -var 'volunteers=["alice","bob"]'   # or in terraform.tfvars
+terraform output -json volunteers                                       # what to hand to each owner
+```
+
+To revoke, remove the name and apply. The R2 token is deleted at once; the deployed broker takes the new list when it has been replaced, which took about 5 minutes after a deployment when measured, and until then it still serves the old token. `cantor cache withdraw <name>` removes the Action results that the owner's machines produced.
+
 ## Expiry of cached objects
 
 The buckets delete objects `remote_cache_days` (default 30) after they were written. Set `CANTOR_REMOTE_REFRESH_DAYS` on the build tool and every worker, so that objects in use are rewritten before that (see [the design](../../../docs/design/storage/cloudflare.md#expiry-of-the-remote-store)). This bounds the age of what is stored, not its size.
