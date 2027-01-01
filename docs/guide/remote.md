@@ -62,6 +62,8 @@ cantor build --broker broker.example:8080 //...
 
 `[waiting] ...` lines on standard error say why jobs are not running yet.
 
+A developer machine can also be offered to the broker as workers: [`cantor volunteer`](commands.md#volunteer-workers).
+
 ## Cloudflare
 
 [`tools/deploy/cloudflare`](../../tools/deploy/cloudflare/README.md) creates an R2 bucket and a broker on Workers with Terraform, and shows the variables to set.

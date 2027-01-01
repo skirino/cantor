@@ -33,6 +33,7 @@ store = "/Users/me/cantor-store"
 | `broker` | `"host:port"`, `"ws://…"`, `"wss://…"` or `"local"` |
 | `max-in-flight` | as `--max-in-flight` |
 | `worker-wait` | as `--worker-wait` |
+| `linux-base-image`, `linux-worker-image` | the images of Linux workers in containers, by digest. `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE` win ([platforms](commands.md#platforms)) |
 
 Tables:
 

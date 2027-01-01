@@ -60,4 +60,3 @@ A cached second build reuses the fetch, environment, and validation results with
 - Credentials: not planned, since [Actions do not use secrets](../../spec/hermeticity/network-fetch.md#secrets).
 - Proxies: not for now (decided 2026-12-30, cantor-bpwe). Reconsider when `cantor` has to fetch from behind one; the object store client uses the same code.
 - Mirrors: not for now (cantor-bpwe). A fetched file stays usable while its result is cached, and a source that moved is handled by editing the URL: the fetch runs again, and because the content is the same, what uses it still hits the cache.
-- The Linux platform for the Rust toolchain.

@@ -1,6 +1,6 @@
 # Spike: non-authoritative filesystem watching for retained plan state (cantor-n63k)
 
-Question: can watching provide baseline-ordered invalidation or preparation without gaps, and what would it save over direct validation ([resident engine](../../design/planning/resident-engine.md#watching-is-not-in-the-initial-slice)).
+Question: can watching provide baseline-ordered invalidation or preparation without gaps, and what would it save over direct validation ([resident engine](../../design/planning/resident-engine.md#no-filesystem-watcher)).
 
 Reproduce with `tools/spike/watch_coverage.py`. macOS 26 (Darwin 25.5), arm64, APFS, `kqueue` vnode filters; load average about 30, so the times are upper values.
 

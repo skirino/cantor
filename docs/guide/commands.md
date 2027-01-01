@@ -9,6 +9,9 @@ cantor query targets [pattern] | deps <label> | rdeps <label> | show <label> | v
 cantor fingerprint [--platform P] [--env NAME=VALUE] <label|pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
 cantor pin <version>        # installed releases only, see installation.md
+cantor engine status|stop|kill|serve
+cantor volunteer start|stop|status
+cantor cache withdraw <name>
 cantor version
 ```
 
@@ -47,6 +50,7 @@ Builds, then runs the test of each selected target: `[passed]`, `[FAILED]`, `[no
 | `--test-arg ARG` (test) | append an argument to the test command; repeatable |
 | `--test-filter F` (test) | set `CANTOR_TEST_FILTER=F` for the test; what it selects is up to the test program |
 | `--experimental-lib RELEASE=#HASH` | try another pin of a rule library for this run |
+| `--no-resident` | run in this process instead of the [resident engine](#resident-engine); also of `query` |
 
 `--test-arg` and `--test-filter` are part of the cache key: each combination is run and cached on its own.
 
@@ -75,9 +79,31 @@ To compare two commits, run it on each checkout; `cantor` does not take revision
 
 Frees space in the local store: results not used for `--keep-days` days (default 30) and the files nothing else needs. `--dry-run` only reports. It never runs by itself: on a machine that builds unattended, such as a self-hosted CI runner, run it regularly (for example from cron). While a build uses the store, `gc` leaves the stored files alone and says so, so run it when the machine is idle.
 
+## Resident engine
+
+`build`, `test` and `query` run in a background process of the checkout, the engine, which starts on demand and keeps local workers between commands. Results are the same without it: `--no-resident` or `CANTOR_NO_RESIDENT=1`, for example in CI.
+
+- `cantor engine status` shows it.
+- `cantor engine stop` lets running builds end and then ends it; `cantor engine kill` does not wait.
+- `cantor engine serve` runs one in the foreground.
+
+## Volunteer workers
+
+Offers this machine to a shared [broker](remote.md#external-broker) as Linux workers in containers (docker is needed):
+
+```sh
+cantor volunteer start --jobs 4 --cpus 8 --memory 16g --broker host:port
+cantor volunteer status
+cantor volunteer stop                 # waits for running jobs; --drain-seconds S, default 300
+```
+
+The remote cache and the tokens that the owner of the service gave you are taken from the environment (`CANTOR_REMOTE_STORE`, `CANTOR_WORKER_TOKEN`, `CANTOR_S3_ACCESS_KEY`, ...; see [remote](remote.md)). The images are those of the [settings](settings.md) `linux-base-image` and `linux-worker-image` when run inside a repository, else of `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE`. Details and what remains exposed: [design](../design/execution/volunteer-workers.md).
+
+The service can take back what a volunteer's workers returned: `cantor cache withdraw <name>` removes the cached results recorded for that name. It needs the remote cache and write access to it.
+
 ## Platforms
 
-Without `--platform` (or `platform` in the settings) the target is this machine's platform. With an [external broker](remote.md#external-broker) any supported platform can be built. With local workers, another platform can be built only for `linux-arm64` on a macOS arm64 machine, in a container (docker, for example with colima). This needs a checkout of this repository: `tools/linux-worker/build.sh` builds the two images. The local store must be under your home directory, which is what the VM sees.
+Without `--platform` (or `platform` in the settings) the target is this machine's platform. With an [external broker](remote.md#external-broker) any supported platform can be built. With local workers, another platform can be built only for `linux-arm64` on a macOS arm64 machine, in a container (docker, for example with colima). The two images are named by digest in the [settings](settings.md) (`linux-base-image`, `linux-worker-image`), or built from a checkout of this repository with `tools/linux-worker/build.sh`. The local store must be under your home directory, which is what the VM sees.
 
 ## Exit status
 

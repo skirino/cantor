@@ -1,6 +1,6 @@
 # Verification plan
 
-This non-normative document summarizes the order in which key design assumptions are verified and what is recorded. Individual requirements are authoritatively defined in the [spec](../spec/model/spec.md), and the implementation order in the [development plan](plan.md).
+This non-normative document summarizes the order in which key design assumptions are verified and what is recorded. Individual requirements are authoritatively defined in the [spec](../spec/model/spec.md).
 
 "Described in the design", "implemented", and "confirmed effective on a real workload" are distinguished. In particular, adopting a structure close to Unison's official model is not in itself evidence that the necessary runtime operations or performance can be achieved.
 

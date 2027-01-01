@@ -6,7 +6,7 @@ Defines the initial scope of the commands that cantor-build provides to users. T
 
 ## Initial commands
 
-Initially, the commands that build and inspect are limited to the following four. The other commands are the [resident-engine controls](#resident-engine-controls) and [maintenance commands](#maintenance-commands).
+Initially, the commands that build and inspect are limited to the following four. The other commands are the [resident-engine controls](#resident-engine-controls), [maintenance commands](#maintenance-commands) and [volunteer commands](#volunteer-commands).
 
 - **`build`**: Builds the default outputs of the specified targets. How results are returned follows [Build outputs and result reporting for build / test](build-results.md).
 - **`test`**: Runs the tests of the specified targets after building the necessary outputs. Result reporting follows the same spec.
@@ -22,7 +22,13 @@ The user can select the non-resident path for these operations and explicitly in
 These commands look after the installation and its stored data. They build nothing and do not change the meaning or result of a build.
 
 - **`gc`**: Frees storage held by the build tool: cache entries, and stored objects that no remaining entry needs. What is retained follows [retention and GC](../storage/retention-and-gc.md). It does not delete sources or outputs materialized for the user. Removing data only makes a later build redo work.
+- **`cache withdraw`**: Removes the cached results that a named volunteer's workers returned ([developer machines as workers](worker-scaling.md#developer-machines-as-workers)).
 - **`version`**: Shows the version of cantor-build.
+- **`pin`**: Records the version and digest of the build tool in the repository's settings.
+
+## Volunteer commands
+
+The owner of a developer machine starts, inspects and stops the workers that the machine offers to a shared broker, under [developer machines as workers](worker-scaling.md#developer-machines-as-workers). They build nothing.
 
 ## Direct execution of application outputs
 

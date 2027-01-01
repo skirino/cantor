@@ -27,8 +27,3 @@ To keep the deviation small, the following points follow the spec.
 - **deadlock**: If a large frame is written entirely before reading, the pipe buffer fills up and both sides stop. Writing and reading must be done in separate threads (confirmed by a test). The current protocol uses only small frames, so this is not a problem.
 - **Environment variables and cwd for the child process**: `IO.Process.start` cannot specify them. They are specified with `/usr/bin/env -i K=V ... /bin/sh -c 'cd "$1"; shift; exec "$@"' sh <dir> <argv>`. `argv[0]` is an absolute path (because `PATH` is not set).
 - **timeout**: A separate thread checks for termination every 50 ms and `kill`s the process when the time is exceeded. The exit status is 124.
-
-## Not implemented
-
-- The sandbox (read-only inputs, network blocking, blocking of host files).
-- The location of the temporary area (`<store root>/sandbox/`) and cleanup (running `rm -rf` as a process).
