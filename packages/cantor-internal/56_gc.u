@@ -247,6 +247,9 @@ cantor.internal.gc.run root keepSeconds graceSeconds dryRun =
   -- action-cache: old entries go
   entries = cantor.internal.gc.twoLevel (root ++ "/action-cache")
   (acN, acBytes) = cantor.internal.gc.removeOlder dryRun keepSeconds entries
+  -- a note of where a result came from goes with its entry
+  orphaned path = not (FilePath.exists (FilePath (replaceAll "/action-cache-origin/" "/action-cache/" path)))
+  _ = cantor.internal.gc.removeOlder dryRun graceSeconds (List.filter orphaned (cantor.internal.gc.twoLevel (root ++ "/action-cache-origin")))
   uoSeconds = if keepSeconds > graceSeconds then keepSeconds else graceSeconds
   -- cas: the roots are the remaining entries (with dryRun, those that are not about to go)
   remaining = List.filter (p -> dryRun == false || cantor.internal.fs.ageSeconds p <= keepSeconds) (cantor.internal.gc.twoLevel (root ++ "/action-cache"))

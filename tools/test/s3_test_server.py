@@ -10,7 +10,7 @@ S3_TEST_READER=<key>:<secret> is a second credential that may write to the first
 S3_TEST_SLOW_ENTRY_MS=<n> delays each PUT of an Action result by n milliseconds.
 S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).
 """
-import hashlib, hmac, os, sys, time
+import hashlib, hmac, os, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 bucket, access, secret = sys.argv[1:4]
@@ -64,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("x-amz-content-sha256") != hashlib.sha256(body).hexdigest():
             return False
         canonical = "\n".join([
-            self.command, self.path.split("?")[0], "",
+            self.command, self.path.split("?")[0], self.path.partition("?")[2],
             "".join("%s:%s\n" % (n, self.headers.get(n, "").strip()) for n in names),
             ";".join(names), hashlib.sha256(body).hexdigest()])
         scope = "/".join(cred[1:])
@@ -138,11 +138,28 @@ class Handler(BaseHTTPRequestHandler):
             objects[key] = body
             modified[key] = time.time()
             return self.reply(200)
+        query = urllib.parse.parse_qs(self.path.partition("?")[2])
+        if self.command == "GET" and query.get("list-type") == ["2"]:
+            # two keys a page, so that a test sees the continuation
+            base = control + ":" if in_control else ""
+            prefix = base + query.get("prefix", [""])[0]
+            after = query.get("continuation-token", [""])[0]
+            found = sorted(k[len(base):] for k in objects if k.startswith(prefix) and k[len(base):] > after)
+            page = found[:2]
+            xml = "<ListBucketResult>" + "".join("<Contents><Key>%s</Key></Contents>" % k for k in page)
+            if len(found) > len(page):
+                xml += "<IsTruncated>true</IsTruncated><NextContinuationToken>%s</NextContinuationToken>" % page[-1]
+            return self.reply(200, (xml + "</ListBucketResult>").encode())
+        if self.command == "DELETE":
+            if in_control and self.access == reader[0]:
+                return self.reply(403, b"read-only")
+            objects.pop(key, None)
+            return self.reply(204)
         if key not in objects:
             return self.reply(404)
         return self.reply(200, objects[key])
 
-    do_GET = do_HEAD = do_PUT = handle_any
+    do_GET = do_HEAD = do_PUT = do_DELETE = handle_any
 
     def do_POST(self):
         # Test-only fault injection outside the signed S3 API; production clients never send POST.

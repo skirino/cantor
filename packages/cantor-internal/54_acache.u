@@ -72,10 +72,28 @@ cantor.internal.acache.ensureRemote store r addEntry key bytes = cases cantor.in
     entry = cantor.internal.Store.objectKey "action-cache" key
     match cantor.internal.Store.control store with
       Some control | addEntry -> cantor.internal.acache.writeRemote control do
-        if cantor.internal.s3.has control entry then () else cantor.internal.s3.put control entry false bytes
+        -- (an entry that was withdrawn stays away, although this machine still has it)
+        if cantor.internal.s3.has control entry then ()
+        else if cantor.internal.s3.has control ("action-cache-withdrawn/" ++ cantor.internal.s3.sha256Hex bytes) then ()
+        else cantor.internal.acache.publishEntry store control key bytes
       _ -> ()
     true
   else false
+
+-- Writes an entry to the control store. One that a volunteer's worker produced (the local store notes
+-- that) gets a record of its origin first, and is not written without it.
+cantor.internal.acache.publishEntry : cantor.internal.Store -> cantor.internal.Remote -> cantor.Digest -> Bytes ->{IO, Exception} ()
+cantor.internal.acache.publishEntry store control key bytes =
+  marker = cantor.internal.Store.objectPath "action-cache-origin" store key
+  if FilePath.exists (FilePath marker) then
+    name = Text.fromUtf8 (FilePath.readFile (FilePath marker))
+    hex = Optional.getOrElse "" (List.head (List.reverse (Text.split ?/ (cantor.internal.Store.objectKey "action-cache" key))))
+    record = "action-cache-origin/" ++ name ++ "/" ++ hex
+    -- written although this machine may remember having written it: it may have been withdrawn since
+    cantor.internal.s3.forget control record
+    cantor.internal.s3.put control record false (Text.toUtf8 (cantor.internal.s3.sha256Hex bytes))
+  else ()
+  cantor.internal.s3.put control (cantor.internal.Store.objectKey "action-cache" key) false bytes
 
 -- A hit requires every output (and stdout/stderr) to be retrievable from the CAS;
 -- otherwise the entry is treated as a miss.
@@ -145,5 +163,5 @@ cantor.internal.acache.store usage store key result =
     if localWrites then cantor.internal.fs.writeAtomic path bytes else ()
     match cantor.internal.Store.control store with
       Some r | remoteWrites -> cantor.internal.acache.writeRemote r do
-        cantor.internal.s3.put r (cantor.internal.Store.objectKey "action-cache" key) false bytes
+        cantor.internal.acache.publishEntry store r key bytes
       _ -> ()

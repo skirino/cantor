@@ -89,7 +89,7 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--no-resident] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--no-resident] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor cache withdraw <name> | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
 type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text], workerWait : Optional Nat }
@@ -1147,6 +1147,27 @@ cantor.internal.cli.gc args =
   Handle.putText Handle.stdErr ((if dryRun then "would free " else "freed ") ++ Nat.toText (bytes + toolBytes + closureBytes) ++ " bytes\n")
   0
 
+cantor.internal.cli.cache : [Text] ->{IO, Exception} Nat
+cantor.internal.cli.cache = cases
+  ["withdraw", name] ->
+    -- the name becomes part of object keys
+    plain c = Text.contains (Char.toText c) "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+    if name == "" || not (List.all plain (Text.toCharList name)) then cantor.internal.failUser ("not a volunteer's name: " ++ name) else ()
+    cwd = FilePath.toText (FilePath.getCurrentDirectory())
+    repo = match cantor.internal.root.find cwd with
+      Some r -> r
+      None -> cantor.internal.failUser ("not inside a cantor repository (no cantor.toml in " ++ cwd ++ " or its parents)")
+    settings = at1 (cantor.internal.cli.readSettings repo)
+    root = cantor.internal.cli.storeRootOf (cantor.internal.Settings.store settings) repo
+    store = cantor.internal.Store.openWith cantor.internal.Remote.warnOnStdErr (cantor.internal.Settings.remoteStore settings) (cantor.internal.Settings.remoteControlStore settings) root
+    match cantor.internal.Store.control store with
+      Some control ->
+        removed = cantor.internal.acache.withdraw store control name
+        printLine ("withdrew " ++ Nat.toText removed ++ " Action Cache entries of " ++ name)
+        0
+      None -> cantor.internal.failUser "cantor cache withdraw needs a remote store (CANTOR_REMOTE_STORE, remote-store)"
+  _ -> cantor.internal.failUser "usage: cantor cache withdraw <volunteer name>"
+
 cantor.internal.cli.setExit : Nat ->{IO} ()
 cantor.internal.cli.setExit code = match cantor.internal.cli.env "CANTOR_EXIT_FILE" with
   Some path ->
@@ -1248,6 +1269,7 @@ cantor.internal.cli.run args = match args with
     cwd = FilePath.toText (FilePath.getCurrentDirectory())
     cantor.internal.cli.fingerprint (cantor.internal.cli.diagnosticSession()) cwd rest
   "gc" +: rest -> cantor.internal.cli.gc rest
+  "cache" +: rest -> cantor.internal.cli.cache rest
   "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 

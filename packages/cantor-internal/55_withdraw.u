@@ -1,0 +1,77 @@
+-- Withdrawing the Action Cache entries of a volunteer (docs/design/execution/volunteer-workers.md).
+
+cantor.internal.s3.delete : cantor.internal.Remote -> Text ->{IO, Exception} ()
+cantor.internal.s3.delete remote key =
+  (status, body) = cantor.internal.s3.parseResponse (cantor.internal.s3.requestRaw remote "DELETE" key [] Bytes.empty)
+  if status == 200 || status == 204 || status == 404 then cantor.internal.s3.forget remote key
+  else cantor.internal.s3.failStatus remote "DELETE" key status body
+
+-- A query value as Signature Version 4 wants it: everything but the unreserved characters percent-encoded.
+cantor.internal.s3.queryValue : Text -> Text
+cantor.internal.s3.queryValue text =
+  unreserved = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+  digit n = Text.take 1 (Text.drop n "0123456789ABCDEF")
+  escaped n = "%" ++ digit (n / 16) ++ digit (Nat.mod n 16)
+  encode n =
+    if n >= 128 then escaped n
+    else
+      c = Text.fromUtf8 (Bytes.fromList [n])
+      if Text.contains c unreserved then c else escaped n
+  Text.join "" (List.map encode (Bytes.toList (Text.toUtf8 text)))
+
+-- the texts of the elements `<name>` of an XML document whose values need no unescaping
+cantor.internal.s3.elements : Text -> Text -> [Text]
+cantor.internal.s3.elements name xml =
+  inside part = Text.join "" (List.take 1 (Text.split ?< part))
+  opened = List.drop 1 (Text.split ?< xml)
+  List.filterMap (part -> if Text.startsWith (name ++ ">") part then Some (Text.drop (Text.size name + 1) part) else None) opened
+
+-- The keys below `prefix` (ListObjectsV2, page by page).
+cantor.internal.s3.list : cantor.internal.Remote -> Text ->{IO, Exception} [Text]
+cantor.internal.s3.list remote prefix =
+  go token acc =
+    -- the parameters in the order of their names, as they are signed
+    continued = match token with
+      None -> ""
+      Some t -> "continuation-token=" ++ cantor.internal.s3.queryValue t ++ "&"
+    query = "?" ++ continued ++ "list-type=2&prefix=" ++ cantor.internal.s3.queryValue prefix
+    (status, body) = cantor.internal.s3.parseResponse (cantor.internal.s3.requestRaw remote "GET" query [] Bytes.empty)
+    if status != 200 then cantor.internal.s3.failStatus remote "GET (list)" prefix status body
+    else
+      xml = Text.fromUtf8 body
+      keys = acc ++ cantor.internal.s3.elements "Key" xml
+      match cantor.internal.s3.elements "NextContinuationToken" xml with
+        next +: _ -> go (Some next) keys
+        [] -> keys
+  go None []
+
+-- Removes the entries that the records of the volunteer `name` point at, and the records. An entry that has
+-- since been written by someone else stays. What was removed is noted by digest, so that a machine that
+-- still has it does not upload it again. Returns the number of entries removed.
+cantor.internal.acache.withdraw : cantor.internal.Store -> cantor.internal.Remote -> Text ->{IO, Exception} Nat
+cantor.internal.acache.withdraw store control name =
+  remove record = match List.reverse (Text.split ?/ record) with
+    hex +: _ ->
+      entry = "action-cache/" ++ Text.take 2 hex ++ "/" ++ hex
+      local = cantor.internal.Store.root store ++ "/" ++ entry
+      marker = cantor.internal.Store.root store ++ "/action-cache-origin/" ++ Text.take 2 hex ++ "/" ++ hex
+      withdrawn = match cantor.internal.s3.get control record with
+        None -> false
+        Some recorded ->
+          digest = Text.fromUtf8 recorded
+          matches bytes = cantor.internal.s3.sha256Hex bytes == digest
+          if FilePath.exists (FilePath local) && matches (FilePath.readFile (FilePath local)) then
+            FilePath.removeFile (FilePath local)
+            if FilePath.exists (FilePath marker) then FilePath.removeFile (FilePath marker) else ()
+          else ()
+          match cantor.internal.s3.get control entry with
+            Some bytes | matches bytes ->
+              cantor.internal.s3.put control ("action-cache-withdrawn/" ++ digest) false Bytes.empty
+              cantor.internal.s3.delete control entry
+              true
+            _ -> false
+      cantor.internal.s3.delete control record
+      if withdrawn then 1 else 0
+    [] -> 0
+  records = cantor.internal.s3.list control ("action-cache-origin/" ++ name ++ "/")
+  List.foldLeft (n record -> n + remove record) 0 records

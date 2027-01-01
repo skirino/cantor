@@ -147,7 +147,11 @@ cantor.internal.s3.canonicalRequest : Text -> Text -> [(Text, Text)] -> Text -> 
 cantor.internal.s3.canonicalRequest method uri headers payloadHash =
   names = Text.join ";" (List.map (cases (n, _) -> n) headers)
   lines = Text.join "" (List.map (cases (n, v) -> n ++ ":" ++ v ++ "\n") headers)
-  method ++ "\n" ++ uri ++ "\n\n" ++ lines ++ "\n" ++ names ++ "\n" ++ payloadHash
+  -- a query in `uri` is signed on a line of its own (its parameters are already encoded and in order)
+  (path, query) = match Text.split ?? uri with
+    [p, q] -> (p, q)
+    _ -> (uri, "")
+  method ++ "\n" ++ path ++ "\n" ++ query ++ "\n" ++ lines ++ "\n" ++ names ++ "\n" ++ payloadHash
 
 -- ---------------------------------------------------------------------------------------------
 -- HTTP
