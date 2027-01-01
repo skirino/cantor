@@ -1,0 +1,58 @@
+# Developer machines as volunteer workers
+
+Corresponding spec: [developer machines as workers](../../spec/execution/worker-scaling.md#developer-machines-as-workers)
+
+## First form: Linux containers on a developer's Mac
+
+A volunteer runs the [Linux worker](../hermeticity/sandbox.md#linux-worker-on-macos-container) in containers, so it offers `linux-arm64` only.
+
+- The owner is protected by the VM of the container runtime, the [container's privileges](../hermeticity/sandbox.md#privileges-of-the-worker-container) and bubblewrap.
+- CPU and memory limits are enforced by Docker.
+- Not chosen: a native macOS worker. It would serve macOS builds, but nothing there enforces CPU or memory limits, and only `sandbox-exec` would protect the owner.
+
+## Command
+
+`cantor volunteer start --jobs J --cpus N --memory M`, `stop`, `status`.
+
+- `start` runs J containers (one slot each), each limited to `--cpus N/J` and `--memory M/J`, connected to the broker, with the [sandbox options](../hermeticity/sandbox.md#privileges-of-the-worker-container). No home directory is mounted: the worker store is a Docker volume.
+- The broker and storage credentials are taken from the environment of the command and given to the containers by variable name, never on a command line. The owner of the machine can read them from Docker; they are the owner's own.
+- `stop` creates the [drain file](../distribution/broker.md#drain) in every container with a deadline (`--drain-seconds`) and waits. A machine that sleeps or leaves the network is lost to the broker's heartbeat, with no further mechanism.
+- Disk: Docker does not limit a container's volume on this setup, so the bound is the disk size of the VM. Not verified; to be measured with the command.
+
+## Enrollment and revocation
+
+Each owner has a name, a broker token and a storage token of their own.
+
+- Broker: `CANTOR_BROKER_VOLUNTEER_TOKENS` (`VOLUNTEER_TOKENS` on workerd), a comma-separated list of `name=token`. A worker that connects with one is a volunteer of that name; the class follows from the token, not from the message. The managed `WORKER_TOKENS` are not given to owners.
+- Storage: one R2 account token per owner with the permissions of a worker (read and write of the data bucket, read of the control bucket).
+- Terraform: a variable with the names creates both. Revoking is removing the name and applying. The broker takes the new list when it is restarted; a deployed Worker was replaced about 5 minutes after a deployment (cantor-8ufx), and until then a revoked worker is still served.
+- Not chosen: temporary R2 credentials minted by the broker. The broker would hold a credential that can grant storage access.
+
+## Observations
+
+Volunteers' Actions do not count in R ([demand](../../spec/execution/worker-scaling.md#demand)), and their slots are reported apart from the managed ones. Dispatch does not distinguish classes.
+
+## Origin of cache entries
+
+Only the build tool writes the Action Cache, so the broker tells it where a result came from.
+
+- The broker's `result` message gains the volunteer's name, empty for a managed worker. The protocol version goes up, so that a client that would drop the name cannot receive such results.
+- For a volunteer's result the build tool writes `action-cache-origin/<name>/<action key>` in the control store, holding the digest of the entry, **before** the entry. If the record cannot be written, neither is the entry. Managed results cost nothing extra.
+- The local store keeps the same record. An entry with a record is never added to the remote cache again from a local copy (the re-upload of stale entries sends its objects only), so that a withdrawal is not undone by a developer who still has it.
+- `cantor cache withdraw <name>` lists the records of a name, removes each entry that still has the recorded digest, and then the record. It needs the build tool's storage credential and adds listing to the S3 client.
+- Records expire with the bucket's lifecycle rule, as entries do.
+
+Results computed from a withdrawn result have the digests of its outputs in their keys: once the producer runs again and produces something else, they are no longer hit.
+
+## What remains exposed
+
+- A volunteer can read every object of the data bucket, and can overwrite or delete them. A changed object is detected by its digest; the build that needs it fails or runs the Action again.
+- A volunteer chooses its results, including those of Actions with [sub-Actions](sub-actions.md), and can ask the build tool to run sub-Actions, which may be placed on managed workers.
+- Local copies of a withdrawn entry on other machines stay until they are collected or removed.
+- Actions with network access run from the owner's network.
+
+Not decided (open in the spec): re-running a sample of results, fairness between classes.
+
+## Open: the base environment on several machines
+
+The id of the Linux base image is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)), and every image build gets a new id. A volunteer therefore needs the very image that the builds use; how it is distributed is not decided.
