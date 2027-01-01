@@ -1,4 +1,6 @@
 [frontend] compiled app/BUILD.u
+[ran]     //app:cc-archive
+[ran]     //app:cc
 [sub-actions] app/result.txt: 3 ran, 0 cached
 [ran]     //app:app
 built //app:app
