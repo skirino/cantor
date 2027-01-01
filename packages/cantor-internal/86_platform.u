@@ -40,11 +40,21 @@ cantor.internal.container.sandboxOptions libDir =
   , "--security-opt", "seccomp=" ++ libDir ++ "/cantor-internal/linux-worker-seccomp.json"
   , "--security-opt", "apparmor=unconfined" ]
 
-cantor.internal.container.workerImage : '{IO} Text
-cantor.internal.container.workerImage = do cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" "cantor-linux-worker:current"
+-- The images of the Linux worker: the base (the base environment) and the worker built on it.
+unique type cantor.internal.container.Images = Images Text Text
 
-cantor.internal.container.baseImage : '{IO} Text
-cantor.internal.container.baseImage = do cantor.internal.container.envOr "CANTOR_LINUX_BASE_IMAGE" "cantor-linux-base:current"
+cantor.internal.container.Images.base : cantor.internal.container.Images -> Text
+cantor.internal.container.Images.base = cases cantor.internal.container.Images.Images b _ -> b
+
+cantor.internal.container.Images.worker : cantor.internal.container.Images -> Text
+cantor.internal.container.Images.worker = cases cantor.internal.container.Images.Images _ w -> w
+
+-- The environment variables, else what the settings name, else what tools/linux-worker/build.sh builds.
+cantor.internal.container.images : Optional Text -> Optional Text ->{IO} cantor.internal.container.Images
+cantor.internal.container.images base worker =
+  cantor.internal.container.Images.Images
+    (cantor.internal.container.envOr "CANTOR_LINUX_BASE_IMAGE" (Optional.getOrElse "cantor-linux-base:current" base))
+    (cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" (Optional.getOrElse "cantor-linux-worker:current" worker))
 
 -- The id of a local image, None if there is none (or docker is missing).
 cantor.internal.container.imageId : Text ->{IO, Exception} Optional Text
@@ -54,24 +64,59 @@ cantor.internal.container.imageId image =
     Right (0, out, _) -> Some (Text.trim out)
     _ -> None
 
--- Like require, and for a platform a container runs: the images must exist.
-cantor.internal.platform.requireRunnable : Text -> Text ->{IO, Exception} ()
-cantor.internal.platform.requireRunnable requested host =
-  if cantor.internal.container.route requested host then
-    missing = List.filter (img -> Optional.isNone (cantor.internal.container.imageId img)) [cantor.internal.container.baseImage(), cantor.internal.container.workerImage()]
-    match missing with
-      [] -> ()
-      img +: _ ->
-        cantor.internal.failUser ("no worker can run actions for platform " ++ requested ++ ": the image " ++ img ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")
+-- Whether the image is here; one that is named by digest is pulled if it is not.
+cantor.internal.container.available : Text ->{IO, Exception} Boolean
+cantor.internal.container.available image =
+  if Optional.isSome (cantor.internal.container.imageId image) then true
+  else if Optional.isNone (cantor.internal.settings.imageDigest image) then false
+  else
+    cantor.internal.Remote.warnOnStdErr ("pulling " ++ image)
+    match cantor.internal.proc.runInherit "/usr/bin/env" ["docker", "pull", "--quiet", image] with
+      (0, _, _) -> true
+      (_, _, err) -> cantor.internal.failUser ("docker pull " ++ image ++ ": " ++ Text.trim err)
+
+-- `worker` adds layers to `base` (the lists as docker prints them). The base environment is taken from
+-- `base`, and the Actions run in `worker`.
+cantor.internal.container.builtOn : Text -> Text -> Boolean
+cantor.internal.container.builtOn base worker =
+  open = Text.dropEnd 1 (Text.trim base)
+  Text.startsWith (open ++ ",") worker || Text.trim worker == Text.trim base
+
+-- Both images are here, and belong together.
+cantor.internal.container.requireImages : cantor.internal.container.Images ->{IO, Exception} ()
+cantor.internal.container.requireImages images =
+  base = cantor.internal.container.Images.base images
+  worker = cantor.internal.container.Images.worker images
+  List.foreach (image ->
+    if cantor.internal.container.available image then ()
+    else cantor.internal.failUser ("the image " ++ image ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")) [base, worker]
+  if Optional.isNone (cantor.internal.settings.imageDigest base) && Optional.isNone (cantor.internal.settings.imageDigest worker) then ()
+  else
+    layers image = match cantor.internal.proc.runInherit "/usr/bin/env" ["docker", "image", "inspect", "--format", "{{json .RootFS.Layers}}", image] with
+      (0, out, _) -> Text.trim out
+      (_, _, err) -> cantor.internal.failUser ("docker image inspect " ++ image ++ ": " ++ Text.trim err)
+    if cantor.internal.container.builtOn (layers base) (layers worker) then ()
+    else cantor.internal.failUser ("the worker image " ++ worker ++ " is not built on the base image " ++ base)
+
+-- The base environment of a base image: the digest that names it, which is the same on every machine, else
+-- the id of the local image.
+cantor.internal.container.baseId : Text ->{IO, Exception} Text
+cantor.internal.container.baseId image = match cantor.internal.settings.imageDigest image with
+  Some digest -> digest
+  None -> match cantor.internal.container.imageId image with
+    Some id -> id
+    None -> cantor.internal.failUser ("the Linux base image " ++ image ++ " is missing (build the Linux worker with tools/linux-worker/build.sh)")
+
+-- Like require, and for a platform a container runs: the images must be there.
+cantor.internal.platform.requireRunnable : cantor.internal.container.Images -> Text -> Text ->{IO, Exception} ()
+cantor.internal.platform.requireRunnable images requested host =
+  if cantor.internal.container.route requested host then cantor.internal.container.requireImages images
   else cantor.internal.platform.require requested host
 
 -- The base environment of the workers for `platform` as seen from this host.
-cantor.internal.platform.baseEnvironmentFor : Text -> Text ->{IO, Exception} Text
-cantor.internal.platform.baseEnvironmentFor platform host =
-  if cantor.internal.container.route platform host then
-    match cantor.internal.container.imageId (cantor.internal.container.baseImage()) with
-      Some id -> id
-      None -> cantor.internal.failUser "the Linux base image is missing (build the Linux worker with tools/linux-worker/build.sh)"
+cantor.internal.platform.baseEnvironmentFor : cantor.internal.container.Images -> Text -> Text ->{IO, Exception} Text
+cantor.internal.platform.baseEnvironmentFor images platform host =
+  if cantor.internal.container.route platform host then cantor.internal.container.baseId (cantor.internal.container.Images.base images)
   else cantor.internal.platform.baseEnvironment()
 
 -- The requested platform must be supported and runnable by a worker. Only a local worker of the

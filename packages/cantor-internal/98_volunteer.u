@@ -94,8 +94,8 @@ cantor.internal.volunteer.remove names =
     _ = cantor.internal.volunteer.docker (["rm", "-f"] ++ names)
     ()
 
-cantor.internal.volunteer.start : [Text] ->{IO, Exception} Nat
-cantor.internal.volunteer.start args =
+cantor.internal.volunteer.start : cantor.internal.container.Images -> [Text] ->{IO, Exception} Nat
+cantor.internal.volunteer.start images args =
   env name = match catch do IO.getEnv name with
     Right v | v != "" -> Some v
     _ -> None
@@ -105,11 +105,9 @@ cantor.internal.volunteer.start args =
     Some d -> d
     None -> cantor.fail "CANTOR_LIB_DIR is not set"
   if Optional.isNone (env "CANTOR_REMOTE_STORE") then cantor.internal.failUser "a volunteer reads its inputs from the remote store: set CANTOR_REMOTE_STORE and its credentials" else ()
-  baseId = match cantor.internal.container.imageId (cantor.internal.container.baseImage()) with
-    Some id -> id
-    None -> cantor.internal.failUser ("the Linux base image is missing: " ++ cantor.internal.container.baseImage())
-  image = cantor.internal.container.workerImage()
-  if Optional.isNone (cantor.internal.container.imageId image) then cantor.internal.failUser ("the Linux worker image is missing: " ++ image) else ()
+  cantor.internal.container.requireImages images
+  baseId = cantor.internal.container.baseId (cantor.internal.container.Images.base images)
+  image = cantor.internal.container.Images.worker images
   if List.isEmpty (cantor.internal.volunteer.containers true) then ()
   else cantor.internal.failUser "volunteer containers exist already: see `cantor volunteer status`, end them with `cantor volunteer stop`"
   names = List.map (i -> "cantor-volunteer-" ++ Nat.toText (i + 1)) (List.range 0 jobs)
@@ -167,9 +165,9 @@ cantor.internal.volunteer.status = do
     printLine (if Text.trim out == "" then "no volunteer workers" else Text.trim out)
     0
 
-cantor.internal.cli.volunteer : [Text] ->{IO, Exception} Nat
-cantor.internal.cli.volunteer = cases
-  "start" +: rest -> cantor.internal.volunteer.start rest
+cantor.internal.cli.volunteer : cantor.internal.container.Images -> [Text] ->{IO, Exception} Nat
+cantor.internal.cli.volunteer images = cases
+  "start" +: rest -> cantor.internal.volunteer.start images rest
   "stop" +: rest -> cantor.internal.volunteer.stop rest
   ["status"] -> cantor.internal.volunteer.status()
   _ -> cantor.internal.failUser cantor.internal.volunteer.usage

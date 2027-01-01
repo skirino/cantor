@@ -164,7 +164,7 @@ cantor.internal.cli.parseCacheMode t =
 
 -- Everything a command needs after the arguments are parsed and BUILD.u files are loaded.
 -- cleanup: a scratch store to delete afterwards ("" if none; used for --cache=off).
-type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStores : (Optional Text, Optional Text), workerWait : Optional Nat, retained : Optional cantor.internal.retained.Registry, compiling : (cantor.internal.frontend.Config, cantor.internal.Store, Text) }
+type cantor.internal.cli.Session = { evaluate : (Text ->{cantor.Build} [cantor.TargetSpec]) -> Text ->{IO, Exception} [cantor.TargetSpec],  options : cantor.internal.cli.Options, labels : [cantor.Label], matched : [cantor.Label], config : engine.Config, store : cantor.internal.Store, storeRoot : Text, workerExe : Text, targets : Map Text cantor.TargetSpec, expansions : [cantor.Expansion], observed : TVar [cantor.internal.build.Read], patterns : [(cantor.internal.Pattern, [Text])], sourceReads : TVar [(Text, cantor.Digest)], broker : Optional Text, cleanup : Text, showOutput : Boolean, jobs : Nat, maxInFlight : Nat, lifecycle : cantor.internal.session.SessionHandle, remoteStores : (Optional Text, Optional Text), workerWait : Optional Nat, retained : Optional cantor.internal.retained.Registry, compiling : (cantor.internal.frontend.Config, cantor.internal.Store, Text), images : cantor.internal.container.Images }
 
 -- Labels starting with ':' are relative to the package of the current directory.
 cantor.internal.cli.absoluteLabel : Text -> Text -> Text
@@ -191,7 +191,7 @@ cantor.internal.cli.readSettings root =
   (cantor.internal.Settings.merge repo user, [repoRead, userRead])
 
 -- What every command needs: where the repository is, the configuration, and how to run the frontend.
-type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStores : (Optional Text, Optional Text), jobs : Optional Nat, remoteBase : Optional Text, workerWait : Optional Nat }
+type cantor.internal.cli.Context = { repo : Text, package : Text, configuration : cantor.Configuration, cacheUse : engine.CacheUse, frontend : cantor.internal.frontend.Config, mainRoot : Text, broker : Optional Text, maxInFlight : Nat, remoteStores : (Optional Text, Optional Text), jobs : Optional Nat, remoteBase : Optional Text, workerWait : Optional Nat, images : cantor.internal.container.Images }
 
 cantor.internal.cli.context : cantor.internal.session.SessionHandle -> Text -> cantor.internal.cli.Options ->{IO, Exception} cantor.internal.cli.Context
 cantor.internal.cli.context sess cwd opts =
@@ -251,7 +251,7 @@ cantor.internal.cli.context sess cwd opts =
     else cantor.internal.failUser ("unsupported platform: " ++ platform ++ " (supported: " ++ Text.join ", " cantor.internal.platform.supported ++ ")")
   else if Optional.isSome broker && platform != host && not (cantor.internal.container.route platform host) && List.contains platform cantor.internal.platform.supported then
     cantor.internal.failUser ("building for " ++ platform ++ " with a broker needs the base environment of its workers: set it in a settings file, [base-environments] " ++ platform ++ " = \"...\" (a cantor-worker prints its platform id, <platform>+<base environment>, when it starts)")
-  else cantor.internal.platform.requireRunnable platform host
+  else cantor.internal.platform.requireRunnable (cantor.internal.cli.imagesOf settings) platform host
   jobs = Optional.map (t -> match Nat.fromText t with
     Some n -> if n == 0 then cantor.internal.failUser "jobs must be at least 1" else n
     None -> cantor.internal.failUser ("jobs expects a number: " ++ t)) (cantor.internal.Settings.jobs settings)
@@ -266,7 +266,11 @@ cantor.internal.cli.context sess cwd opts =
   workerWait = match cantor.internal.cli.Options.workerWait opts with
     Some n -> Some n
     None -> fromSettings
-  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings, cantor.internal.Settings.remoteControlStore settings) jobs remoteBase workerWait
+  cantor.internal.cli.Context.Context repo package (cantor.Configuration.of platform (Map.toList envSettings)) usage frontend mainRoot broker maxInFlight (cantor.internal.Settings.remoteStore settings, cantor.internal.Settings.remoteControlStore settings) jobs remoteBase workerWait (cantor.internal.cli.imagesOf settings)
+
+cantor.internal.cli.imagesOf : cantor.internal.Settings ->{IO} cantor.internal.container.Images
+cantor.internal.cli.imagesOf settings =
+  cantor.internal.container.images (cantor.internal.Settings.linuxBaseImage settings) (cantor.internal.Settings.linuxWorkerImage settings)
 
 -- The targets of a graph that the patterns select; `packages` of each pattern were found before.
 cantor.internal.cli.matching : Map Text cantor.TargetSpec -> [(cantor.internal.Pattern, [Text])] -> [cantor.Label]
@@ -335,7 +339,7 @@ cantor.internal.cli.prepare sess cwd args =
     store = cantor.internal.Store.openWith warn remoteSetting controlSetting storeRoot
     config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
       Some given -> given
-      None -> cantor.internal.platform.baseEnvironmentFor (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
+      None -> cantor.internal.platform.baseEnvironmentFor (cantor.internal.cli.Context.images ctx) (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
     frontend = cantor.internal.cli.Context.frontend ctx
     configuration = cantor.internal.cli.Context.configuration ctx
     -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot
@@ -345,7 +349,7 @@ cantor.internal.cli.prepare sess cwd args =
       Some n -> n
       None -> match cantor.internal.cli.Context.jobs ctx with
         Some n -> n
-        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStores ctx) (cantor.internal.cli.Context.workerWait ctx) None (frontend, cantor.internal.Store.local mainRoot, repo)
+        None -> if cantor.internal.container.route (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()) then 1 else cantor.internal.platform.defaultJobs()) (cantor.internal.cli.Context.maxInFlight ctx) sess (cantor.internal.cli.Context.remoteStores ctx) (cantor.internal.cli.Context.workerWait ctx) None (frontend, cantor.internal.Store.local mainRoot, repo) (cantor.internal.cli.Context.images ctx)
 
 -- What of the source tree the plan was constructed from and is not so any more, if anything: the
 -- repository was edited during the build.
@@ -599,12 +603,12 @@ cantor.internal.cli.withLocalPool session f =
     [ "-v", storeRoot ++ ":" ++ storeRoot
     , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ engine.Config.baseEnvironment config
     , "-e", remoteVariable, "-e", controlVariable, "-e", "CANTOR_S3_ACCESS_KEY", "-e", "CANTOR_S3_SECRET_KEY", "-e", "CANTOR_S3_REGION", "-e", "CANTOR_REMOTE_REFRESH_DAYS", "-e", "CANTOR_REMOTE_TIMEOUT_SECONDS", "-e", "CANTOR_TREE_PACKS", "-e", "CANTOR_TREE_PACK_FORMAT", "-e", "CANTOR_TREE_PACK_CHUNK_BYTES"
-    , cantor.internal.container.workerImage(), "/cantor/cantor-worker" ]
+    , cantor.internal.container.Images.worker (cantor.internal.cli.Session.images session), "/cantor/cantor-worker" ]
   -- the container shares the store through the VM's mount of the home directory: check that it sees it
   if onContainer then
     probe = storeRoot ++ "/.mount-probe"
     FilePath.writeFileUtf8 (FilePath probe) "probe"
-    probeArgs = ["docker", "run", "--rm", "-v", storeRoot ++ ":" ++ storeRoot, cantor.internal.container.workerImage(), "/usr/bin/test", "-f", probe]
+    probeArgs = ["docker", "run", "--rm", "-v", storeRoot ++ ":" ++ storeRoot, cantor.internal.container.Images.worker (cantor.internal.cli.Session.images session), "/usr/bin/test", "-f", probe]
     (code, _, _) = cantor.internal.proc.runInherit "/usr/bin/env" probeArgs
     if code == 0 then ()
     else cantor.internal.failUser ("the Linux worker container cannot see the store " ++ storeRoot ++ " (only the home directory is shared with the VM): put the store under it, e.g. CANTOR_STORE=$HOME/.cache/cantor-store")
@@ -1270,7 +1274,13 @@ cantor.internal.cli.run args = match args with
     cantor.internal.cli.fingerprint (cantor.internal.cli.diagnosticSession()) cwd rest
   "gc" +: rest -> cantor.internal.cli.gc rest
   "cache" +: rest -> cantor.internal.cli.cache rest
-  "volunteer" +: rest -> cantor.internal.cli.volunteer rest
+  "volunteer" +: rest ->
+    -- inside a repository, the images that it names; a volunteer's machine need not have one
+    cwd = FilePath.toText (FilePath.getCurrentDirectory())
+    settings = match cantor.internal.root.find cwd with
+      Some repo -> at1 (cantor.internal.cli.readSettings repo)
+      None -> cantor.internal.Settings.empty
+    cantor.internal.cli.volunteer (cantor.internal.cli.imagesOf settings) rest
   "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 
