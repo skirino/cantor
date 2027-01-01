@@ -36,7 +36,7 @@ Volunteers' Actions do not count in R ([demand](../../spec/execution/worker-scal
 
 Only the build tool writes the Action Cache, so the broker tells it where a result came from.
 
-- The broker's `result` message gains the volunteer's name, empty for a managed worker. The protocol version goes up, so that a client that would drop the name cannot receive such results.
+- Right before the result of a job that a volunteer's worker ran, the broker sends `origin <id> <name>`. The protocol version goes up (12), so that a client that would ignore it cannot receive such results. The build tool notes the name in its local store, by Action key; a result of a managed worker removes the note.
 - For a volunteer's result the build tool writes `action-cache-origin/<name>/<action key>` in the control store, holding the digest of the entry, **before** the entry. If the record cannot be written, neither is the entry. Managed results cost nothing extra.
 - The local store keeps the same record. An entry with a record is never added to the remote cache again from a local copy (the re-upload of stale entries sends its objects only), so that a withdrawal is not undone by a developer who still has it.
 - `cantor cache withdraw <name>` lists the records of a name, removes each entry that still has the recorded digest, and then the record. It needs the build tool's storage credential and adds listing to the S3 client.
@@ -53,6 +53,8 @@ Results computed from a withdrawn result have the digests of its outputs in thei
 
 Not decided (open in the spec): re-running a sample of results, fairness between classes.
 
-## Open: the base environment on several machines
+## Images on several machines
 
-The id of the Linux base image is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)), and every image build gets a new id. A volunteer therefore needs the very image that the builds use; how it is distributed is not decided.
+The id of the Linux base image is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)), and every image build gets a new id. A volunteer therefore needs the very image that the builds use: the base and worker images are published to `ghcr.io`, and builds and volunteers pull them and select them with `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE`.
+
+To be checked when this is built: that `docker image inspect` gives a pulled image the same id on every machine, also where Docker uses the containerd image store. Open: who publishes, whether the packages are public, and how a repository names the images it builds with.

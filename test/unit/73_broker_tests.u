@@ -1377,3 +1377,51 @@ cantor.tests.brokerSignals = do
   , cantor.test.check "a job without a worker is a failure of the service" (Text.contains "\"failed_by_service\":1" report)
   , cantor.test.check "both dispatches are counted with their times" (Text.contains "\"dispatched\":2" report && not (Text.contains "\"execution_milliseconds\":0}" report))
   ]
+
+cantor.tests.brokerVolunteer : '{IO, Exception} [Result]
+cantor.tests.brokerVolunteer = do
+  state =
+    base = cantor.internal.broker.State.newWith 4 3
+    cantor.internal.broker.State.withVolunteers [("alice", "alice-token")]
+      (cantor.internal.broker.State.withObserverTokens ["watch"]
+        (cantor.internal.broker.State.withTokens ["client"] ["worker"] base))
+  (listening, portNumber) = cantor.internal.broker.listen "127.0.0.1" "0"
+  _ = IO.concurrent.fork do cantor.internal.broker.acceptLoop state 30 listening
+  port = Nat.toText portNumber
+  version = cantor.internal.broker.protocolVersion
+  (link, out) = cantor.internal.worker.openSession "127.0.0.1" port "vol+e" version "alice-token"
+  client = cantor.internal.broker.Client.connectAs "127.0.0.1" port 4 (_ -> ()) 60 "client"
+  answered = Promise.new ()
+  _ = IO.concurrent.fork do
+    _ = catch do Promise.write_ answered (cantor.internal.broker.Client.call client "vol+e" 30 (Text.toUtf8 "request"))
+    ()
+  id = match cantor.internal.net.Link.read link with
+    Some msg ->
+      (_, r0) = cantor.internal.codec.readText msg
+      (n, _) = cantor.internal.codec.readNat r0
+      n
+    None -> cantor.fail "the worker got no job"
+  observe _ =
+    socket = Socket.client (HostName "127.0.0.1") (Port port)
+    cantor.internal.net.writeFrame socket (cantor.internal.broker.helloObserver "watch")
+    cantor.internal.net.writeFrame socket cantor.internal.broker.observe
+    answer = match cantor.internal.net.readFrame socket with
+      Some msg ->
+        (_, r0) = cantor.internal.codec.readText msg
+        (text, _) = cantor.internal.codec.readText r0
+        text
+      None -> ""
+    _ = catch do Socket.close socket
+    answer
+  seen = observe()
+  cantor.internal.net.Out.send out (cantor.internal.broker.done "done" id (Text.toUtf8 "response"))
+  response = Promise.read answered
+  noted = match client with
+    cantor.internal.broker.Client.Client _ _ _ _ _ _ _ _ _ _ _ _ origins ->
+      Map.get (Text.toUtf8 "request") (TVar.readIO origins)
+  _ = catch do cantor.internal.net.Link.close link
+  [ cantor.test.check "a volunteer's job is not counted as managed running" (Text.contains "\"running\":0" seen)
+  , cantor.test.check ("its slot is reported apart: " ++ seen) (Text.contains "\"volunteer\":{\"registered\":1,\"busy\":1}" seen && Text.contains "\"registered\":0,\"idle\":0" seen)
+  , cantor.test.check "the result arrives" (response === Text.toUtf8 "response")
+  , cantor.test.check "the client learns whose worker produced it" (noted === Some "alice")
+  ]

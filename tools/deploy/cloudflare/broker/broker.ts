@@ -28,6 +28,8 @@ interface Env {
   // comma separated; both or neither (neither: an open broker). Secrets in a deployment.
   CLIENT_TOKENS?: string;
   WORKER_TOKENS?: string;
+  // comma separated name=token: a worker with such a token is a volunteer of that name
+  VOLUNTEER_TOKENS?: string;
   // who may read the demand observations (a credential of its own)
   OBSERVER_TOKENS?: string;
   // platform ids (comma separated) that something outside can start workers for, each optionally followed by the
@@ -38,7 +40,7 @@ interface Env {
   REQUIRE_TOKENS?: string;
 }
 
-const PROTOCOL_VERSION = 11;
+const PROTOCOL_VERSION = 12;
 const MAX_ATTEMPTS = 3;
 // a peer that has pinged and then sends nothing for this long is gone (packages/cantor-internal/62_broker.u: Heartbeat)
 const SILENT_MS = 35000;
@@ -111,6 +113,7 @@ interface Conn {
   leaseTimer?: ReturnType<typeof setTimeout>;
   closed: boolean;
   draining?: boolean; // worker: to be removed, hand it no new job
+  volunteer?: string; // worker: the name of a volunteer's
   inflight: number; // client: jobs submitted and not answered
   lastServed: number; // client: when it was last handed a worker (fairness)
   workerWait?: number; // client: its own waiting time for a worker (seconds)
@@ -148,6 +151,7 @@ export class Broker {
   provisionSeconds: number;
   clientTokens: Set<string> | null = null; // SHA-256 hashes (hex); null: open
   workerTokens: Set<string> | null = null;
+  volunteerNames = new Map<string, string>(); // by token hash
   observerTokens: Set<string> | null = null;
   clients = new Set<Conn>();
   startedAt = Date.now();
@@ -181,12 +185,21 @@ export class Broker {
     const workers = list(env.WORKER_TOKENS);
     const observers = list(env.OBSERVER_TOKENS);
     if (observers.length > 0) this.observerTokens = new Set(await Promise.all(observers.map((t) => this.hash(t))));
+    if (list(env.VOLUNTEER_TOKENS).length > 0 && (clients.length === 0 || workers.length === 0)) {
+      throw new Error("VOLUNTEER_TOKENS needs CLIENT_TOKENS and WORKER_TOKENS");
+    }
     if (clients.length === 0 && workers.length === 0) return;
     if (clients.length === 0 || workers.length === 0) {
       throw new Error("set both CLIENT_TOKENS and WORKER_TOKENS, or neither");
     }
     this.clientTokens = new Set(await Promise.all(clients.map((t) => this.hash(t))));
     this.workerTokens = new Set(await Promise.all(workers.map((t) => this.hash(t))));
+    for (const entry of list(env.VOLUNTEER_TOKENS)) {
+      // the name becomes part of object keys
+      const match = /^([A-Za-z0-9._-]+)=(.+)$/.exec(entry);
+      if (!match) throw new Error("a volunteer token is name=token");
+      this.volunteerNames.set(await this.hash(match[2]), match[1]);
+    }
   }
 
   // Tokens are compared as hashes: a comparison reveals nothing of the secret.
@@ -257,13 +270,15 @@ export class Broker {
           reject(versionProblem(version));
           return;
         }
-        if (!(await this.authorized(this.workerTokens, token))) {
+        const volunteer = this.volunteerNames.get(await this.hash(token));
+        if (volunteer === undefined && !(await this.authorized(this.workerTokens, token))) {
           reject("unauthorized: the worker token is missing or wrong");
           return;
         }
         conn.kind = "worker";
         conn.platform = platform;
         conn.capabilities = capabilities;
+        conn.volunteer = volunteer;
         if (!this.workers.has(platform)) this.workers.set(platform, new Set());
         this.workers.get(platform)!.add(conn);
         this.dispatch(platform);
@@ -370,6 +385,7 @@ export class Broker {
       if (lent && answerId === lent.id && tag === "done") {
         conn.lent = undefined;
         this.totals.completed += 1;
+        this.sendOrigin(conn, lent);
         this.reply(lent, payload);
         if (conn.draining && !conn.current) this.retire(conn);
         this.dispatch(conn.platform);
@@ -398,6 +414,7 @@ export class Broker {
       clearTimeout(conn.leaseTimer);
       this.totals.completed += 1;
       this.totals.execution_milliseconds += Date.now() - conn.dispatchedAt;
+      this.sendOrigin(conn, job);
       this.reply(job, payload);
       this.endSubJobs(job);
       if (conn.lent) this.send(conn, text("cancel"));
@@ -407,6 +424,11 @@ export class Broker {
   }
 
   // the worker that runs the job `id` of the client as its own
+  // right before a result: whose machine produced it
+  sendOrigin(worker: Conn, job: Job) {
+    if (worker.volunteer !== undefined) this.send(job.client, concat([text("origin"), nat(job.id), text(worker.volunteer)]));
+  }
+
   runningJob(client: Conn, id: number): Conn | undefined {
     for (const workers of this.workers.values()) {
       for (const w of workers) {
@@ -593,12 +615,19 @@ export class Broker {
       const waiting = queued.filter((x) => x.platform === platform);
       const q = waiting.length;
       const here = workers.filter((w) => w.platform === platform);
-      const running = here.filter((w) => w.current);
+      // demand counts managed capacity alone; volunteers are reported apart
+      const managed = here.filter((w) => w.volunteer === undefined);
+      const volunteers = here.filter((w) => w.volunteer !== undefined);
+      const running = managed.filter((w) => w.current);
       const r = running.length;
+      const volunteer = {
+        registered: volunteers.filter((w) => !w.draining).length,
+        busy: volunteers.filter((w) => w.current).length,
+      };
       const heldHere = held.filter((x) => x.platform === platform);
       const h = heldHere.reduce((n, x) => n + x.count, 0);
-      const registered = here.filter((w) => !w.draining).length;
-      const draining = here.length - registered;
+      const registered = managed.filter((w) => !w.draining).length;
+      const draining = managed.length - registered;
       // demand that no registered worker and no pool can satisfy
       const unsatisfiable = (requires: string[]) =>
         this.compatible(platform, requires).length === 0 && !this.pooled(platform, requires);
@@ -618,7 +647,8 @@ export class Broker {
       });
       return {
         platform, queued: q, running: r, held: h,
-        slots: { registered, idle: Math.max(0, here.length - r), busy: r, draining },
+        slots: { registered, idle: Math.max(0, managed.length - r), busy: r, draining },
+        ...(volunteer.registered > 0 || volunteer.busy > 0 ? { volunteer } : {}),
         oldest_waiting_seconds: Math.floor(Math.max(0, ...waiting.map((x) => now - x.job.queuedAt)) / 1000),
         provisionable: this.pools.has(platform),
         unsatisfiable: demanded.some(unsatisfiable),
