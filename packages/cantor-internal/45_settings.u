@@ -1,7 +1,7 @@
 use lib.base
 
 -- Settings files: cantor.toml (repo) and cantor.user.toml (optional, not committed).
--- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, `broker = "host:port"`, `max-in-flight = "N"`, `worker-wait = "N"`, an [env] table
+-- A small TOML subset:  comments (#), `platform = "..."`, `cache = "rw|ro|off"`, `version = "..."`, `broker = "host:port"`, `max-in-flight = "N"`, `worker-wait = "N"`, `linux-base-image` / `linux-worker-image` = "<name>@sha256:<hex>", an [env] table
 -- of `NAME = "value"`, and a [libs] table of `"@user/project/releases/X" = "#namespace-hash"` (the
 -- pinned rule libraries, docs/design/build-sources/rule-libraries.md). Precedence: repo < user < command line.
 
@@ -24,10 +24,12 @@ unique type cantor.internal.Settings =
   , jobs : Optional Text
   , baseEnvironments : Map Text Text
   , workerWait : Optional Text
-  , remoteControlStore : Optional Text }
+  , remoteControlStore : Optional Text
+  , linuxBaseImage : Optional Text
+  , linuxWorkerImage : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -69,6 +71,8 @@ cantor.internal.Settings.merge base over =
     (List.foldLeft (m kv -> Map.insert (at1 kv) (at2 kv) m) (cantor.internal.Settings.baseEnvironments base) (Map.toList (cantor.internal.Settings.baseEnvironments over)))
     (pick (cantor.internal.Settings.workerWait base) (cantor.internal.Settings.workerWait over))
     (pick (cantor.internal.Settings.remoteControlStore base) (cantor.internal.Settings.remoteControlStore over))
+    (pick (cantor.internal.Settings.linuxBaseImage base) (cantor.internal.Settings.linuxBaseImage over))
+    (pick (cantor.internal.Settings.linuxWorkerImage base) (cantor.internal.Settings.linuxWorkerImage over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -80,6 +84,21 @@ cantor.internal.settings.unquote what v =
 cantor.internal.settings.validEnvName : Text -> Boolean
 cantor.internal.settings.validEnvName name =
   Text.size name > 0 && List.all (c -> isAlphaNum c || c == ?_) (Text.toCharList name)
+
+-- "sha256:<hex>" of an image reference that ends in "@sha256:<hex>"
+cantor.internal.settings.imageDigest : Text -> Optional Text
+cantor.internal.settings.imageDigest reference = match Text.split ?@ reference with
+  [name, digest] ->
+    hex = Text.drop 7 digest
+    if name != "" && Text.startsWith "sha256:" digest && Text.size hex == 64 && List.all (c -> List.contains c (Text.toCharList "0123456789abcdef")) (Text.toCharList hex) then Some digest
+    else None
+  _ -> None
+
+-- The images of a settings file are named by digest: a tag can be moved under the Action Cache.
+cantor.internal.settings.pinnedImage : Text -> Text -> Text ->{Exception} Text
+cantor.internal.settings.pinnedImage file key value =
+  if Optional.isSome (cantor.internal.settings.imageDigest value) then value
+  else cantor.internal.failUser (file ++ ": " ++ key ++ " must name the image by digest (<name>@sha256:<64 hex digits>): " ++ value)
 
 -- A line of the [closure] table: (platform, digest of the closure record).
 cantor.internal.settings.closureLine : Text -> Text -> Text ->{Exception} (Text, Text)
@@ -162,6 +181,10 @@ cantor.internal.settings.parse file content =
         else if key == "worker-wait" then set (cantor.internal.Settings.workerWait.set (Some value))
         else if key == "remote-store" then set (cantor.internal.Settings.remoteStore.set (Some value))
         else if key == "remote-control-store" then set (cantor.internal.Settings.remoteControlStore.set (Some value))
+        else if key == "linux-base-image" then
+          set (cantor.internal.Settings.linuxBaseImage.set (Some (cantor.internal.settings.pinnedImage file key value)))
+        else if key == "linux-worker-image" then
+          set (cantor.internal.Settings.linuxWorkerImage.set (Some (cantor.internal.settings.pinnedImage file key value)))
         else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
         else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)

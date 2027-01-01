@@ -56,6 +56,10 @@ Not decided (open in the spec): re-running a sample of results, fairness between
 
 ## Images on several machines
 
-The id of the Linux base image is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)), and every image build gets a new id. A volunteer therefore needs the very image that the builds use: the base and worker images are published to `ghcr.io`, and builds and volunteers pull them and select them with `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE`.
+The base image identifies the base environment, which is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)). Builds and volunteers need the same images, so they are published to `ghcr.io` as public packages and named by digest.
 
-To be checked when this is built: that `docker image inspect` gives a pulled image the same id on every machine, also where Docker uses the containerd image store. Open: who publishes, whether the packages are public, and how a repository names the images it builds with.
+- `tools/linux-worker/publish.sh ghcr.io/<owner>` builds both images, pushes them and prints the two lines of `cantor.toml`. The owner of the packages runs it after `docker login`; a new package of `ghcr.io` is private until it is made public in its settings.
+- Settings `linux-base-image` and `linux-worker-image` name them, by digest only (a tag could be moved under the Action Cache). `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE` override them. `cantor volunteer start` reads them when run inside a repository, else takes the variables.
+- A build or `volunteer start` pulls an image that is named by digest and missing, and refuses a worker image whose layers do not start with those of the base image.
+- The base environment of an image named by digest is that digest. The local image id would not do: it is the digest of the configuration or of the manifest, depending on the image store of Docker. An image named otherwise (as built by `tools/linux-worker/build.sh`) is identified by its local id, as before.
+- Checked by `cantor.tests.linuxImages`, and by hand with a registry on the same machine: publish, pull a worker image that was removed, run an Action.
