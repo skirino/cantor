@@ -175,7 +175,7 @@ Libraries of different versions coexist under different names ([environments](..
 
 The old side is built from git, in a branch of a throwaway copy of the codebase: neither copies of the sources nor a published release are needed. As a control the exchange is run again with another identity for `cantor.dsl.Pkg` on the old side, where it has to fail. An adapter or version boundary is exercised here when one is first declared; none is yet.
 
-No release has been published: `test/compat/0.1.0` and its `roots` are provisional until the release of 0.1.0 ([releasing cantor](../../development/releasing-cantor.md#one-release)). Neither test says that an already compiled bundle, a serialised value or a protocol message is compatible; those have their own identities ([runtime compatibility](../../spec/distribution/runtime-compatibility.md)).
+`test/compat/0.1.0` and the baselines in `api/report` are those of the release 0.1.0 (`roots` names its tag; [releasing cantor](../../development/releasing-cantor.md#one-release)). The sources are not edited. Neither test says that an already compiled bundle, a serialised value or a protocol message is compatible; those have their own identities ([runtime compatibility](../../spec/distribution/runtime-compatibility.md)).
 
 ## Verified, and to be checked before implementation
 

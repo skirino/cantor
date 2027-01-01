@@ -59,7 +59,7 @@ A non-normative record. The spec is the authoritative source of the intended beh
 Each item names its bd issue (`bd ready`, `bd show <id>`) or says that it is not planned. "Not planned" records that there is no issue; it can be revisited. Grouped by what they are for.
 
 **Releases and libraries**
-- No release has been published. Release of the packages to Unison Share (cantor-32kx); old-consumer tests and API baselines of the release (cantor-6ogm). Publishing the archive needs the publisher's key ([releasing cantor](releasing-cantor.md)).
+- No release has been published. 0.1.0 is tagged and its old-consumer tests and API baselines are fixed. Release of the packages to Unison Share (cantor-32kx). Publishing the archive needs the publisher's key ([releasing cantor](releasing-cantor.md)).
 
 **Sharing and remote execution**
 - Volunteer workers: the owner's disk limit and a prompt end of a revoked worker (cantor-2xxn).
