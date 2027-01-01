@@ -330,9 +330,9 @@ cantor.internal.frontend.ensureLib config workRoot branch release pinned =
 -- ---------------------------------------------------------------------------------------------
 
 -- The libraries of cantor/main that BUILD.u may name (tools/dev.sh installs them; change them together).
--- `base` is the one that `project.create` adds.
+-- `base` is the release that tools/dev.sh pins.
 cantor.internal.frontend.managedLibs : [Text]
-cantor.internal.frontend.managedLibs = ["base", "unison_base_8_2_2", "unison_json_1_4_2"]
+cantor.internal.frontend.managedLibs = ["base", "unison_json_1_4_2"]
 
 -- The names listed by `ls lib` in a transcript output: lines like "  2. unison_base_8_2_2. (9348 terms, ...)".
 cantor.internal.frontend.parseNames : Text -> [Text]

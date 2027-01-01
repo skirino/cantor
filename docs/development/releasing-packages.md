@@ -19,7 +19,9 @@ A package is released after the packages its `package.toml` names:
 In an authenticated UCM (`auth.login`) on a codebase that is kept for releases (a released `cantor-types` is the source of truth for its hashes), for `<name>` with version `<version>`:
 
 ```ucm
-scratch/main> project.create <name>
+scratch/main> project.create-empty <name>
+<name>/main> lib.install @unison/base/releases/<BASE_RELEASE of tools/dev.sh>
+<name>/main> move.namespace lib.unison_base_<its version, with underscores> lib.base
 <name>/main> lib.install @unison/json/releases/<the version of tools/dev.sh>   -- only if package.toml names @unison/json
 <name>/main> lib.install @<user>/<dependency>/releases/<version>   -- each package of package.toml, direct ones only
 <name>/main> load packages/<name>/<file>.u                        -- every *.u of the package, in name order,
@@ -28,7 +30,7 @@ scratch/main> project.create <name>
 <name>/main> release.draft <version>
 ```
 
-`project.create` installs the base library itself, as `lib.base`, which the sources use: install no second one. It has to be the base that cantor is built with: the hash that `history lib.base` shows starts the `managed lib.base` line of the release's `.closure` file. If `project.create` fetched another one, stop there.
+`create-empty`, because `project.create` installs whatever release of the base library is the latest. The sources use `lib.base`, and it is the only base of a package: the hash that `history lib.base` shows starts the `managed lib.base` line of the release's `.closure` file.
 
 `push` creates a private project: make it public in the project's settings on Share, or nobody else can install it. `release.draft` creates a draft; it is published from the project's page on Share. For a later release, start from the project's `main` and use `lib.upgrade` for the dependencies.
 

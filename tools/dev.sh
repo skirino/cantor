@@ -81,9 +81,10 @@ run_transcript() {
 # A codebase with the project created and @unison/base installed. Creating it needs the network and
 # takes a while, so it is kept (shared by all worktrees) and copied by setup/reset. It is keyed by the
 # UCM version; delete it to pick up a newer @unison/base.
-# The Share libraries of the codebase, pinned (the names in src/ refer to lib.unison_json_<version> with the
-# dots as underscores: change them together with JSON_RELEASE). The template is keyed by them too.
-BASE_RELEASE="8.2.2"
+# The Share libraries of the codebase, pinned. Base is installed as lib.base, the name the sources use: not by
+# `project.create`, which takes whatever release is the latest. The sources refer to lib.unison_json_<version>
+# with the dots as underscores: change them together with JSON_RELEASE. The template is keyed by both.
+BASE_RELEASE="9.0.0"
 JSON_RELEASE="1.4.2"
 
 template_dir() {
@@ -100,8 +101,9 @@ make_template() {
   local md="$tmp/setup.md"
   cat > "$md" <<EOT
 \`\`\`ucm
-scratch/main> project.create $PROJECT
+scratch/main> project.create-empty $PROJECT
 $PROJECT/$BRANCH> lib.install @unison/base/releases/$BASE_RELEASE
+$PROJECT/$BRANCH> move.namespace lib.unison_base_${BASE_RELEASE//./_} lib.base
 $PROJECT/$BRANCH> lib.install @unison/json/releases/$JSON_RELEASE
 \`\`\`
 EOT
