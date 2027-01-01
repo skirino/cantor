@@ -200,4 +200,13 @@ The rules of a language are libraries on [Unison Share](https://share.unison-lan
 "@skirino/cantor-cc-rules/releases/0.1.0" = "#q39eqh91no9hq225qcej87jru45mdn68l693lkj1esva75fusie35481pukgs6405n9g4unj9auok38unr6frs1gataia8fifi18870"
 ```
 
-Keep only the ones you use: the Python and Rust rules need their `-types` library too. The toolchain and the sources stay yours; the rules are functions that a `BUILD.u` calls ([build helpers](../design/language-rules/build-helpers.md)).
+Keep only the ones you use: the Python and Rust rules need their `-types` library too.
+
+The C and Rust rules of 0.1.0 compile and link with the compiler of the worker's host. Those of the repository today take a toolchain that `mise.lock` pins (`"zig"`, and `"conda:make"` for make) and need the cantor of the same revision; they are not released yet:
+
+```unison
+(ccSpecs, cc) = cantor.cc.toolchain rootTools here "cc" (cantor.Configuration.platform config)
+-- cantor.cc.sh rootTools cc "..."
+-- cantor.rust.binary rootTools here "hello" rust cc "2024" (src here "main.rs") [] None
+-- cantor.rust.cargo rootTools rust cc shim "..."
+``` The toolchain and the sources stay yours; the rules are functions that a `BUILD.u` calls ([build helpers](../design/language-rules/build-helpers.md)).

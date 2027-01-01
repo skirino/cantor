@@ -10,14 +10,15 @@ targets config =
       (cantor.rust.dist_1_100_1_aarch64UnknownLinuxGnu, cantor.rust.cargo_1_100_1_aarch64UnknownLinuxGnu)
     else (cantor.rust.dist_1_100_1_aarch64AppleDarwin, cantor.rust.cargo_1_100_1_aarch64AppleDarwin)
   (toolchain, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cargo platform
-  shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+  (ccSpecs, cc) = cantor.cc.toolchain rootTools here "cc" platform
+  shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust cc
   (crates, sources) = cantor.rust.vendor rootTools here "crates" "Cargo.lock"
   app =
     target here "app"
-      (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && ./target/debug/app > result.txt"
+      (cantor.rust.cargo rootTools rust cc shim "cd ws && cargo build && ./target/debug/app > result.txt"
         |> cantor.rust.vendored sources
         |> reads (src here "Cargo.lock")
         |> reads (src here "Cargo.toml")
         |> reads (src here "src/main.rs")
         |> out "result.txt")
-  toolchain ++ crates ++ [cantor.Target.erase shim, app]
+  toolchain ++ ccSpecs ++ crates ++ [cantor.Target.erase shim, app]

@@ -98,6 +98,8 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
     /* the triple of another tool (the cc crate passes Rust's), which zig does not parse */
     if (compiler && strncmp(argv[i], "--target=", 9) == 0) continue;
+    /* rustc passes it for aarch64 Linux (a workaround for Cortex-A53 erratum 843419); zig's linker refuses it */
+    if (compiler && strcmp(argv[i], "-Wl,--fix-cortex-a53-843419") == 0) continue;
     args[n++] = argv[i];
   }
   execv(zig, args);
