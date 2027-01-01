@@ -37,10 +37,10 @@ Volunteers' Actions do not count in R ([demand](../../spec/execution/worker-scal
 Only the build tool writes the Action Cache, so the broker tells it where a result came from.
 
 - Right before the result of a job that a volunteer's worker ran, the broker sends `origin <id> <name>`. The protocol version goes up (12), so that a client that would ignore it cannot receive such results. The build tool notes the name in its local store, by Action key; a result of a managed worker removes the note.
-- For a volunteer's result the build tool writes `action-cache-origin/<name>/<action key>` in the control store, holding the digest of the entry, **before** the entry. If the record cannot be written, neither is the entry. Managed results cost nothing extra.
-- The local store keeps the same record. An entry with a record is never added to the remote cache again from a local copy (the re-upload of stale entries sends its objects only), so that a withdrawal is not undone by a developer who still has it.
-- `cantor cache withdraw <name>` lists the records of a name, removes each entry that still has the recorded digest, and then the record. It needs the build tool's storage credential and adds listing to the S3 client.
-- Records expire with the bucket's lifecycle rule, as entries do.
+- For a volunteer's result the build tool writes `action-cache-origin/<name>/<action key>` in the control store, holding the SHA-256 of the entry's bytes, **before** the entry. If the record cannot be written, neither is the entry. Managed results cost nothing extra.
+- The note in the local store (`action-cache-origin/`) makes a later upload of the local copy write the record again; `cantor gc` removes a note whose entry is gone.
+- `cantor cache withdraw <name>` lists the records of a name, removes each entry that still has the recorded digest, and then the record. Before removing an entry it writes `action-cache-withdrawn/<digest>`, which a build tool looks up before it adds an entry that the remote cache does not have, so that a developer who still holds a withdrawn entry does not bring it back. It needs the build tool's storage credential, which is also what deletes. The same Action, run again by someone else, has another digest unless it produced the same result.
+- Records and withdrawal marks expire with the bucket's lifecycle rule, as entries do.
 
 Results computed from a withdrawn result have the digests of its outputs in their keys: once the producer runs again and produces something else, they are no longer hit.
 
@@ -48,7 +48,7 @@ Results computed from a withdrawn result have the digests of its outputs in thei
 
 - A volunteer can read every object of the data bucket, and can overwrite or delete them. A changed object is detected by its digest; the build that needs it fails or runs the Action again.
 - A volunteer chooses its results, including those of Actions with [sub-Actions](sub-actions.md), and can ask the build tool to run sub-Actions, which may be placed on managed workers.
-- Local copies of a withdrawn entry on other machines stay until they are collected or removed.
+- Local copies of a withdrawn entry on other machines are still used there until they are collected or removed.
 - Actions with network access run from the owner's network.
 
 Not decided (open in the spec): re-running a sample of results, fairness between classes.

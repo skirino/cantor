@@ -26,7 +26,7 @@ done
 
 # In the order in which they run.
 ALL_STAGES=(reset build check-packages public-types api-report api-check compat package e2e unit containment launcher
-  interrupt pool-args engine-service retained-pool precompile external-broker remote-store remote-tree-pack fn-action miniflare
+  interrupt pool-args engine-service retained-pool precompile external-broker volunteer remote-store remote-tree-pack fn-action miniflare
   concurrent-builds codebase-snapshot shared-store python-app merge-queue fingerprint source-edit linux)
 CORE_E2E=(hello-basic hello-failures hello-test hello-cross-package hello-discovery hello-expansion hello-outputs
   hello-fn)
@@ -47,10 +47,10 @@ select_for() {
     packages/cantor-internal/*)
       case "${1##*/}" in
         45_settings.u) want launcher package ;;
-        49_s3.u|50_store.u|52_tree.u|54_acache.u|56_gc.u) want remote-store remote-tree-pack shared-store ;;
+        49_s3.u|50_store.u|52_tree.u|54_acache.u|55_withdraw.u|56_gc.u) want remote-store remote-tree-pack shared-store volunteer ;;
         51_uo.u|57_fn.u) want fn-action ;;
         60_worker.u) want containment interrupt pool-args external-broker fn-action ;;
-        61_link.u|62_broker.u) want pool-args external-broker miniflare retained-pool ;;
+        61_link.u|62_broker.u) want pool-args external-broker miniflare retained-pool volunteer ;;
         62_retained.u) want retained-pool engine-service ;;
         63_handshake.u|64_engine_service.u|98_session.u) want engine-service retained-pool precompile ;;
         85_frontend.u|89_ahead.u) want precompile ;;
@@ -151,7 +151,7 @@ run_stage() {
     miniflare) stage "$ROOT/tools/test/miniflare_broker_test.sh" ;;
     # opt-in: needs docker and the Linux worker image (a few minutes)
     linux) stage "$ROOT/tools/test/linux_ci.sh" ;;
-    package|launcher|interrupt|pool-args|engine-service|retained-pool|precompile|external-broker|remote-store|remote-tree-pack|fn-action|concurrent-builds|codebase-snapshot|shared-store|python-app|merge-queue|fingerprint|source-edit)
+    package|launcher|interrupt|pool-args|engine-service|retained-pool|precompile|external-broker|volunteer|remote-store|remote-tree-pack|fn-action|concurrent-builds|codebase-snapshot|shared-store|python-app|merge-queue|fingerprint|source-edit)
       stage "$ROOT/tools/test/${1//-/_}_test.sh" ;;
     *) echo "CI FAILED: unknown stage $1" >&2; exit 1 ;;
   esac
