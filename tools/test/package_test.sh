@@ -23,6 +23,10 @@ if [ "$(uname -s)" = Darwin ]; then
   [ ! -e "$libexec/cantor-function-fixture" ] || { echo "FAIL: packaged a test-only Function fixture" >&2; exit 1; }
   "$libexec/cantor-containment" check >/dev/null || { echo "FAIL: packaged native containment preflight" >&2; exit 1; }
 fi
+# no library sources, which the definitions of share/codebase do not come from
+sources="$(find "$(dirname "$libexec")" -name '*.u')"
+[ -z "$sources" ] || { echo "FAIL: the release has sources: $sources" >&2; exit 1; }
+[ -s "$libexec/sources.sha256" ] && [ -s "$libexec/linux-worker-seccomp.json" ] || { echo "FAIL: the release lacks sources.sha256 or the seccomp profile" >&2; exit 1; }
 # a user cache that is empty: the launcher copies the frontend codebase there
 export XDG_CACHE_HOME="$tmp/cache"
 unset CANTOR_FRONTEND_CODEBASE CANTOR_LIB_DIR CANTOR_WORKER_BIN CANTOR_UCM_RELEASE

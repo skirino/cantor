@@ -4,7 +4,7 @@
 #   cantor-<version>/libexec/          cantor-bin, cantor-client, cantor-broker, cantor-worker (Unison bundles),
 #                                      cantor-bin.sha256 (the digest of cantor-bin),
 #                                      plus the native containment helpers on macOS
-#   cantor-<version>/lib/<package>/*.u  the library sources (their content is part of the bundle cache key)
+#   cantor-<version>/libexec/sources.sha256  stands for the library sources in the bundle cache key
 #   cantor-<version>/share/codebase/   the UCM codebase with the cantor definitions (the frontend codebase)
 #   cantor-<version>/share/VERSION     the cantor version and the UCM version it needs
 # The user needs UCM of that version on the PATH. See docs/design/build-sources/packaging.md.
@@ -26,13 +26,16 @@ out="${CANTOR_DIST:-$ROOT/dist}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage" "$DEV"' EXIT
 d="$stage/$name"
-mkdir -p "$d/bin" "$d/libexec" "$d/lib" "$d/share"
+mkdir -p "$d/bin" "$d/libexec" "$d/share"
 cp "$ROOT/tools/cantor-launcher.sh" "$d/bin/cantor"; chmod +x "$d/bin/cantor"
 for b in cantor-bin cantor-bin.sha256 cantor-client cantor-broker cantor-worker; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 if [ "$(uname -s)" = Darwin ]; then
   for b in cantor-containment cantor-supervisor; do cp "$DEV/bin/$b" "$d/libexec/$b"; done
 fi
-for p in cantor-types cantor-api cantor-internal; do cp -R "$ROOT/packages/$p" "$d/lib/"; done
+# (in libexec/, which the launcher verifies on every start)
+(cd "$ROOT/packages" && find cantor-types cantor-api cantor-internal -name '*.u' ! -name '*_tests.u' ! -path '*/test/*' \
+  | LC_ALL=C sort | tr '\n' '\0' | xargs -0 shasum -a 256) | shasum -a 256 | awk '{print $1}' > "$d/libexec/sources.sha256"
+cp "$ROOT/packages/linux-worker-seccomp.json" "$d/libexec/"
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$d/share/codebase"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"
 cp "$ROOT/LICENSE" "$d/share/LICENSE"

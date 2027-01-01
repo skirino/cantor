@@ -16,7 +16,7 @@ script='tar -C /tmp -xf - && ucm -C /tmp/codebase transcript.in-place /tmp/t.md 
 # (cantor.internal.container.sandboxOptions)
 sandbox=(--cap-drop ALL --cap-add SYS_ADMIN --cap-add NET_ADMIN
   --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER
-  --security-opt "seccomp=$ROOT/packages/cantor-internal/linux-worker-seccomp.json" --security-opt apparmor=unconfined)
+  --security-opt "seccomp=$ROOT/packages/linux-worker-seccomp.json" --security-opt apparmor=unconfined)
 # (from a snapshot: other stages of ci.sh use the codebase at the same time)
 mkdir -p "$tmp/snapshot"
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$tmp/snapshot/codebase"

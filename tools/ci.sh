@@ -60,6 +60,7 @@ select_for() {
         83_discovery.u|84_pattern.u|87_query.u) want source-edit ;;
         99_cli.u) want launcher interrupt pool-args engine-service retained-pool precompile source-edit ;;
       esac ;;
+    packages/linux-worker-seccomp.json) want linux volunteer ;;
     packages/cantor-types/*|packages/cantor-api/*) want check-packages public-types api-report api-check compat ;;
     packages/cantor-python-*) want check-packages public-types api-report api-check python-app ;;
     packages/*) want check-packages public-types api-report api-check ;;

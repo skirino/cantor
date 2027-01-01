@@ -37,7 +37,7 @@ cantor.internal.container.sandboxOptions : Text -> [Text]
 cantor.internal.container.sandboxOptions libDir =
   [ "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN"
   , "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER"
-  , "--security-opt", "seccomp=" ++ libDir ++ "/cantor-internal/linux-worker-seccomp.json"
+  , "--security-opt", "seccomp=" ++ libDir ++ "/linux-worker-seccomp.json"
   , "--security-opt", "apparmor=unconfined" ]
 
 -- The images of the Linux worker: the base (the base environment) and the worker built on it.

@@ -14,7 +14,7 @@ The planned replacement of the host UCM, the same-origin checksum and the shared
 cantor-<version>/bin/cantor          the launcher (tools/cantor-launcher.sh)
 cantor-<version>/libexec/            cantor-bin, cantor-client, cantor-broker, cantor-worker (Unison bundles)
                                      (cantor-client: what a command that uses the resident engine runs; cantor-bin.sha256 beside cantor-bin)
-cantor-<version>/lib/<package>/*.u   the library sources (their content is part of the BUILD.u bundle cache key)
+cantor-<version>/libexec/sources.sha256  the digest of the library sources, part of the BUILD.u bundle cache key; a release has no sources
 cantor-<version>/share/codebase/     the UCM codebase with the cantor definitions (the frontend codebase)
 cantor-<version>/share/VERSION       "cantor <version>" and "ucm <version>"
 ```
@@ -58,8 +58,8 @@ A repository that commits the digest of a release's closure record runs exactly 
 - `tools/package.sh` writes `cantor-<version>-<platform>.closure` (platform as `cantor` names it, e.g. `macos-arm64`) next to the archive: the archive's name and SHA-256, the UCM release, the action / broker / discovery format versions, and the SHA-256 of every file of the archive. It is published with the archive under `CANTOR_DIST_URL`.
 - `cantor pin <version>` fetches the records and writes `version` and `[closure]` into `cantor.toml`.
 - With a `[closure]` table, the launcher installs the release into `~/.cache/cantor/closures/<digest>/`, checking the record against the pin, then the archive and files against the record, and renaming once.
-  - `bin/`, `libexec/`, and `lib/` are checked on every start, and `share/` when the codebase is copied into `work/`; anything that does not match is moved aside.
-  - The environment cannot replace the executables, library sources, or codebase.
+  - `bin/` and `libexec/` are checked on every start, and `share/` when the codebase is copied into `work/`; anything that does not match is moved aside.
+  - The environment cannot replace the executables, source digest, or codebase.
   - A missing platform entry, a mismatched record or archive, or no source for a missing release is an error.
 - The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
 - UCM is a member (cantor-21yw): `package.sh` packs the installation of the UCM that compiled the bundles as `ucm-<release>-<platform>-<digest>.tar.gz`, published under `CANTOR_DIST_URL` like the release; the record names it and lists its files. The launcher installs it beside the release, verifies every file on each start (with `openssl`, about a quarter of a second) and uses no other UCM for a pinned repository.
@@ -104,8 +104,8 @@ A repository that commits the digest of a release's closure record runs exactly 
 - `tools/package.sh` writes `cantor-<version>-<platform>.closure` (platform as `cantor` names it, e.g. `macos-arm64`) next to the archive: the archive's name and SHA-256, the UCM release, the action / broker / discovery format versions, and the SHA-256 of every file of the archive. It is published with the archive under `CANTOR_DIST_URL`.
 - `cantor pin <version>` fetches the records and writes `version` and `[closure]` into `cantor.toml`.
 - With a `[closure]` table, the launcher installs the release into `~/.cache/cantor/closures/<digest>/`, checking the record against the pin, then the archive and files against the record, and renaming once.
-  - `bin/`, `libexec/`, and `lib/` are checked on every start, and `share/` when the codebase is copied into `work/`; anything that does not match is moved aside.
-  - The environment cannot replace the executables, library sources, or codebase.
+  - `bin/` and `libexec/` are checked on every start, and `share/` when the codebase is copied into `work/`; anything that does not match is moved aside.
+  - The environment cannot replace the executables, source digest, or codebase.
   - A missing platform entry, a mismatched record or archive, or no source for a missing release is an error.
 - The engine refuses a repository with `[closure]` unless the launcher says it runs the pinned release (`CANTOR_CLOSURE_DIGEST`). This stops mistakes, not someone who sets the variable.
 - UCM is a member (cantor-21yw): `package.sh` packs the installation of the UCM that compiled the bundles as `ucm-<release>-<platform>-<digest>.tar.gz`, published under `CANTOR_DIST_URL` like the release; the record names it and lists its files. The launcher installs it beside the release, verifies every file on each start (with `openssl`, about a quarter of a second) and uses no other UCM for a pinned repository.

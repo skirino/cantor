@@ -132,7 +132,7 @@ The worker is a trusted process; Actions are isolated by the bubblewrap inside i
 | `--cap-drop ALL --cap-add SYS_ADMIN` | creating namespaces and mounting |
 | `--cap-add NET_ADMIN` | setting up loopback in the empty network namespace |
 | `--cap-add CHOWN`, `DAC_OVERRIDE`, `FOWNER` | files behave as for root, for the worker and its Actions |
-| `--security-opt seccomp=<lib>/cantor-internal/linux-worker-seccomp.json` | Docker's profile denies `pivot_root` even with `SYS_ADMIN` |
+| `--security-opt seccomp=<lib>/linux-worker-seccomp.json` | Docker's profile denies `pivot_root` even with `SYS_ADMIN` |
 | `--security-opt apparmor=unconfined` | Docker's default AppArmor profile denies mounting |
 
 - The seccomp profile is [moby/profiles](https://github.com/moby/profiles) `seccomp/default.json` at commit `9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae` (Apache License 2.0) with one entry added at the end, which allows `pivot_root` with `SYS_ADMIN`. To update it, take the newer file and add the entry again.
