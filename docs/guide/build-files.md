@@ -186,3 +186,18 @@ For libraries published on Unison Share, see [settings](settings.md).
 - `where`, `use`, `do`, `let`, `type`, `ability` are keywords: they cannot be the name of a target value.
 - The helpers run no code at build time: the command is data, and it runs in the sandbox, not in your BUILD.u.
 - Do not give secrets (tokens, passwords) to an Action, in `env`, the command or a URL: they become part of the key and of what is stored in the shared cache. `fetch` takes no credentials.
+
+## The Python, Rust and C rules
+
+The rules of a language are libraries on [Unison Share](https://share.unison-lang.org/@skirino), released apart from cantor. A repository lists those it uses in `cantor.toml`, with the complete hash of each release. These are the releases of 0.1.0:
+
+```toml
+[libs]
+"@skirino/cantor-python-types/releases/0.1.0" = "#rgsgl1o8te9f6lobq5udsg8hmgr38qc8pejpldc74a43f9k7ain80q639l01c1rabb83ru7digk4clmlrklhbt7l17k5kt77hvk7e78"
+"@skirino/cantor-python-rules/releases/0.1.0" = "#m6iue31pimse74abljhroe93ana4046j40gghln4h320atfu4it8kh32rdjta3nrel5q8ogu3hl8h0j93vjo5gigc8uqp36ge5klekg"
+"@skirino/cantor-rust-types/releases/0.1.0" = "#9crbon4jcu8vmpdgmkormjdjav73t1lkc3ve7ir4s1pblg5ugjqm4ffbpl0ij6i36i199l9bfvunoapl75rog0rrnsc5fbvpagt0h20"
+"@skirino/cantor-rust-rules/releases/0.1.0" = "#gsob90oocgc3utfegot3ugm39514lrq984dibjttii8df4t08bt6lirole959kjum538qim8ah5qb92l69nt01c2evhn1q98sojk2b0"
+"@skirino/cantor-cc-rules/releases/0.1.0" = "#q39eqh91no9hq225qcej87jru45mdn68l693lkj1esva75fusie35481pukgs6405n9g4unj9auok38unr6frs1gataia8fifi18870"
+```
+
+Keep only the ones you use: the Python and Rust rules need their `-types` library too. The toolchain and the sources stay yours; the rules are functions that a `BUILD.u` calls ([build helpers](../design/language-rules/build-helpers.md)).

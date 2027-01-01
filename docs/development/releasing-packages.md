@@ -1,6 +1,6 @@
 # Releasing packages to Unison Share
 
-Each directory of `packages/` except `cantor-internal` (the engine, shipped in cantor's own release) can be released as a Share project of the same name. Publishing is outward-facing and cannot be taken back: it is done by the owner of the Share account, not by an agent or CI. **No package has been released yet, and the steps below have not been run against Share.**
+Each directory of `packages/` except `cantor-internal` (the engine, shipped in cantor's own release) can be released as a Share project of the same name. Publishing is outward-facing and cannot be taken back: it is done by the owner of the Share account, not by an agent or CI. 0.1.0 of the seven packages is released as `@skirino/<name>`.
 
 ## Order
 
@@ -30,10 +30,11 @@ scratch/main> project.create <name>
 
 `project.create` installs the base library itself, as `lib.base`, which the sources use: install no second one. It has to be the base that cantor is built with: the hash that `history lib.base` shows starts the `managed lib.base` line of the release's `.closure` file. If `project.create` fetched another one, stop there.
 
-`release.draft` creates a draft; it is published from the project's page on Share. For a later release, start from the project's `main` and use `lib.upgrade` for the dependencies.
+`push` creates a private project: make it public in the project's settings on Share, or nobody else can install it. `release.draft` creates a draft; it is published from the project's page on Share. For a later release, start from the project's `main` and use `lib.upgrade` for the dependencies.
 
 ## After releasing
 
 - A repository takes a release with a `[libs]` entry, `"@<user>/<name>/releases/<version>" = "<namespace hash>"`, for the rules and for each package of this list that they need beyond `cantor-types` and `cantor-api` ([rule libraries](../design/build-sources/rule-libraries.md)).
-- Add the released names to the stable surface (`api/stable.txt`) and freeze consumer sources of the release (cantor-km7t).
-- Check once that a repository pinned to the releases builds `test/e2e/rust-hello` and the Python application of `tools/test/python_app_test.sh`.
+- The identities of the released types stay as recorded in `api/cantor-type-hashes.txt`, which `tools/test/public_types_test.py` checks. The rules themselves carry no stability commitment, so `api/stable.txt` does not list them.
+- Put the releases and their hashes into the [guide](../guide/build-files.md#the-python-rust-and-c-rules).
+- Check that a repository pinned to the releases builds `test/e2e/rust-hello`, `test/e2e/cc-make` and the Python application of `tools/test/python_app_test.sh`.
