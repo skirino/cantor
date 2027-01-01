@@ -67,6 +67,7 @@ tar -C "$snap" -cf - codebase | docker run --rm -i --platform "$platform" "$BASE
   'tar -C /tmp -xf - && ucm -C /tmp/codebase bundle cantor/main:cantor.internal.worker.main /tmp/cantor-worker >&2 && cat /tmp/cantor-worker' \
   > "$work/ctx/cantor-worker"
 chmod +x "$work/ctx/cantor-worker"
-printf 'FROM %s\nCOPY cantor-worker /cantor/cantor-worker\n' "$BASE" > "$work/ctx/Dockerfile"
+cp "$ROOT/LICENSE" "$work/ctx/LICENSE"
+printf 'FROM %s\nCOPY cantor-worker LICENSE /cantor/\n' "$BASE" > "$work/ctx/Dockerfile"
 docker build -q --platform "$platform" -t "$WORKER" "$work/ctx" >/dev/null
 echo "built: $BASE ($(docker image inspect --format '{{.Id}}' "$BASE")) and $WORKER"

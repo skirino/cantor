@@ -35,6 +35,7 @@ fi
 for p in cantor-types cantor-api cantor-internal; do cp -R "$ROOT/packages/$p" "$d/lib/"; done
 "$ROOT/tools/codebase_snapshot.sh" "$DEV/codebase" "$d/share/codebase"
 printf 'cantor %s\nucm %s\n' "$version" "$ucm_version" > "$d/share/VERSION"
+cp "$ROOT/LICENSE" "$d/share/LICENSE"
 mkdir -p "$out"
 tar -C "$stage" -czf "$out/$name-$target.tar.gz" "$name"
 # the checksum next to the archive: the launcher of another version checks the download against it
