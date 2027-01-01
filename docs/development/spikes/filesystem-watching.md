@@ -106,7 +106,7 @@ No unsignalled loss was seen.
 
 ### What rereading costs
 
-A cached `build` of one action whose input is a directory of files of 8 KiB (dev build of 90277d8):
+A cached `build` of one action whose input is a directory of files of 8 KiB (dev build of 4f4676b):
 
 | files | run 1 | run 2 |
 |---|---|---|
