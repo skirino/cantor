@@ -118,9 +118,25 @@ bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts --cap-drop ALL
 - Two images, built by `tools/linux-worker/build.sh`:
   - **base** (`cantor-linux-base:current`): Debian pinned by digest, bubblewrap, and ucm. Its image id identifies the base environment (part of the platform id and Action key). It is rebuilt only when its Dockerfile changes (the Dockerfile hash is an image label), because BuildKit gives every build a new id, which would turn every Linux Action Cache entry into a miss.
   - **worker** (`cantor-linux-worker:current`): the base plus the Linux `cantor-worker`, rebuilt on every run from the current sources; Linux Actions stay `[cached]` across rebuilds (cantor-q8od). The executable is `bundle`d inside the container with the Linux UCM (the codebase is streamed in as a tar).
-- With `--platform linux-arm64`, the build tool starts `-j N` workers (`docker run --rm --init --privileged -v <store>:<store> --add-host host.docker.internal:host-gateway ... /cantor/cantor-worker`). `--privileged` is needed because bubblewrap creates namespaces inside the worker (the worker is a trusted process, and Actions are isolated by the bubblewrap inside it). The broker listens on 127.0.0.1 on the macOS side, and the container connects through `host.docker.internal`.
+- With `--platform linux-arm64`, the build tool starts `-j N` workers (`docker run --rm --init <sandbox options> -v <store>:<store> --add-host host.docker.internal:host-gateway ... /cantor/cantor-worker`). The sandbox options are what bubblewrap needs inside the worker ([below](#privileges-of-the-worker-container)). The broker listens on 127.0.0.1 on the macOS side, and the container connects through `host.docker.internal`.
 - **The store is placed (under) the home directory.** colima shares only the home directory with the VM (`/private/tmp` and the like are not shared and are visible only inside the container). Therefore, before starting, it checks whether the store is visible from the container, and if not, it fails with an error prompting the user to specify `CANTOR_STORE`.
 - Verification: `tools/test/linux_worker_test.sh` runs the unit tests for tree, mode, worker, and sandbox on Linux (the pinned tree digest is the same as on macOS). The e2e `hello-linux` runs with `CANTOR_E2E_LINUX=1`.
+
+### Privileges of the worker container
+
+The worker is a trusted process; Actions are isolated by the bubblewrap inside it. The container is not `--privileged` (cantor-f5ir): `cantor.internal.container.sandboxOptions` gives it what bubblewrap needs, measured on colima (Ubuntu 24.04 VM, Docker 28.4).
+
+| Option | Why |
+|---|---|
+| `--cap-drop ALL --cap-add SYS_ADMIN` | creating namespaces and mounting |
+| `--cap-add NET_ADMIN` | setting up loopback in the empty network namespace |
+| `--cap-add CHOWN`, `DAC_OVERRIDE`, `FOWNER` | files behave as for root, for the worker and its Actions |
+| `--security-opt seccomp=<lib>/cantor-internal/linux-worker-seccomp.json` | Docker's profile denies `pivot_root` even with `SYS_ADMIN` |
+| `--security-opt apparmor=unconfined` | Docker's default AppArmor profile denies mounting |
+
+- The seccomp profile is [moby/profiles](https://github.com/moby/profiles) `seccomp/default.json` at commit `9ee3204f0d0cfa19ca2c6a7b0fcf5a2b353954ae` (Apache License 2.0) with one entry added at the end, which allows `pivot_root` with `SYS_ADMIN`. To update it, take the newer file and add the entry again.
+- Residual: the worker has no AppArmor confinement (a profile of our own would have to be loaded as root in the VM), and `SYS_ADMIN` is broad, so this is not a boundary against a hostile worker. Compared with `--privileged`, the devices of the VM are not exposed, seccomp stays in effect and the other capabilities are gone.
+- Unprivileged user namespaces instead of capabilities did not work in this VM (`setting up uid map: Permission denied`). Other Docker hosts than colima have not been tried.
 
 ## Known limitations
 

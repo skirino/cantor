@@ -30,6 +30,16 @@ cantor.internal.container.envOr name default =
     Right t | t != "" -> t
     _ -> default
 
+-- What bubblewrap needs in the worker container, in place of --privileged
+-- (docs/design/hermeticity/sandbox.md): the seccomp profile is Docker's with pivot_root added, and Docker's
+-- AppArmor profile, which denies mounting, can only be replaced by one loaded as root in the VM.
+cantor.internal.container.sandboxOptions : Text -> [Text]
+cantor.internal.container.sandboxOptions libDir =
+  [ "--cap-drop", "ALL", "--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN"
+  , "--cap-add", "CHOWN", "--cap-add", "DAC_OVERRIDE", "--cap-add", "FOWNER"
+  , "--security-opt", "seccomp=" ++ libDir ++ "/cantor-internal/linux-worker-seccomp.json"
+  , "--security-opt", "apparmor=unconfined" ]
+
 cantor.internal.container.workerImage : '{IO} Text
 cantor.internal.container.workerImage = do cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" "cantor-linux-worker:current"
 
