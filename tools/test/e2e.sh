@@ -62,7 +62,8 @@ seed_bundle() {
   echo '# repo' >"$seed/repo/cantor.toml"
   cp "$ROOT/test/e2e/shell-tools.mise.lock" "$seed/repo/mise.lock"
   cp "$ROOT/test/e2e/shell-tools.BUILD.u" "$seed/repo/BUILD.u"
-  (cd "$seed/repo" && env CANTOR_STORE="$seed/store" "$CANTOR" build //:shell-tools >"$seed/log" 2>&1) || { cat "$seed/log" >&2; exit 1; }
+  # (without the resident engine, whose pool would outlive the run)
+  (cd "$seed/repo" && env CANTOR_NO_RESIDENT=1 CANTOR_STORE="$seed/store" "$CANTOR" build //:shell-tools >"$seed/log" 2>&1) || { cat "$seed/log" >&2; exit 1; }
 }
 seeded() { [ -f "$1/shell-tools" ] && grep -qx seeded "$1/shell-tools"; }
 # the default store of a repository that is no git work tree (docs/design/storage/local-store.md)
