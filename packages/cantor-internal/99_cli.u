@@ -89,7 +89,7 @@ cantor.internal.cli.notice line = match catch do Handle.putText Handle.stdErr (l
   _ -> ()
 
 cantor.internal.cli.usage : Text
-cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--no-resident] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor cache withdraw <name> | cantor version"
+cantor.internal.cli.usage = "usage: cantor build|test [-k|--keep-going] [--cache=rw|ro|off] [--local-cache=rw|ro|off] [--remote-cache=rw|ro|off] [--show-output] [--digest-only (build)] [--test-arg ARG (test)] [--test-filter F (test)] [--platform P] [--env NAME=VALUE] [-j N] [--broker HOST:PORT] [--max-in-flight N] [--worker-wait SECONDS] [--no-resident] [--experimental-lib RELEASE=#HASH] <//package:name>... | cantor fingerprint [--platform P] [--env NAME=VALUE] <//package:name>... | cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run] | cantor cache withdraw <name> | cantor volunteer start|stop|status | cantor version"
 
 -- cacheMode: None if not given (then the settings decide)
 type cantor.internal.cli.Options = { keepGoing : Boolean, cacheMode : Optional engine.CacheMode, localCache : Optional engine.CacheMode, remoteCache : Optional engine.CacheMode, showOutput : Boolean, digestOnly : Boolean, platform : Optional Text, env : Map Text Text, jobs : Optional Nat, broker : Optional Text, maxInFlight : Optional Nat, experimentalLibs : Map Text Text, testArgs : [Text], testFilter : Optional Text, labels : [Text], workerWait : Optional Nat }
@@ -1270,6 +1270,7 @@ cantor.internal.cli.run args = match args with
     cantor.internal.cli.fingerprint (cantor.internal.cli.diagnosticSession()) cwd rest
   "gc" +: rest -> cantor.internal.cli.gc rest
   "cache" +: rest -> cantor.internal.cli.cache rest
+  "volunteer" +: rest -> cantor.internal.cli.volunteer rest
   "engine" +: rest -> cantor.internal.cli.engine rest
   _ -> cantor.internal.failUser cantor.internal.cli.usage
 

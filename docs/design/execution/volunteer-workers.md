@@ -12,12 +12,13 @@ A volunteer runs the [Linux worker](../hermeticity/sandbox.md#linux-worker-on-ma
 
 ## Command
 
-`cantor volunteer start --jobs J --cpus N --memory M`, `stop`, `status`.
+`cantor volunteer start --jobs J --cpus N --memory M [--broker HOST:PORT]`, `stop [--drain-seconds S]`, `status` (`packages/cantor-internal/98_volunteer.u`). They need no repository.
 
-- `start` runs J containers (one slot each), each limited to `--cpus N/J` and `--memory M/J`, connected to the broker, with the [sandbox options](../hermeticity/sandbox.md#privileges-of-the-worker-container). No home directory is mounted: the worker store is a Docker volume.
+- `start` runs J containers `cantor-volunteer-<i>` (one slot each), each limited to `--cpus N/J` and `--memory M/J`, with the [sandbox options](../hermeticity/sandbox.md#privileges-of-the-worker-container). No directory of the machine is mounted: the worker store is a Docker volume of the same name, which `stop` keeps. The broker is `--broker` or `CANTOR_BROKER`; the remote store is required, since a volunteer reads its inputs from it. It refuses to start beside existing volunteer containers, and reports a worker that ends within 3 seconds with its log. No restart policy: after a restart of the machine or the VM the owner starts again.
 - The broker and storage credentials are taken from the environment of the command and given to the containers by variable name, never on a command line. The owner of the machine can read them from Docker; they are the owner's own.
-- `stop` creates the [drain file](../distribution/broker.md#drain) in every container with a deadline (`--drain-seconds`) and waits. A machine that sleeps or leaves the network is lost to the broker's heartbeat, with no further mechanism.
-- Disk: Docker does not limit a container's volume on this setup, so the bound is the disk size of the VM. Not verified; to be measured with the command.
+- `stop` creates the [drain file](../distribution/broker.md#drain) in every container and waits up to S seconds (default 300) before it removes what is still running, which the broker treats as the loss of the worker. A machine that sleeps or leaves the network is lost to the broker's heartbeat, with no further mechanism.
+- Disk: Docker does not limit a container's volume on this setup, so the bound is the disk size of the VM. Not measured.
+- Checked by `cantor.tests.volunteerSettings` and, with containers, `tools/test/volunteer_linux_test.sh` (part of `tools/test/linux_ci.sh`).
 
 ## Enrollment and revocation
 
