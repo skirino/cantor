@@ -17,7 +17,7 @@ set -u
 # rotation). While there is none, signatures are not checked. CANTOR_RELEASE_KEYS names a file of keys to
 # use instead (a distribution of your own). Never from cantor.toml: the repository that names a release must
 # not also name who vouches for it.
-release_keys=""
+release_keys="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICqEr1QD+C6qRgKJLwLOhYXGMrBJzTNEXrAXKRSVRn2X cantor-release"
 closure=""
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

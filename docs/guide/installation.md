@@ -1,23 +1,32 @@
 # Installing cantor
 
-No releases are published yet: you build the archive from a checkout of this repository. An archive runs only on the platform it was built on.
+Releases are on [GitHub](https://github.com/skirino/cantor/releases): an archive per platform, `cantor-<version>-<os>-<arch>.tar.gz`. An archive runs only on the platform it was built on.
 
 ## What you need
 
 - UCM (the Unison codebase manager), the exact version that the archive was built with (`share/VERSION` says which). `cantor` uses `ucm` on the `PATH`, or `CANTOR_UCM`.
-- `bash`, `git`, `curl`.
+- `bash`, `git`, `curl`, `openssl`, `shasum`; `ssh-keygen` (OpenSSH) to verify a downloaded release.
 - On Linux, bubblewrap (`/usr/bin/bwrap`). Without it (and without `sandbox-exec` on macOS) commands run **without isolation**.
 
 Supported platforms: `macos-arm64`, `linux-arm64`, `linux-x86_64`.
 
-## Build and install
+## Install
+
+Download the archive of your platform (`darwin-arm64`, `linux-aarch64` or `linux-x86_64` in its name) and:
 
 ```sh
-tools/package.sh            # writes dist/cantor-<version>-<os>-<arch>.tar.gz
-tar -C "$HOME/.local" -xzf dist/cantor-*.tar.gz
+tar -C "$HOME/.local" -xzf cantor-<version>-<os>-<arch>.tar.gz
 export PATH="$HOME/.local/cantor-<version>/bin:$PATH"
 cantor version
 ```
+
+For other versions and for [pinning](#pinning-the-version-of-a-repository), tell the launcher where releases are:
+
+```sh
+export CANTOR_DIST_URL='https://github.com/skirino/cantor/releases/download/v{version}'
+```
+
+From a checkout of this repository, `tools/package.sh` builds the archive of the machine's platform into `dist/`.
 
 The first run copies the library codebase into `~/.cache/cantor/<version>/` (`XDG_CACHE_HOME` is honoured).
 
