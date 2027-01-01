@@ -15,8 +15,8 @@ WORKER="${CANTOR_LINUX_WORKER_IMAGE:-cantor-worker:current}"
 # environment of the worker), and BuildKit gives an image a new id on every build even when every layer is
 # cached (the config has the time of the build), so building it again would make every Linux result of the
 # Action Cache a miss. The Dockerfile's hash is kept as a label to tell.
-# CANTOR_LINUX_UCM_DIR: a self-built linux-arm64 UCM (`ucm` with `unison/` beside it) that replaces the
-# release in the base image, so that a self-built UCM on the host and the Linux worker name the same runtime.
+# CANTOR_LINUX_UCM_DIR: a self-built linux-arm64 UCM (`ucm` with `unison/` beside it) that the base image
+# has instead of the release, so that a self-built UCM on the host and the Linux worker name the same runtime.
 UCM_DIR="${CANTOR_LINUX_UCM_DIR:-}"
 dockerfile_hash="$(sha256sum "$ROOT/tools/linux-worker/Dockerfile" | cut -d' ' -f1)"
 if [ -n "$UCM_DIR" ]; then
@@ -28,15 +28,14 @@ if [ "$have" != "$dockerfile_hash" ]; then
   if [ -z "$UCM_DIR" ]; then
     docker build -q --label "cantor.dockerfile=$dockerfile_hash" -t "$BASE" "$ROOT/tools/linux-worker" >/dev/null
   else
-    docker build -q -t cantor-base:release "$ROOT/tools/linux-worker" >/dev/null
+    docker build -q --target host -t cantor-base:host "$ROOT/tools/linux-worker" >/dev/null
     ucm_ctx="$(mktemp -d)"
     cp -R "$UCM_DIR/." "$ucm_ctx/ucm"
     # the image runs ucm through a link in /usr/local/bin, which a launcher that goes by $0 does not survive
     cat >"$ucm_ctx/Dockerfile" <<'DOCKERFILE'
-FROM cantor-base:release
-RUN rm -rf /opt/ucm
+FROM cantor-base:host
 COPY ucm /opt/ucm
-RUN printf '#!/bin/sh\nexec /opt/ucm/unison/unison "$@"\n' > /opt/ucm/ucm && chmod +x /opt/ucm/ucm
+RUN printf '#!/bin/sh\nexec /opt/ucm/unison/unison "$@"\n' > /opt/ucm/ucm && chmod +x /opt/ucm/ucm && ln -s /opt/ucm/ucm /usr/local/bin/ucm
 DOCKERFILE
     docker build -q -t cantor-base:self-built "$ucm_ctx" >/dev/null
     release="$(docker run --rm cantor-base:self-built ucm version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')"
