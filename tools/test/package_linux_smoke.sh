@@ -22,7 +22,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$work/dist" "$work/smoke" "$work/image"
-cp "$dist/cantor-$version-linux-$machine."* "$dist/cantor-$version-linux-"*.closure "$dist"/ucm-*-linux-* "$work/dist/"
+cp "$dist/cantor-$version-linux-$machine.tar.gz"* "$dist/cantor-$version-linux-"*.closure "$dist"/ucm-*-linux-* "$work/dist/"
 ssh-keygen -q -t ed25519 -N "" -f "$work/key"
 "$ROOT/tools/release_sign.sh" "$work/key" "$version" "$work/dist" >/dev/null 2>&1
 cp "$work/key.pub" "$work/smoke/key.pub"
