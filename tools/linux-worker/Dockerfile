@@ -1,8 +1,10 @@
 # Linux worker image (linux-arm64 natively on Apple silicon). The base is pinned by digest: its id is
-# the base environment of the worker (docs/spec/execution/platform.md#base-environment).
+# the base environment of the worker (docs/spec/execution/platform.md#base-environment). Tools that
+# Actions use from the host, such as the C toolchain, belong in this image: what is added on top of it
+# (the worker image) is not part of Action keys.
 FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git procps \
+ && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git procps gcc g++ libc6-dev make \
  && rm -rf /var/lib/apt/lists/*
 # The Linux runtime has its own identity: never inherit CANTOR_UCM_RELEASE from a macOS build host.
 ARG UCM_RELEASE=release/2.0.2

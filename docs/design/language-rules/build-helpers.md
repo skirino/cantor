@@ -205,7 +205,7 @@ app = target here "app"
 - Change directory in the script (`cd app && make`) rather than with `make -C app`: make leaves `PWD` behind, the bash of the bundle then finds the current directory by walking its parents, which the sandbox does not allow (macOS and Linux), and each shell prints `shell-init: ... getcwd: cannot access parent directories`. The build is unaffected. The same holds for `$(MAKE) -C` inside a Makefile.
 - Sub-Actions that are compiling count against `-j` of the build; give make a high `-j` of its own, since it mostly waits.
 - Cost: every call starts the shim and a pre-pass and asks for a result (about 0.13 s in all for a hit on an M-series Mac), and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (40 small files: 9 s against 0.4 s with `make -j8`; 2.4 s when every compilation is a hit).
-- The Linux worker image has no toolchain: a repository supplies an image that has one (`tools/linux-worker/cc/Dockerfile` is the one of the test).
+- The Linux base image has the C toolchain of Debian (`tools/linux-worker/Dockerfile`), so its version is part of the Action keys through the base environment. A repository that needs another one supplies its own base image and a worker image built on it.
 
 Tests: e2e `cc-make`, `cc-make-linux`.
 

@@ -53,8 +53,8 @@ cantor.internal.container.Images.worker = cases cantor.internal.container.Images
 cantor.internal.container.images : Optional Text -> Optional Text ->{IO} cantor.internal.container.Images
 cantor.internal.container.images base worker =
   cantor.internal.container.Images.Images
-    (cantor.internal.container.envOr "CANTOR_LINUX_BASE_IMAGE" (Optional.getOrElse "cantor-linux-base:current" base))
-    (cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" (Optional.getOrElse "cantor-linux-worker:current" worker))
+    (cantor.internal.container.envOr "CANTOR_LINUX_BASE_IMAGE" (Optional.getOrElse "cantor-base:current" base))
+    (cantor.internal.container.envOr "CANTOR_LINUX_WORKER_IMAGE" (Optional.getOrElse "cantor-worker:current" worker))
 
 -- The id of a local image, None if there is none (or docker is missing).
 cantor.internal.container.imageId : Text ->{IO, Exception} Optional Text

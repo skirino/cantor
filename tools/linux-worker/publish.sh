@@ -8,7 +8,7 @@ prefix="${1:-}"
 [ -n "$prefix" ] && [ "$#" -eq 1 ] || { echo "usage: tools/linux-worker/publish.sh <prefix, such as ghcr.io/<owner>>" >&2; exit 2; }
 # (a tag only keeps the image from being collected; builds name it by digest)
 tag="${CANTOR_PUBLISH_TAG:-$(git -C "$ROOT" rev-parse --short HEAD)}"
-export CANTOR_LINUX_BASE_IMAGE=cantor-linux-base:current CANTOR_LINUX_WORKER_IMAGE=cantor-linux-worker:current
+export CANTOR_LINUX_BASE_IMAGE=cantor-base:current CANTOR_LINUX_WORKER_IMAGE=cantor-worker:current
 "$ROOT/tools/linux-worker/build.sh"
 
 # push <local image> <name>: prints <prefix>/<name>@sha256:...
@@ -20,8 +20,8 @@ push() {
   [ -n "$digest" ] || { echo "no digest for $repository after the push" >&2; exit 1; }
   echo "$digest"
 }
-base="$(push "$CANTOR_LINUX_BASE_IMAGE" cantor-linux-base)"
-worker="$(push "$CANTOR_LINUX_WORKER_IMAGE" cantor-linux-worker)"
+base="$(push "$CANTOR_LINUX_BASE_IMAGE" cantor-base)"
+worker="$(push "$CANTOR_LINUX_WORKER_IMAGE" cantor-worker)"
 
 echo
 echo "# in cantor.toml:"
