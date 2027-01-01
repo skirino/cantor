@@ -50,7 +50,6 @@ report = ... [Label "//gen:list", Label "//gen:item-one"] ...
 
 ## Current limits
 
-- Step 2 above is not yet what the spec requires: a `build` or `test` pattern includes added targets, and a label of an added target given as an argument is a usage error (cantor-tu6p).
 - Expansion is one level for declared targets too: an anchor, and what it depends on, cannot depend on an added target.
 - Which expansions to evaluate is decided from the declared targets alone. If only an added target leads to a declared one that waits for a further anchor, that dependency is reported as undefined; a pattern that covers both packages builds it.
 - The engine's `buildExpanding` functions, used by tests, evaluate all the expansions they are given when a root label is undefined.

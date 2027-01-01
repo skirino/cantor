@@ -4,7 +4,7 @@
 
 To build a build system that combines a small build engine with a build-plan library on a typed language. Build definitions, language rules, and the passing of metadata between targets are expressed in a simple programming model, while the language-specific meaning is kept out of the engine core.
 
-For now, **Unison is verified as the first candidate**. The engine core and the execution worker are implemented in Unison, and content-addressed code / value transport is used for distributed execution. Haskell is the reference for comparing `Target<P>` and the DSL representation, and what is specific to Unison is confirmed in a PoC.
+The typed language is **Unison**. The engine core, the broker and the workers are implemented in Unison, build definitions are Unison files (`BUILD.u`), and content-addressed code / value transport is used for distributed execution. cantor is at version 0.1.0: interfaces may still change between versions.
 
 ## Basic design principles
 
@@ -49,14 +49,15 @@ The [glossary](docs/spec/glossary.md) has the main terms with links to their aut
 - [design](docs/design/README.md): how to realise the spec (API shapes, types, backend candidates). It is examined after the spec is settled
 - [Implementation status](docs/development/status.md): what works, what is not implemented, and what is simplified
 - [Development workflow](docs/development/dev-workflow.md): test and build with `tools/dev.sh`
-- [Development plan](docs/development/plan.md)
 - [Verification plan](docs/development/verification.md)
 - [Pain points felt with Bazel / Pants](docs/background/bazel-and-pants.md)
-
-The order of implementation and the comparison with existing tools are managed separately from the spec.
 
 ## How to read the documents
 
 In the specs, requirements and invariants that must be kept are distinguished from current implementation choices, unverified assumptions, and open questions. The types and APIs in conceptual examples do not represent the existing implementation.
 
-In particular, the mechanism by which a fresh worker without UCM can load code it does not have, and the runtime performance on real workloads, are important unverified items. Writing down the intent of a design is distinguished from having confirmed that the corresponding mechanism exists.
+What is implemented, and what is not, is recorded in the [implementation status](docs/development/status.md).
+
+## License
+
+[MIT](LICENSE).

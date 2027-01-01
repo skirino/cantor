@@ -15,7 +15,7 @@ build tool ──submit(id, platform, request)──▶ broker ──run(id, req
 build tool ◀──result(id, response)────────── broker ◀──done(id, response)── worker
 ```
 
-- **Connections**: All are TCP (localhost). The first frame announces the role (`hello-client`, `hello-worker`; [messages](#authentication)). A frame is an 8-byte big-endian length + a body, and the body starts with a kind marker (text). A length over 64 MiB is treated as a broken connection: messages carry references, and a peer of another protocol (TLS, HTTP) reads as an enormous length.
+- **Connections**: All are TCP (localhost). The first frame announces the role (`hello-client`, `hello-worker`; [messages](#authentication-cantor-06y)). A frame is an 8-byte big-endian length + a body, and the body starts with a kind marker (text). A length over 64 MiB is treated as a broken connection: messages carry references, and a peer of another protocol (TLS, HTTP) reads as an enormous length.
 - **opaque**: The request contains a reference to the Action object (a digest on the CAS), and the response contains a reference to the ActionResult. The broker interprets neither and relays them as they are.
 - **platform id**: `<platform>+<base environment>` (example: `macos-arm64+macos-15`). The worker creates it from its own platform and base environment and announces it. The build tool resolves it separately for each Action: the configuration's target by default, or the build-tool host for the `host` selector. `cantor.internal.broker.Client.run` takes the value from the `ResolvedAction`, not from a build-wide routing argument. The same value also goes into the `platform` of the Action key (a different base means a different key). Base environment: for macOS, the OS major version (`macos-15`); for Linux, the container image digest (`CANTOR_BASE_ENVIRONMENT`). A Linux host without it gets `host-<digest>` of its machine id (the boot id where there is none, as in many containers), `/etc/os-release`, libc and the dynamic loader: its results are reused on that host, and by another one only when both set the variable to the same value (cantor-odjy). `CANTOR_BASE_ENVIRONMENT` takes precedence over detection everywhere.
 - **protocol version**: `cantor.internal.broker.protocolVersion` (currently 10: version 2 added the `cancel` message to workers, 3 the tokens, 4 and 5 attempt counting and heartbeats, 6 `drain`, 7 held-back reports and observers, 8 the version of clients, 9 [capabilities and requirements](../execution/worker-capabilities.md#protocol-version-9), 10 [sub-Actions](../execution/sub-actions.md#broker-the-lent-slot)). For a worker or a client that announces a different version, or a client that announces none, both brokers return `rejected <reason>` and disconnect, and the peer fails with that reason. Observers announce no version.
@@ -46,7 +46,7 @@ Implements [drain](../../spec/execution/worker-scaling.md#provisioning-drain-and
 
 - **Trigger**: `cantor-worker --drain-file <path>`: creating the file requests the drain (the worker looks every 200 ms; a Unison program cannot handle signals). The worker ends when the broker closes the connection and does not reconnect. Remove the file before the next start, or the worker drains at once. A container or service manager's stop hook creates the file and waits for the process.
 - **Deadline**: with `--drain-seconds <n>` the worker closes the connection n seconds after the request and stops the Action it still runs; the broker treats this as the loss of the worker (retry within the attempt limit, terminal after an early output).
-- Not implemented: telling the broker to drain a worker from outside, draining slots in observations (cantor-xzjg). Checked by `cantor.tests.brokerDrain` with the Unison broker.
+- Not implemented: telling the broker to drain a worker from outside. Checked by `cantor.tests.brokerDrain` with the Unison broker.
 
 ## A worker that cannot use the object store
 
@@ -63,7 +63,7 @@ Checked by `tools/test/volunteer_test.sh`.
 
 Implements [provisioning](../../spec/execution/worker-scaling.md#provisioning-drain-and-scale-to-zero) for the Unison broker. `CANTOR_BROKER_POOLS` (comma separated; each a platform id, optionally followed by the [capabilities](../execution/worker-capabilities.md#broker) of its workers) names the platforms for which something outside the broker can start workers. A job for one of them waits up to `CANTOR_BROKER_PROVISION_SECONDS` (default 600) for a worker instead of the no-worker time, then fails with `the pool did not provide a worker for platform …`; the client is told meanwhile that its jobs wait with no worker registered. The same holds after the last worker of the platform drains or is lost (scale to zero and back). A platform that is neither registered nor listed fails after the no-worker time, as before.
 
-Not implemented: pools with identities of their own, capacity classes, the workerd broker, demand observations (cantor-xzjg). Checked by `cantor.tests.brokerPools`.
+Not implemented: pools with identities of their own, capacity classes. Checked by `cantor.tests.brokerPools`.
 
 ## Demand observations
 
@@ -129,7 +129,7 @@ Differences from the Unison broker, and what is open:
   - Restart during a build: the Worker's code was deployed again with a build running. The object was not replaced at once (70 s after the deployment it still held its state and accepted connections); about 5 minutes after it the connection closed, the build tool reconnected, submitted the 15 unfinished Actions again, and all 48 Actions succeeded.
 - A build of more than 1000 Actions: 1100 one-line Actions with 4 workers and `-j 32` succeeded (138 s with the connection limit of cantor-zsbc, 160 s without, 1 retried request). Earlier attempts on the same host under a load average of 50 to 100 from other work failed with TLS handshake failures of the object store (cantor-iuqi, cantor-zsbc).
 - It checks the same bearer tokens as the Unison broker ([authentication](#authentication-cantor-06y)). The deployment (`tools/deploy/cloudflare/broker.tf`, SQLite-backed Durable Object) sets `REQUIRE_TOKENS`, with which the Worker answers 503 until both token secrets exist.
-- Cancellation, the base-environment question are as listed under "Not implemented" below.
+- Cancellation is as listed under "Not implemented" below.
 
 ## Spike: the unchanged Unison broker in a local workerd container
 
@@ -182,7 +182,7 @@ Implements [authentication and roles](../../spec/distribution/broker-protocol.md
 - **Transport**: the tokens authenticate but are not encrypted: the Unison broker speaks plain TCP and `ws://`. Over a network that is not trusted use `wss://` (the client speaks it) or a tunnel (SSH, WireGuard) in front of a TCP or `ws://` broker; a deployed Worker is reached over TLS by the platform, and its Access (service tokens) can sit in front of the token check.
 - **Not done**: a scope narrower than the role (a worker token for some platforms only, a client token with a quota per person), issuing and rotating tokens by a command, an identity in the logs and the waiting reports (the token is not named).
 
-## Retained local pools (not implemented)
+## Retained local pools
 
 The [resident engine design](../planning/resident-engine.md#retained-local-execution-pool-stage-2) retains
 this Unison broker and its separate workers as an optimization. It does not create another scheduler or an
@@ -198,4 +198,3 @@ route.
 ## Not implemented
 
 - Individual cancellation from the client (currently only when the connection is closed). Reaping child processes.
-- How the build tool learns the base environment with a remote broker (currently it assumes the local pool and is the same as the build tool's host).

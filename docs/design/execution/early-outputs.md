@@ -14,7 +14,7 @@ codegen from the [Rust per-invocation spike](../../development/spikes/rust-per-i
 The corresponding specs define the behavior; this note defines the execution and protocol forms. The
 standalone [early-output spike](../../development/spikes/early-action-outputs.md) remains useful history,
 but its polling and manual scheduling are not production mechanisms. The normative-spec decision was
-`cantor-k59v`; production integration is tracked by `cantor-ue89`.
+`cantor-k59v`.
 
 ## Boundary: Artifact readiness is not Action completion
 

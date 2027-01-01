@@ -43,7 +43,7 @@
 
 ## Git repository
 
-- We currently have no remote origin for this git repository. Just stick with the local repo.
+- Work in the local repository only: do not push to or pull from `origin` unless asked.
 
 ## Task & Memory Management (Beads)
 
