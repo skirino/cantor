@@ -14,7 +14,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 
 | Command | Content |
 | --- | --- |
-| `tools/dev.sh setup` | Creates the development codebase (installs the pinned `@unison/base` and `@unison/json`: `BASE_RELEASE` and `JSON_RELEASE` in `tools/dev.sh`). |
+| `tools/dev.sh setup` | Creates the development codebase (installs the pinned `@unison/base`, as `lib.base`, and `@unison/json`: `BASE_RELEASE` and `JSON_RELEASE` in `tools/dev.sh`). |
 | `tools/dev.sh sync` | Loads the packages, then `test/unit/*.u`, into the codebase (`CANTOR_NO_TESTS=1`: packages only). |
 | `tools/dev.sh check-packages` | Compiles each package with only its dependencies ([dependency check](../design/distribution/public-api-compatibility.md#dependency-check)). |
 | `tools/dev.sh test` | After `sync`, runs all tests in `cantor.tests.*` in `CANTOR_TEST_JOBS` (default 4) parallel UCM processes, each on its own copy of the codebase. If any fail, the exit status is 1. When a job fails or times out, the suite it was in is printed (`test job N stopped in …`). |

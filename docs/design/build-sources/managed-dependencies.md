@@ -13,7 +13,7 @@ Implementation status (cantor-m5ds):
 - **Stage 3, in part**: the closure record, `[closure]`, `cantor pin`, launcher verification ([packaging](packaging.md#closure-pin-closure-cantor-m5ds)), and UCM as a closure member (cantor-21yw).
 - **Managed code roots** (cantor-mm9n): the record lists `managed lib.<name> <hash>` for each managed library and `source <hash>` for cantor's definitions (`tools/managed_hashes.py`, from the shipped codebase). When an environment is made in a pinned repository, the frontend compares them (the launcher names the record in `CANTOR_CLOSURE_RECORD`); a codebase that differs is moved aside to `codebase.rejected-*` and the next run restores the release's.
 - **Stage 2**: the pins that sources may consult in the compile cache key (cantor-01zr, [consulted pins](#consulted-pins)).
-- **Not yet**: a version pin of `base`, which is the library `project.create` adds, whose version nothing pins (the record lists its hash).
+- **Pinned base** (cantor-kzsn): `tools/dev.sh` installs the release `BASE_RELEASE` as `lib.base`, into a project made with `project.create-empty`, because `project.create` installs whatever release is the latest.
 
 ## Decisions at a glance
 
