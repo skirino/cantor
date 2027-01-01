@@ -97,7 +97,7 @@ printf '#!/bin/sh\nexec "$(dirname "$0")/unison/unison" "$@"\n' > <dir>/ucm && c
 
 Put `<dir>` on `PATH` and check that `ucm version` names the commit that was built. This is the layout of the official releases (`ucm` and `unison/` beside it, no links); `tools/package.sh` also takes a directory with the two binaries in it.
 
-For the Linux worker image, build the same commit on linux-arm64 with the same `stack build` command, in a container of the image's base (the `FROM` of `tools/linux-worker/Dockerfile`; packages `build-essential ca-certificates curl git libffi-dev libgmp-dev libncurses-dev libtinfo-dev netbase xz-utils zlib1g-dev`, `LANG=C.UTF-8`, and about 12 GB of memory), from a clone, so that the version string names the commit. Lay it out as above and set `CANTOR_LINUX_UCM_DIR` to that directory when running `tools/linux-worker/build.sh` or `tools/test/linux_ci.sh`.
+For the Linux worker image, build the same commit on linux-arm64 with the same `stack build` command, in a container of the image's base (the `FROM` of `tools/linux-worker/Dockerfile`; packages `build-essential ca-certificates curl git libffi-dev libgmp-dev libncurses-dev libtinfo-dev netbase xz-utils zlib1g-dev`, `LANG=C.UTF-8`, and about 12 GB of memory), from a clone, so that the version string names the commit. Lay it out as above and set `CANTOR_LINUX_UCM_DIR` to that directory when running `tools/linux-worker/build.sh` or `tools/test/linux_ci.sh`. For the x86_64 images the same on linux-x86_64, named by `CANTOR_LINUX_X86_64_UCM_DIR`; `tools/linux-worker/publish.sh` needs both or neither.
 
 ## Rules
 

@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # `cantor volunteer start/status/stop` with real containers: they serve a build through a separately started
-# broker, have the limits they were given, and finish the running Action when stopped. macOS with colima (the
-# containers reach the broker and the store on this machine as host.docker.internal). Needs the images of
-# tools/linux-worker/build.sh; part of tools/test/linux_ci.sh.
+# broker, have the limits they were given, and finish the running Action when stopped. macOS with colima, or a
+# Linux host with docker (the containers reach the broker and the store on this machine as
+# host.docker.internal). Needs the images of tools/linux-worker/build.sh, or CANTOR_LINUX_BASE_IMAGE and
+# CANTOR_LINUX_WORKER_IMAGE; part of tools/test/linux_ci.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export CANTOR_NO_RESIDENT=1
 source "$ROOT/tools/lib/e2e_tree.sh"
 source "$ROOT/tools/lib/proc.sh"
-[ "$(uname -s)" = Darwin ] || { echo "VOLUNTEER LINUX skipped (needs the container route of macOS)"; exit 0; }
+# bind: where the broker and the store listen. On Linux, host.docker.internal is the address of the bridge.
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=linux-arm64; bind=127.0.0.1 ;;
+  Linux-aarch64) platform=linux-arm64; bind="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" ;;
+  Linux-x86_64) platform=linux-x86_64; bind="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" ;;
+  *) echo "VOLUNTEER LINUX skipped (no volunteer workers on this host)"; exit 0 ;;
+esac
 "$ROOT/tools/dev.sh" build >/dev/null
 DEV="${CANTOR_DEV:-$ROOT/.cantor-dev}"
 export CANTOR_WORKER_BIN="$DEV/bin/cantor-worker"
@@ -34,23 +41,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
-python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
+S3_TEST_BIND="$bind" python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 s3port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$s3port" ] || fail "the test server did not start" "$work/s3.log"
 export CANTOR_S3_ACCESS_KEY=AKIATESTKEY CANTOR_S3_SECRET_KEY=testsecret
 
-port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+port="$(python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1],0)); print(s.getsockname()[1]); s.close()' "$bind")"
 ( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=client-secret CANTOR_BROKER_WORKER_TOKENS=worker-secret \
   CANTOR_BROKER_VOLUNTEER_TOKENS=alice=alice-secret CANTOR_BROKER_OBSERVER_TOKENS=watch \
-  "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 20 >"$work/broker.out" 2>&1 ) &
+  "$DEV/bin/cantor-broker" "$bind" "$port" 20 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
 for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 
 mkdir -p "$work/repo/v"
 cd "$work/repo"
+# A client of the same platform as the workers (on Linux) would take its own host as the base environment.
+base="${CANTOR_LINUX_BASE_IMAGE:-cantor-base:current}"
 echo '# repo' >cantor.toml
+if [ "$(uname -s)" = Linux ]; then
+  case "$base" in *@sha256:*) base_id="${base##*@}" ;; *) base_id="$(docker image inspect --format '{{.Id}}' "$base")" ;; esac
+  printf '[base-environments]\n%s = "%s"\n' "$platform" "$base_id" >>cantor.toml
+fi
 cat >v/BUILD.u <<'BUILD'
 use lib.base
 use cantor Label.Label ActionSpec.command TargetSpec.ofAction
@@ -69,8 +82,8 @@ volunteer() {
     "$DEV/bin/cantor" volunteer "$@"
 }
 build() {
-  CANTOR_BROKER_TOKEN=client-secret CANTOR_REMOTE_STORE="http://127.0.0.1:$s3port/cantor" CANTOR_STORE="$work/store" \
-    "$DEV/bin/cantor" build --platform linux-arm64 --broker "127.0.0.1:$port" "$1"
+  CANTOR_BROKER_TOKEN=client-secret CANTOR_REMOTE_STORE="http://$bind:$s3port/cantor" CANTOR_STORE="$work/store" \
+    "$DEV/bin/cantor" build --platform "$platform" --broker "$bind:$port" "$1"
 }
 
 volunteer start --jobs 2 --cpus 1 --memory 1g --broker "host.docker.internal:$port" >"$work/start.out" 2>&1 || fail "start" "$work/start.out"
@@ -89,8 +102,8 @@ grep -q "\[ran\]     //v:os" "$work/os.out" && grep -q Linux cantor-out/v/os/os.
 build //v:slow >"$work/slow.out" 2>&1 &
 slow=$!
 pids+=($slow)
-for _ in $(seq 1 60); do
-  CANTOR_BROKER_OBSERVER_TOKEN=watch "$DEV/bin/cantor-broker" observe 127.0.0.1 "$port" | grep -q '"busy":1' && break
+for _ in $(seq 1 180); do
+  CANTOR_BROKER_OBSERVER_TOKEN=watch "$DEV/bin/cantor-broker" observe "$bind" "$port" | grep -q '"busy":1' && break
   sleep 1
 done
 volunteer stop --drain-seconds 90 >"$work/stop.out" 2>&1 || fail "stop" "$work/stop.out"
