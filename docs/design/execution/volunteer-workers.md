@@ -40,7 +40,7 @@ Only the build tool writes the Action Cache, so the broker tells it where a resu
 - For a volunteer's result the build tool writes `action-cache-origin/<name>/<action key>` in the control store, holding the SHA-256 of the entry's bytes, **before** the entry. If the record cannot be written, neither is the entry. Managed results cost nothing extra.
 - The note in the local store (`action-cache-origin/`) makes a later upload of the local copy write the record again; `cantor gc` removes a note whose entry is gone.
 - `cantor cache withdraw <name>` lists the records of a name, removes each entry that still has the recorded digest, and then the record. Before removing an entry it writes `action-cache-withdrawn/<digest>`, which a build tool looks up before it adds an entry that the remote cache does not have, so that a developer who still holds a withdrawn entry does not bring it back. It needs the build tool's storage credential, which is also what deletes. The same Action, run again by someone else, has another digest unless it produced the same result.
-- Records and withdrawal marks expire with the bucket's lifecycle rule, as entries do.
+- Records and withdrawal marks have no lifecycle rule: an entry in use is rewritten and outlives the age limit, and its record must not expire before it. They are small; `withdraw` removes the records it has read.
 
 Results computed from a withdrawn result have the digests of its outputs in their keys: once the producer runs again and produces something else, they are no longer hit.
 
