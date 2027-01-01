@@ -2,9 +2,9 @@
 
 Corresponding spec: [developer machines as workers](../../spec/execution/worker-scaling.md#developer-machines-as-workers)
 
-## First form: Linux containers on a developer's Mac
+## First form: Linux containers
 
-A volunteer runs the [Linux worker](../hermeticity/sandbox.md#linux-worker-on-macos-container) in containers, so it offers `linux-arm64` only.
+A volunteer runs the [Linux worker](../hermeticity/sandbox.md#linux-worker-on-macos-container) in containers. They run natively, so the platform is that of the host: `linux-arm64` on an Apple silicon Mac, and on a Linux host its own (`linux-arm64` or `linux-x86_64`).
 
 - The owner is protected by the VM of the container runtime, the [container's privileges](../hermeticity/sandbox.md#privileges-of-the-worker-container) and bubblewrap.
 - CPU and memory limits are enforced by Docker.
@@ -58,8 +58,10 @@ Not decided (open in the spec): re-running a sample of results, fairness between
 
 The base image identifies the base environment, which is part of the platform id ([sandbox](../hermeticity/sandbox.md#linux-worker-on-macos-container)). Builds and volunteers need the same images, so they are published to `ghcr.io` as public packages and named by digest.
 
-- `tools/linux-worker/publish.sh ghcr.io/<owner>` builds both images, pushes them and prints the two lines of `cantor.toml`. The owner of the packages runs it after `docker login`; a new package of `ghcr.io` is private until it is made public in its settings.
+- `tools/linux-worker/publish.sh ghcr.io/<owner>` builds both images for arm64 and amd64, pushes each pair under one name (an index of the two, so that one digest serves every machine) and prints the lines of `cantor.toml`: the two images, and the [base environment](../hermeticity/sandbox.md#linux-worker-on-macos-container) of `linux-x86_64`, which a build that sends such work to a broker needs. The owner of the packages runs it after `docker login`; a new package of `ghcr.io` is private until it is made public in its settings.
 - Settings `linux-base-image` and `linux-worker-image` name them, by digest only (a tag could be moved under the Action Cache). `CANTOR_LINUX_BASE_IMAGE` and `CANTOR_LINUX_WORKER_IMAGE` override them. `cantor volunteer start` reads them when run inside a repository, else takes the variables.
 - A build or `volunteer start` pulls an image that is named by digest and missing, and refuses a worker image whose layers do not start with those of the base image.
 - The base environment of an image named by digest is that digest. The local image id would not do: it is the digest of the configuration or of the manifest, depending on the image store of Docker. An image named otherwise (as built by `tools/linux-worker/build.sh`) is identified by its local id, as before.
+- One digest for both architectures means that a change of either image changes the Action keys of both platforms.
+- The build of the other architecture needs a Docker that can run it. On Apple silicon that is colima with `--vz-rosetta`; under QEMU, UCM was killed.
 - Checked by `cantor.tests.linuxImages`, and by hand with a registry on the same machine: publish, pull a worker image that was removed, run an Action.

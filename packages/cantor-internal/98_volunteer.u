@@ -61,10 +61,18 @@ cantor.internal.volunteer.parseStart args defaultBroker =
       None -> cantor.internal.failUser "cantor volunteer start needs the broker: --broker HOST:PORT or CANTOR_BROKER"
   cantor.internal.volunteer.Settings.Settings jobs (cantor.internal.volunteer.cpuShare cpus jobs) (Nat.toText memory ++ "m") broker
 
+-- The platform of the containers on a host: they run natively, so a Mac offers the Linux of its architecture.
+cantor.internal.volunteer.platformFor : Text -> Optional Text
+cantor.internal.volunteer.platformFor = cases
+  "macos-arm64" -> Some "linux-arm64"
+  "linux-arm64" -> Some "linux-arm64"
+  "linux-x86_64" -> Some "linux-x86_64"
+  _ -> None
+
 -- The arguments of `docker` that start one container. The credentials are named, not written: docker takes
 -- their values from its own environment, and no command line shows them.
-cantor.internal.volunteer.runArguments : Text -> cantor.internal.volunteer.Settings -> Text -> Text -> Text -> [Text]
-cantor.internal.volunteer.runArguments libDir settings baseId image name =
+cantor.internal.volunteer.runArguments : Text -> cantor.internal.volunteer.Settings -> Text -> Text -> Text -> Text -> [Text]
+cantor.internal.volunteer.runArguments libDir settings platform baseId image name =
   match settings with
     cantor.internal.volunteer.Settings.Settings _ cpus memory broker ->
       passed = [ "CANTOR_WORKER_TOKEN", "CANTOR_REMOTE_STORE", "CANTOR_REMOTE_CONTROL_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY"
@@ -74,7 +82,7 @@ cantor.internal.volunteer.runArguments libDir settings baseId image name =
       [ "--cpus", cpus, "--memory", memory, "-v", name ++ ":/cantor-store"
       , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ baseId ] ++
       List.flatMap (variable -> ["-e", variable]) passed ++
-      [image, "/cantor/cantor-worker", "/cantor-store", broker, "linux-arm64", "--drain-file", cantor.internal.volunteer.drainFile]
+      [image, "/cantor/cantor-worker", "/cantor-store", broker, platform, "--drain-file", cantor.internal.volunteer.drainFile]
 
 cantor.internal.volunteer.docker : [Text] ->{IO, Exception} (Nat, Text, Text)
 cantor.internal.volunteer.docker args = cantor.internal.proc.runInherit "/usr/bin/env" ("docker" +: args)
@@ -105,6 +113,10 @@ cantor.internal.volunteer.start images args =
     Some d -> d
     None -> cantor.fail "CANTOR_LIB_DIR is not set"
   if Optional.isNone (env "CANTOR_REMOTE_STORE") then cantor.internal.failUser "a volunteer reads its inputs from the remote store: set CANTOR_REMOTE_STORE and its credentials" else ()
+  host = cantor.internal.platform.host()
+  platform = match cantor.internal.volunteer.platformFor host with
+    Some p -> p
+    None -> cantor.internal.failUser ("no volunteer workers on " ++ host)
   cantor.internal.container.requireImages images
   baseId = cantor.internal.container.baseId (cantor.internal.container.Images.base images)
   image = cantor.internal.container.Images.worker images
@@ -112,7 +124,7 @@ cantor.internal.volunteer.start images args =
   else cantor.internal.failUser "volunteer containers exist already: see `cantor volunteer status`, end them with `cantor volunteer stop`"
   names = List.map (i -> "cantor-volunteer-" ++ Nat.toText (i + 1)) (List.range 0 jobs)
   start name =
-    (code, _, err) = cantor.internal.volunteer.docker (cantor.internal.volunteer.runArguments libDir settings baseId image name)
+    (code, _, err) = cantor.internal.volunteer.docker (cantor.internal.volunteer.runArguments libDir settings platform baseId image name)
     if code == 0 then ()
     else
       cantor.internal.volunteer.remove (cantor.internal.volunteer.containers true)

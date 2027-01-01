@@ -1,4 +1,4 @@
-# Linux worker image (linux-arm64 natively on Apple silicon). The base is pinned by digest: its id is
+# Linux worker image, for linux-arm64 and linux-x86_64. The base is pinned by digest: its id is
 # the base environment of the worker (docs/spec/execution/platform.md#base-environment). Tools that
 # Actions use from the host, such as the C toolchain, belong in this image: what is added on top of it
 # (the worker image) is not part of Action keys.
@@ -10,8 +10,9 @@ RUN apt-get update \
 FROM host
 # The Linux runtime has its own identity: never inherit CANTOR_UCM_RELEASE from a macOS build host.
 ARG UCM_RELEASE=release/2.0.2
-ARG UCM_URL=https://github.com/unisonweb/unison/releases/download/release%2F2.0.2/ucm-linux-arm64.tar.gz
-RUN mkdir -p /opt/ucm && curl -fsSL "$UCM_URL" | tar -xz -C /opt/ucm \
+ARG TARGETARCH
+RUN case "$TARGETARCH" in arm64) ucm_arch=arm64 ;; amd64) ucm_arch=x64 ;; *) echo "no UCM for $TARGETARCH" >&2; exit 1 ;; esac \
+ && mkdir -p /opt/ucm && curl -fsSL "https://github.com/unisonweb/unison/releases/download/release%2F2.0.2/ucm-linux-$ucm_arch.tar.gz" | tar -xz -C /opt/ucm \
  && ln -s /opt/ucm/ucm /usr/local/bin/ucm \
  && test "$(ucm version | sed -n 's/^ucm version: \([^ ]*\).*/\1/p')" = "$UCM_RELEASE"
 ENV CANTOR_UCM_RELEASE=${UCM_RELEASE}

@@ -298,6 +298,6 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200)
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+server = ThreadingHTTPServer((os.environ.get("S3_TEST_BIND", "127.0.0.1"), 0), Handler)
 print("listening", server.server_address[1], flush=True)
 server.serve_forever()
