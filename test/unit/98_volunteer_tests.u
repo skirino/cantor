@@ -5,9 +5,12 @@ cantor.tests.volunteerSettings = do
   mib = cantor.internal.volunteer.mebibytes
   share = cantor.internal.volunteer.cpuShare
   settings = cantor.internal.volunteer.Settings.Settings 2 "1.500" "512m" "b:1"
-  args = cantor.internal.volunteer.runArguments "/lib" settings "sha256:base" "img" "cantor-volunteer-1"
+  args = cantor.internal.volunteer.runArguments "/lib" settings "linux-x86_64" "sha256:base" "img" "cantor-volunteer-1"
   [ cantor.test.check "sizes have a unit" ([mib "8g", mib "512m", mib "512", mib ""] === [Some 8192, Some 512, None, None])
   , cantor.test.check "each container gets its share of the CPUs" ([share 3 2, share 1 3, share 101 100] === ["1.500", "0.333", "1.010"])
   , cantor.test.check "the credentials are passed by name only"
       (List.contains "CANTOR_WORKER_TOKEN" args && List.filter (Text.contains "CANTOR_S3_SECRET_KEY=") args === [])
+  , cantor.test.check "the worker offers the platform it is given" (List.contains "linux-x86_64" args)
+  , cantor.test.check "a host offers the Linux of its architecture"
+      (List.map cantor.internal.volunteer.platformFor ["macos-arm64", "linux-x86_64", "macos-x86_64"] === [Some "linux-arm64", Some "linux-x86_64", None])
   ]
