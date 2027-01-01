@@ -33,7 +33,7 @@ CORE_E2E=(hello-basic hello-failures hello-test hello-cross-package hello-discov
 
 selected=" "
 e2e_cases=()
-want() { local s; for s in "$@"; do selected+="$s "; done; }
+want() { local s; for s in "$@"; do case "$selected" in *" $s "*) ;; *) selected+="$s " ;; esac; done; }
 want_case() {
   [ -d "test/e2e/$1" ] || return 0
   case " ${e2e_cases[*]-} " in *" $1 "*) ;; *) e2e_cases+=("$1") ;; esac
