@@ -3,12 +3,12 @@ use lib.base
 cantor.tests.linuxImages : '{IO, Exception} [Result]
 cantor.tests.linuxImages = do
   hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-  pinned = "ghcr.io/o/cantor-linux-base@sha256:" ++ hex
+  pinned = "ghcr.io/o/cantor-base@sha256:" ++ hex
   parsed = cantor.internal.settings.parse "cantor.toml" ("linux-base-image = \"" ++ pinned ++ "\"\n")
   tagged = catch do cantor.internal.settings.parse "cantor.toml" "linux-worker-image = \"ghcr.io/o/w:latest\"\n"
   builtOn = cantor.internal.container.builtOn
   [ cantor.test.check "a pinned image is named by its digest" (cantor.internal.settings.imageDigest pinned === Some ("sha256:" ++ hex))
-  , cantor.test.check "a tag is not a digest" (cantor.internal.settings.imageDigest "cantor-linux-base:current" === None)
+  , cantor.test.check "a tag is not a digest" (cantor.internal.settings.imageDigest "cantor-base:current" === None)
   , cantor.test.check "the settings name images" (cantor.internal.Settings.linuxBaseImage parsed === Some pinned)
   , cantor.test.check "the settings refuse a tag" (Either.isLeft tagged)
   , cantor.test.check "a worker adds layers to its base"
