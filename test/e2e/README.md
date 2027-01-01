@@ -71,10 +71,10 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `hello-sub-actions` | A command Action asks for sub-Actions while it runs, with one job slot: inputs that are declared, generated and temporary, a failing one returned to the requester, a request from a subdirectory; an early output is in place while its sub-Action still runs; after an edit that they do not read, they are cached |
 | `hello-sub-actions-linux` | The same on a Linux container worker, where the sandbox paths are fixed (needs `CANTOR_E2E_LINUX`) |
 | `bound-inputs-linux` | A Linux container worker mounts tree inputs and large files read-only from its store, and sub-Actions see them (needs `CANTOR_E2E_LINUX`) |
-| `cc-make` | make compiles C and C++ with the compilers of `cantor-cc-rules`, one sub-Action per compilation; after an edit of one included file the others are cached; a call that is not such a compilation runs as it is |
-| `cc-make-linux` | The same on a Linux container worker whose image has a C toolchain (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
+| `cc-make` | make compiles C and C++ with the zig toolchain of `cantor-cc-rules` and the make of the shell tool bundle, one sub-Action per compilation; after an edit of one included file the others are cached; a call that is not such a compilation runs as it is; the last step uses the host compilers (`hostSh`) |
+| `cc-make-linux` | The first two steps of `cc-make` on a Linux container worker (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
 | `rust-cargo` | (Slow) cargo builds a workspace (proc macro that reads an untracked file, build script, `include_str!`, a vendored crate, a unit test) with one sub-Action per compilation of a crate; after an edit of one crate those that do not depend on it are cached |
-| `rust-cargo-linux` | (Slow) The same on a Linux container worker whose image has a C toolchain (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
+| `rust-cargo-linux` | (Slow) The same on a Linux container worker (needs `CANTOR_E2E_LINUX`; run by `tools/test/linux_ci.sh`) |
 | `rust-cargo-crates` | (Slow) Crates of crates.io, one with a build script and a proc macro, are fetched as `Cargo.lock` pins them; after an edit only the crate of the workspace is compiled again |
 | `rust-cargo-crates-linux` | (Slow) The same on a Linux container worker (as `rust-cargo-linux`) |
 | `hello-build-errors` | No `BUILD.u`, a type error in `BUILD.u` (a UCM error), defining a target of another package, an undefined target |
