@@ -1,0 +1,175 @@
+-- `cantor volunteer start|stop|status`: Linux workers in containers that a developer offers to a broker
+-- (docs/design/execution/volunteer-workers.md).
+
+unique type cantor.internal.volunteer.Settings = Settings Nat Text Text Text
+
+cantor.internal.volunteer.usage : Text
+cantor.internal.volunteer.usage = "usage: cantor volunteer start --jobs J --cpus N --memory M [--broker HOST:PORT] | stop [--drain-seconds S] | status"
+
+cantor.internal.volunteer.label : Text
+cantor.internal.volunteer.label = "cantor.volunteer=true"
+
+cantor.internal.volunteer.drainFile : Text
+cantor.internal.volunteer.drainFile = "/run/cantor-drain"
+
+-- The share of one of `jobs` containers of `cpus` CPUs. Docker takes no more than nine decimals.
+cantor.internal.volunteer.cpuShare : Nat -> Nat -> Text
+cantor.internal.volunteer.cpuShare cpus jobs =
+  thousandths = (cpus * 1000) / jobs
+  digits = Nat.toText (1000 + Nat.mod thousandths 1000)
+  Nat.toText (thousandths / 1000) ++ "." ++ Text.drop 1 digits
+
+-- "8g" or "512m" in MiB
+cantor.internal.volunteer.mebibytes : Text -> Optional Nat
+cantor.internal.volunteer.mebibytes text =
+  size = Text.size text
+  number = Nat.fromText (Text.take (cantor.internal.s3.sub size 1) text)
+  match (number, Text.drop (cantor.internal.s3.sub size 1) text) with
+    (Some n, "g") -> Some (n * 1024)
+    (Some n, "m") -> Some n
+    _ -> None
+
+cantor.internal.volunteer.parseStart : [Text] -> '{IO} Optional Text ->{IO, Exception} cantor.internal.volunteer.Settings
+cantor.internal.volunteer.parseStart args defaultBroker =
+  go : [Text] -> (Optional Text, Optional Text, Optional Text, Optional Text) ->{Exception} (Optional Text, Optional Text, Optional Text, Optional Text)
+  go rest acc = match (rest, acc) with
+    ([], _) -> acc
+    (["--jobs", v] ++ more, (_, c, m, b)) -> go more (Some v, c, m, b)
+    (["--cpus", v] ++ more, (j, _, m, b)) -> go more (j, Some v, m, b)
+    (["--memory", v] ++ more, (j, c, _, b)) -> go more (j, c, Some v, b)
+    (["--broker", v] ++ more, (j, c, m, _)) -> go more (j, c, m, Some v)
+    _ -> cantor.internal.failUser cantor.internal.volunteer.usage
+  positive name = cases
+    None -> cantor.internal.failUser (name ++ " is required; " ++ cantor.internal.volunteer.usage)
+    Some v -> match Nat.fromText v with
+      Some n | n > 0 -> n
+      _ -> cantor.internal.failUser (name ++ " expects a positive number: " ++ v)
+  (jobsText, cpusText, memoryText, brokerOption) = go args (None, None, None, None)
+  jobs = positive "--jobs" jobsText
+  cpus = positive "--cpus" cpusText
+  memory = match memoryText with
+    None -> cantor.internal.failUser ("--memory is required; " ++ cantor.internal.volunteer.usage)
+    Some v -> match cantor.internal.volunteer.mebibytes v with
+      Some n -> n / jobs
+      None -> cantor.internal.failUser ("--memory expects a size such as 8g or 512m: " ++ v)
+  -- (Docker takes nothing smaller)
+  if memory < 6 then cantor.internal.failUser "--memory is too small for this number of jobs" else ()
+  broker = match brokerOption with
+    Some b -> b
+    None -> match defaultBroker() with
+      Some b -> b
+      None -> cantor.internal.failUser "cantor volunteer start needs the broker: --broker HOST:PORT or CANTOR_BROKER"
+  cantor.internal.volunteer.Settings.Settings jobs (cantor.internal.volunteer.cpuShare cpus jobs) (Nat.toText memory ++ "m") broker
+
+-- The arguments of `docker` that start one container. The credentials are named, not written: docker takes
+-- their values from its own environment, and no command line shows them.
+cantor.internal.volunteer.runArguments : Text -> cantor.internal.volunteer.Settings -> Text -> Text -> Text -> [Text]
+cantor.internal.volunteer.runArguments libDir settings baseId image name =
+  match settings with
+    cantor.internal.volunteer.Settings.Settings _ cpus memory broker ->
+      passed = [ "CANTOR_WORKER_TOKEN", "CANTOR_REMOTE_STORE", "CANTOR_REMOTE_CONTROL_STORE", "CANTOR_S3_ACCESS_KEY", "CANTOR_S3_SECRET_KEY"
+               , "CANTOR_S3_REGION", "CANTOR_REMOTE_REFRESH_DAYS", "CANTOR_REMOTE_TIMEOUT_SECONDS", "CANTOR_TREE_PACKS", "CANTOR_TREE_PACK_FORMAT", "CANTOR_TREE_PACK_CHUNK_BYTES" ]
+      ["run", "-d", "--init", "--name", name, "--label", cantor.internal.volunteer.label] ++
+      cantor.internal.container.sandboxOptions libDir ++
+      [ "--cpus", cpus, "--memory", memory, "-v", name ++ ":/cantor-store"
+      , "--add-host", "host.docker.internal:host-gateway", "-e", "CANTOR_BASE_ENVIRONMENT=" ++ baseId ] ++
+      List.flatMap (variable -> ["-e", variable]) passed ++
+      [image, "/cantor/cantor-worker", "/cantor-store", broker, "linux-arm64", "--drain-file", cantor.internal.volunteer.drainFile]
+
+cantor.internal.volunteer.docker : [Text] ->{IO, Exception} (Nat, Text, Text)
+cantor.internal.volunteer.docker args = cantor.internal.proc.runInherit "/usr/bin/env" ("docker" +: args)
+
+-- the names of the volunteer containers (all: also those that have ended)
+cantor.internal.volunteer.containers : Boolean ->{IO, Exception} [Text]
+cantor.internal.volunteer.containers all =
+  flags = if all then ["-a"] else []
+  (code, out, err) = cantor.internal.volunteer.docker (["ps"] ++ flags ++ ["--filter", "label=" ++ cantor.internal.volunteer.label, "--format", "{{.Names}}"])
+  if code != 0 then cantor.internal.failUser ("docker: " ++ Text.trim err)
+  else List.filter (n -> n != "") (List.map Text.trim (Text.split ?\n out))
+
+cantor.internal.volunteer.remove : [Text] ->{IO, Exception} ()
+cantor.internal.volunteer.remove names =
+  if List.isEmpty names then ()
+  else
+    _ = cantor.internal.volunteer.docker (["rm", "-f"] ++ names)
+    ()
+
+cantor.internal.volunteer.start : [Text] ->{IO, Exception} Nat
+cantor.internal.volunteer.start args =
+  env name = match catch do IO.getEnv name with
+    Right v | v != "" -> Some v
+    _ -> None
+  settings = cantor.internal.volunteer.parseStart args do env "CANTOR_BROKER"
+  jobs = match settings with cantor.internal.volunteer.Settings.Settings j _ _ _ -> j
+  libDir = match env "CANTOR_LIB_DIR" with
+    Some d -> d
+    None -> cantor.fail "CANTOR_LIB_DIR is not set"
+  if Optional.isNone (env "CANTOR_REMOTE_STORE") then cantor.internal.failUser "a volunteer reads its inputs from the remote store: set CANTOR_REMOTE_STORE and its credentials" else ()
+  baseId = match cantor.internal.container.imageId (cantor.internal.container.baseImage()) with
+    Some id -> id
+    None -> cantor.internal.failUser ("the Linux base image is missing: " ++ cantor.internal.container.baseImage())
+  image = cantor.internal.container.workerImage()
+  if Optional.isNone (cantor.internal.container.imageId image) then cantor.internal.failUser ("the Linux worker image is missing: " ++ image) else ()
+  if List.isEmpty (cantor.internal.volunteer.containers true) then ()
+  else cantor.internal.failUser "volunteer containers exist already: see `cantor volunteer status`, end them with `cantor volunteer stop`"
+  names = List.map (i -> "cantor-volunteer-" ++ Nat.toText (i + 1)) (List.range 0 jobs)
+  start name =
+    (code, _, err) = cantor.internal.volunteer.docker (cantor.internal.volunteer.runArguments libDir settings baseId image name)
+    if code == 0 then ()
+    else
+      cantor.internal.volunteer.remove (cantor.internal.volunteer.containers true)
+      cantor.internal.failUser ("docker could not start a worker: " ++ Text.trim err)
+  List.foreach start names
+  -- a worker that cannot serve (a wrong store, say) ends at once: do not report it as started
+  sleepMicroseconds 3000000
+  running = Set.fromList (cantor.internal.volunteer.containers false)
+  match List.filter (n -> not (Set.contains n running)) names with
+    [] ->
+      printLine ("started " ++ Nat.toText jobs ++ " volunteer workers; `cantor volunteer status` shows them, `cantor volunteer stop` ends them")
+      0
+    ended +: _ ->
+      (_, out, err) = cantor.internal.volunteer.docker ["logs", "--tail", "20", ended]
+      cantor.internal.volunteer.remove (cantor.internal.volunteer.containers true)
+      cantor.internal.failUser ("a worker ended at once:\n" ++ Text.trim (out ++ err))
+
+-- Asks every worker to drain and waits for them; those that are still running after the time are removed,
+-- which the broker treats as their loss.
+cantor.internal.volunteer.stop : [Text] ->{IO, Exception} Nat
+cantor.internal.volunteer.stop args =
+  seconds = match args with
+    [] -> 300
+    ["--drain-seconds", v] -> match Nat.fromText v with
+      Some n -> n
+      None -> cantor.internal.failUser ("--drain-seconds expects a number: " ++ v)
+    _ -> cantor.internal.failUser cantor.internal.volunteer.usage
+  all = cantor.internal.volunteer.containers true
+  drain name =
+    _ = cantor.internal.volunteer.docker ["exec", name, "/usr/bin/touch", cantor.internal.volunteer.drainFile]
+    ()
+  List.foreach drain (cantor.internal.volunteer.containers false)
+  wait left =
+    running = cantor.internal.volunteer.containers false
+    if List.isEmpty running then 0
+    else if left == 0 then List.size running
+    else
+      sleepMicroseconds 1000000
+      wait (cantor.internal.s3.sub left 1)
+  cut = wait seconds
+  cantor.internal.volunteer.remove all
+  printLine ("stopped " ++ Nat.toText (List.size all) ++ " volunteer workers" ++ (if cut == 0 then "" else " (" ++ Nat.toText cut ++ " still busy after " ++ Nat.toText seconds ++ "s were cut off)"))
+  0
+
+cantor.internal.volunteer.status : '{IO, Exception} Nat
+cantor.internal.volunteer.status = do
+  (code, out, err) = cantor.internal.volunteer.docker ["ps", "-a", "--filter", "label=" ++ cantor.internal.volunteer.label, "--format", "{{.Names}}: {{.Status}}"]
+  if code != 0 then cantor.internal.failUser ("docker: " ++ Text.trim err)
+  else
+    printLine (if Text.trim out == "" then "no volunteer workers" else Text.trim out)
+    0
+
+cantor.internal.cli.volunteer : [Text] ->{IO, Exception} Nat
+cantor.internal.cli.volunteer = cases
+  "start" +: rest -> cantor.internal.volunteer.start rest
+  "stop" +: rest -> cantor.internal.volunteer.stop rest
+  ["status"] -> cantor.internal.volunteer.status()
+  _ -> cantor.internal.failUser cantor.internal.volunteer.usage
