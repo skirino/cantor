@@ -279,7 +279,7 @@ if [ ! -x "$bin" ] && [ -x "$here/../libexec/cantor-bin" ]; then
   # Runtime identity comes from the artifact's validated build metadata, never from an execution-time probe.
   export CANTOR_UCM_RELEASE="$ucm_wanted"
   export CANTOR_WORKER_BIN="${CANTOR_WORKER_BIN:-$root/libexec/cantor-worker}"
-  export CANTOR_LIB_DIR="${CANTOR_LIB_DIR:-$root/lib}"
+  export CANTOR_LIB_DIR="${CANTOR_LIB_DIR:-$root/libexec}"
   if [ -z "${CANTOR_FRONTEND_CODEBASE:-}" ]; then
     cache="${XDG_CACHE_HOME:-$HOME/.cache}/cantor/$version"
     if [ -n "$closure" ]; then cache="$closure/work"; fi

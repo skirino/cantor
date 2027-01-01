@@ -687,7 +687,8 @@ cantor.internal.frontend.librarySources dir under =
   List.flatMap entry (List.map FilePath.toText (FilePath.directoryContents (FilePath here)))
 
 -- Identifies the environment that BUILD.u files are compiled in: the cantor version, the content of
--- the library sources (sorted by file name) and the pins.
+-- the library sources (sorted by file name) and the pins. A release has no sources, which would suggest
+-- that it compiles them: `sources.sha256` there stands for them (tools/package.sh).
 cantor.internal.frontend.fingerprint : cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
 cantor.internal.frontend.fingerprint config =
   cantor.internal.frontend.fingerprintWith (cantor.internal.frontend.Config.libs config) config
@@ -695,9 +696,12 @@ cantor.internal.frontend.fingerprint config =
 cantor.internal.frontend.fingerprintWith : [(Text, Text)] -> cantor.internal.frontend.Config ->{IO, Exception} cantor.Digest
 cantor.internal.frontend.fingerprintWith libs config =
   dir = cantor.internal.frontend.Config.libDir config
-  names = List.sortBy id (cantor.internal.frontend.librarySources dir "")
+  recorded = FilePath (dir ++ "/sources.sha256")
   addFile acc n = acc Bytes.++ cantor.api.internal.canon.text n Bytes.++ cantor.api.internal.canon.bytes (FilePath.readFile (FilePath (dir ++ "/" ++ n)))
-  withSources = List.foldLeft addFile (cantor.api.internal.canon.text cantor.internal.version) names
+  versioned = cantor.api.internal.canon.text cantor.internal.version
+  withSources =
+    if FilePath.exists recorded then versioned Bytes.++ cantor.api.internal.canon.bytes (FilePath.readFile recorded)
+    else List.foldLeft addFile versioned (List.sortBy id (cantor.internal.frontend.librarySources dir ""))
   addPin acc kv = acc Bytes.++ cantor.api.internal.canon.text (at1 kv) Bytes.++ cantor.api.internal.canon.text (at2 kv)
   pinned = List.foldLeft addPin withSources (List.sortBy at1 libs)
   addSource acc source = acc Bytes.++ cantor.api.internal.canon.text (at1 source) Bytes.++ cantor.api.internal.canon.text (at2 source)
