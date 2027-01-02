@@ -38,7 +38,7 @@ cantor.internal.platform.linuxHost = do
   cantor.internal.platform.hostIdentity machine (List.map (p -> (p, FilePath.readFile (FilePath p))) present)
 
 -- The base environment of a worker (docs/spec/execution/platform.md): what the sandbox gets besides
--- the declared inputs. macOS: the major version of the OS. Linux: the digest of the container image,
+-- the declared inputs. macOS: the version and build of the OS, so that every update of it is one. Linux: the digest of the container image,
 -- which comes from CANTOR_BASE_ENVIRONMENT; without it, an identifier of this host. The variable
 -- overrides the detection everywhere.
 cantor.internal.platform.baseEnvironment : '{IO, Exception} Text
@@ -49,9 +49,26 @@ cantor.internal.platform.baseEnvironment = do
     _ ->
       host = cantor.internal.platform.host()
       if Text.startsWith "macos" host then
-        (_, out, _) = cantor.internal.proc.runInherit "/usr/bin/sw_vers" ["-productVersion"]
-        "macos-" ++ Optional.getOrElse "unknown" (List.head (Text.split ?. (Text.trim out)))
+        value option =
+          (code, out, err) = cantor.internal.proc.runInherit "/usr/bin/sw_vers" [option]
+          if code != 0 || Text.trim out == "" then cantor.fail ("cannot identify this macOS: sw_vers " ++ option ++ " failed: " ++ err)
+          else Text.trim out
+        "macos-" ++ value "-productVersion" ++ "-" ++ value "-buildVersion"
       else cantor.internal.platform.linuxHost()
+
+-- The compilers, linker and SDK of a macOS host (Xcode or the Command Line Tools), which the OS's own version
+-- does not tell: they are updated apart from it. "none" without them.
+cantor.internal.platform.developerTools : '{IO, Exception} Text
+cantor.internal.platform.developerTools = do
+  (selected, _, _) = cantor.internal.proc.runInherit "/usr/bin/xcode-select" ["-p"]
+  if selected != 0 then "none"
+  else
+    firstLine arguments =
+      (code, out, err) = cantor.internal.proc.runInherit "/usr/bin/xcrun" arguments
+      if code != 0 then cantor.fail ("cannot identify the developer tools: xcrun " ++ Text.join " " arguments ++ " failed: " ++ err)
+      -- ld says it on standard error
+      else Optional.getOrElse "" (List.head (Text.split ?\n (Text.trim (if Text.trim out == "" then err else out))))
+    Text.join "; " (List.map firstLine [["clang", "--version"], ["ld", "-v"], ["--show-sdk-build-version"]])
 
 -- The id of a platform together with its base environment: what the Action key contains and what
 -- the broker matches workers on.

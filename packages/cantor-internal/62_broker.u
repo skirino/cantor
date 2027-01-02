@@ -1892,7 +1892,7 @@ cantor.internal.broker.Client.runJob client store action onEarly asker parent =
   ref = cantor.internal.cas.put store (cantor.internal.codec.encodeResolved action)
   platform = cantor.internal.ResolvedAction.platform action
   -- every worker offers the host's commands, so brokers are not asked to match them
-  requires = List.filter (r -> not (List.contains r cantor.internal.capability.builtin)) (cantor.internal.ResolvedAction.requirements action)
+  requires = List.filter (r -> not (cantor.internal.capability.isBuiltin r)) (cantor.internal.ResolvedAction.requirements action)
   lease = cantor.internal.ResolvedAction.timeout action + cantor.internal.broker.leaseGrace
   request = cantor.internal.wire.encodeRequest ref
   response = cantor.internal.broker.Client.callJob client platform requires lease request onEarly asker parent

@@ -66,6 +66,8 @@ An Action runs the programs among its inputs, and no program of the host, unless
 - `host-shell`: `/bin/sh` alone (on macOS it starts `/bin/bash` or `/bin/dash`, which are allowed with it).
 - `host-commands`: every program of the host.
 
+**What of a macOS host is in the key** (cantor-umyo). The base environment is `macos-<version>-<build>` (`sw_vers`), so every update of the OS, which is what an isolated command can use of it, changes the keys, and machines share results only when they run the same build. Xcode and the Command Line Tools are updated apart from the OS and only an Action of `host-commands` can use them: it has the requirement `macos-developer-tools:<clang>; <ld>; <SDK build>` of the build tool's host. Brokers do not match it; a worker whose own differ fails the Action. Such an Action for macOS can therefore only be built from a macOS build tool. Programs under `/opt` and `/usr/local` are not readable in the sandbox.
+
 The requirement is part of the Action key and of the resolved Action, so declaring and not declaring never share a result. Every worker offers both without advertising them, and brokers are not asked to match them (`cantor.internal.broker.Client.runWithEarly` leaves them out).
 
 - macOS: the profile denies `process-exec*` except below the attempt directory, `/usr/bin/env` (which starts the Action) and, for an Action with early outputs, the programs that publication runs (`/usr/bin/find`, `/bin/cp`).

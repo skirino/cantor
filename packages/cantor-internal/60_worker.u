@@ -1218,6 +1218,17 @@ cantor.internal.worker.executeAsking ask received store cancel action publish =
     cantor.internal.gc.withMarker (root ++ "/running") run
   else cantor.internal.gc.whileRunning root run
 
+-- a worker with other developer tools than the Action key names would store its result under theirs
+cantor.internal.worker.requireDeveloperTools : [Text] ->{IO, Exception} ()
+cantor.internal.worker.requireDeveloperTools requirements =
+  prefix = cantor.internal.capability.developerToolsPrefix
+  match List.find (Text.startsWith prefix) requirements with
+    None -> ()
+    Some required ->
+      own = prefix ++ cantor.internal.platform.developerTools()
+      if required == own then ()
+      else cantor.fail ("this worker has other developer tools than the Action was made for (Xcode or the Command Line Tools). Required: " ++ required ++ "; here: " ++ own)
+
 cantor.internal.worker.executeRegistered : Optional (cantor.Digest -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} Either Text cantor.internal.ActionResult)
   -> Int -> cantor.internal.Store -> IO.concurrent.Promise () -> cantor.internal.ResolvedAction
   -> (cantor.internal.EarlyOutputPublication ->{IO, Exception} ()) ->{IO, Exception} cantor.internal.ActionResult
@@ -1254,6 +1265,7 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
   if cantor.internal.sandbox.missing() && not (List.contains cantor.internal.capability.unsandboxed (cantor.internal.ResolvedAction.requirements action)) then
     cantor.fail cantor.internal.sandbox.refusal
   else ()
+  cantor.internal.worker.requireDeveloperTools (cantor.internal.ResolvedAction.requirements action)
   hostCommands = List.contains cantor.internal.capability.hostCommands (cantor.internal.ResolvedAction.requirements action)
   hostShell = List.contains cantor.internal.capability.hostShell (cantor.internal.ResolvedAction.requirements action)
   publishes = not (List.isEmpty earlyOutputs)
@@ -1568,7 +1580,8 @@ cantor.internal.worker.serveAsking ask capabilities fetchLimit store cancel requ
         action = cantor.internal.codec.decodeResolved actionBytes
         requirements = cantor.internal.ResolvedAction.requirements action
         offered = cantor.internal.capability.builtin ++ capabilities
-        if not (cantor.internal.capability.satisfies offered requirements) then
+        asked = List.filter (r -> not (Text.startsWith cantor.internal.capability.developerToolsPrefix r)) requirements
+        if not (cantor.internal.capability.satisfies offered asked) then
           cantor.fail ("this worker does not provide what the Action requires: " ++ Text.join ", " requirements)
         else cantor.internal.worker.executeAsking ask received store cancel action publish
       Some None -> cantor.fail "action object not in the store"

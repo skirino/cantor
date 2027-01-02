@@ -36,7 +36,7 @@ It does not cover:
 ## Requirements and constraints
 
 - The same source tree, configuration and [cantor-build version](../build-sources/settings.md#pinning-the-cantor-build-version) give the same fingerprint at every checkout location and on every machine with the same [base environment](../execution/platform.md#base-environment). A difference in user settings or per-run options changes it only as far as it changes the items above.
-- Machines with different base environments, such as different major versions of macOS, give different fingerprints, because the base environment enters the Action key. For a target that depends on a [host-pinned Action](../language-rules/spec.md#host-and-target-actions), the host platform has to be the same too.
+- Machines with different base environments, such as different versions or builds of macOS, give different fingerprints, because the base environment enters the Action key. For a target that depends on a [host-pinned Action](../language-rules/spec.md#host-and-target-actions), the host platform has to be the same too.
 - Computing a fingerprint does not run the Actions that build the target.
 - [Dynamic graph expansion](dynamic-graph.md) is the exception. A target that depends on an expansion has no fingerprint until the expansion is evaluated, so the operation evaluates it, which runs the Actions that produce the expansion's inputs. The fingerprint is then that of the expanded graph. This operation is therefore not a [read-only query](graph-validation.md#read-only-queries).
 - Sources are read under the same [source snapshot](../artifacts/source-artifacts.md#source-snapshot) rules as a build.
