@@ -1,0 +1,57 @@
+# The full tools/ci.sh of what reaches GitHub (docs/development/dev-workflow.md#ci).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: tools/ci.sh (macOS arm64)
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      # the self-built UCM of mise.toml, as released with cantor 0.1.0
+      UCM_URL: https://github.com/skirino/cantor/releases/download/v0.1.0/ucm-release-2.0.2-1-gc8cea562f-macos-arm64-ab828136ef2f4b9a.tar.gz
+      UCM_SHA256: ab828136ef2f4b9a95442a4c7dea62fee394e2d8d5721037b949e019b1ba897a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # test/compat builds against the tags of the releases
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: GNU tools
+        run: |
+          brew install bash coreutils findutils gnu-sed gnu-tar
+          prefix="$(brew --prefix)"
+          for formula in coreutils findutils gnu-sed gnu-tar; do
+            echo "$prefix/opt/$formula/libexec/gnubin" >> "$GITHUB_PATH"
+          done
+      - name: UCM
+        run: |
+          curl -fsSL "$UCM_URL" -o "$RUNNER_TEMP/ucm.tar.gz"
+          echo "$UCM_SHA256  $RUNNER_TEMP/ucm.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/ucm"
+          tar -C "$RUNNER_TEMP/ucm" -xzf "$RUNNER_TEMP/ucm.tar.gz"
+          echo "$RUNNER_TEMP/ucm" >> "$GITHUB_PATH"
+      - name: CI
+        env:
+          # the runner has 3 cores and 7 GB
+          CANTOR_TEST_JOBS: "2"
+          E2E_JOBS: "2"
+        run: tools/ci.sh
