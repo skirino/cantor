@@ -28,7 +28,8 @@ As build-system conventions, at least the following are maintained. They apply b
 Every dependency of an Action on the host is declared, and a repository can list and forbid them.
 
 - The declarations that count are the requirement of the host's shell, the requirement of the host's commands, and network access. The built-in [fetch](network-fetch.md) is not one: its checksum fixes what it takes. Sub-Actions have no more than the Action that asks for them.
-- A read-only query lists the targets that have them, their tests included.
+- External discovery has the same convention: it runs no command of the host, except the shell that its script names ([target discovery](../planning/target-discovery.md)), which counts as the requirement of the host's shell.
+- A read-only query lists the targets that have them, their tests included, and the discoveries.
 - The committed settings of a repository can forbid a choice of them. Building or testing a target that has a forbidden one fails before anything runs for it, also where its result is cached, and names the target. A user's settings cannot lift it.
 - A query does not evaluate [expansions](../planning/dynamic-graph.md): the targets that they add are not listed, and are refused when they are built.
 

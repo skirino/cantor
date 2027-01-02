@@ -1112,6 +1112,13 @@ cantor.internal.cli.query sess cwd args =
           repoPackages = cantor.internal.repo.packages repo
           packages = Set.fromList (cantor.internal.pattern.packages repoPackages selected)
           shown l = Set.contains (cantor.internal.label.package l) packages
+          discovered pkg =
+            path = repo ++ "/" ++ cantor.internal.discovery.declPath pkg
+            if not (FilePath.exists (FilePath path)) then None
+            else if cantor.internal.discovery.usesHostShell repo (cantor.internal.discovery.parseDecl repo pkg) then
+              Some (cantor.internal.query.dependencyLine ("//" ++ pkg) "discovery" [cantor.internal.capability.hostShell])
+            else None
+          printAll (List.filterMap discovered (List.filter (p -> Set.contains p packages) repoPackages))
           printAll (cantor.internal.query.hostDependencies (List.filter (t -> shown (cantor.internal.target.label t)) (Map.values targets)))
           cantor.internal.cli.partialNote sess expansions (_ -> true)
           reportErrors errors

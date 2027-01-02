@@ -1,0 +1,4 @@
+[discover] ran      p/DISCOVER.json
+[ran]     //p:hello
+built //p:hello
+  file out.txt -> $WORK/cantor-out/p/hello/out.txt
