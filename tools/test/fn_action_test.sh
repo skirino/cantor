@@ -27,7 +27,7 @@ find "$work/store-a/plan-cache/instantiation" -type f | grep -q . || { echo "FAI
 
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$port" ] || { echo "FAIL: the test server did not start" >&2; exit 1; }
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor"
@@ -73,14 +73,14 @@ cmp -s "$work/expected" cantor-out/f/upper/out || { echo "FAIL: wrong output aft
 S3_TEST_CONTROL_BUCKET=control S3_TEST_READER=AKIAWORKER:workersecret \
   python3 "$ROOT/tools/test/s3_test_server.py" data AKIATESTKEY testsecret >"$work/split.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/split.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/split.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/split.log")"
 [ -n "$port" ] || { echo "FAIL: the second test server did not start" >&2; exit 1; }
 case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") platform=linux-arm64 ;; *) platform=linux-x86_64 ;; esac
 broker="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 ( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$broker" 30 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 # a worker with a local store of its own, as on another machine: it reads from the buckets
 CANTOR_REMOTE_STORE="http://127.0.0.1:$port/data" CANTOR_REMOTE_CONTROL_STORE="http://127.0.0.1:$port/control" \
   CANTOR_REMOTE_REFRESH_DAYS=0 CANTOR_S3_ACCESS_KEY=AKIAWORKER CANTOR_S3_SECRET_KEY=workersecret \

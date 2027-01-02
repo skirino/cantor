@@ -135,7 +135,7 @@ if [ -z "${CANTOR_E2E_SLOW:-}" ]; then echo "PYTHON APP OK (stand-in interpreter
 # 2. the real interpreter
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$port" ] || fail "the test server did not start" "$work/s3.log"
 

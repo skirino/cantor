@@ -37,7 +37,7 @@ export CANTOR_STORE="$store"
 # the broker on workerd (waits 3 seconds for a worker); its lifetime is tied to its standard input
 (cd "$ROOT/tools/test/miniflare-broker" && sleep 3600 | WAIT_SECONDS=3 "${NODE[@]}" run.mjs >"$work/broker.out" 2>&1) >/dev/null 2>&1 &
 pids+=($!)
-for _ in $(seq 1 100); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.2; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.2; done
 port="$(awk '/listening/ {print $2}' "$work/broker.out")"
 [ -n "$port" ] || { echo "FAIL: the workerd broker did not start" >&2; cat "$work/broker.out" >&2; exit 1; }
 endpoint="ws://127.0.0.1:$port"

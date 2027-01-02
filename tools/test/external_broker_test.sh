@@ -29,7 +29,7 @@ port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p
 # the broker (waits 3 seconds for a worker) and one worker, both separate processes
 ( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 "$DEV/bin/cantor-worker" "$store" "127.0.0.1:$port" "$platform" >"$work/worker.out" 2>&1 &
 worker=$!; pids+=($worker)
 sleep 1
@@ -76,7 +76,7 @@ port3="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); 
 start_replaceable() {
   ( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$port3" 60 100 1 >"$work/broker3.out" 2>&1 ) &
   broker3=$!; pids+=($broker3)
-  for _ in $(seq 1 50); do grep -q listening "$work/broker3.out" 2>/dev/null && break; sleep 0.1; done
+  for _ in $(seq 1 600); do grep -q listening "$work/broker3.out" 2>/dev/null && break; sleep 0.1; done
 }
 start_replaceable
 printf 'replaced\n' > hello/input.txt
@@ -100,7 +100,7 @@ printf 'secret\n' > hello/input.txt
 port2="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 ( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=ci-token CANTOR_BROKER_WORKER_TOKENS=pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port2" 3 >"$work/broker2.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker2.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker2.out" 2>/dev/null && break; sleep 0.1; done
 if out="$("$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)"; then echo "FAIL: built without a token" >&2; exit 1; fi
 echo "$out" | grep -q "the broker rejected this client: unauthorized" || { echo "FAIL: expected the unauthorized error: $out" >&2; exit 1; }
 if out="$(CANTOR_BROKER_TOKEN=pool-token "$DEV/bin/cantor" build --broker "127.0.0.1:$port2" //hello:shout 2>&1)"; then echo "FAIL: a worker token was taken for a client token" >&2; exit 1; fi

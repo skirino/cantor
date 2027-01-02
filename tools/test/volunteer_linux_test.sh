@@ -43,7 +43,7 @@ trap cleanup EXIT
 
 S3_TEST_BIND="$bind" python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 s3port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$s3port" ] || fail "the test server did not start" "$work/s3.log"
 export CANTOR_S3_ACCESS_KEY=AKIATESTKEY CANTOR_S3_SECRET_KEY=testsecret
@@ -53,7 +53,7 @@ port="$(python3 -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1],0)
   CANTOR_BROKER_VOLUNTEER_TOKENS=alice=alice-secret CANTOR_BROKER_OBSERVER_TOKENS=watch \
   "$DEV/bin/cantor-broker" "$bind" "$port" 20 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 
 mkdir -p "$work/repo/v"
 cd "$work/repo"

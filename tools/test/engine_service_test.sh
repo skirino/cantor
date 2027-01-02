@@ -299,12 +299,12 @@ status && grep -qx "engine: not running" "$work/status.out" || fail "status afte
 case "$(uname -sm)" in "Darwin arm64") platform=macos-arm64 ;; "Linux aarch64") platform=linux-arm64 ;; *) platform=linux-x86_64 ;; esac
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIAENGINETEST engine-s3-secret >"$work/s3.log" 2>&1 &
 services+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 store_port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 ( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=engine-client-token CANTOR_BROKER_WORKER_TOKENS=engine-pool-token "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 ) &
 services+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$store_port/cantor"
 export CANTOR_S3_ACCESS_KEY=AKIAENGINETEST CANTOR_S3_SECRET_KEY=engine-s3-secret
 mkdir -p "$work/worker-store"

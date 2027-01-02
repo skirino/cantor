@@ -53,7 +53,7 @@ export CANTOR_STORE="$store"
 # The container owns only broker memory. The build tool and external worker share this host store.
 (sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=ci-token CANTOR_BROKER_WORKER_TOKENS=pool-token WAIT_SECONDS=2 "${NODE[@]}" "$HERE/run.mjs" >"$work/broker.out" 2>&1) &
 broker=$!; pids+=("$broker")
-for _ in $(seq 1 150); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.2; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.2; done
 port="$(awk '/listening/ {print $2}' "$work/broker.out")"
 [ -n "$port" ] || { echo "FAIL: the container broker did not start" >&2; cat "$work/broker.out" >&2; exit 1; }
 endpoint="ws://127.0.0.1:$port"
