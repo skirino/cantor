@@ -38,7 +38,7 @@ Shells, coreutils and other general commands, compilers, assemblers, linkers, bu
 
 - The base environment has an identifier. The identifier is treated as part of the platform and enters the [Action key](../caching/action-cache-identity.md), because differences in the base can change the result. A declared toolchain, by contrast, enters the key through its ordinary resolved input digest rather than through the base environment identifier.
   - Linux: identified by pinning the container image by digest.
-  - macOS: the OS version is part of the identifier. Which isolation means is used on macOS follows the open questions.
+  - macOS: the OS version and build are part of the identifier. Developer tools, which are not part of the base environment, are identified in the key of an Action that declares it uses the host's. Which isolation means is used on macOS follows the open questions.
 - Workers providing interchangeable execution environments for the same Actions must use the same base environment identifier. The broker dispatches each Action only to a worker whose base-environment identifier matches that Action's requirement; registered workers for other clients or configurations need not share that identifier.
 - Updating the base environment changes the identifier, and the cache is no longer shared. Updating the base environment is an operation performed intentionally.
 

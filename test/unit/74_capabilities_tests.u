@@ -69,6 +69,14 @@ cantor.tests.capabilityDeclaration = do
         (cantor.internal.ResolvedAction.requirements earlyDecoded === ["sha"] && cantor.internal.ResolvedAction.earlyOutputs earlyDecoded === ["o"])
     , check "resolving for a platform without the capability fails" (Either.isLeft wrongPlatform)
     , check "a worker that does not provide a requirement refuses the Action" refusedOk
+    , check "on macOS the host's commands name its developer tools, which a worker must have"
+        (if not (Text.startsWith "macos" (cantor.internal.platform.host())) then true
+         else
+          hosted = engine.resolve (config "macos-arm64") Map.empty (cantor.dsl.toAction (command |> cantor.dsl.requires "host-commands"))
+          named = List.find (Text.startsWith cantor.internal.capability.developerToolsPrefix) (cantor.internal.ResolvedAction.requirements hosted)
+          own = cantor.internal.capability.developerToolsPrefix ++ cantor.internal.platform.developerTools()
+          other = catch do cantor.internal.worker.requireDeveloperTools [cantor.internal.capability.developerToolsPrefix ++ "clang of another"]
+          named === Some own && Either.isLeft other && Either.isRight (catch do cantor.internal.worker.requireDeveloperTools [own]))
     , check "a declared requirement is valid" (problems required == "")
     , check "an unknown capability is reported" (Text.contains "unknown capability: avx9" (problems (cantor.ActionSpec.requiring ["avx9"] plain)))
     , check "the item must be a list of texts, given once"

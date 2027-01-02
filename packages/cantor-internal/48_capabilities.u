@@ -47,6 +47,17 @@ cantor.internal.capability.isSubAction = "sub-action"
 cantor.internal.capability.unsandboxed : Text
 cantor.internal.capability.unsandboxed = "unsandboxed"
 
+-- The developer tools of the macOS host whose commands an Action of `host-commands` may run. In the Action
+-- key; brokers are not asked to match it, the worker checks that its own are these.
+cantor.internal.capability.developerToolsPrefix : Text
+cantor.internal.capability.developerToolsPrefix = "macos-developer-tools:"
+
+-- what every worker offers without advertising it
+cantor.internal.capability.isBuiltin : Text -> Boolean
+cantor.internal.capability.isBuiltin requirement =
+  List.contains requirement cantor.internal.capability.builtin
+    || Text.startsWith cantor.internal.capability.developerToolsPrefix requirement
+
 -- what brokers are not asked to match
 cantor.internal.capability.builtin : [Text]
 cantor.internal.capability.builtin =

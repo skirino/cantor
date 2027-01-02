@@ -291,7 +291,14 @@ cantor.internal.engine.resolveWith config contents outputs declaringLabel action
     platformName = Optional.getOrElse platform (List.head (Text.split ?+ platform))
     asking = if cantor.ActionSpec.allowsSubActions action then [cantor.internal.capability.askingSubActions] else []
     unisolated = if cantor.internal.engine.Config.sandboxOptional config then [cantor.internal.capability.unsandboxed] else []
-    requirements = List.sortBy id (cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action) ++ asking ++ unisolated)
+    declared = cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action)
+    hostTools =
+      if Text.startsWith "macos" platformName && List.contains cantor.internal.capability.hostCommands declared then
+        if Text.startsWith "macos" (cantor.internal.platform.host()) then
+          [cantor.internal.capability.developerToolsPrefix ++ cantor.internal.platform.developerTools()]
+        else cantor.internal.failUser "an Action for macOS that requires host-commands needs a macOS build tool: the key names the developer tools of the host"
+      else []
+    requirements = List.sortBy id (declared ++ asking ++ unisolated ++ hostTools)
     version early =
       if not (List.isEmpty requirements) then cantor.internal.requiringActionProtocolVersion
       else if early then cantor.internal.actionProtocolVersion
