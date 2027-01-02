@@ -73,7 +73,13 @@ cantor.tests.resultValidation = do
   duplicate = catch do cantor.internal.validation.requireResult action (cantor.internal.ActionResult.ActionResult 0 [("p/out", validArtifact), ("p/out", validArtifact)] d d)
   wrongForm = catch do cantor.internal.validation.requireResult action (cantor.internal.ActionResult.ActionResult 0 [("p/out", cantor.internal.ResolvedArtifact.ResolvedArtifact d cantor.ArtifactForm.Tree)] d d)
   failed = catch do cantor.internal.validation.requireResult action (cantor.internal.ActionResult.ActionResult 1 [("p/out", validArtifact)] d d)
-  [ cantor.test.check "the shared result validator accepts an exact typed success" (Either.isRight valid)
+  limit = cantor.internal.validation.inputLimit
+  [ cantor.test.check "more inputs than the sandbox takes are refused, naming the limit"
+      (Optional.isNone (cantor.internal.validation.inputCountProblem limit)
+        && (match cantor.internal.validation.inputCountProblem (limit + 1) with
+              Some problem -> Text.contains (Nat.toText limit) problem
+              None -> false))
+  , cantor.test.check "the shared result validator accepts an exact typed success" (Either.isRight valid)
   , cantor.test.check "zero exit does not make missing, duplicate or wrongly typed outputs successful"
       (Either.isLeft missing && Either.isLeft duplicate && Either.isLeft wrongForm && Either.isLeft failed)
   ]
