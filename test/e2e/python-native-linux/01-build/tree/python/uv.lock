@@ -2,6 +2,9 @@ version = 1
 revision = 5
 requires-python = "==3.13.17"
 
+[options]
+exclude-newer = "2025-10-15T00:00:00Z"
+
 [[package]]
 name = "cantor-python-native-fixture"
 version = "0.0.0"

@@ -130,7 +130,7 @@ Things to watch:
 
 - A package whose extension is optional (markupsafe) installs **without it and reports success** when its compilation fails: import the extension module in a test.
 - `--no-config` leaves `[tool.uv]` of `pyproject.toml` unread, `no-binary-package` included: give such choices on the command line.
-- The build dependencies of a source distribution (`setuptools`) are not in `uv.lock`: `uv` takes the newest that fits.
+- The build dependencies of a source distribution (`setuptools`) are not in `uv.lock`: without more, `uv` takes the newest that fits, and the same Action can build with another one later. Give `uv sync --exclude-newer <date>` in the command (and `uv lock` the same, which records it): then only what was uploaded before it is considered, transitive build dependencies included, and the date is in the Action key. A release that is yanked or deleted afterwards can still change the choice.
 - Libraries of the OS (OpenSSL, libpq) are not provided.
 
 ## Rust

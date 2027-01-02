@@ -24,9 +24,11 @@ environment tool cc =
     , "export UV_PROJECT_ENVIRONMENT=\"$python_prefix\""
       -- a source distribution is compiled and linked with these: the sandbox has no other compiler
     , "export PATH=\"$PWD/python/cc/bin:$PATH\" CC=\"$PWD/python/cc/bin/cc\" CXX=\"$PWD/python/cc/bin/c++\" AR=\"$PWD/python/cc/bin/ar\""
+      -- the build dependencies of a source distribution (setuptools) are not in uv.lock: the date, which
+      -- uv.lock records too, limits them to what existed then
       -- on the command line, since --no-config leaves [tool.uv] unread. The choice is explicit so that neither
       -- package silently takes the other way
-    , "(cd \"$work/project\" && \"$uv\" --no-config --managed-python sync --locked --no-install-project --no-default-groups --no-binary-package markupsafe --no-build-package ujson --link-mode=copy)"
+    , "(cd \"$work/project\" && \"$uv\" --no-config --managed-python sync --locked --no-install-project --no-default-groups --no-binary-package markupsafe --no-build-package ujson --exclude-newer 2025-10-15T00:00:00Z --link-mode=copy)"
     , "cp -R \"$python_prefix/.\" python/python"
     , "rm -rf python/python/share/terminfo"
     ]
