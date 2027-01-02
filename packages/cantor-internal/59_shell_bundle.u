@@ -11,7 +11,7 @@ cantor.internal.shellBundle.commands =
 -- The commands taken from the conda packages (the others of the packages are scripts for a host shell or
 -- are not offered).
 cantor.internal.shellBundle.packageCommands : [Text]
-cantor.internal.shellBundle.packageCommands = Text.split ?\s "awk find gawk grep gzip sed tar unxz xargs xz xzcat"
+cantor.internal.shellBundle.packageCommands = Text.split ?\s "awk find gawk grep gzip make sed tar unxz xargs xz xzcat"
 
 cantor.internal.shellBundle.field : Nat -> Nat -> Bytes -> Bytes
 cantor.internal.shellBundle.field offset size header = Bytes.take size (Bytes.drop offset header)

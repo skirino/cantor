@@ -3,6 +3,8 @@
 [ran]     //ws:toolchain-std-archive
 [ran]     //ws:toolchain-cargo-archive
 [ran]     //ws:toolchain
+[ran]     //ws:cc-archive
+[ran]     //ws:cc
 [ran]     //ws:cargo-shim
 [ran]     //ws:crates-cfg-if-1.0.0
 [ran]     //ws:crates-itoa-1.0.15

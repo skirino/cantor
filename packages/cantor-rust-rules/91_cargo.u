@@ -4,55 +4,92 @@ use lib.base
 -- (docs/design/language-rules/build-helpers.md#cargo).
 
 -- The program that cargo calls instead of the compiler (RUSTC_WRAPPER), built by `rust`:
---   shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+--   shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust cc
 cantor.rust.cargoShim :
-  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> cantor.Target cantor.rust.ToolchainInfo -> cantor.ArtifactRef
   -> cantor.Target cantor.DirectExecutionInfo
-cantor.rust.cargoShim tools pkg name rust =
+cantor.rust.cargoShim tools pkg name rust cc =
   match cantor.Target.info rust with
     cantor.rust.ToolchainInfo.ToolchainInfo tree rustc platform ->
-      script = "set -eu; printf %s \"$2\" > \"$TMPDIR/shim.rs\"; PATH=/usr/bin:/bin \"$1\" --edition 2021 -C opt-level=3 --crate-name cantor_rustc_shim --remap-path-prefix=\"$TMPDIR\"=. -o \"$3\" \"$TMPDIR/shim.rs\""
+      script = "set -eu; printf %s \"$2\" > \"$TMPDIR/shim.rs\"; PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin\" \"$1\" -C linker=\"$PWD/$4\" --edition 2021 -C opt-level=3 --crate-name cantor_rustc_shim --remap-path-prefix=\"$TMPDIR\"=. -o \"$3\" \"$TMPDIR/shim.rs\""
       argv =
         [ cantor.dsl.tool tools "sh", "-c", script, "sh", "./" ++ cantor.ArtifactRef.canonicalPath tree ++ "/" ++ rustc
-        , cantor.rust.internal.shim, cantor.rust.internal.path pkg name ]
+        , cantor.rust.internal.shim, cantor.rust.internal.path pkg name, cantor.rust.internal.linkerOf cc ]
       compile =
-        cantor.ActionSpec.requiring ["host-commands"]
-          (cantor.ActionSpec.command argv [tree, tools] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600)
-      cantor.Target.new (cantor.dsl.Pkg.label pkg name) (cantor.rust.internal.labelOf tools) compile [name] None (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
+        cantor.ActionSpec.command argv [tree, tools, cc] [cantor.OutputDecl.OutputDecl name cantor.ArtifactForm.RegularFile] [] platform false 600
+      labels = cantor.rust.internal.labelOf tools ++ cantor.rust.internal.labelOf cc
+      cantor.Target.new (cantor.dsl.Pkg.label pkg name) labels compile [name] None (cantor.DirectExecutionInfo.DirectExecutionInfo name [])
 
 -- A command like `cantor.dsl.sh` whose script has cargo of the toolchain `rust` (`toolchainWithCargo`) on its
--- PATH, with `shim` (`cargoShim`) as RUSTC_WRAPPER. There is no network: crates of crates.io are in the repository
+-- PATH, with `shim` (`cargoShim`) as RUSTC_WRAPPER and the compilers of `cc` (`cantor.cc.toolchain`) for what
+-- it links and for the C code of build scripts. There is no network: crates of crates.io are in the repository
 -- or come from `cantor.rust.vendor`.
--- The linker is the host's, so the command requires "host-commands".
---   cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads ... |> out "app"
+--   cantor.rust.cargo rootTools rust cc shim "cd ws && cargo build && cp target/debug/app app" |> reads ... |> out "app"
 cantor.rust.cargo :
+  cantor.ArtifactRef -> cantor.Target cantor.rust.ToolchainInfo -> cantor.ArtifactRef
+  -> cantor.Target cantor.DirectExecutionInfo -> Text
+  -> cantor.dsl.Cmd
+cantor.rust.cargo tools rust cc shim script =
+  match cantor.Target.info rust with
+    cantor.rust.ToolchainInfo.ToolchainInfo _ _ platform ->
+      -- cargo names the linker of a target by its triple
+      triple = match cantor.rust.internal.hostTriple platform with
+        Some t -> t
+        None -> bug ("cargo: unsupported platform " ++ platform)
+      variable = Text.map (c -> if c == ?- then ?_ else c) triple
+      setup =
+        [ "export CANTOR_CC_TOOLCHAIN=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath cc ++ "\""
+        , "export PATH=\"$CANTOR_RUST_TOOLCHAIN/bin:$tools/bin:$CANTOR_CC_TOOLCHAIN/bin\""
+        , "export CC=\"$CANTOR_CC_TOOLCHAIN/bin/cc\" CXX=\"$CANTOR_CC_TOOLCHAIN/bin/c++\" AR=\"$CANTOR_CC_TOOLCHAIN/bin/ar\""
+        , "export CARGO_TARGET_" ++ Text.map Char.toUppercase variable ++ "_LINKER=\"$CC\""
+        , "export ZIG_GLOBAL_CACHE_DIR=\"$TMPDIR/zig-cache\" ZIG_LOCAL_CACHE_DIR=\"$TMPDIR/zig-cache\"" ]
+      cantor.rust.internal.cargoCommand tools rust shim setup script |> cantor.dsl.reads cc
+
+-- `cargo` with the linker and C compilers of the worker's host, for what the toolchain cannot link (the
+-- frameworks of macOS). This is not hermetic: the command requires "host-commands".
+cantor.rust.hostCargo :
   cantor.ArtifactRef -> cantor.Target cantor.rust.ToolchainInfo -> cantor.Target cantor.DirectExecutionInfo -> Text
   -> cantor.dsl.Cmd
-cantor.rust.cargo tools rust shim script =
+cantor.rust.hostCargo tools rust shim script =
+  setup =
+    [ "export PATH=\"$CANTOR_RUST_TOOLCHAIN/bin:$tools/bin:/usr/bin:/bin\""
+    , "CANTOR_CC_VERSION=\"$(cc --version 2>&1)\" || exit 1"
+    , "export CANTOR_CC_VERSION" ]
+  cantor.rust.internal.cargoCommand tools rust shim setup script |> cantor.dsl.requires "host-commands"
+
+cantor.rust.internal.hostTriple : Text -> Optional Text
+cantor.rust.internal.hostTriple = cases
+  "macos-arm64" -> Some "aarch64-apple-darwin"
+  "linux-arm64" -> Some "aarch64-unknown-linux-gnu"
+  "linux-x86_64" -> Some "x86_64-unknown-linux-gnu"
+  _ -> None
+
+cantor.rust.internal.cargoCommand :
+  cantor.ArtifactRef -> cantor.Target cantor.rust.ToolchainInfo -> cantor.Target cantor.DirectExecutionInfo -> [Text] -> Text
+  -> cantor.dsl.Cmd
+cantor.rust.internal.cargoCommand tools rust shim toolSetup script =
   match cantor.Target.info rust with
     cantor.rust.ToolchainInfo.ToolchainInfo tree _ _ ->
       program = match cantor.Target.info shim with
         cantor.DirectExecutionInfo.DirectExecutionInfo name _ -> cantor.Target.output shim name
-      setup =
-        Text.join "\n"
-          [ "tools=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools
-          , "export CANTOR_RUST_TOOLCHAIN=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tree ++ "\""
-          , "export PATH=\"$CANTOR_RUST_TOOLCHAIN/bin:$tools/bin:/usr/bin:/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$tools/lib:/usr/lib\""
-          , "export RUSTC=\"$CANTOR_RUST_TOOLCHAIN/bin/rustc\" RUSTC_WRAPPER=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath program ++ "\""
-          , "export CARGO_HOME=\"$TMPDIR/cargo-home\" CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true"
-          -- it mostly waits for sub-Actions, which -j of the build limits
-          , "export CARGO_BUILD_JOBS=\"${CARGO_BUILD_JOBS:-16}\""
-          -- cantor.rust.vendored: the sources of crates.io are a directory among the inputs
-          , "if [ -n \"${CANTOR_CARGO_VENDOR:-}\" ]; then \"$tools/bin/mkdir\" -p \"$CARGO_HOME\"; printf '[source.crates-io]\\nreplace-with = \"cantor\"\\n[source.cantor]\\ndirectory = \"%s\"\\n' \"$PWD/$CANTOR_CARGO_VENDOR\" > \"$CARGO_HOME/config.toml\"; fi"
-          , "CANTOR_CC_VERSION=\"$(cc --version 2>&1)\" || exit 1"
-          , "export CANTOR_CC_VERSION ZERO_AR_DATE=1"
-          , "" ]
-      argv = [cantor.dsl.tool tools "sh", "-c", setup ++ script]
+      lines =
+        [ "tools=$PWD/" ++ cantor.ArtifactRef.canonicalPath tools
+        , "export CANTOR_RUST_TOOLCHAIN=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tree ++ "\""
+        , "export DYLD_FALLBACK_LIBRARY_PATH=\"$tools/lib:/usr/lib\"" ]
+          ++ toolSetup ++
+        [ "export RUSTC=\"$CANTOR_RUST_TOOLCHAIN/bin/rustc\" RUSTC_WRAPPER=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath program ++ "\""
+        , "export CARGO_HOME=\"$TMPDIR/cargo-home\" CARGO_INCREMENTAL=0 CARGO_NET_OFFLINE=true"
+        -- it mostly waits for sub-Actions, which -j of the build limits
+        , "export CARGO_BUILD_JOBS=\"${CARGO_BUILD_JOBS:-16}\""
+        -- cantor.rust.vendored: the sources of crates.io are a directory among the inputs
+        , "if [ -n \"${CANTOR_CARGO_VENDOR:-}\" ]; then \"$tools/bin/mkdir\" -p \"$CARGO_HOME\"; printf '[source.crates-io]\\nreplace-with = \"cantor\"\\n[source.cantor]\\ndirectory = \"%s\"\\n' \"$PWD/$CANTOR_CARGO_VENDOR\" > \"$CARGO_HOME/config.toml\"; fi"
+        , "export ZERO_AR_DATE=1"
+        , "" ]
+      argv = [cantor.dsl.tool tools "sh", "-c", Text.join "\n" lines ++ script]
       cantor.dsl.cmd argv
         |> cantor.dsl.reads tools
         |> cantor.dsl.reads tree
         |> cantor.dsl.reads program
-        |> cantor.dsl.requires "host-commands"
         |> cantor.dsl.subActions
 
 cantor.rust.internal.shim : Text
@@ -295,6 +332,10 @@ impl Unit {
         // the toolchain is an input as a whole
         let tree = absolute(Path::new(&toolchain));
         inputs.retain(|path| path == &tree || !path.starts_with(&tree));
+        // the C toolchain may lie in a package directory: it is an input of what links only, and as a whole
+        if let Some(cc) = env::var("CANTOR_CC_TOOLCHAIN").ok().map(|cc| absolute(Path::new(&cc))) {
+            inputs.retain(|path| !path.starts_with(&cc));
+        }
 
         let mut environment = BTreeMap::new();
         for (name, v) in env::vars() {
@@ -304,11 +345,21 @@ impl Unit {
                 environment.insert(name, v);
             }
         }
-        environment.insert("PATH".into(), format!("{toolchain}/bin:/usr/bin:/bin"));
+        // the declared C toolchain, or the host's (hostCargo)
+        let cc = env::var("CANTOR_CC_TOOLCHAIN").ok();
+        let system = cc.as_ref().map(|cc| format!("{cc}/bin")).unwrap_or_else(|| "/usr/bin:/bin".into());
+        environment.insert("PATH".into(), format!("{toolchain}/bin:{system}"));
         environment.insert("ZERO_AR_DATE".into(), "1".into());
         if self.links {
-            // the linker is the host's and nothing else tells two of them apart
-            environment.insert("CANTOR_CC_VERSION".into(), env::var("CANTOR_CC_VERSION").unwrap_or_default());
+            match &cc {
+                Some(cc) => {
+                    inputs.insert(absolute(Path::new(cc)));
+                }
+                // the linker is the host's and nothing else tells two of them apart
+                None => {
+                    environment.insert("CANTOR_CC_VERSION".into(), env::var("CANTOR_CC_VERSION").unwrap_or_default());
+                }
+            }
         }
 
         let output = work.join("out");
@@ -349,7 +400,7 @@ impl Unit {
         argv.push("--out-dir".into());
         argv.push(output.display().to_string());
         argv.push(format!("--remap-path-prefix={repository}=."));
-        if self.links && cfg!(target_os = "macos") {
+        if self.links && cfg!(target_os = "macos") && cc.is_none() {
             argv.push(format!("-Clink-arg=-Wl,-oso_prefix,{repository}/"));
         }
 

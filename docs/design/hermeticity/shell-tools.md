@@ -12,6 +12,8 @@ Corresponding spec: [standard shell tool bundle](../../spec/hermeticity/network-
 
 The coreutils command names are the list `cantor.internal.shellBundle.commands`, the package commands `cantor.internal.shellBundle.packageCommands`; both are the same on every platform. The shell scripts of the packages (`egrep`, `gunzip` and similar) are not taken, since they name a host shell.
 
+GNU make (`bin/make`, conda-forge) is added where `mise.lock` pins `"conda:make"`; it is optional, and a repository without the pin gets the same bundle as before.
+
 bash and coreutils are static on Linux. The GNU tools are linked dynamically: the libraries of the packages by paths relative to the programs, and libc from the base environment (the packages ask for glibc 2.17 or later). On macOS two `ncurses` libraries, which `gawk` loads, name the directory they were built in (conda rewrites it at installation, which needs re-signing); `sh` sets `DYLD_FALLBACK_LIBRARY_PATH` to the bundle's `lib/` so that they are found by name. A command of the bundle run without `sh` has to set it itself, and it is dropped by the system's protected programs (`/bin/sh`, `/usr/bin/env`).
 
 ## Pins
@@ -24,6 +26,7 @@ The repository pins the tools in `mise.toml`, and `mise lock --platform macos-ar
 "conda:gawk" = "5.4.2"
 "conda:grep" = "3.12"
 "conda:gzip" = "1.14"
+"conda:make" = "4.4.1"   # optional
 "conda:sed" = "4.10"
 "conda:tar" = "1.35"
 "conda:xz" = "5.8.5"

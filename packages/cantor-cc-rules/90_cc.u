@@ -2,36 +2,160 @@ use lib.base
 
 -- Rules for C and C++ (docs/design/language-rules/build-helpers.md#c-and-c). The engine core knows none of these.
 
--- A command like `cantor.dsl.sh` whose script finds compilers in $CC and $CXX that have cantor cache each
--- compilation of one source file (a sub-Action). The compilers are the host's, so the command requires
--- "host-commands"; the commands of the host (make among them) are on the PATH after those of the bundle, and
--- make runs its recipes with the shell of the bundle.
---   cantor.cc.sh rootTools "cd pkg && make -j16" |> reads (src here "Makefile") |> out "app"
--- (`make -C pkg` also works, but leaves PWD behind, and every shell of the bundle then warns.)
-cantor.cc.sh : cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
-cantor.cc.sh = cantor.cc.shWith "/usr/bin/cc" "/usr/bin/c++"
+-- The target triple of zig for a platform: what the compilers of `toolchain` produce code for. Linux
+-- programs need glibc 2.28 or later.
+cantor.cc.internal.triple : Text -> Optional Text
+cantor.cc.internal.triple = cases
+  "macos-arm64" -> Some "aarch64-macos"
+  "linux-arm64" -> Some "aarch64-linux-gnu.2.28"
+  "linux-x86_64" -> Some "x86_64-linux-gnu.2.28"
+  _ -> None
 
--- `cantor.cc.sh` with these compilers (paths on the worker).
-cantor.cc.shWith : Text -> Text -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
-cantor.cc.shWith cc cxx tools script =
-  setup =
+-- The C and C++ toolchain `name` of the package for `platform`: zig, pinned by `mise.lock` ("zig"), in a tree
+-- with bin/cc, bin/c++, bin/ar and bin/ranlib. Besides `name`, the target `name-archive` is declared: return
+-- both from `targets`. `tools` is the shell tool bundle that unpacks it.
+--   (specs, cc) = cantor.cc.toolchain rootTools here "cc" (cantor.Configuration.platform config)
+cantor.cc.toolchain :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> Text ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
+cantor.cc.toolchain tools pkg name platform =
+  -- the platform the toolchain runs on, and the one its programs run on: the same for now
+  cantor.cc.internal.toolchain tools pkg name platform platform
+
+cantor.cc.internal.toolchain :
+  cantor.ArtifactRef -> cantor.dsl.Pkg -> Text -> Text -> Text
+  ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
+cantor.cc.internal.toolchain tools pkg name execPlatform outputPlatform =
+  triple = match cantor.cc.internal.triple outputPlatform with
+    Some t -> t
+    None -> cantor.Build.fail ("cc toolchain " ++ name ++ ": unsupported platform " ++ outputPlatform)
+  file = name ++ ".tar.xz"
+  archive = cantor.dsl.lockedFileOn execPlatform pkg (name ++ "-archive") "zig" file
+  archivePath = cantor.ArtifactRef.canonicalPath (cantor.dsl.outputOf pkg (name ++ "-archive") file)
+  out = cantor.ArtifactRef.canonicalPath (cantor.dsl.outputOf pkg name name)
+  script =
     Text.join "\n"
-      [ "export CANTOR_CC_TOOLS=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "\""
-      , "export PATH=\"$CANTOR_CC_TOOLS/bin:/usr/bin:/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$CANTOR_CC_TOOLS/lib:/usr/lib\""
-      , "export CANTOR_CC=\"$1\" CANTOR_CXX=\"$2\""
-      , "CANTOR_CC_VERSION=\"$(\"$CANTOR_CC\" --version 2>&1)\" || exit 1"
-      , "CANTOR_CXX_VERSION=\"$(\"$CANTOR_CXX\" --version 2>&1)\" || exit 1"
-      , "export CANTOR_CC_VERSION CANTOR_CXX_VERSION"
-      , "mkdir -p \"$TMPDIR/cantor-cc-bin\""
-      , "for name in cc c++; do printf '#!%s\\n%s\\n' \"$CANTOR_CC_TOOLS/bin/bash\" \"$3\" > \"$TMPDIR/cantor-cc-bin/$name\"; done"
-      , "chmod +x \"$TMPDIR/cantor-cc-bin/cc\" \"$TMPDIR/cantor-cc-bin/c++\""
-      , "export CC=\"$TMPDIR/cantor-cc-bin/cc\" CXX=\"$TMPDIR/cantor-cc-bin/c++\""
-      , "export MAKEFLAGS=\"SHELL=$CANTOR_CC_TOOLS/bin/sh\""
-      -- the macOS linker otherwise records the times of the objects
-      , "export ZERO_AR_DATE=1"
+      [ "set -eu"
+      , "export PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/bin\" DYLD_FALLBACK_LIBRARY_PATH=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "/lib:/usr/lib\""
+      , "out=$1"
+      , "mkdir -p \"$out/zig\" \"$out/bin\""
+      , "tar -xf \"$2\" -C \"$out/zig\" --strip-components 1"
+      , "export ZIG_GLOBAL_CACHE_DIR=\"$TMPDIR/zig-cache\" ZIG_LOCAL_CACHE_DIR=\"$TMPDIR/zig-cache\""
+      , "printf '%s' \"$4\" > \"$TMPDIR/launcher.c\""
+      -- the launcher is built for where the toolchain runs, which zig finds itself
+      , "\"$out/zig/zig\" cc -O2 -s -DCANTOR_TARGET=\"\\\"$3\\\"\" -o \"$out/bin/cc\" \"$TMPDIR/launcher.c\""
+      , "for tool in c++ ar ranlib; do cp \"$out/bin/cc\" \"$out/bin/$tool\"; done"
       , "" ]
-  argv = [cantor.dsl.tool tools "sh", "-c", setup ++ script, "sh", cc, cxx, cantor.cc.internal.shim]
-  cantor.dsl.cmd argv |> cantor.dsl.reads tools |> cantor.dsl.requires "host-commands" |> cantor.dsl.subActions
+  command =
+    cantor.dsl.cmd [cantor.dsl.tool tools "sh", "-c", script, "sh", out, archivePath, triple, cantor.cc.internal.launcher]
+      |> cantor.dsl.reads tools
+      |> cantor.dsl.needs archive file
+      |> cantor.dsl.outTree name
+      |> cantor.dsl.timeout 600
+  ([archive, cantor.dsl.target pkg name command], cantor.dsl.outputOf pkg name name)
+
+-- bin/cc and its copies: runs zig as the tool that its file is named after. A program, not a script: it needs
+-- no shell, wherever it is called from.
+cantor.cc.internal.launcher : Text
+cantor.cc.internal.launcher =
+  """
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+
+int main(int argc, char **argv) {
+  static char self[PATH_MAX], zig[PATH_MAX + 16], cache[PATH_MAX];
+#ifdef __APPLE__
+  uint32_t size = sizeof self;
+  if (_NSGetExecutablePath(self, &size) != 0) return 127;
+#else
+  if (readlink("/proc/self/exe", self, sizeof self - 1) < 0) return 127;
+#endif
+  char *slash = strrchr(self, '/');
+  if (!slash) return 127;
+  *slash = 0;
+  const char *name = slash + 1;
+  snprintf(zig, sizeof zig, "%s/../zig/zig", self);
+
+  const char *tmp = getenv("TMPDIR");
+  snprintf(cache, sizeof cache, "%s/zig-cache", tmp ? tmp : "/tmp");
+  setenv("ZIG_GLOBAL_CACHE_DIR", cache, 0);
+  setenv("ZIG_LOCAL_CACHE_DIR", cache, 0);
+
+  char **args = calloc((size_t)argc + 4, sizeof *args);
+  if (!args) return 127;
+  int n = 0, compiler = strcmp(name, "cc") == 0 || strcmp(name, "c++") == 0;
+  args[n++] = zig;
+  args[n++] = (char *)name;
+  if (compiler) {
+    args[n++] = "-target";
+    args[n++] = CANTOR_TARGET;
+  }
+  for (int i = 1; i < argc; i++) {
+    /* the triple of another tool (the cc crate passes Rust's), which zig does not parse */
+    if (compiler && strncmp(argv[i], "--target=", 9) == 0) continue;
+    /* rustc passes it for aarch64 Linux (a workaround for Cortex-A53 erratum 843419); zig's linker refuses it */
+    if (compiler && strcmp(argv[i], "-Wl,--fix-cortex-a53-843419") == 0) continue;
+    args[n++] = argv[i];
+  }
+  execv(zig, args);
+  perror(zig);
+  return 127;
+}
+"""
+
+-- A command like `cantor.dsl.sh` whose script finds the compilers of `toolchain` in $CC and $CXX (and $AR,
+-- $RANLIB), which have cantor cache each compilation of one source file (a sub-Action). The commands are those
+-- of the bundle: for make, `mise.lock` pins "conda:make".
+--   cantor.cc.sh rootTools cc "cd pkg && make -j16" |> reads (src here "Makefile") |> out "app"
+-- (`make -C pkg` also works, but leaves PWD behind, and every shell of the bundle then warns.)
+cantor.cc.sh : cantor.ArtifactRef -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.cc.sh tools toolchain script =
+  root = "$PWD/" ++ cantor.ArtifactRef.canonicalPath toolchain
+  setup =
+    [ "export CANTOR_CC_TOOLCHAIN=\"" ++ root ++ "\""
+    , "export PATH=\"$CANTOR_CC_TOOLS/bin\""
+    , "export CANTOR_CC=\"$CANTOR_CC_TOOLCHAIN/bin/cc\" CANTOR_CXX=\"$CANTOR_CC_TOOLCHAIN/bin/c++\""
+    , "export AR=\"$CANTOR_CC_TOOLCHAIN/bin/ar\" RANLIB=\"$CANTOR_CC_TOOLCHAIN/bin/ranlib\""
+    -- one cache for the links of this command
+    , "export ZIG_GLOBAL_CACHE_DIR=\"$TMPDIR/zig-cache\" ZIG_LOCAL_CACHE_DIR=\"$TMPDIR/zig-cache\"" ]
+  cantor.cc.internal.command tools setup [] script |> cantor.dsl.reads toolchain
+
+-- `cantor.cc.sh` with compilers of the worker's host, for what the toolchain cannot build (the frameworks of
+-- macOS). This is not hermetic: the command requires "host-commands", and the compiler is not in the key of the
+-- command, only of each compilation.
+--   cantor.cc.hostSh "/usr/bin/cc" "/usr/bin/c++" rootTools "cd pkg && make" |> ... |> out "app"
+cantor.cc.hostSh : Text -> Text -> cantor.ArtifactRef -> Text -> cantor.dsl.Cmd
+cantor.cc.hostSh cc cxx tools script =
+  setup =
+    [ "export PATH=\"$CANTOR_CC_TOOLS/bin:/usr/bin:/bin\""
+    , "export CANTOR_CC=\"$2\" CANTOR_CXX=\"$3\""
+    , "CANTOR_CC_VERSION=\"$(\"$CANTOR_CC\" --version 2>&1)\" || exit 1"
+    , "CANTOR_CXX_VERSION=\"$(\"$CANTOR_CXX\" --version 2>&1)\" || exit 1"
+    , "export CANTOR_CC_VERSION CANTOR_CXX_VERSION" ]
+  cantor.cc.internal.command tools setup [cc, cxx] script |> cantor.dsl.requires "host-commands"
+
+-- `setup` sets $CANTOR_CC and $CANTOR_CXX; `parameters` are $2, $3 and so on there ($1 is the compiler shim).
+cantor.cc.internal.command : cantor.ArtifactRef -> [Text] -> [Text] -> Text -> cantor.dsl.Cmd
+cantor.cc.internal.command tools setup parameters script =
+  lines =
+    [ "export CANTOR_CC_TOOLS=\"$PWD/" ++ cantor.ArtifactRef.canonicalPath tools ++ "\""
+    , "export DYLD_FALLBACK_LIBRARY_PATH=\"$CANTOR_CC_TOOLS/lib:/usr/lib\"" ]
+      ++ setup ++
+    [ "mkdir -p \"$TMPDIR/cantor-cc-bin\""
+    , "for name in cc c++; do printf '#!%s\\n%s\\n' \"$CANTOR_CC_TOOLS/bin/bash\" \"$1\" > \"$TMPDIR/cantor-cc-bin/$name\"; done"
+    , "chmod +x \"$TMPDIR/cantor-cc-bin/cc\" \"$TMPDIR/cantor-cc-bin/c++\""
+    , "export CC=\"$TMPDIR/cantor-cc-bin/cc\" CXX=\"$TMPDIR/cantor-cc-bin/c++\""
+    , "export MAKEFLAGS=\"SHELL=$CANTOR_CC_TOOLS/bin/sh\""
+    -- the macOS linker of a host otherwise records the times of the objects
+    , "export ZERO_AR_DATE=1"
+    , "" ]
+  argv = [cantor.dsl.tool tools "sh", "-c", Text.join "\n" lines ++ script, "sh", cantor.cc.internal.shim] ++ parameters
+  cantor.dsl.cmd argv |> cantor.dsl.reads tools |> cantor.dsl.subActions
 
 cantor.cc.internal.shim : Text
 cantor.cc.internal.shim =
@@ -40,10 +164,11 @@ cantor.cc.internal.shim =
 # sub-Action on the files the preprocessor reads; every other call runs the compiler as it is.
 set -u
 export PATH="$CANTOR_CC_TOOLS/bin:$PATH" DYLD_FALLBACK_LIBRARY_PATH="$CANTOR_CC_TOOLS/lib:/usr/lib"
+toolchain=${CANTOR_CC_TOOLCHAIN:-}
 
 case ${0##*/} in
-  *++) real=$CANTOR_CXX version=$CANTOR_CXX_VERSION ;;
-  *) real=$CANTOR_CC version=$CANTOR_CC_VERSION ;;
+  *++) real=$CANTOR_CXX version=${CANTOR_CXX_VERSION:-} ;;
+  *) real=$CANTOR_CC version=${CANTOR_CC_VERSION:-} ;;
 esac
 original=("$@")
 work=
@@ -117,6 +242,8 @@ mapfile -t deps < <(realpath -ms -- "${deps[@]}")
 inputs=()
 for path in "${deps[@]}"; do
   base_of "$path" || continue
+  # the toolchain is an input as a whole
+  if [ -n "$toolchain" ]; then case $path in "$toolchain"/*) continue ;; esac; fi
   part=$path
   # a sub-Action may not name a file through a symbolic link
   while [ "$part" != "$found" ]; do
@@ -153,8 +280,13 @@ array() {
   printf ']'
 }
 
-# the version is part of the key: the compiler is the host's and nothing else tells two of them apart
-environment=(PATH /usr/bin:/bin CANTOR_CC_VERSION "$version")
+# a toolchain that is an input is in the key by its content; of the host's compiler only the version tells
+if [ -n "$toolchain" ]; then
+  inputs+=("$toolchain")
+  environment=()
+else
+  environment=(PATH /usr/bin:/bin CANTOR_CC_VERSION "$version")
+fi
 for name in SDKROOT DEVELOPER_DIR MACOSX_DEPLOYMENT_TARGET CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH SOURCE_DATE_EPOCH; do
   [ -z "${!name+set}" ] || environment+=("$name" "${!name}")
 done

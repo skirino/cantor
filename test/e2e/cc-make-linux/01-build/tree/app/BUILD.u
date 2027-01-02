@@ -2,11 +2,12 @@ use lib.base
 use cantor.dsl
 
 -- make compiles with the compilers it is given; each compilation is cached on its own
-targets : cantor.Configuration -> [cantor.TargetSpec]
-targets =
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config =
+  (toolchain, cc) = cantor.cc.toolchain rootTools here "cc" (cantor.Configuration.platform config)
   app =
     target here "app"
-      (cantor.cc.sh rootTools "(cd app && make -j4) && ./app/build/app > app/result.txt && (cd app && make -s direct) >> app/result.txt && cat app/build/main.d >> app/result.txt"
+      (cantor.cc.sh rootTools cc "(cd app && make -j4) && ./app/build/app > app/result.txt && (cd app && make -s direct) >> app/result.txt && cat app/build/main.d >> app/result.txt"
         |> reads (src here "Makefile")
         |> reads (src here "src/main.c")
         |> reads (src here "src/greet.c")
@@ -14,4 +15,4 @@ targets =
         |> reads (src here "include/greet.h")
         |> reads (cantor.ArtifactRef.SourceRef "data/table.inc")
         |> out "result.txt")
-  targetsOf [app]
+  toolchain ++ [app]

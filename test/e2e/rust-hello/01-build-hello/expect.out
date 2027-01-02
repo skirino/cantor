@@ -2,6 +2,8 @@
 [ran]     //rust:toolchain-rustc-archive
 [ran]     //rust:toolchain-std-archive
 [ran]     //rust:toolchain
+[ran]     //rust:cc-archive
+[ran]     //rust:cc
 [ran]     //rust:hello
 built //rust:hello
   file hello -> $WORK/cantor-out/rust/hello/hello

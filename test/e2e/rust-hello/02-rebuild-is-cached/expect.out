@@ -2,6 +2,8 @@
 [cached]  //rust:toolchain-rustc-archive
 [cached]  //rust:toolchain-std-archive
 [cached]  //rust:toolchain
+[cached]  //rust:cc-archive
+[cached]  //rust:cc
 [cached]  //rust:hello
 built //rust:hello
   file hello -> $WORK/cantor-out/rust/hello/hello

@@ -126,12 +126,12 @@ The function code does not choose the runtime identity: BUILD declarations are p
 |---|---|
 | `cantor.rust.toolchain rootTools here "name" dist platform` | the fetches `name-rustc-archive` and `name-std-archive` and the installed tree `name`; returns their specs and the `Target cantor.rust.ToolchainInfo` |
 | `cantor.rust.binaryLinkedBy linker linkerInputs rootTools here "n" …` | `binary`, linked by the declared executable `linker` (`-C linker`); `linkerInputs` are its other files |
-| `cantor.rust.binary rootTools here "n" rust edition root sources check` | the program `n` compiled from the crate at `root`, directly executable (`cantor.DirectExecutionInfo`); `check` is an optional test command |
+| `cantor.rust.binary rootTools here "n" rust cc edition root sources check` | the program `n` compiled from the crate at `root`, directly executable (`cantor.DirectExecutionInfo`); `check` is an optional test command |
 
 - The toolchain is the caller's `cantor.rust.Dist` (two URLs and their SHA-256). `cantor.rust.dist_1_100_1_aarch64AppleDarwin` is one to use; nothing is chosen implicitly.
 - Toolchains of different names coexist in one package.
 - The archives are unpacked and installed by the [shell tool bundle](../hermeticity/shell-tools.md) given to `toolchain`; `binary` runs its command with the shell of the bundle given to it (cantor-ccvd.4).
-- **What `binary` still takes from the host** (cantor-6kgp): the linker `cc` of `/usr/bin` and the system libraries and SDK it finds (macOS: the Command Line Tools; Linux: the distribution's gcc and libc development files). The compilation therefore requires `host-commands` ([sandbox](../hermeticity/sandbox.md#host-commands)). They are not in the Action key beyond the base environment, which [input isolation](../../spec/hermeticity/input-isolation.md) does not allow for a hermetic build. `binaryLinkedBy` lets the caller declare the linker; no rule supplies one yet, and a linker that reads a system SDK still depends on the host. Test: e2e `rust-hello` (slow).
+- **The linker is declared**: `binary` links with `bin/cc` of the [C toolchain](#c-and-c) given to it, for the same platform, and takes nothing of the host. The frameworks of macOS cannot be linked that way (no SDK is an input, [decision](#what-stays-of-the-host)); `binaryLinkedBy` takes another linker, and its compilation requires [`host-commands`](../hermeticity/sandbox.md#host-commands). Test: e2e `rust-hello` (slow).
 - `binary` compiles one crate. A workspace is built either by cargo ([below](#cargo)) or as one target per crate from discovery (`test/e2e/rust-workspace`).
 
 Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
@@ -143,22 +143,24 @@ Example: `test/e2e/rust-hello/01-build-hello/tree/rust/BUILD.u`.
 | Rule | What it declares |
 |---|---|
 | `cantor.rust.toolchainWithCargo rootTools here "name" dist cargo platform` | `toolchain` with cargo in the same tree |
-| `cantor.rust.cargoShim rootTools here "n" rust` | the program `n`: the `RUSTC_WRAPPER`, compiled from the source that the library holds |
-| `cantor.rust.cargo rootTools rust shim "script"` | a command like `cantor.dsl.sh` with cargo on the `PATH`, the shim set and sub-Actions allowed |
+| `cantor.rust.cargoShim rootTools here "n" rust cc` | the program `n`: the `RUSTC_WRAPPER`, compiled from the source that the library holds |
+| `cantor.rust.cargo rootTools rust cc shim "script"` | a command like `cantor.dsl.sh` with cargo on the `PATH`, the shim set, the compilers of `cc` and sub-Actions allowed |
+| `cantor.rust.hostCargo rootTools rust shim "script"` | `cargo` with the linker and C compilers of the host; not hermetic |
 | `cantor.rust.vendor rootTools here "n" "Cargo.lock"` | the [crates of crates.io](#crates-from-cratesio) that the lockfile names, and the tree `n` of their sources |
 | `cantor.rust.vendored tree command` | the command with cargo taking those crates from the tree |
 
 ```text
 (toolchain, rust) = cantor.rust.toolchainWithCargo rootTools here "toolchain" dist cargo platform
-shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust
+(ccSpecs, cc) = cantor.cc.toolchain rootTools here "cc" platform
+shim = cantor.rust.cargoShim rootTools here "cargo-shim" rust cc
 app = target here "app"
-  (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && cp target/debug/app app" |> reads (src here "Cargo.toml") |> ... |> out "app")
+  (cantor.rust.cargo rootTools rust cc shim "cd ws && cargo build && cp target/debug/app app" |> reads (src here "Cargo.toml") |> ... |> out "app")
 ```
 
 - **There is no network and no registry** in the command: dependencies from crates.io are [fetched by the rules](#crates-from-cratesio) or vendored in the repository (`cargo vendor` and `.cargo/config.toml`). `Cargo.lock` has to be up to date, since inputs cannot be rewritten.
-- **The linker is the host's** (`cc`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands). The output of `cc --version` is in the environment of every compilation that links.
+- **The linker and the C compiler** are those of the [C toolchain](#c-and-c) `cc`: build scripts find them in `CC`, `CXX` and `AR`, and cargo links with it. A compilation that links takes the toolchain tree as an input. `hostCargo` uses the host's instead, requires [`host-commands`](../hermeticity/sandbox.md#host-commands) and puts the output of `cc --version` in the environment of every compilation that links. A build script that runs other programs of the host (cmake, pkg-config) works only with `hostCargo`.
 - **What becomes a sub-Action**: a compilation of a crate with `--out-dir`. Queries, incremental compilation, response files, a failing pre-pass and inputs through symbolic links run as they are. Build scripts are compiled by sub-Actions and run by cargo, inside the outer Action.
-- **Inputs** of a compilation: the toolchain, what a `--emit=dep-info` pre-pass lists, every file of the package directory and of `OUT_DIR` (a proc macro may read any of them without saying so; the tree of fetched crates is left out, and of the toolchain only the tree as a whole is an input), the directories of `-L native`, the `--extern` files with those of their own dependencies, and the `.rlib` next to each `.rmeta` when the unit links. A proc macro that reads elsewhere fails in the sub-Action.
+- **Inputs** of a compilation: the toolchain, what a `--emit=dep-info` pre-pass lists, every file of the package directory and of `OUT_DIR` (a proc macro may read any of them without saying so; the tree of fetched crates is left out, and of the toolchain only the tree as a whole is an input), the directories of `-L native`, the C toolchain when the unit links (as a whole, also where it lies in a package directory), the `--extern` files with those of their own dependencies, and the `.rlib` next to each `.rmeta` when the unit links. A proc macro that reads elsewhere fails in the sub-Action.
 - **Environment**: the `CARGO*` variables, `OUT_DIR` and the variables that the dep-info names with `env!`.
 - **Outputs** are written to a directory of the sub-Action, taken as a tree and moved to cargo's `--out-dir`. The dependency file is the one of the pre-pass.
 - **Not supported on macOS: a path of the sandbox that is compiled into a program**, as `env!("CARGO_MANIFEST_DIR")` does, and used when the program runs. A sub-Action has a sandbox of its own, which is gone afterwards, so a test that opens a fixture by such a path does not find it (one that skips when the file is absent passes without testing anything). Use paths relative to the working directory or read the variable at run time. Linux has fixed paths.
@@ -172,7 +174,7 @@ Tests: e2e `rust-cargo`, `rust-cargo-linux` (slow).
 ```text
 (crates, sources) = cantor.rust.vendor rootTools here "crates" "Cargo.lock"
 app = target here "app"
-  (cantor.rust.cargo rootTools rust shim "cd ws && cargo build && ..." |> cantor.rust.vendored sources |> ...)
+  (cantor.rust.cargo rootTools rust cc shim "cd ws && cargo build && ..." |> cantor.rust.vendored sources |> ...)
 targets = ... ++ crates ++ [app]
 ```
 
@@ -189,23 +191,34 @@ Tests: e2e `rust-cargo-crates`, `rust-cargo-crates-linux` (slow).
 
 | Rule | What it declares |
 |---|---|
-| `cantor.cc.sh rootTools "script"` | a command like `cantor.dsl.sh` with `$CC` and `$CXX` set to the shim, sub-Actions allowed |
-| `cantor.cc.shWith cc cxx rootTools "script"` | the same with other compilers (paths on the worker) |
+| `cantor.cc.toolchain rootTools here "name" platform` | the fetch `name-archive` of zig (`"zig"` of `mise.lock`) and the tree `name` with `bin/cc`, `c++`, `ar` and `ranlib`; returns their specs and the tree |
+| `cantor.cc.sh rootTools cc "script"` | a command like `cantor.dsl.sh` with `$CC` and `$CXX` set to the shim, `$AR` and `$RANLIB` to the toolchain's, sub-Actions allowed |
+| `cantor.cc.hostSh cc cxx rootTools "script"` | the same with compilers of the worker's host; not hermetic |
 
 ```text
+(ccSpecs, cc) = cantor.cc.toolchain rootTools here "cc" (cantor.Configuration.platform config)
 app = target here "app"
-  (cantor.cc.sh rootTools "cd app && make -j16" |> reads (src here "Makefile") |> ... |> out "app")
+  (cantor.cc.sh rootTools cc "cd app && make -j16" |> reads (src here "Makefile") |> ... |> out "app")
 ```
 
-- **The compilers are the host's** (`/usr/bin/cc`, `/usr/bin/c++`), so the command requires [`host-commands`](../hermeticity/sandbox.md#host-commands); this is not hermetic. The output of `cc --version` is in the environment, and so in the key, of every sub-Action: another compiler gives new sub-Actions. It is not in the key of the outer Action, which can still be a hit after a compiler update that leaves the base environment as it is.
+- **The toolchain** is [zig](../../development/spikes/zig-cc-toolchain.md). The programs of `bin/` are a small C program that the toolchain's own Action compiles: it runs zig as the tool its file is named after, with `-target` for the platform (Linux: glibc 2.28), drops a `--target=` of another tool and `-Wl,--fix-cortex-a53-843419` (rustc passes it for aarch64 Linux and zig refuses it: programs that must run on an early Cortex-A53 need another linker), and keeps zig's cache under `$TMPDIR`. Being a program, it needs no shell. The platform that the toolchain runs on and the one it builds for are separate in the rule, and equal for now.
+- **make** is the shell tool bundle's, where `mise.lock` pins `"conda:make"` ([shell tools](../hermeticity/shell-tools.md)). With it `sh` needs no command of the host.
+- **An empty cache**: each Action that links builds the runtime libraries of its target again (seconds, more for C++; cantor-347e).
+- **Debug information** on macOS differs between two builds of the same sources.
 - **What becomes a sub-Action**: a call with `-c`, one C or C++ source and only options that are known to write nothing but the object and to read nothing but what the preprocessor lists. Everything else (linking, `ar` - which is not replaced -, preprocessing, assembly, unknown options, response files, a failing preprocessor, an input through a symbolic link) runs as it is, inside the outer Action.
-- **Inputs** are the files that a `-M` pre-pass lists and that are in the sandbox. System headers are the host's. A dependency file asked for with `-MD` or `-MMD` is written by another pre-pass in the outer Action, so that it names the outer paths.
+- **Inputs** are the files that a `-M` pre-pass lists and that are in the sandbox, and the toolchain tree as a whole (system headers are in it). With `hostSh` system headers are the host's. A dependency file asked for with `-MD` or `-MMD` is written by another pre-pass in the outer Action, so that it names the outer paths.
 - `-ffile-prefix-map=<repository root>=.` keeps the path of one attempt out of debug information and `__FILE__`.
-- make runs recipes with the shell of the bundle (`MAKEFLAGS`), not the host's `/bin/sh`; `ZERO_AR_DATE=1` keeps macOS links the same from attempt to attempt.
+- make runs recipes with the shell of the bundle (`MAKEFLAGS`), not the host's `/bin/sh`; `ZERO_AR_DATE=1` keeps macOS links of a host linker the same from attempt to attempt.
 - Change directory in the script (`cd app && make`) rather than with `make -C app`: make leaves `PWD` behind, the bash of the bundle then finds the current directory by walking its parents, which the sandbox does not allow (macOS and Linux), and each shell prints `shell-init: ... getcwd: cannot access parent directories`. The build is unaffected. The same holds for `$(MAKE) -C` inside a Makefile.
 - Sub-Actions that are compiling count against `-j` of the build; give make a high `-j` of its own, since it mostly waits.
 - Cost: every call starts the shim and a pre-pass and asks for a result (about 0.13 s in all for a hit on an M-series Mac), and a miss adds the cost of an Action. A build from nothing of many small files is much slower than plain make (40 small files: 9 s against 0.4 s with `make -j8`; 2.4 s when every compilation is a hit).
-- The Linux base image has the C toolchain of Debian (`tools/linux-worker/Dockerfile`), so its version is part of the Action keys through the base environment. A repository that needs another one supplies its own base image and a worker image built on it.
+
+### What stays of the host
+
+Decided for cantor-krwi. The default rules take the compiler, linker and libc from the toolchain. What they cannot build is built with an explicitly named host form (`hostSh`, `hostCargo`, `binaryLinkedBy`), which requires `host-commands`:
+
+- **The SDK of macOS** (frameworks) stays on the host: storing it in a shared cache depends on Apple's licence, and it was not tried as an input.
+- In the host forms the key of the outer command does not hold the host compiler: it can be a hit after a compiler update that leaves the base environment as it is (cantor-umyo, for macOS).
 
 Tests: e2e `cc-make`, `cc-make-linux`.
 

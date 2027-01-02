@@ -55,7 +55,8 @@ cantor.api.internal.shellBundle.condaTools =
 
 -- The standard shell tool bundle for the platform of the configuration, pinned by `mise.lock`: the specs to
 -- return from `targets` and the tree an Action declares as an input. In the tree: bin/sh, bin/bash, the
--- coreutils commands, GNU grep, sed, gawk, find, xargs, tar, gzip and xz, and their libraries in lib/
+-- coreutils commands, GNU grep, sed, gawk, find, xargs, tar, gzip and xz, and their libraries in lib/.
+-- GNU make too, where `mise.lock` pins "conda:make"
 -- (docs/design/hermeticity/shell-tools.md).
 --   (specs, tools) = cantor.dsl.shellTools config here
 cantor.dsl.shellTools : cantor.Configuration -> cantor.dsl.Pkg ->{cantor.Build} ([cantor.TargetSpec], cantor.ArtifactRef)
@@ -77,8 +78,11 @@ cantor.dsl.shellTools config pkg =
     (cantor.TargetSpec.ofAction label [] (fetchSpec url sha256 file platform) [file] None, label, cantor.ArtifactRef.OutputRef label file)
   shell = download "shell-tools-bash" "shell-tools-bash" true (pinned "github:robxu9/bash-static")
   coreutils = download "shell-tools-coreutils" "shell-tools-coreutils.tar.gz" false (pinned "github:uutils/coreutils")
+  optional = match cantor.mise.lockedConda lock "conda:make" key with
+    Some _ -> ["conda:make"]
+    None -> []
   -- tools share dependencies: one download each
-  packages = List.foldLeft (seen pin -> if List.contains (at1 pin) (List.map at1 seen) then seen else seen :+ pin) [] (List.flatMap condaPinned cantor.api.internal.shellBundle.condaTools)
+  packages = List.foldLeft (seen pin -> if List.contains (at1 pin) (List.map at1 seen) then seen else seen :+ pin) [] (List.flatMap condaPinned (cantor.api.internal.shellBundle.condaTools ++ optional))
   package pin =
     file = Optional.getOrElse "package" (List.last (Text.split ?/ (at1 pin)))
     download ("shell-tools-conda-" ++ file) file false pin

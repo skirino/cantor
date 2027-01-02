@@ -3,6 +3,8 @@
 [cached]  //ws:toolchain-std-archive
 [cached]  //ws:toolchain-cargo-archive
 [cached]  //ws:toolchain
+[cached]  //ws:cc-archive
+[cached]  //ws:cc
 [cached]  //ws:cargo-shim
 [sub-actions] ws/result.txt: 4 ran, 3 cached
 [ran]     //ws:app
