@@ -51,7 +51,9 @@ out="$("$DEV/bin/cantor" build --broker "$endpoint" //hello:shout 2>&1)" || { ec
 echo "$out" | grep -q "\[ran\]     //hello:greeting" || { echo "FAIL: nothing ran: $out" >&2; exit 1; }
 grep -q "HELLO" cantor-out/hello/shout/shout.txt || { echo "FAIL: wrong output" >&2; exit 1; }
 observed="$("$DEV/bin/cantor-broker" observe "ws://127.0.0.1" "$port" 2>&1)" || { echo "FAIL: observation of the workerd broker: $observed" >&2; exit 1; }
-echo "$observed" | grep -q '"completed":2' || { echo "FAIL: unexpected observation: $observed" >&2; exit 1; }
+# every Action that ran was a job of the broker (how many depends on the shell tool bundle)
+ran="$(echo "$out" | grep -c '^\[ran\]')"
+echo "$observed" | grep -qE "\"completed\":$ran[,}]" || { echo "FAIL: $ran Actions ran, but the observation is: $observed" >&2; exit 1; }
 
 kill "$worker"; sleep 1
 printf 'changed\n' > hello/input.txt
