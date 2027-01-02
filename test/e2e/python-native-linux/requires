@@ -1,0 +1,4 @@
+env:CANTOR_E2E_SLOW
+url:https://github.com/astral-sh/uv/releases/tag/0.13.5
+url:https://pypi.org/simple/markupsafe/
+env:CANTOR_E2E_LINUX

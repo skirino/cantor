@@ -16,5 +16,5 @@ docker info >/dev/null 2>&1 || { echo "linux_ci: the docker daemon is not runnin
 "$ROOT/tools/test/linux_worker_test.sh"
 "$ROOT/tools/test/volunteer_linux_test.sh"
 CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" hello-linux hello-linux-sparse-canonical hello-sub-actions-linux bound-inputs-linux shell-tools-linux
-CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" cc-make-linux rust-cargo-linux rust-cargo-crates-linux
+CANTOR_E2E_LINUX=1 "$ROOT/tools/test/e2e.sh" cc-make-linux rust-cargo-linux rust-cargo-crates-linux python-native-linux
 echo "LINUX CI OK"
