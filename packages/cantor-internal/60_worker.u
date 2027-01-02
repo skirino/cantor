@@ -986,6 +986,10 @@ cantor.internal.worker.subAction : cantor.internal.worker.SubHost -> cantor.inte
 cantor.internal.worker.subAction host request = match (host, request) with
   (cantor.internal.worker.SubHost.SubHost store declared repository private requirements platform bound, cantor.internal.worker.SubRequest.SubRequest argv env cwd inputs outputs timeout early) ->
     outputPaths = List.map cantor.internal.ResolvedOutput.path outputs
+    -- before the files are looked at one by one
+    match cantor.internal.validation.inputCountProblem (List.size inputs) with
+      Some problem -> cantor.fail ("sub-Action: " ++ problem)
+      None -> ()
     List.foreach cantor.internal.worker.requirePath (inputs ++ outputPaths)
     if cwd == "" then () else cantor.internal.worker.requirePath cwd
     if List.any (cases (k, _) -> k == cantor.internal.worker.subDirectoryEntry) env then

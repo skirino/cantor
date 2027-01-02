@@ -29,6 +29,16 @@ cantor.internal.validation.artifactFormProblem path artifact =
   if cantor.ArtifactForm.equal actual (cantor.internal.ResolvedArtifact.form artifact) then []
   else ["Artifact form does not match its digest: " ++ path]
 
+-- Every input is a rule of the sandbox: sandbox-exec takes time in the square of their number and fails
+-- somewhere past 6000 (cantor-eoiw). One limit on every platform, so that an Action does not build on Linux only.
+cantor.internal.validation.inputLimit : Nat
+cantor.internal.validation.inputLimit = 5000
+
+cantor.internal.validation.inputCountProblem : Nat -> Optional Text
+cantor.internal.validation.inputCountProblem count =
+  if count <= cantor.internal.validation.inputLimit then None
+  else Some ("an Action takes at most " ++ Nat.toText cantor.internal.validation.inputLimit ++ " inputs, not " ++ Nat.toText count ++ ": give a directory of files as one tree input")
+
 cantor.internal.validation.resolvedProblems : cantor.internal.ResolvedAction -> [Text]
 cantor.internal.validation.resolvedProblems action =
   inputs = cantor.internal.ResolvedAction.inputs action
@@ -67,7 +77,8 @@ cantor.internal.validation.resolvedProblems action =
     match List.find (o -> cantor.internal.ResolvedOutput.path o == path && cantor.ArtifactForm.isRegularFile (cantor.internal.ResolvedOutput.form o)) outputs with
       Some _ -> None
       None -> Some ("early output is not a declared regular-file output: " ++ path)) early
-  (if packageProblem then [] else ["invalid declaring package: " ++ package])
+  tooMany = Optional.toList (cantor.internal.validation.inputCountProblem (List.size inputs))
+  tooMany ++ (if packageProblem then [] else ["invalid declaring package: " ++ package])
     ++ pathProblems ++ ownershipProblems ++ inputDuplicate ++ outputDuplicate ++ earlyDuplicate
     ++ inputCollision ++ outputCollision ++ ancestry ++ treeOverlap ++ formProblems ++ earlyProblems
 

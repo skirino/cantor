@@ -147,6 +147,7 @@ The worker is a trusted process; Actions are isolated by the bubblewrap inside i
 
 ## Known limitations
 
+- **At most 5000 inputs per Action and sub-Action** (a tree is one). Each is a rule of the profile: `sandbox-exec` compiles them in time that grows with the square of their number (about 3 s for 4000, 14 s for 8000) and refuses a profile somewhere past 6000. More fail at once with a message that says to use a tree input. The same limit on Linux keeps a repository from building on one platform only.
 Reviewed in cantor-woa: each is either fixed, inherent to the platform, or tracked.
 
 - **The Linux sandbox is verified mainly with the container worker on macOS** (Linux arm64, `hello-linux`). On a native Linux x86_64 host, `tools/test/volunteer_linux_test.sh` was run once with the published form of the images (2 CPUs, 951 MB): volunteer containers ran shell Actions. The other Linux checks have not been run there, and an emulated x86_64 container is not a native platform. Tracked in cantor-f61e.

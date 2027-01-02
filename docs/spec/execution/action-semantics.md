@@ -121,6 +121,10 @@ Initially, an ArtifactTree cannot be overlaid with other Action paths. Its input
 
 Canonical path, ownership, and input tree-root separation are declared properties and are graph-validation errors. Content-dependent input failures, such as a missing tree subpath or a case/Unicode folding collision within resolved tree content, are reported before the Action starts, and the Action is not executed.
 
+## Number of inputs
+
+The number of inputs of an Action, a tree counting as one, may be limited. An Action over the limit fails, before anything runs, with a message that names the limit.
+
 ## Input protection and writable locations
 
 Action inputs are treated as **read-only**. Even if an Action modifies its inputs, it must not affect the CAS, the inputs of other Actions, or the Action Cache.
