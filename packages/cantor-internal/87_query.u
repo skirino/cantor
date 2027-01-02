@@ -60,6 +60,37 @@ cantor.internal.query.show t =
         [ "  outputs: " ++ Text.join ", " (cantor.internal.query.actionOutputs action)
         , "  default outputs: " ++ Text.join ", " (cantor.internal.target.defaultOutputs t), "  test: " ++ testLine ])
 
+-- (target, whether it is the test Action, its dependencies on the host), by label; targets without any are left out
+cantor.internal.query.declaredDependencies : [cantor.TargetSpec] -> [(Text, Boolean, [Text])]
+cantor.internal.query.declaredDependencies targets =
+  of : cantor.ActionSpec -> [Text]
+  of action = match action with
+    cantor.ActionSpec.ActionSpec _ _ _ _ _ _ network _ _ ->
+      cantor.internal.engine.hostDependencies (cantor.internal.query.actionArgv action) (cantor.ActionSpec.requirements action) network
+  entry t =
+    label = cantor.api.internal.label.text (cantor.internal.target.label t)
+    built = Optional.toList (Optional.map (a -> (label, false, of a)) (cantor.internal.target.optionalAction t))
+    tested = Optional.toList (Optional.map (info -> (label, true, of (cantor.internal.engine.testInfoAction info))) (cantor.internal.target.test t))
+    List.filter (cases (_, _, names) -> not (List.isEmpty names)) (built ++ tested)
+  List.sortBy (cases (label, test, _) -> (label, test)) (List.flatMap entry targets)
+
+cantor.internal.query.dependencyLine : Text -> Boolean -> [Text] -> Text
+cantor.internal.query.dependencyLine label test names =
+  label ++ (if test then " (test)" else "") ++ ": " ++ Text.join ", " names
+
+cantor.internal.query.hostDependencies : [cantor.TargetSpec] -> [Text]
+cantor.internal.query.hostDependencies targets =
+  List.map (cases (label, test, names) -> cantor.internal.query.dependencyLine label test names) (cantor.internal.query.declaredDependencies targets)
+
+cantor.internal.query.forbiddenDependencies : [Text] -> [cantor.TargetSpec] -> [Text]
+cantor.internal.query.forbiddenDependencies forbidden targets =
+  problem = cases
+    (label, test, names) ->
+      match List.filter (n -> List.contains n forbidden) names with
+        [] -> None
+        refused -> Some (cantor.internal.query.dependencyLine label test refused ++ " is forbidden by cantor.toml")
+  List.filterMap problem (cantor.internal.query.declaredDependencies targets)
+
 -- Packages (relative directories, "" for the root) that have a BUILD.u or a DISCOVER.json, sorted.
 cantor.internal.repo.packages : Text ->{IO, Exception} [Text]
 cantor.internal.repo.packages root =

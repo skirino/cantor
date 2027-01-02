@@ -37,7 +37,7 @@ cantor.tests.capabilityDeclaration = do
   withStore cases store ->
     repo = cantor.internal.Store.root store ++ "/repo"
     cantor.internal.fs.mkdirp repo
-    config platform = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) platform "base" false
+    config platform = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) platform "base" cantor.internal.engine.Policy.default
     command = cantor.dsl.cmd ["/usr/bin/true"]
     plain = cantor.dsl.toAction command
     required = cantor.dsl.toAction (command |> cantor.dsl.requires "x86-64-v3" |> cantor.dsl.requires "sha")

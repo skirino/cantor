@@ -5,7 +5,7 @@ Run `cantor` anywhere inside a repository: the root is the closest directory, up
 ```text
 cantor build [options] <label or pattern>...
 cantor test  [options] <label or pattern>...
-cantor query targets [pattern] | deps <label> | rdeps <label> | show <label> | validate
+cantor query targets [pattern] | deps <label> | rdeps <label> | show <label> | host [pattern] | validate
 cantor fingerprint [--platform P] [--env NAME=VALUE] <label|pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
 cantor pin <version>        # installed releases only, see installation.md
@@ -57,6 +57,8 @@ Builds, then runs the test of each selected target: `[passed]`, `[FAILED]`, `[no
 ## query
 
 Reads the build files without running any command. `targets` lists labels (of a `//package`, `//dir/...` or the whole repository), `deps` and `rdeps` follow dependencies, `show` describes one target, and `validate` checks the whole repository.
+
+`query host` lists what depends on the machine that runs it: targets and tests that declare `host-commands`, `host-shell` or `network`. `forbid` in [`cantor.toml`](settings.md) turns a choice of them into errors.
 
 ## fingerprint
 

@@ -339,7 +339,7 @@ cantor.internal.cli.prepare sess cwd args =
     store = cantor.internal.Store.openWith warn remoteSetting controlSetting storeRoot
     config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
       Some given -> given
-      None -> cantor.internal.platform.baseEnvironmentFor (cantor.internal.cli.Context.images ctx) (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host())) (cantor.internal.settings.sandboxOptional repo)
+      None -> cantor.internal.platform.baseEnvironmentFor (cantor.internal.cli.Context.images ctx) (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host())) (cantor.internal.engine.Policy.Policy (cantor.internal.settings.sandboxOptional repo) (cantor.internal.settings.forbidden repo))
     frontend = cantor.internal.cli.Context.frontend ctx
     configuration = cantor.internal.cli.Context.configuration ctx
     -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot
@@ -995,7 +995,7 @@ cantor.internal.cli.targetsPattern t =
       else cantor.internal.failUser cantor.internal.cli.queryUsage
 
 cantor.internal.cli.queryUsage : Text
-cantor.internal.cli.queryUsage = "usage: cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | validate"
+cantor.internal.cli.queryUsage = "usage: cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | host [//package | //dir/... | //package:all] | validate"
 
 cantor.internal.cli.out : cantor.internal.session.SessionHandle -> Text ->{IO, Exception} ()
 cantor.internal.cli.out sess line = cantor.internal.session.emit sess (cantor.internal.session.Event.Output line)
@@ -1103,10 +1103,24 @@ cantor.internal.cli.query sess cwd args =
                 if List.isEmpty errors then 0 else 1
               else cantor.internal.failUser ("undefined target: " ++ cantor.api.internal.label.text label)
             _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
+        else if sub == "host" then
+          selected = match rest with
+            [] -> cantor.internal.Pattern.Subtree ""
+            [t] -> cantor.internal.cli.targetsPattern (cantor.internal.cli.absoluteLabel (cantor.internal.cli.Context.package ctx) t)
+            _ -> cantor.internal.failUser cantor.internal.cli.queryUsage
+          (targets, expansions, errors) = loadAll()
+          repoPackages = cantor.internal.repo.packages repo
+          packages = Set.fromList (cantor.internal.pattern.packages repoPackages selected)
+          shown l = Set.contains (cantor.internal.label.package l) packages
+          printAll (cantor.internal.query.hostDependencies (List.filter (t -> shown (cantor.internal.target.label t)) (Map.values targets)))
+          cantor.internal.cli.partialNote sess expansions (_ -> true)
+          reportErrors errors
+          if List.isEmpty errors then 0 else 1
         else if sub == "validate" then
           (targets, expansions, errors) = loadAll()
           problems = cantor.internal.expansion.staticProblems expansions targets
-          repositoryProblems = cantor.internal.query.repositoryProblems repo targets
+          forbidden = cantor.internal.query.forbiddenDependencies (cantor.internal.settings.forbidden repo) (Map.values targets)
+          repositoryProblems = cantor.internal.query.repositoryProblems repo targets ++ forbidden
           allProblems = List.distinct (problems ++ repositoryProblems)
           reportErrors errors
           reportErrors allProblems

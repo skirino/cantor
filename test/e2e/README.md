@@ -70,6 +70,7 @@ test/e2e/<case>/                      one case. An empty work directory (and, un
 | `python-native-linux` | (Slow) The same on a Linux container worker (needs `CANTOR_E2E_LINUX`) |
 | `sandbox-required` | On a machine without a sandbox (simulated) a build fails; with `sandbox = "optional"` in `cantor.user.toml` it runs, and that result is not reused without it |
 | `sandbox-required-discovery` | The same for an external discovery |
+| `host-dependencies` | `query host` lists the targets and tests that declare the host's shell or commands or the network; `forbid` in `cantor.toml` fails `query validate`, builds and tests of them, cached ones included |
 | `hello-paths` | Names in NFC, NFD (é, ï, が) and an emoji survive a tree output and an input tree byte for byte; paths that differ only in case or in normalisation form are errors (inputs, outputs) |
 | `hello-external-provider` | An externally discovered target declares a Provider; a BUILD.u of another package reads it typed (`cantor.provider.require`); a changed value re-runs only what depends on it; another type or version, a value that does not decode and a missing declaration are errors |
 | `hello-sub-actions` | A command Action asks for sub-Actions while it runs, with one job slot: inputs that are declared, generated and temporary, a failing one returned to the requester, a request from a subdirectory; an early output is in place while its sub-Action still runs; after an edit that they do not read, they are cached |

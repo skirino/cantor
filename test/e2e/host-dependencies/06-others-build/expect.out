@@ -1,0 +1,7 @@
+[frontend] cached   app/BUILD.u
+[ran]     //app:plain
+[cached]  //app:tested
+built //app:plain
+  file plain.txt -> $WORK/cantor-out/app/plain/plain.txt
+built //app:tested
+  file tested.txt -> $WORK/cantor-out/app/tested/tested.txt

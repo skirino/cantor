@@ -23,6 +23,15 @@ As build-system conventions, at least the following are maintained. They apply b
 
 [Selective deterministic / chaos execution such as Hermit](../determinism/spec.md) is not a substitute for this list either. Uniform application to all Actions is not assumed.
 
+## Dependencies on the host
+
+Every dependency of an Action on the host is declared, and a repository can list and forbid them.
+
+- The declarations that count are the requirement of the host's shell, the requirement of the host's commands, and network access. The built-in [fetch](network-fetch.md) is not one: its checksum fixes what it takes. Sub-Actions have no more than the Action that asks for them.
+- A read-only query lists the targets that have them, their tests included.
+- The committed settings of a repository can forbid a choice of them. Building or testing a target that has a forbidden one fails before anything runs for it, also where its result is cached, and names the target. A user's settings cannot lift it.
+- A query does not evaluate [expansions](../planning/dynamic-graph.md): the targets that they add are not listed, and are refused when they are built.
+
 ## The environment an Action sees
 
 The environment variables passed to an Action and the standard state of the sandbox are as follows.
