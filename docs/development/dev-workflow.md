@@ -44,6 +44,7 @@ The procedure for developing cantor-build's own Unison code. A non-normative doc
 - It prints the time of every stage; `tools/test/e2e.sh` runs 4 cases at a time (`E2E_JOBS=N`) and ranks the slowest.
 - Run it under `caffeinate -i` on a laptop: a sleeping machine stops it.
 - `CANTOR_CI_LINUX=1` also runs `tools/test/linux_ci.sh` (Linux worker image, its unit tests, `hello-linux`; needs docker/colima).
+- **GitHub Actions** (`.github/workflows/ci.yml`) runs the full `tools/ci.sh` on macOS arm64 for a push to `main`, a pull request, or a manual start, without `CANTOR_CI_LINUX` (the runner has no docker). It takes UCM from the assets of a cantor release, whose name and SHA-256 are in the workflow: change them when the UCM that cantor is built with changes.
 
 ### Notes
 
