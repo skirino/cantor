@@ -27,7 +27,7 @@ fail() { echo "FAIL: $1" >&2; [ -z "${2:-}" ] || cat "$2" >&2; exit 1; }
 
 S3_TEST_CONTROL_BUCKET=control S3_TEST_READER=AKIAWORKER:worker-secret-key python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 s3port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$s3port" ] || fail "the test server did not start" "$work/s3.log"
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$s3port/cantor"
@@ -38,7 +38,7 @@ port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); p
 ( sleep 3600 | CANTOR_BROKER_CLIENT_TOKENS=client-secret CANTOR_BROKER_WORKER_TOKENS=worker-secret \
   CANTOR_BROKER_VOLUNTEER_TOKENS=alice=alice-secret "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 >"$work/broker.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 CANTOR_WORKER_TOKEN=alice-secret "$DEV/bin/cantor-worker" "$work/worker-store" "127.0.0.1:$port" "$platform" >"$work/worker.out" 2>&1 &
 worker=$!; pids+=($worker)
 export CANTOR_BROKER_TOKEN=client-secret

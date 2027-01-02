@@ -10,7 +10,7 @@ S3_TEST_READER=<key>:<secret> is a second credential that may write to the first
 S3_TEST_SLOW_ENTRY_MS=<n> delays each PUT of an Action result by n milliseconds.
 S3_TEST_LATENCY_MS=<n> delays every request by n milliseconds (to look like a remote bucket).
 """
-import hashlib, hmac, os, sys, time, urllib.parse
+import hashlib, hmac, os, socketserver, sys, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 bucket, access, secret = sys.argv[1:4]
@@ -298,6 +298,13 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200)
 
 
-server = ThreadingHTTPServer((os.environ.get("S3_TEST_BIND", "127.0.0.1"), 0), Handler)
+class Server(ThreadingHTTPServer):
+    # HTTPServer resolves the name of its address here, which takes many seconds on some macOS hosts
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+server = Server((os.environ.get("S3_TEST_BIND", "127.0.0.1"), 0), Handler)
 print("listening", server.server_address[1], flush=True)
 server.serve_forever()

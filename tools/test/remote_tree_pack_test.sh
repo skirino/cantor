@@ -105,7 +105,7 @@ XEOF
 
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret > "$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$port" ] || { echo "FAIL: the test server did not start" >&2; exit 1; }
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor"
@@ -235,7 +235,7 @@ done
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
 ( sleep 3600 | "$DEV/bin/cantor-broker" 127.0.0.1 "$port" 3 > "$work/broker.out" 2>&1 ) &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/broker.out" 2>/dev/null && break; sleep 0.1; done
 CANTOR_TREE_PACKS=1 "$DEV/bin/cantor-worker" "$work/store-worker" "127.0.0.1:$port" "$platform" > "$work/worker.out" 2>&1 &
 pids+=($!)
 sleep 1

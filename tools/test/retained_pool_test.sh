@@ -250,7 +250,7 @@ step="a remote store: its credentials stay with the build"
 unset CANTOR_POOL_IDLE_SECONDS
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIAPOOLTEST pool-s3-secret >"$work/s3.log" 2>&1 &
 s3=$!
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$(awk '/listening/ {print $2}' "$work/s3.log")/cantor"
 export CANTOR_S3_ACCESS_KEY=AKIAPOOLTEST CANTOR_S3_SECRET_KEY=pool-s3-secret
 build -j 3 //p:quick

@@ -25,7 +25,7 @@ add_shell_tools hello-basic "$work"
 
 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/s3.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/s3.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/s3.log")"
 [ -n "$port" ] || { echo "FAIL: the test server did not start" >&2; exit 1; }
 export CANTOR_REMOTE_STORE="http://127.0.0.1:$port/cantor"
@@ -232,7 +232,7 @@ grep -q "CANTOR_S3_ACCESS_KEY must be set" "$work/d.out" || { echo "FAIL: expect
 # results, //hello:shout looks for its own before the one of //hello:greeting has arrived
 S3_TEST_SLOW_ENTRY_MS=5000 python3 "$ROOT/tools/test/s3_test_server.py" cantor AKIATESTKEY testsecret >"$work/slow.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do grep -q listening "$work/slow.log" 2>/dev/null && break; sleep 0.1; done
+for _ in $(seq 1 600); do grep -q listening "$work/slow.log" 2>/dev/null && break; sleep 0.1; done
 port="$(awk '/listening/ {print $2}' "$work/slow.log")"
 [ -n "$port" ] || { echo "FAIL: the slow test server did not start" >&2; exit 1; }
 # (host commands: the shell tool bundle would add Actions of its own to the count)
