@@ -74,13 +74,14 @@ cantor.internal.query.declaredDependencies targets =
     List.filter (cases (_, _, names) -> not (List.isEmpty names)) (built ++ tested)
   List.sortBy (cases (label, test, _) -> (label, test)) (List.flatMap entry targets)
 
-cantor.internal.query.dependencyLine : Text -> Boolean -> [Text] -> Text
-cantor.internal.query.dependencyLine label test names =
-  label ++ (if test then " (test)" else "") ++ ": " ++ Text.join ", " names
+-- `part`: "" for a target's own Action, else which of its processes
+cantor.internal.query.dependencyLine : Text -> Text -> [Text] -> Text
+cantor.internal.query.dependencyLine label part names =
+  label ++ (if part == "" then "" else " (" ++ part ++ ")") ++ ": " ++ Text.join ", " names
 
 cantor.internal.query.hostDependencies : [cantor.TargetSpec] -> [Text]
 cantor.internal.query.hostDependencies targets =
-  List.map (cases (label, test, names) -> cantor.internal.query.dependencyLine label test names) (cantor.internal.query.declaredDependencies targets)
+  List.map (cases (label, test, names) -> cantor.internal.query.dependencyLine label (if test then "test" else "") names) (cantor.internal.query.declaredDependencies targets)
 
 cantor.internal.query.forbiddenDependencies : [Text] -> [cantor.TargetSpec] -> [Text]
 cantor.internal.query.forbiddenDependencies forbidden targets =
@@ -88,7 +89,7 @@ cantor.internal.query.forbiddenDependencies forbidden targets =
     (label, test, names) ->
       match List.filter (n -> List.contains n forbidden) names with
         [] -> None
-        refused -> Some (cantor.internal.query.dependencyLine label test refused ++ " is forbidden by cantor.toml")
+        refused -> Some (cantor.internal.query.dependencyLine label (if test then "test" else "") refused ++ " is forbidden by cantor.toml")
   List.filterMap problem (cantor.internal.query.declaredDependencies targets)
 
 -- Packages (relative directories, "" for the root) that have a BUILD.u or a DISCOVER.json, sorted.

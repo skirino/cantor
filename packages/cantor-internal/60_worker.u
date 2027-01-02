@@ -429,10 +429,18 @@ cantor.internal.sandbox.copyCommand = "/bin/cp"
 -- Appended to a profile: only what is under `dir` (the Action's own tree, with its declared tools) and the
 -- named executables can be run. /usr/bin/env is what starts the Action with its environment.
 cantor.internal.sandbox.hideCommands : Text -> [Text] ->{Exception} Text
-cantor.internal.sandbox.hideCommands dir executables =
+cantor.internal.sandbox.hideCommands dir executables = cantor.internal.sandbox.runOnly [dir] executables
+
+cantor.internal.sandbox.runOnly : [Text] -> [Text] ->{Exception} Text
+cantor.internal.sandbox.runOnly dirs executables =
   q = cantor.internal.sandbox.quote
+  under = List.map (d -> "(allow process-exec* (subpath " ++ q d ++ "))") dirs
   allowed = List.map (p -> "(allow process-exec* (literal " ++ q p ++ "))") ("/usr/bin/env" +: executables)
-  Text.join "\n" (["(deny process-exec*)", "(allow process-exec* (subpath " ++ q dir ++ "))"] ++ allowed) ++ "\n"
+  Text.join "\n" (["(deny process-exec*)"] ++ under ++ allowed) ++ "\n"
+
+-- what /bin/sh of the host starts: on macOS, the shell that /private/var/select/sh names
+cantor.internal.sandbox.hostShells : [Text]
+cantor.internal.sandbox.hostShells = ["/bin/sh", "/bin/bash", "/bin/dash"]
 
 -- The same for bubblewrap: of /usr only the libraries and data are mounted, and the named executables.
 cantor.internal.bwrap.hideCommands : [Text] -> [Text] -> [Text]
@@ -1381,7 +1389,7 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
       profile = cantor.internal.sandbox.profileWithAccess real inputPaths [] readExecutables network
       publication = if publishes then [cantor.internal.sandbox.findCommand, cantor.internal.sandbox.copyCommand] else []
       -- /bin/sh of macOS starts the shell that /private/var/select/sh names
-      shell = if hostShell then ["/bin/sh", "/bin/bash", "/bin/dash"] else []
+      shell = if hostShell then cantor.internal.sandbox.hostShells else []
       restriction = if hostCommands then "" else cantor.internal.sandbox.hideCommands real (readExecutables ++ publication ++ shell)
       FilePath.writeFileUtf8 (FilePath profileFile) (profile ++ restriction)
       [cantor.internal.sandbox.exe, "-f", profileFile]

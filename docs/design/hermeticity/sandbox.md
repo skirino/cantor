@@ -73,7 +73,7 @@ The requirement is part of the Action key and of the resolved Action, so declari
 - macOS: the profile denies `process-exec*` except below the attempt directory, `/usr/bin/env` (which starts the Action) and, for an Action with early outputs, the programs that publication runs (`/usr/bin/find`, `/bin/cp`).
 - Linux: instead of all of `/usr`, the sandbox binds `/usr/lib`, `/usr/lib64`, `/usr/share` and the same few programs.
 - A script run by its `#!/bin/sh` line, and a program that calls `system()` or `popen()`, start the host's `/bin/sh`: they need `host-shell`. GNU tar does so to run a compression program (`tar -czf`; extraction works without).
-- The processes of target discovery and the wrappers around Unison function Actions still use `/bin/sh`: discovery is not an Action, and function code is pure.
+- The processes of target discovery and the wrappers around Unison function Actions still use `/bin/sh`: discovery is not an Action, and function code is pure. Of the host's programs a discovery can run only `/bin/sh`, and only when that runs its script ([external rule process](../language-rules/external-rule-process.md)).
 
 ## Linux (bubblewrap)
 

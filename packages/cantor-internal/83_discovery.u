@@ -408,9 +408,20 @@ cantor.internal.discovery.shebangProblem head =
 -- Running the process
 -- ---------------------------------------------------------------------------------------------
 
--- The repository readable (and not writable), a scratch directory writable, no network.
-cantor.internal.discovery.wrapper : Text -> Text -> [Text] ->{IO, Exception} [Text]
-cantor.internal.discovery.wrapper repo scratch toolDirs =
+-- Whether the program of the declaration is a script that the host's /bin/sh runs: a dependency on the host
+-- that the #! line declares (an accepted exception of the toolchain rules).
+cantor.internal.discovery.usesHostShell : Text -> cantor.internal.discovery.Decl ->{IO, Exception} Boolean
+cantor.internal.discovery.usesHostShell repo = cases
+  cantor.internal.discovery.Decl.Decl None (cantor.internal.discovery.Tool.Repository file) _ _ ->
+    path = FilePath (repo ++ "/" ++ file)
+    FilePath.exists path && Bytes.take 2 (FilePath.readFile path) == Text.toUtf8 "#!"
+  _ -> false
+
+-- The repository readable (and not writable), a scratch directory writable, no network. Of the host, only
+-- the shell can be run, and only with `hostShell`.
+cantor.internal.discovery.wrapper : Text -> Text -> [Text] -> Boolean ->{IO, Exception} [Text]
+cantor.internal.discovery.wrapper repo scratch toolDirs hostShell =
+  shells = if hostShell then cantor.internal.sandbox.hostShells else []
   realScratch = cantor.internal.fs.realpath scratch
   realRepo = cantor.internal.fs.realpath repo
   readable = realRepo +: List.map cantor.internal.fs.realpath toolDirs
@@ -418,25 +429,26 @@ cantor.internal.discovery.wrapper repo scratch toolDirs =
     allow dir =
       quoted = cantor.internal.sandbox.quote dir
       "(allow file-read-data (subpath " ++ quoted ++ "))\n(deny file-write* (subpath " ++ quoted ++ "))\n"
-    profile = cantor.internal.sandbox.profile realScratch [] false ++ Text.join "" (List.map allow readable)
+    restriction = cantor.internal.sandbox.runOnly (realScratch +: readable) shells
+    profile = cantor.internal.sandbox.profile realScratch [] false ++ Text.join "" (List.map allow readable) ++ restriction
     profileFile = scratch ++ ".sb"
     FilePath.writeFileUtf8 (FilePath profileFile) profile
     [cantor.internal.sandbox.exe, "-f", profileFile]
   else if cantor.internal.bwrap.available() then
-    args = cantor.internal.bwrap.args realScratch readable false
+    args = cantor.internal.bwrap.hideCommands shells (cantor.internal.bwrap.args realScratch readable false)
     cantor.internal.bwrap.command (List.take (Int.truncate0 (Nat.toInt (List.size args) Int.- +3)) args ++ ["--chdir", realRepo, "--"])
   else if cantor.internal.settings.sandboxOptional repo then []
   else cantor.internal.failUser cantor.internal.sandbox.refusal
 
 -- `command` is what runs; `toolDirs` hold the pinned programs in it; `bundle` is the installed shell tool
 -- bundle, the only commands on its PATH.
-cantor.internal.discovery.run : Text -> Text -> Text -> [Text] -> Optional Text -> [Text] -> Nat ->{IO, Exception} Text
-cantor.internal.discovery.run repo storeRoot platform toolDirs bundle command timeout =
+cantor.internal.discovery.run : Text -> Text -> Text -> [Text] -> Optional Text -> Boolean -> [Text] -> Nat ->{IO, Exception} Text
+cantor.internal.discovery.run repo storeRoot platform toolDirs bundle hostShell command timeout =
   -- not under the store: the store may be inside the repository, which is read-only for the process
   scratchPath = FilePath (cantor.internal.fs.newTempDirectory())
   scratch = FilePath.toText scratchPath
   result = catch do
-    wrapper = cantor.internal.discovery.wrapper repo scratch (toolDirs ++ Optional.toList bundle)
+    wrapper = cantor.internal.discovery.wrapper repo scratch (toolDirs ++ Optional.toList bundle) hostShell
     realScratch = cantor.internal.fs.realpath scratch
     commands = match bundle with
       Some dir ->
@@ -556,6 +568,10 @@ cantor.internal.discovery.load observe store repo package configuration =
           Right (Some program) -> cantor.internal.failUser (file ++ " would be run by " ++ program ++ " of the host: pin it as \"interpreter\" in " ++ cantor.internal.discovery.declPath package)
           _ -> ()
       _ -> ()
+    hostShell = cantor.internal.discovery.usesHostShell repo decl
+    if hostShell && List.contains cantor.internal.capability.hostShell (cantor.internal.settings.forbidden repo) then
+      cantor.internal.failUser ("the discovery of //" ++ package ++ " needs host-shell (a script without a pinned interpreter), which cantor.toml forbids")
+    else ()
     platform = cantor.Configuration.platform configuration
     interpreterKey = match resolvedInterpreter with
       Some (key, _, _) -> key
@@ -601,7 +617,7 @@ cantor.internal.discovery.load observe store repo package configuration =
         FilePath.writeFile (FilePath marker) Bytes.empty
         programs = List.map (cases (_, what, _) -> program what) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
         commands = Optional.map (cantor.internal.discovery.installBundle root) bundle
-        output = cantor.internal.discovery.run repo root platform (List.filterMap at2 programs) commands (List.map at1 programs ++ arguments) timeout
+        output = cantor.internal.discovery.run repo root platform (List.filterMap at2 programs) commands hostShell (List.map at1 programs ++ arguments) timeout
         (targets, providers, reported) = cantor.internal.discovery.adapt package platform (cantor.internal.json.parse output)
         chosenBy = List.map (cases (_, _, path) -> path) (List.filterMap id [resolvedInterpreter, Some resolvedTool])
         -- mise.lock says which commands the process had

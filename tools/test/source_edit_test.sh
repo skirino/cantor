@@ -60,7 +60,7 @@ XEOF
   # an externally discovered package, hello, and the shell tools its targets run
   cp -R "$ROOT/test/e2e/hello-external-discovery/01-first-build/tree/." "$repo/"
   add_shell_tools hello-external-discovery "$repo"
-  sed -i "1a /bin/sleep $discovery_sleep" "$repo/tools/discover.sh"
+  sed -i "1a sleep $discovery_sleep" "$repo/tools/discover.sh"
 }
 
 # start <command...>: in the background, output in $work/out, exit status in $work/status
@@ -117,15 +117,15 @@ during_discovery() { # name, what the message names, edit
   discovery="5.$$$((n + 1))"
   prepare "$discovery"
   # (the sleep of prepare is at the start of the tool: move it to the end)
-  sed -i "/^\/bin\/sleep /d" "$repo/tools/discover.sh"
-  echo "/bin/sleep $discovery" >> "$repo/tools/discover.sh"
+  sed -i "/^sleep /d" "$repo/tools/discover.sh"
+  echo "sleep $discovery" >> "$repo/tools/discover.sh"
   start build //hello:combined
   wait_for_sleep "$discovery"
   (cd "$repo" && eval "$3")
   finished
   [ "$status" != 0 ] || fail "the build succeeded"
   grep -q "changed during the build: $2 " "$work/out" || fail "no message about $2"
-  sed -i "s/^\/bin\/sleep .*/\/bin\/sleep 0/" "$repo/tools/discover.sh"
+  sed -i "s/^sleep .*/sleep 0/" "$repo/tools/discover.sh"
   start build //hello:combined
   finished
   [ "$status" = 0 ] || fail "the build after it failed"
