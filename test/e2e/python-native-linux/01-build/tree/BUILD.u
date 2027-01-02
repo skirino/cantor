@@ -1,0 +1,6 @@
+use lib.base
+use cantor.dsl
+
+-- the shell tool bundle of the repository: what `rootTools` names
+targets : cantor.Configuration ->{cantor.Build} [cantor.TargetSpec]
+targets config = match cantor.dsl.shellTools config here with (specs, _) -> specs

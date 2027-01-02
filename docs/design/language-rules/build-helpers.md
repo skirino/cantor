@@ -118,6 +118,21 @@ The input list fixes the Artifacts visible to the function; the function receive
 
 The function code does not choose the runtime identity: BUILD declarations are pure. Publication/resolution injects the identity of the detected UCM runtime, the code and value codecs, the ABI, and the Cantor executor into the erased argv. The mapping to the Action key and worker check is specified in [Function Actions](../execution/action-spec.md#function-actions-implementation).
 
+## Python native code
+
+No rule covers it yet. With the [C toolchain](#c-and-c), a `BUILD.u` can do the three cases (e2e `python-native`, `python-native-linux`, both slow):
+
+- **A native wheel** is installed by `uv sync` like any package.
+- **A source distribution** is built by `uv sync` when the Action of the environment reads the toolchain and sets `CC`, `CXX`, `AR` and the `PATH` to it. The compilations are not sub-Actions.
+- **An extension of the repository** is an Action of `cantor.cc.sh` that reads the environment for the headers (`include/python3.13`): `$CC -shared` (macOS: with `-undefined dynamic_lookup`), and `<name>.abi3.so` or the interpreter's suffix as the file name.
+
+Things to watch:
+
+- A package whose extension is optional (markupsafe) installs **without it and reports success** when its compilation fails: import the extension module in a test.
+- `--no-config` leaves `[tool.uv]` of `pyproject.toml` unread, `no-binary-package` included: give such choices on the command line.
+- The build dependencies of a source distribution (`setuptools`) are not in `uv.lock`: `uv` takes the newest that fits.
+- Libraries of the OS (OpenSSL, libpq) are not provided.
+
 ## Rust
 
 `packages/cantor-rust-rules/90_rust.u`, a [library the repository lists](../build-sources/rule-libraries.md#libraries-of-the-repository) with `cantor-rust-types`.
@@ -201,7 +216,7 @@ app = target here "app"
   (cantor.cc.sh rootTools cc "cd app && make -j16" |> reads (src here "Makefile") |> ... |> out "app")
 ```
 
-- **The toolchain** is [zig](../../development/spikes/zig-cc-toolchain.md). The programs of `bin/` are a small C program that the toolchain's own Action compiles: it runs zig as the tool its file is named after, with `-target` for the platform (Linux: glibc 2.28), drops a `--target=` of another tool and `-Wl,--fix-cortex-a53-843419` (rustc passes it for aarch64 Linux and zig refuses it: programs that must run on an early Cortex-A53 need another linker), and keeps zig's cache under `$TMPDIR`. Being a program, it needs no shell. The platform that the toolchain runs on and the one it builds for are separate in the rule, and equal for now.
+- **The toolchain** is [zig](../../development/spikes/zig-cc-toolchain.md). The programs of `bin/` are a small C program that the toolchain's own Action compiles: it runs zig as the tool its file is named after, with `-target` for the platform (Linux: glibc 2.28; macOS: 11.0 or later, as Rust and CPython build by default — `zig cc` ignores `-mmacosx-version-min` and would otherwise require 15.0), drops a `--target=` of another tool and `-Wl,--fix-cortex-a53-843419` (rustc passes it for aarch64 Linux and zig refuses it: programs that must run on an early Cortex-A53 need another linker), drops `-Wl,--exclude-libs,ALL` (CPython passes it on Linux and zig refuses it: symbols of static libraries are then exported too), links `-bundle` on macOS as `-shared` (CPython links extensions that way and `zig cc` 0.17.1 crashes on it), and keeps zig's cache under `$TMPDIR`. Being a program, it needs no shell. The platform that the toolchain runs on and the one it builds for are separate in the rule, and equal for now.
 - **make** is the shell tool bundle's, where `mise.lock` pins `"conda:make"` ([shell tools](../hermeticity/shell-tools.md)). With it `sh` needs no command of the host.
 - **An empty cache**: each Action that links builds the runtime libraries of its target again (seconds, more for C++; cantor-347e).
 - **Debug information** on macOS differs between two builds of the same sources.

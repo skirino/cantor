@@ -1,0 +1,15 @@
+[frontend] compiled python/BUILD.u
+[frontend] compiled BUILD.u
+[ran]     //:shell-tools-bash
+[ran]     //:shell-tools-coreutils
+[ran]     //:shell-tools
+[ran]     //python:uv-archive
+[ran]     //python:uv-tool
+[ran]     //python:cc-archive
+[ran]     //python:cc
+[ran]     //python:environment
+[sub-actions] python/native-out/hello.abi3.so: 1 ran, 0 cached
+[ran]     //python:extension
+[ran]     //python:validate
+built //python:validate
+  file validation.txt -> $WORK/cantor-out/python/validate/validation.txt
