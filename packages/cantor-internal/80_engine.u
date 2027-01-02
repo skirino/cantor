@@ -7,11 +7,17 @@ use cantor Digest
 -- NotStarted: fail-fast stopped the build before this target was started (never reported)
 structural type cantor.internal.engine.Status = Cached | Ran | Aliased | Failed Text | Skipped | NotStarted
 
--- the last: whether Actions may run without isolation (cantor.user.toml)
-unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheUse Text Text Boolean
+-- What the settings of the repository say about isolation: whether Actions may run without it
+-- (cantor.user.toml), and which dependencies on the host no Action may have (cantor.toml).
+unique type cantor.internal.engine.Policy = Policy Boolean [Text]
+
+cantor.internal.engine.Policy.default : cantor.internal.engine.Policy
+cantor.internal.engine.Policy.default = cantor.internal.engine.Policy.Policy false []
+
+unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheUse Text Text cantor.internal.engine.Policy
 
 cantor.internal.engine.Config.default : cantor.internal.Store -> Text -> cantor.internal.engine.Config
-cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo (cantor.internal.engine.CacheUse.both cantor.internal.engine.CacheMode.ReadWrite) cantor.platform "test-base" false
+cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo (cantor.internal.engine.CacheUse.both cantor.internal.engine.CacheMode.ReadWrite) cantor.platform "test-base" cantor.internal.engine.Policy.default
 
 cantor.internal.engine.Config.store : cantor.internal.engine.Config -> cantor.internal.Store
 cantor.internal.engine.Config.store = cases cantor.internal.engine.Config.Config s _ _ _ _ _ -> s
@@ -32,7 +38,20 @@ cantor.internal.engine.Config.baseEnvironment : cantor.internal.engine.Config ->
 cantor.internal.engine.Config.baseEnvironment = cases cantor.internal.engine.Config.Config _ _ _ _ b _ -> b
 
 cantor.internal.engine.Config.sandboxOptional : cantor.internal.engine.Config -> Boolean
-cantor.internal.engine.Config.sandboxOptional = cases cantor.internal.engine.Config.Config _ _ _ _ _ o -> o
+cantor.internal.engine.Config.sandboxOptional = cases
+  cantor.internal.engine.Config.Config _ _ _ _ _ (cantor.internal.engine.Policy.Policy optional _) -> optional
+
+cantor.internal.engine.Config.forbidden : cantor.internal.engine.Config -> [Text]
+cantor.internal.engine.Config.forbidden = cases
+  cantor.internal.engine.Config.Config _ _ _ _ _ (cantor.internal.engine.Policy.Policy _ names) -> names
+
+-- The dependencies on the host among the declarations of an Action. The built-in fetch is none: it takes
+-- the content that its checksum names.
+cantor.internal.engine.hostDependencies : [Text] -> [Text] -> Boolean -> [Text]
+cantor.internal.engine.hostDependencies argv requirements network =
+  declared = List.filter (r -> List.contains r cantor.internal.capability.hostAccess) requirements
+  fetch = List.head argv === Some cantor.api.internal.fetch.builtinMarker
+  List.sortBy id (if network && not fetch then declared :+ "network" else declared)
 
 -- Platform and base environment: what the Action key contains and the broker matches workers on.
 cantor.internal.engine.Config.platformId : cantor.internal.engine.Config -> Text
@@ -290,8 +309,12 @@ cantor.internal.engine.resolveWith config contents outputs declaringLabel action
     inputRoot = cantor.internal.ActionKey.inputRoot resolved
     platformName = Optional.getOrElse platform (List.head (Text.split ?+ platform))
     asking = if cantor.ActionSpec.allowsSubActions action then [cantor.internal.capability.askingSubActions] else []
-    unisolated = if cantor.internal.engine.Config.sandboxOptional config then [cantor.internal.capability.unsandboxed] else []
     declared = cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action)
+    needed = cantor.internal.engine.hostDependencies argv declared network
+    refused = List.filter (d -> List.contains d (cantor.internal.engine.Config.forbidden config)) needed
+    if List.isEmpty refused then ()
+    else cantor.internal.failUser (cantor.api.internal.label.text declaringLabel ++ " needs " ++ Text.join ", " refused ++ ", which cantor.toml forbids")
+    unisolated = if cantor.internal.engine.Config.sandboxOptional config then [cantor.internal.capability.unsandboxed] else []
     hostTools =
       if Text.startsWith "macos" platformName && List.contains cantor.internal.capability.hostCommands declared then
         if Text.startsWith "macos" (cantor.internal.platform.host()) then

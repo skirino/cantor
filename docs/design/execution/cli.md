@@ -13,7 +13,7 @@ materialization semantics. `cantor engine status` shows the local pools that the
 cantor build [options] <label or pattern>...
 cantor test  [options] <label or pattern>...
 cantor gc [--keep-days N] [--cas-grace-days N] [--dry-run]
-cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | validate
+cantor query targets [//package | //dir/... | //package:all] | deps <label> | rdeps <label> | show <label> | host [//package | //dir/... | //package:all] | validate
 cantor version
 ```
 
@@ -63,6 +63,7 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 | `deps <label>` | Labels of the transitive dependencies (excluding the target itself) |
 | `rdeps <label>` | Targets in the whole repository that (transitively) depend on the target |
 | `show <label>` | The target dependencies and standard information; an ordinary target shows inputs, `OutputDecl` paths/forms, and canonical-path previews, a tree subpath shows its base/kind/path, and an alias shows its original Artifact and own canonical path rather than a synthetic command |
+| `host [pattern]` | The declared [dependencies on the host](../../spec/hermeticity/input-isolation.md#dependencies-on-the-host) of the targets (all, or those the pattern selects), one line per Action that has any: `//app:app: host-commands`, `//app:app (test): network` |
 | `validate` | Static validation of the whole repository. Exit status 1 if there is a problem |
 
 `validate` reports:
@@ -71,6 +72,7 @@ This is a [read-only query](../../spec/planning/graph-validation.md). It does no
 - inputs taken from a target that is not a dependency, and references to missing outputs;
 - output or alias paths that equal an existing file or directory, conflict by folding or ancestry, or leave their package;
 - tree overlays within an Action;
+- Actions with a dependency on the host that `cantor.toml` forbids;
 - packages whose `BUILD.u` fails to load (type errors, foreign targets, duplicate labels), while other packages continue.
 
 A build applies these checks only to what it freezes and to expansion additions; `query validate` evaluates the whole repository, finding packages by their `BUILD.u` (skipping `.`-directories and `cantor-out`). See [package-local validation](../artifacts/canonical-paths.md#package-local-validation-without-eager-whole-graph-evaluation).

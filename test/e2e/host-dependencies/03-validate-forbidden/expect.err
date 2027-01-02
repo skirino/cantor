@@ -1,0 +1,2 @@
+error: //app:host: host-commands is forbidden by cantor.toml
+error: //app:tested (test): network is forbidden by cantor.toml

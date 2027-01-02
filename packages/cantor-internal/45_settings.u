@@ -27,10 +27,11 @@ unique type cantor.internal.Settings =
   , remoteControlStore : Optional Text
   , linuxBaseImage : Optional Text
   , linuxWorkerImage : Optional Text
-  , sandbox : Optional Text }
+  , sandbox : Optional Text
+  , forbid : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None None None None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None None None None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -75,6 +76,7 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.linuxBaseImage base) (cantor.internal.Settings.linuxBaseImage over))
     (pick (cantor.internal.Settings.linuxWorkerImage base) (cantor.internal.Settings.linuxWorkerImage over))
     (pick (cantor.internal.Settings.sandbox base) (cantor.internal.Settings.sandbox over))
+    (pick (cantor.internal.Settings.forbid base) (cantor.internal.Settings.forbid over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -192,6 +194,12 @@ cantor.internal.settings.parse file content =
           if file != "cantor.user.toml" then cantor.internal.failUser (file ++ ": sandbox is read from cantor.user.toml only")
           else if value != "optional" then cantor.internal.failUser (file ++ ": sandbox can only be \"optional\": " ++ value)
           else set (cantor.internal.Settings.sandbox.set (Some value))
+        -- the repository's rule for itself: a user's file must not lift it
+        else if key == "forbid" then
+          if file != "cantor.toml" then cantor.internal.failUser (file ++ ": forbid is read from cantor.toml only")
+          else
+            _ = cantor.internal.settings.dependencyNames file value
+            set (cantor.internal.Settings.forbid.set (Some value))
         else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
         else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)
@@ -207,3 +215,23 @@ cantor.internal.settings.sandboxOptional repo =
   path = FilePath (repo ++ "/cantor.user.toml")
   if not (FilePath.exists path) then false
   else Optional.isSome (cantor.internal.Settings.sandbox (cantor.internal.settings.parse "cantor.user.toml" (Text.fromUtf8 (FilePath.readFile path))))
+
+-- The dependencies on the host that a repository can forbid.
+cantor.internal.settings.hostDependencies : [Text]
+cantor.internal.settings.hostDependencies = ["host-commands", "host-shell", "network"]
+
+cantor.internal.settings.dependencyNames : Text -> Text ->{Exception} [Text]
+cantor.internal.settings.dependencyNames file value =
+  names = Text.words value
+  match List.find (n -> not (List.contains n cantor.internal.settings.hostDependencies)) names with
+    Some unknown -> cantor.internal.failUser (file ++ ": forbid takes " ++ Text.join ", " cantor.internal.settings.hostDependencies ++ " (separated by spaces), not " ++ unknown)
+    None -> names
+
+-- What cantor.toml of the repository forbids.
+cantor.internal.settings.forbidden : Text ->{IO, Exception} [Text]
+cantor.internal.settings.forbidden repo =
+  path = FilePath (repo ++ "/cantor.toml")
+  if not (FilePath.exists path) then []
+  else match cantor.internal.Settings.forbid (cantor.internal.settings.parse "cantor.toml" (Text.fromUtf8 (FilePath.readFile path))) with
+    Some value -> cantor.internal.settings.dependencyNames "cantor.toml" value
+    None -> []

@@ -1,0 +1,17 @@
+use lib.base
+use cantor.dsl
+
+plain : cantor.TargetSpec
+plain = target here "plain" (sh rootTools "echo plain > app/plain.txt" |> out "plain.txt")
+
+host : cantor.TargetSpec
+host =
+  target here "host" (sh rootTools "echo host > app/host.txt" |> requires "host-commands" |> out "host.txt")
+
+tested : cantor.TargetSpec
+tested =
+  target here "tested" (sh rootTools "echo tested > app/tested.txt" |> out "tested.txt"
+    |> testedBy (sh rootTools "test -f app/tested.txt" |> reads (outputOf here "tested" "tested.txt") |> network))
+
+targets : cantor.Configuration -> [cantor.TargetSpec]
+targets _ = [plain, host, tested]
