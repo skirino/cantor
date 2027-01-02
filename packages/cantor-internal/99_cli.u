@@ -339,7 +339,7 @@ cantor.internal.cli.prepare sess cwd args =
     store = cantor.internal.Store.openWith warn remoteSetting controlSetting storeRoot
     config = engine.Config.Config store repo usage (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (match cantor.internal.cli.Context.remoteBase ctx with
       Some given -> given
-      None -> cantor.internal.platform.baseEnvironmentFor (cantor.internal.cli.Context.images ctx) (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host()))
+      None -> cantor.internal.platform.baseEnvironmentFor (cantor.internal.cli.Context.images ctx) (cantor.Configuration.platform (cantor.internal.cli.Context.configuration ctx)) (cantor.internal.platform.host())) (cantor.internal.settings.sandboxOptional repo)
     frontend = cantor.internal.cli.Context.frontend ctx
     configuration = cantor.internal.cli.Context.configuration ctx
     -- an expansion reads the source tree like a BUILD.u, and its reads are part of the snapshot

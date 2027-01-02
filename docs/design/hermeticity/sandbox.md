@@ -4,7 +4,11 @@ Corresponding specs: [input isolation](../../spec/hermeticity/input-isolation.md
 
 ## Approach
 
-The worker runs an Action's command under `/usr/bin/sandbox-exec -f <profile>`. The profile is created per Action and deleted after execution. `sandbox-exec` is said to be deprecated, but its operation was confirmed on macOS 26. In an environment without `sandbox-exec` but with `/usr/bin/bwrap` (Linux), it runs with the method in "Linux" below. In an environment with neither, it runs without isolation.
+The worker runs an Action's command under `/usr/bin/sandbox-exec -f <profile>`. The profile is created per Action and deleted after execution. `sandbox-exec` is said to be deprecated, but its operation was confirmed on macOS 26. In an environment without `sandbox-exec` but with `/usr/bin/bwrap` (Linux), it runs with the method in "Linux" below. In an environment with neither, an Action and an external discovery fail, unless `cantor.user.toml` of the repository has `sandbox = "optional"`:
+
+- The build tool then gives every Action the requirement `unsandboxed`. It is in the Action key, so that a result made without isolation is not taken for an isolated one, and a worker without a sandbox runs only an Action that has it. A worker with a sandbox isolates it all the same, and brokers are not asked to match it. Sub-Actions inherit it.
+- A discovery that runs without a sandbox adds the same mark to the key of its cache.
+- The committed `cantor.toml` cannot set it. Tests simulate a machine without a sandbox with `CANTOR_TEST_NO_SANDBOX=1` (e2e `sandbox-required`, `sandbox-required-discovery`).
 
 ```text
 /bin/sh -c 'cd "$1"; shift; exec "$@"' sh <attempt/repository> /usr/bin/sandbox-exec -f <profile> /usr/bin/env -i <declared environment variables> <argv...>

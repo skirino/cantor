@@ -302,7 +302,7 @@ cantor.tests.engineEarlyOverlap = do
 cantor.tests.engineEarlyLocalWorkers : '{IO, Exception} [Result]
 cantor.tests.engineEarlyLocalWorkers = do
   cantor.test.withStore cases store ->
-    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base" false
     pl = cantor.Label.Label "//local-early:producer"
     cl = cantor.Label.Label "//local-early:consumer"
     producerAction = cantor.test.hostSpec (cantor.ActionSpec.earlyCommand ["/bin/sh", "-c", "printf immutable > local-early/a; \"$CANTOR_EARLY_OUTPUT_PUBLISHER\" --publish-early \"$CANTOR_EARLY_OUTPUT_CONTROL\" local-early/a; printf final > local-early/b"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile, cantor.OutputDecl.OutputDecl "b" cantor.ArtifactForm.RegularFile] ["a"] [] cantor.platform false 30)
@@ -436,7 +436,7 @@ cantor.tests.engineEarlyLateFailure = do
 cantor.tests.engineEarlyValidation : '{IO, Exception} [Result]
 cantor.tests.engineEarlyValidation = do
   cantor.test.withStore cases store ->
-    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base" false
     a = cantor.internal.cas.put store (Text.toUtf8 "first")
     b = cantor.internal.cas.put store (Text.toUtf8 "second")
     empty = cantor.internal.cas.put store Bytes.empty
@@ -485,7 +485,7 @@ cantor.tests.engineEarlyCacheModes = do
     targets = Map.fromList [(cantor.api.internal.label.text label, target)]
     result = cantor.internal.ActionResult.ActionResult 0 [("cache/a", cantor.test.artifact (cantor.internal.cas.put store (Text.toUtf8 "immutable")))] (cantor.internal.cas.put store Bytes.empty) (cantor.internal.cas.put store Bytes.empty)
     runUncached mode =
-      config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") mode cantor.platform "test-base"
+      config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") mode cantor.platform "test-base" false
       published = TVar.newIO 0
       ran = TVar.newIO 0
       runner action publish =
@@ -500,7 +500,7 @@ cantor.tests.engineEarlyCacheModes = do
       (cantor.test.statusText report, TVar.readIO ran, TVar.readIO published, cached)
     readOnly = runUncached (engine.CacheUse.both engine.CacheMode.ReadOnly)
     off = runUncached (engine.CacheUse.both engine.CacheMode.Off)
-    hitConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.ReadOnly) cantor.platform "test-base"
+    hitConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.ReadOnly) cantor.platform "test-base" false
     hitResolved = cantor.internal.engine.resolveFor hitConfig label Map.empty spec
     cantor.internal.acache.store (engine.CacheUse.both engine.CacheMode.ReadWrite) store (cantor.internal.ActionKey.of hitResolved) result
     cacheCalls = TVar.newIO 0
@@ -619,7 +619,7 @@ cantor.tests.engineTypedResults = do
       malformed
     cached = catch do engine.build config runner targets false cantor.test.noProgress [label]
     afterCached = TVar.readIO calls
-    offConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base"
+    offConfig = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base" false
     executed = catch do engine.build offConfig runner targets false cantor.test.noProgress [label]
     [ cantor.test.check "cache and shared-worker results must have exactly the declared typed outputs"
         (Either.isLeft cached && afterCached == 0 && Either.isLeft executed && TVar.readIO calls == 1)
@@ -667,11 +667,11 @@ cantor.tests.baseEnvironment = do
   cantor.test.withStore cases store ->
     repo = cantor.internal.Store.root store ++ "/repo"
     cantor.test.writeText (repo ++ "/hello/input.txt") "hello\n"
-    configFor env = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) cantor.platform env
+    configFor env = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) cantor.platform env false
     keyFor env =
       resolved = engine.resolve (configFor env) Map.empty (cantor.internal.target.action cantor.internal.fixture.greeting)
       cantor.internal.Digest.toHex (cantor.internal.ActionKey.of resolved)
-    crossConfig = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) "linux-arm64" "linux-base"
+    crossConfig = engine.Config.Config store repo (engine.CacheUse.both engine.CacheMode.ReadWrite) "linux-arm64" "linux-base" false
     platformOf selector =
       action = cantor.ActionSpec.command ["/usr/bin/true"] [] [] [] selector false 60
       match engine.resolve crossConfig Map.empty action with
@@ -801,7 +801,7 @@ cantor.tests.planReads = do
 cantor.tests.engineSharedTimeouts : '{IO, Exception} [Result]
 cantor.tests.engineSharedTimeouts = do
   cantor.test.withStore cases store ->
-    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) cantor.platform "test-base" false
     a = cantor.Label.Label "//shared:a"
     b = cantor.Label.Label "//shared:b"
     action timeout = cantor.ActionSpec.command ["producer"] [] [] [] cantor.platform false timeout

@@ -455,7 +455,7 @@ cantor.tests.brokerEarlyOverlap : '{IO, Exception} [Result]
 cantor.tests.brokerEarlyOverlap = do
   withStore cases store ->
     platform = cantor.internal.platform.fullId "early-overlap" "test-base"
-    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) "early-overlap" "test-base"
+    config = engine.Config.Config store (cantor.internal.Store.root store ++ "/repo") (engine.CacheUse.both engine.CacheMode.Off) "early-overlap" "test-base" false
     pl = cantor.Label.Label "//broker:producer"
     cl = cantor.Label.Label "//broker:consumer"
     producerSpec = cantor.ActionSpec.earlyCommand ["producer"] [] [cantor.OutputDecl.OutputDecl "a" cantor.ArtifactForm.RegularFile] ["a"] [] "early-overlap" false 30

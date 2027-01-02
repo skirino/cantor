@@ -284,7 +284,23 @@ cantor.internal.sandbox.exe : Text
 cantor.internal.sandbox.exe = "/usr/bin/sandbox-exec"
 
 cantor.internal.sandbox.available : '{IO, Exception} Boolean
-cantor.internal.sandbox.available = do FilePath.exists (FilePath cantor.internal.sandbox.exe)
+cantor.internal.sandbox.available = do
+  not (cantor.internal.sandbox.hidden()) && FilePath.exists (FilePath cantor.internal.sandbox.exe)
+
+-- For the tests: a machine without a sandbox. It can only make commands fail or, where cantor.user.toml
+-- allows it, run them as on such a machine.
+cantor.internal.sandbox.hidden : '{IO} Boolean
+cantor.internal.sandbox.hidden = do match catch do IO.getEnv "CANTOR_TEST_NO_SANDBOX" with
+  Right value -> value != ""
+  Left _ -> false
+
+cantor.internal.sandbox.missing : '{IO, Exception} Boolean
+cantor.internal.sandbox.missing = do
+  not (cantor.internal.sandbox.available()) && not (cantor.internal.bwrap.available())
+
+cantor.internal.sandbox.refusal : Text
+cantor.internal.sandbox.refusal =
+  "no sandbox on this machine, so a command would see undeclared files: install bubblewrap (Linux: /usr/bin/bwrap), or allow running without isolation with `sandbox = \"optional\"` in cantor.user.toml (such results are cached apart)"
 
 -- Linux: bubblewrap (docs/design/hermeticity/sandbox.md). The Action sees a fresh root with the
 -- OS directories read-only (/usr, /etc), its own sandbox directory writable, its inputs read-only,
@@ -294,7 +310,8 @@ cantor.internal.bwrap.exe : Text
 cantor.internal.bwrap.exe = "/usr/bin/bwrap"
 
 cantor.internal.bwrap.available : '{IO, Exception} Boolean
-cantor.internal.bwrap.available = do FilePath.exists (FilePath cantor.internal.bwrap.exe)
+cantor.internal.bwrap.available = do
+  not (cantor.internal.sandbox.hidden()) && FilePath.exists (FilePath cantor.internal.bwrap.exe)
 
 -- Where an Action sees its directory on Linux: the same path on every worker and in every store (the host
 -- directory is a random path inside the store), so that TMPDIR, HOME and the working directory do not leak
@@ -1234,6 +1251,9 @@ cantor.internal.worker.executeRegistered ask received store cancel action publis
       (argv, inputs, outputs, env, network, timeout)
     cantor.internal.ResolvedAction.ResolvedEarlyAction argv inputs outputs _ env _platform _requirements network timeout _version _ _ ->
       (argv, inputs, outputs, env, network, timeout)
+  if cantor.internal.sandbox.missing() && not (List.contains cantor.internal.capability.unsandboxed (cantor.internal.ResolvedAction.requirements action)) then
+    cantor.fail cantor.internal.sandbox.refusal
+  else ()
   hostCommands = List.contains cantor.internal.capability.hostCommands (cantor.internal.ResolvedAction.requirements action)
   hostShell = List.contains cantor.internal.capability.hostShell (cantor.internal.ResolvedAction.requirements action)
   publishes = not (List.isEmpty earlyOutputs)

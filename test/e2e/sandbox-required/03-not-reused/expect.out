@@ -1,0 +1,3 @@
+[frontend] cached   hello/BUILD.u
+[failed]  //hello:greeting
+[skipped] //hello:shout

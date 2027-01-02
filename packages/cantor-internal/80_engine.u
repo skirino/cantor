@@ -7,28 +7,32 @@ use cantor Digest
 -- NotStarted: fail-fast stopped the build before this target was started (never reported)
 structural type cantor.internal.engine.Status = Cached | Ran | Aliased | Failed Text | Skipped | NotStarted
 
-unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheUse Text Text
+-- the last: whether Actions may run without isolation (cantor.user.toml)
+unique type cantor.internal.engine.Config = Config cantor.internal.Store Text cantor.internal.engine.CacheUse Text Text Boolean
 
 cantor.internal.engine.Config.default : cantor.internal.Store -> Text -> cantor.internal.engine.Config
-cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo (cantor.internal.engine.CacheUse.both cantor.internal.engine.CacheMode.ReadWrite) cantor.platform "test-base"
+cantor.internal.engine.Config.default store repo = cantor.internal.engine.Config.Config store repo (cantor.internal.engine.CacheUse.both cantor.internal.engine.CacheMode.ReadWrite) cantor.platform "test-base" false
 
 cantor.internal.engine.Config.store : cantor.internal.engine.Config -> cantor.internal.Store
-cantor.internal.engine.Config.store = cases cantor.internal.engine.Config.Config s _ _ _ _ -> s
+cantor.internal.engine.Config.store = cases cantor.internal.engine.Config.Config s _ _ _ _ _ -> s
 
 cantor.internal.engine.Config.repo : cantor.internal.engine.Config -> Text
-cantor.internal.engine.Config.repo = cases cantor.internal.engine.Config.Config _ r _ _ _ -> r
+cantor.internal.engine.Config.repo = cases cantor.internal.engine.Config.Config _ r _ _ _ _ -> r
 
 cantor.internal.engine.Config.cacheUse : cantor.internal.engine.Config -> cantor.internal.engine.CacheUse
-cantor.internal.engine.Config.cacheUse = cases cantor.internal.engine.Config.Config _ _ m _ _ -> m
+cantor.internal.engine.Config.cacheUse = cases cantor.internal.engine.Config.Config _ _ m _ _ _ -> m
 
 -- The default target platform of the build. An Action may explicitly select the build-tool host with
 -- the platform selector "host"; every other authored value retains the configuration default.
 cantor.internal.engine.Config.platform : cantor.internal.engine.Config -> Text
-cantor.internal.engine.Config.platform = cases cantor.internal.engine.Config.Config _ _ _ p _ -> p
+cantor.internal.engine.Config.platform = cases cantor.internal.engine.Config.Config _ _ _ p _ _ -> p
 
 -- The base environment of the workers the build uses (part of the platform id).
 cantor.internal.engine.Config.baseEnvironment : cantor.internal.engine.Config -> Text
-cantor.internal.engine.Config.baseEnvironment = cases cantor.internal.engine.Config.Config _ _ _ _ b -> b
+cantor.internal.engine.Config.baseEnvironment = cases cantor.internal.engine.Config.Config _ _ _ _ b _ -> b
+
+cantor.internal.engine.Config.sandboxOptional : cantor.internal.engine.Config -> Boolean
+cantor.internal.engine.Config.sandboxOptional = cases cantor.internal.engine.Config.Config _ _ _ _ _ o -> o
 
 -- Platform and base environment: what the Action key contains and the broker matches workers on.
 cantor.internal.engine.Config.platformId : cantor.internal.engine.Config -> Text
@@ -286,7 +290,8 @@ cantor.internal.engine.resolveWith config contents outputs declaringLabel action
     inputRoot = cantor.internal.ActionKey.inputRoot resolved
     platformName = Optional.getOrElse platform (List.head (Text.split ?+ platform))
     asking = if cantor.ActionSpec.allowsSubActions action then [cantor.internal.capability.askingSubActions] else []
-    requirements = List.sortBy id (cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action) ++ asking)
+    unisolated = if cantor.internal.engine.Config.sandboxOptional config then [cantor.internal.capability.unsandboxed] else []
+    requirements = List.sortBy id (cantor.internal.capability.requirements platformName (cantor.ActionSpec.requirements action) ++ asking ++ unisolated)
     version early =
       if not (List.isEmpty requirements) then cantor.internal.requiringActionProtocolVersion
       else if early then cantor.internal.actionProtocolVersion

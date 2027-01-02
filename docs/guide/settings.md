@@ -27,6 +27,7 @@ store = "/Users/me/cantor-store"
 | `platform` | default target platform |
 | `cache`, `local-cache`, `remote-cache` | `"rw"`, `"ro"` or `"off"`, as the options of the same name |
 | `jobs` | as `-j` |
+| `sandbox` | `"optional"`: run commands also on a machine without a sandbox, which then see undeclared files; such results are cached apart. `cantor.user.toml` only ([installation](installation.md)) |
 | `store` | absolute path of the local store. Default: a directory per repository under `~/.cache/cantor/store/`. `CANTOR_STORE` wins |
 | `remote-store` | `"http(s)://host[:port]/bucket"` or `"off"`. `CANTOR_REMOTE_STORE` wins ([remote](remote.md)) |
 | `remote-control-store` | the same form: a second bucket for results, which workers need not write. `CANTOR_REMOTE_CONTROL_STORE` wins ([remote](remote.md)) |
