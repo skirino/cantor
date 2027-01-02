@@ -6,7 +6,7 @@ Releases are on [GitHub](https://github.com/skirino/cantor/releases): an archive
 
 - UCM (the Unison codebase manager), the exact version that the archive was built with (`share/VERSION` says which). `cantor` uses `ucm` on the `PATH`, or `CANTOR_UCM`.
 - `bash`, `git`, `curl`, `openssl`, `shasum`; `ssh-keygen` (OpenSSH) to verify a downloaded release.
-- On Linux, bubblewrap (`/usr/bin/bwrap`). Without it (and without `sandbox-exec` on macOS) commands run **without isolation**.
+- On Linux, bubblewrap (`/usr/bin/bwrap`). Without it (and without `sandbox-exec` on macOS) builds, tests and discovery **fail**. `sandbox = "optional"` in `cantor.user.toml` ([settings](settings.md)) runs them without isolation: commands then see any file of the machine.
 
 Supported platforms: `macos-arm64`, `linux-arm64`, `linux-x86_64`.
 

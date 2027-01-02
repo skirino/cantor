@@ -425,7 +425,8 @@ cantor.internal.discovery.wrapper repo scratch toolDirs =
   else if cantor.internal.bwrap.available() then
     args = cantor.internal.bwrap.args realScratch readable false
     cantor.internal.bwrap.command (List.take (Int.truncate0 (Nat.toInt (List.size args) Int.- +3)) args ++ ["--chdir", realRepo, "--"])
-  else []
+  else if cantor.internal.settings.sandboxOptional repo then []
+  else cantor.internal.failUser cantor.internal.sandbox.refusal
 
 -- `command` is what runs; `toolDirs` hold the pinned programs in it; `bundle` is the installed shell tool
 -- bundle, the only commands on its PATH.
@@ -565,7 +566,9 @@ cantor.internal.discovery.load observe store repo package configuration =
     bundleKey = match bundle with
       Some pins -> cantor.internal.discovery.bundleIdentity pins
       None -> ""
-    key = cantor.internal.discovery.cacheKey cantor.internal.version package ([interpreterKey, toolKey, bundleKey] ++ arguments) platform
+    -- what a discovery without isolation said is not taken for that of an isolated one
+    isolation = if cantor.internal.sandbox.missing() then ["unsandboxed"] else []
+    key = cantor.internal.discovery.cacheKey cantor.internal.version package ([interpreterKey, toolKey, bundleKey] ++ arguments ++ isolation) platform
     path = cantor.internal.Store.root store ++ "/plan-cache/discovery/" ++ cantor.internal.Digest.toHex key
     tryCached = do
       if not (FilePath.exists (FilePath path)) then None

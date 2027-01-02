@@ -26,10 +26,11 @@ unique type cantor.internal.Settings =
   , workerWait : Optional Text
   , remoteControlStore : Optional Text
   , linuxBaseImage : Optional Text
-  , linuxWorkerImage : Optional Text }
+  , linuxWorkerImage : Optional Text
+  , sandbox : Optional Text }
 
 cantor.internal.Settings.empty : cantor.internal.Settings
-cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None None None
+cantor.internal.Settings.empty = cantor.internal.Settings.Settings None None None None Map.empty Map.empty None None None None None None Map.empty None None None None None
 
 -- The version and the library pins say what the sources mean, so they come from the committed file: the
 -- user's file may repeat them and nothing else.
@@ -73,6 +74,7 @@ cantor.internal.Settings.merge base over =
     (pick (cantor.internal.Settings.remoteControlStore base) (cantor.internal.Settings.remoteControlStore over))
     (pick (cantor.internal.Settings.linuxBaseImage base) (cantor.internal.Settings.linuxBaseImage over))
     (pick (cantor.internal.Settings.linuxWorkerImage base) (cantor.internal.Settings.linuxWorkerImage over))
+    (pick (cantor.internal.Settings.sandbox base) (cantor.internal.Settings.sandbox over))
 
 cantor.internal.settings.unquote : Text -> Text ->{Exception} Text
 cantor.internal.settings.unquote what v =
@@ -185,6 +187,11 @@ cantor.internal.settings.parse file content =
           set (cantor.internal.Settings.linuxBaseImage.set (Some (cantor.internal.settings.pinnedImage file key value)))
         else if key == "linux-worker-image" then
           set (cantor.internal.Settings.linuxWorkerImage.set (Some (cantor.internal.settings.pinnedImage file key value)))
+        -- a committed file must not decide for another's machine
+        else if key == "sandbox" then
+          if file != "cantor.user.toml" then cantor.internal.failUser (file ++ ": sandbox is read from cantor.user.toml only")
+          else if value != "optional" then cantor.internal.failUser (file ++ ": sandbox can only be \"optional\": " ++ value)
+          else set (cantor.internal.Settings.sandbox.set (Some value))
         else if key == "store" then set (cantor.internal.Settings.store.set (Some value))
         else if key == "jobs" then set (cantor.internal.Settings.jobs.set (Some value))
         else cantor.internal.failUser (file ++ ": unknown setting: " ++ key)
@@ -193,3 +200,10 @@ cantor.internal.settings.parse file content =
 
 cantor.internal.settings.orEmpty : Optional Text -> Text
 cantor.internal.settings.orEmpty = Optional.getOrElse "<none>"
+
+-- Whether cantor.user.toml of the repository allows running commands without isolation.
+cantor.internal.settings.sandboxOptional : Text ->{IO, Exception} Boolean
+cantor.internal.settings.sandboxOptional repo =
+  path = FilePath (repo ++ "/cantor.user.toml")
+  if not (FilePath.exists path) then false
+  else Optional.isSome (cantor.internal.Settings.sandbox (cantor.internal.settings.parse "cantor.user.toml" (Text.fromUtf8 (FilePath.readFile path))))

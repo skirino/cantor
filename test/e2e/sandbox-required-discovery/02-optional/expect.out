@@ -1,0 +1,6 @@
+[discover] ran      hello/DISCOVER.json
+[ran]     //hello:copy-a
+[ran]     //hello:copy-b
+[ran]     //hello:combined
+built //hello:combined
+  file all.txt -> $WORK/cantor-out/hello/combined/all.txt

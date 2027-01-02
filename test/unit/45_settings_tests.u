@@ -43,6 +43,10 @@ cantor.tests.settings = do
   , check "unset keys fall back to the repo value" (cantor.internal.settings.orEmpty (cantor.internal.Settings.platform merged) == "linux-x86_64")
   , check "configuration setting with default"
       (cantor.Configuration.setting cfg "GREETING" "d" == "yo" && cantor.Configuration.setting cfg "NOPE" "d" == "d")
+  , check "running without a sandbox is allowed by the user's file only"
+      (optIs "optional" (cantor.internal.Settings.sandbox (cantor.internal.settings.parse "cantor.user.toml" "sandbox = \"optional\"\n"))
+        && isUser (catch do cantor.internal.settings.parse "cantor.toml" "sandbox = \"optional\"\n")
+        && isUser (catch do cantor.internal.settings.parse "cantor.user.toml" "sandbox = \"off\"\n"))
   , check "unknown key is a user error" (isUser (bad "color = \"red\"\n"))
   , check "unknown table is a user error" (isUser (bad "[tools]\n"))
   , check "the required cantor-build version is read" (optIs "1.2.3" (cantor.internal.Settings.version versioned))
